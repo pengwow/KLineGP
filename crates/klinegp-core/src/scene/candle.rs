@@ -1,0 +1,229 @@
+//! 蜡烛图场景 builder：四档 LOD 与 Column 像素列聚合。
+
+use std::collections::BTreeMap;
+
+use super::builder::SceneBuilder;
+use super::layer::Layer;
+use super::lod::{LodLevel, decide_lod};
+use super::prim::Prim;
+use crate::data::{Bar, Series};
+use crate::geometry::{Point, Rect};
+use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, visible_range};
+use crate::theme::{Color, Theme};
+
+/// 一次 `build_candles` 调用的统计。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildStats {
+    /// 按 `vp.bar_width` 选择的 LOD。
+    pub lod: LodLevel,
+    /// `visible_range` 返回的 bar 数（含 overscan）。
+    pub visible_bars: usize,
+    /// 本次实际追加的图元数量（含 overscan 中被裁剪可见的图元）。
+    pub emitted: usize,
+    /// 因 y 坐标非有限被跳过的 bar 数。
+    pub skipped_non_finite: usize,
+}
+
+/// Column 模式下一个非空像素列的聚合结果（不保存完整 bar）。
+#[derive(Clone, Copy)]
+struct Bucket {
+    min_low: f64,
+    max_high: f64,
+    first_open: f64,
+    last_close: f64,
+    count: usize,
+}
+
+/// 柱体颜色：收盘 >= 开盘用 `theme.up`（平盘归 up），否则用 `theme.down`。
+fn direction_color(bar: &Bar, theme: &Theme) -> Color {
+    if bar.close >= bar.open {
+        theme.up
+    } else {
+        theme.down
+    }
+}
+
+/// 向 `builder` 的 `Layer::Series` 追加一个 pane 的蜡烛图元，返回本次统计。
+///
+/// `plot` 为 scene-local 逻辑 px 的绘图区；`vp.bar_width` 单位为逻辑 px / bar；`price`
+/// 提供价格到 y 的换算。若 `plot` 非法或 `bar_width` 非有限/<=0，仅返回 lod 非零的
+/// 全 0 统计且不追加图元（也不登记裁剪矩形）。否则先登记 `builder.clip(plot)`，按
+/// `vp.bar_width` 自行选择 LOD 并只遍历 `visible_range` 内的 bar。
+pub fn build_candles(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    vp: &Viewport,
+    price: &PriceScale,
+    plot: Rect,
+    theme: &Theme,
+) -> BuildStats {
+    let lod = decide_lod(vp.bar_width);
+    let mut stats = BuildStats {
+        lod,
+        visible_bars: 0,
+        emitted: 0,
+        skipped_non_finite: 0,
+    };
+    if !plot.is_valid() || !vp.bar_width.is_finite() || vp.bar_width <= 0.0 {
+        return stats;
+    }
+    let clip = builder.clip(plot);
+    let range = visible_range(vp, plot, series.len());
+    stats.visible_bars = range.len();
+
+    match lod {
+        LodLevel::Full | LodLevel::Thin => {
+            let body_w = if lod == LodLevel::Thin {
+                1.0
+            } else {
+                (vp.bar_width * 0.7).max(1.0)
+            };
+            for i in range {
+                let Some(bar) = series.get(i) else {
+                    continue;
+                };
+                let x = index_to_x(vp, i as f64, plot);
+                let y_high = price_to_y(price, bar.high, plot);
+                let y_low = price_to_y(price, bar.low, plot);
+                if !y_high.is_finite() || !y_low.is_finite() {
+                    stats.skipped_non_finite += 1;
+                    continue;
+                }
+                let y_open = price_to_y(price, bar.open, plot);
+                let y_close = price_to_y(price, bar.close, plot);
+                if !y_open.is_finite() || !y_close.is_finite() {
+                    stats.skipped_non_finite += 1;
+                    continue;
+                }
+                let color = direction_color(&bar, theme);
+                let mut top = y_open.min(y_close);
+                let mut bottom = y_open.max(y_close);
+                if bottom - top < 1.0 {
+                    let mid = (top + bottom) / 2.0;
+                    top = mid - 0.5;
+                    bottom = mid + 0.5;
+                }
+                // 先 push body Quad，再 push wick Line（finish 后同层 Quad 在前）。
+                builder.push(
+                    Layer::Series,
+                    Some(clip),
+                    Prim::Quad {
+                        rect: Rect::new(x - body_w / 2.0, top, body_w, bottom - top),
+                        color,
+                        corner_radius: 0.0,
+                    },
+                );
+                builder.push(
+                    Layer::Series,
+                    Some(clip),
+                    Prim::Line {
+                        from: Point { x, y: y_high },
+                        to: Point { x, y: y_low },
+                        width: 1.0,
+                        color,
+                        dash: None,
+                    },
+                );
+                stats.emitted += 2;
+            }
+        }
+        LodLevel::Line => {
+            for i in range {
+                let Some(bar) = series.get(i) else {
+                    continue;
+                };
+                let x = index_to_x(vp, i as f64, plot);
+                let y_high = price_to_y(price, bar.high, plot);
+                let y_low = price_to_y(price, bar.low, plot);
+                if !y_high.is_finite() || !y_low.is_finite() {
+                    stats.skipped_non_finite += 1;
+                    continue;
+                }
+                builder.push(
+                    Layer::Series,
+                    Some(clip),
+                    Prim::Line {
+                        from: Point { x, y: y_high },
+                        to: Point { x, y: y_low },
+                        width: 1.0,
+                        color: direction_color(&bar, theme),
+                        dash: None,
+                    },
+                );
+                stats.emitted += 1;
+            }
+        }
+        LodLevel::Column => {
+            let cols = plot.width.ceil().max(0.0) as usize;
+            if cols == 0 {
+                return stats;
+            }
+            let mut buckets: BTreeMap<usize, Bucket> = BTreeMap::new();
+            for i in range {
+                let Some(bar) = series.get(i) else {
+                    continue;
+                };
+                // 规格步骤 4：先按 price_to_y 检查该 bar 的 high/low 是否可绘。
+                let y_high = price_to_y(price, bar.high, plot);
+                let y_low = price_to_y(price, bar.low, plot);
+                if !y_high.is_finite() || !y_low.is_finite() {
+                    stats.skipped_non_finite += 1;
+                    continue;
+                }
+                let x = index_to_x(vp, i as f64, plot);
+                if x < plot.left() || x >= plot.right() {
+                    continue;
+                }
+                let col = ((x - plot.left()).floor() as usize).min(cols - 1);
+                buckets
+                    .entry(col)
+                    .and_modify(|bucket| {
+                        if bar.low < bucket.min_low {
+                            bucket.min_low = bar.low;
+                        }
+                        if bar.high > bucket.max_high {
+                            bucket.max_high = bar.high;
+                        }
+                        bucket.last_close = bar.close;
+                        bucket.count += 1;
+                    })
+                    .or_insert(Bucket {
+                        min_low: bar.low,
+                        max_high: bar.high,
+                        first_open: bar.open,
+                        last_close: bar.close,
+                        count: 1,
+                    });
+            }
+            // BTreeMap 迭代即按 col 升序。
+            for (col, bucket) in buckets {
+                let x_col = plot.left() + col as f64 + 0.5;
+                let y_hi = price_to_y(price, bucket.max_high, plot);
+                let y_lo = price_to_y(price, bucket.min_low, plot);
+                if !y_hi.is_finite() || !y_lo.is_finite() {
+                    // 防御：预筛后桶内极值理论上有限；仍按该桶 bar 数计入跳过。
+                    stats.skipped_non_finite += bucket.count;
+                    continue;
+                }
+                let color = if bucket.last_close >= bucket.first_open {
+                    theme.up
+                } else {
+                    theme.down
+                };
+                builder.push(
+                    Layer::Series,
+                    Some(clip),
+                    Prim::Line {
+                        from: Point { x: x_col, y: y_hi },
+                        to: Point { x: x_col, y: y_lo },
+                        width: 1.0,
+                        color,
+                        dash: None,
+                    },
+                );
+                stats.emitted += 1;
+            }
+        }
+    }
+    stats
+}
