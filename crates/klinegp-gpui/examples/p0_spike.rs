@@ -229,7 +229,19 @@ fn x_to_index(vp: &Viewport, x: f64, plot: RectF) -> f64 {
     vp.right - (plot.right() - x) / vp.bar_width
 }
 
-/// Converts a logical scroll delta in px to a zoom factor; wheel up has negative dy.
+/// Normalizes GPUI's raw logical scroll delta to the spec's `dy` (px).
+///
+/// Measured with a real macOS 27.2.1 / GPUI 0.3.0 window on 2026-12-18:
+/// a wheel-up delivered as `ScrollDelta::Lines((0, +3))` at line_height 26
+/// becomes raw dy = +78 px, while GPUI scrollable containers treat positive
+/// delta as revealing content above. The spec instead uses positive dy for
+/// wheel down, so invert once at the event boundary. This makes wheel up
+/// zoom in (`factor > 1`) and wheel down zoom out (`factor < 1`).
+fn spec_scroll_dy(raw_dy: f64) -> f64 {
+    -raw_dy
+}
+
+/// Converts the spec's logical scroll delta in px to a zoom factor; wheel up has negative dy.
 fn wheel_factor(dy: f64) -> f64 {
     (-dy * 0.002).exp()
 }
@@ -1574,7 +1586,8 @@ impl P0View {
             ScrollDelta::Lines(delta) => ("Lines", format!("({:.2},{:.2})", delta.x, delta.y)),
         };
         let pixel_delta = ev.delta.pixel_delta(line_height);
-        let dy = f64::from(pixel_delta.y);
+        let raw_dy = f64::from(pixel_delta.y);
+        let dy = spec_scroll_dy(raw_dy);
         let factor = wheel_factor(dy);
         let plot = RectF {
             x: 0.0,
@@ -1595,7 +1608,7 @@ impl P0View {
         let samples = model.log.zoom_drift_samples;
         let message = if n <= 12 || n.is_multiple_of(20) {
             Some(format!(
-                "[event] scroll #{n} position=({:.2},{:.2}) origin=({:.2},{:.2}) local_x={:.2} delta={delta_kind}{raw_delta} line_height={:.2}px dy_logical={dy:.2}px factor={factor:.4} bar_width {:.3}->{:.3} right {:.4}->{:.4} anchor_index {anchor_index_before:.5}->{anchor_index_after:.5} drift_px={anchor_drift_px:.6} max_drift_px={max_drift:.6} samples={samples}",
+                "[event] scroll #{n} position=({:.2},{:.2}) origin=({:.2},{:.2}) local_x={:.2} delta={delta_kind}{raw_delta} line_height={:.2}px raw_dy={raw_dy:.2}px dy_spec={dy:.2}px factor={factor:.4} bar_width {:.3}->{:.3} right {:.4}->{:.4} anchor_index {anchor_index_before:.5}->{anchor_index_after:.5} drift_px={anchor_drift_px:.6} max_drift_px={max_drift:.6} samples={samples}",
                 f64::from(position.x),
                 f64::from(position.y),
                 f64::from(origin.x),
@@ -2041,6 +2054,10 @@ mod tests {
         assert!(wheel_factor(100.0) < 1.0);
         assert!((wheel_factor(0.0) - 1.0).abs() < 1e-12);
         assert!((wheel_factor(-100.0) - 0.2_f64.exp()).abs() < 1e-12);
+        // Real macOS wheel-up arrives as positive ScrollDelta::Lines from GPUI.
+        assert!(spec_scroll_dy(78.0) < 0.0);
+        assert!(wheel_factor(spec_scroll_dy(78.0)) > 1.0);
+        assert!(wheel_factor(spec_scroll_dy(-78.0)) < 1.0);
         assert!((window_to_local_x(300.0, 95.0) - 205.0).abs() < 1e-12);
     }
 
