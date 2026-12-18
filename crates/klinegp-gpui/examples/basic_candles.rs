@@ -9,7 +9,8 @@
 //! 平移（只改 Viewport 入口，不进入 P3 交互状态机）以观测文本缓存命中率与帧预算，
 //! `--pan-sweep-only` 在该扫描结束后退出。P3 新增 `--crosshair-demo`：首帧后向图表注入一次
 //! core `InputEvent::MouseMove`（不依赖桌面指针），在绘图区右下显示十字光标、双轴气泡与翻转的
-//! tooltip，供真实窗口截图验证。
+//! tooltip，供真实窗口截图验证。`--input-log` 在每帧渲染后打印 `ChartState` 的 revision、
+//! viewport、auto_follow、crosshair 与 `Interaction`，供真实 OS 输入手测对照日志。
 
 use std::time::Instant;
 
@@ -220,9 +221,20 @@ struct BasicCandlesHost {
     sweep_requested: bool,
     sweep_only: bool,
     crosshair_demo: bool,
+    input_log: bool,
+    last_observed_state: Option<ObservedState>,
     first_frame_seen: bool,
     sweep_samples: Vec<SweepSample>,
 }
+
+/// `--input-log` 比较的 View 状态快照。
+type ObservedState = (
+    u64,
+    core::Viewport,
+    bool,
+    Option<core::CrosshairState>,
+    core::Interaction,
+);
 
 impl BasicCandlesHost {
     fn new(
@@ -230,6 +242,7 @@ impl BasicCandlesHost {
         sweep_requested: bool,
         sweep_only: bool,
         crosshair_demo: bool,
+        input_log: bool,
     ) -> Self {
         Self {
             chart,
@@ -237,6 +250,8 @@ impl BasicCandlesHost {
             sweep_requested,
             sweep_only,
             crosshair_demo,
+            input_log,
+            last_observed_state: None,
             first_frame_seen: false,
             sweep_samples: Vec::new(),
         }
@@ -433,6 +448,36 @@ impl Render for BasicCandlesHost {
             });
         }
 
+        if self.input_log {
+            let (state, interaction) = {
+                let view = self.chart.read(cx);
+                (view.state().clone(), view.interaction())
+            };
+            let observed = (
+                state.revision(),
+                state.viewport(),
+                state.auto_follow(),
+                state.crosshair(),
+                interaction,
+            );
+            if self.last_observed_state != Some(observed) {
+                let viewport = state.viewport();
+                println!(
+                    "[p3-state] rev={} right={:.6} bar_width={:.6} right_padding_ratio={:.4} auto_follow={} crosshair={:?} interaction={:?}",
+                    observed.0,
+                    viewport.right,
+                    viewport.bar_width,
+                    viewport.right_padding_ratio,
+                    observed.2,
+                    observed.3,
+                    observed.4,
+                );
+                self.last_observed_state = Some(observed);
+            }
+            // 持续拉取下一帧，使外部真实 OS 输入后的状态能及时出现在日志中。
+            cx.on_next_frame(window, |_this, _window, cx| cx.notify());
+        }
+
         div().size_full().child(self.chart.clone())
     }
 }
@@ -448,6 +493,7 @@ fn main() {
         .any(|arg| arg == "--pan-sweep" || arg == "--pan-sweep-only");
     let pan_sweep_only = args.iter().any(|arg| arg == "--pan-sweep-only");
     let crosshair_demo = args.iter().any(|arg| arg == "--crosshair-demo");
+    let input_log = args.iter().any(|arg| arg == "--input-log");
     let Some(series) = build_series() else {
         std::process::exit(1);
     };
@@ -490,7 +536,13 @@ fn main() {
                     set_data_started.elapsed()
                 );
                 cx.new(|_cx| {
-                    BasicCandlesHost::new(chart, pan_sweep, pan_sweep_only, crosshair_demo)
+                    BasicCandlesHost::new(
+                        chart,
+                        pan_sweep,
+                        pan_sweep_only,
+                        crosshair_demo,
+                        input_log,
+                    )
                 })
             },
         )
