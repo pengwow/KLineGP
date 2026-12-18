@@ -1,0 +1,15 @@
+//! 数据层：`Bar` / `Tick` / `Period` / `SymbolId` / `Series` 与校验。
+
+mod bar;
+mod error;
+mod period;
+mod series;
+mod symbol;
+mod tick;
+
+pub use bar::{Bar, BarError};
+pub use error::SeriesError;
+pub use period::Period;
+pub use series::Series;
+pub use symbol::SymbolId;
+pub use tick::{DropReason, Tick, TickError, TickOutcome};

@@ -1,0 +1,200 @@
+//! K 线序列：严格递增的 closed 数组 + 可选的唯一 forming bar。
+
+use super::bar::Bar;
+use super::error::SeriesError;
+use super::period::Period;
+use super::symbol::SymbolId;
+use super::tick::{DropReason, Tick, TickOutcome};
+
+/// 按时间严格递增的 bar 序列，含唯一可变的 forming bar 与变更计数 `revision`。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Series {
+    symbol: SymbolId,
+    period: Period,
+    closed: Vec<Bar>,
+    forming: Option<Bar>,
+    revision: u64,
+}
+
+impl Series {
+    /// 创建空序列（无 closed、无 forming），`revision = 0`。
+    pub fn new(symbol: impl Into<SymbolId>, period: Period) -> Self {
+        Self {
+            symbol: symbol.into(),
+            period,
+            closed: Vec::new(),
+            forming: None,
+            revision: 0,
+        }
+    }
+
+    /// 用已收盘 bar 构造；等价于逐个 `append_closed`，遇到错误立即返回且状态不落盘。
+    pub fn from_closed(
+        symbol: impl Into<SymbolId>,
+        period: Period,
+        bars: impl IntoIterator<Item = Bar>,
+    ) -> Result<Self, SeriesError> {
+        let mut series = Self::new(symbol, period);
+        for bar in bars {
+            series.append_closed(bar)?;
+        }
+        Ok(series)
+    }
+
+    /// 标的标识符。
+    pub fn symbol(&self) -> &SymbolId {
+        &self.symbol
+    }
+
+    /// 序列周期。
+    pub fn period(&self) -> Period {
+        self.period
+    }
+
+    /// 已收盘 bar 数量。
+    pub fn len_closed(&self) -> usize {
+        self.closed.len()
+    }
+
+    /// closed + forming（若存在）的 bar 总数。
+    pub fn len(&self) -> usize {
+        self.closed.len() + usize::from(self.forming.is_some())
+    }
+
+    /// 序列是否为空（无 closed 且无 forming）。
+    pub fn is_empty(&self) -> bool {
+        self.closed.is_empty() && self.forming.is_none()
+    }
+
+    /// 全部已收盘 bar 的只读切片（严格递增、均已校验）。
+    pub fn closed(&self) -> &[Bar] {
+        &self.closed
+    }
+
+    /// 返回已收盘区间的半开切片 `[start, end_exclusive)`，不复制；越界或 `start > end_exclusive` 返回 `None`。
+    pub fn closed_range(&self, start: usize, end_exclusive: usize) -> Option<&[Bar]> {
+        if start > end_exclusive || end_exclusive > self.closed.len() {
+            return None;
+        }
+        self.closed.get(start..end_exclusive)
+    }
+
+    /// 当前 forming bar 的只读引用（若存在）。
+    pub fn forming(&self) -> Option<&Bar> {
+        self.forming.as_ref()
+    }
+
+    /// 按 bar 下标取拷贝：先索引 closed，再索引 forming；越界返回 `None`。
+    pub fn get(&self, index: usize) -> Option<Bar> {
+        if index < self.closed.len() {
+            self.closed.get(index).copied()
+        } else if index == self.closed.len() {
+            self.forming
+        } else {
+            None
+        }
+    }
+
+    /// 最后一根 bar 的拷贝：forming 优先，否则 closed 最后一根；空序列返回 `None`。
+    pub fn last(&self) -> Option<Bar> {
+        self.forming.or_else(|| self.closed.last().copied())
+    }
+
+    /// 从 0 起每次有效变更加 1 的修订计数（无符号回绕不作保证，实际不可触达）。
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// 追加一根已收盘 bar。
+    ///
+    /// 规则：先校验；若存在 forming 且 `forming.ts < bar.ts`，先把旧 forming 提升进
+    /// closed 再追加；否则要求 `bar.ts` 严格晚于 forming（或最后 closed）的 `ts`，
+    /// 否则返回 `NonIncreasingTimestamp`。失败不改变状态；成功 `revision += 1`。
+    pub fn append_closed(&mut self, bar: Bar) -> Result<(), SeriesError> {
+        bar.validate()?;
+        if let Some(forming) = self.forming {
+            if bar.ts <= forming.ts {
+                return Err(SeriesError::NonIncreasingTimestamp {
+                    previous: forming.ts,
+                    got: bar.ts,
+                });
+            }
+            // forming 始终晚于最后 closed，提升后仍是严格递增序列。
+            self.closed.push(forming);
+            self.closed.push(bar);
+            self.forming = None;
+            self.revision = self.revision.wrapping_add(1);
+            return Ok(());
+        }
+        if let Some(last) = self.closed.last()
+            && bar.ts <= last.ts
+        {
+            return Err(SeriesError::NonIncreasingTimestamp {
+                previous: last.ts,
+                got: bar.ts,
+            });
+        }
+        self.closed.push(bar);
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    /// 应用一个已对齐到 bar 起始时间的行情增量 tick。
+    ///
+    /// 非法 tick 返回 `Err(SeriesError::InvalidTick)` 且状态不变；合法 tick 逐条实现规格
+    /// §3.3 规则表：同桶合并为 `UpdatedForming`，更晚建新 forming 为
+    /// `RolledForming` / `StartedForming`，过期或已收盘桶返回 `Dropped(reason)` 且
+    /// 状态与 `revision` 不变。有效变更使 `revision += 1`。
+    pub fn apply_tick(&mut self, tick: Tick) -> Result<TickOutcome, SeriesError> {
+        tick.validate().map_err(SeriesError::InvalidTick)?;
+
+        if let Some(mut forming) = self.forming.take() {
+            if tick.ts < forming.ts {
+                let reason = DropReason::StaleLowerTs {
+                    tick_ts: tick.ts,
+                    forming_ts: forming.ts,
+                };
+                self.forming = Some(forming);
+                return Ok(TickOutcome::Dropped(reason));
+            }
+            if tick.ts == forming.ts {
+                forming.high = forming.high.max(tick.price);
+                forming.low = forming.low.min(tick.price);
+                forming.close = tick.price;
+                forming.volume += tick.volume_delta;
+                self.forming = Some(forming);
+                self.revision = self.revision.wrapping_add(1);
+                return Ok(TickOutcome::UpdatedForming);
+            }
+            // tick.ts > forming.ts：旧 forming 原样收盘，新 forming open=high=low=close=price。
+            self.closed.push(forming);
+            self.forming = Some(new_forming(&tick));
+            self.revision = self.revision.wrapping_add(1);
+            return Ok(TickOutcome::RolledForming);
+        }
+
+        if let Some(last) = self.closed.last()
+            && tick.ts <= last.ts
+        {
+            return Ok(TickOutcome::Dropped(DropReason::AlreadyClosed {
+                tick_ts: tick.ts,
+                last_closed_ts: last.ts,
+            }));
+        }
+        self.forming = Some(new_forming(&tick));
+        self.revision = self.revision.wrapping_add(1);
+        Ok(TickOutcome::StartedForming)
+    }
+}
+
+/// 由 tick 构造一根初始 forming（open=high=low=close=price，volume=volume_delta）。
+fn new_forming(tick: &Tick) -> Bar {
+    Bar {
+        ts: tick.ts,
+        open: tick.price,
+        high: tick.price,
+        low: tick.price,
+        close: tick.price,
+        volume: tick.volume_delta,
+    }
+}
