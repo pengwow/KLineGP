@@ -136,3 +136,28 @@ pub fn auto_follow_right(
     )
     .right
 }
+
+/// 判断 `viewport` 是否位于自动跟随目标（最右端 padding 位置）。
+///
+/// `series_len` 为含 forming 的 bar 总数，`plot_width` 为绘图区逻辑 px 宽度。
+/// 容差为 `1e-6.max(target.abs() * 1e-9)`，其中 `target` 是同一输入下
+/// `auto_follow_right` 的结果。视口或绘图区宽度非法返回 `false`。
+pub fn is_auto_follow(viewport: &Viewport, series_len: usize, plot_width: f64) -> bool {
+    if !viewport.right.is_finite()
+        || !viewport.bar_width.is_finite()
+        || viewport.bar_width <= 0.0
+        || !viewport.right_padding_ratio.is_finite()
+        || !(0.0..=1.0).contains(&viewport.right_padding_ratio)
+        || !plot_width.is_finite()
+        || plot_width <= 0.0
+    {
+        return false;
+    }
+    let target = auto_follow_right(
+        series_len,
+        viewport.bar_width,
+        plot_width,
+        viewport.right_padding_ratio,
+    );
+    (viewport.right - target).abs() <= 1e-6_f64.max(target.abs() * 1e-9)
+}

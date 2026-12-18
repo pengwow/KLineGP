@@ -413,6 +413,27 @@ pub fn format_time_label(ts_ms: i64, period: Period) -> String {
     }
 }
 
+/// 将 UTC 毫秒时间戳格式化为 tooltip 时间标签：`YYYY-MM-DD HH:mm`。
+///
+/// 始终使用 UTC，不依赖系统时区；分钟由日内毫秒截断。负时间戳（1970 年之前）
+/// 按欧几里得日/日内毫秒换算；负年份带 `-` 号且年份至少 4 位。
+pub fn format_tooltip_time(ts_ms: i64) -> String {
+    let days = ts_ms.div_euclid(MS_PER_DAY);
+    let ms_of_day = ts_ms.rem_euclid(MS_PER_DAY);
+    let (year, month, day) = civil_from_days(days);
+    let total_minutes = ms_of_day / 60_000;
+    let hour = total_minutes / 60;
+    let minute = total_minutes % 60;
+    if year < 0 {
+        format!(
+            "-{:04}-{month:02}-{day:02} {hour:02}:{minute:02}",
+            year.unsigned_abs()
+        )
+    } else {
+        format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+    }
+}
+
 /// 自 1970-01-01 起的天数（可负）转 UTC 公历年月日（Howard Hinnant civil_from_days）。
 fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
     let z = days_since_epoch + 719_468;
