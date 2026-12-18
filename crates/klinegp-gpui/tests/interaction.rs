@@ -72,7 +72,7 @@ fn screen_point(x: f64, y: f64) -> Point<Pixels> {
 fn drag_threshold_release_and_auto_follow_round_trip(cx: &mut TestAppContext) {
     let series = make_series(300);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     draw(cx);
     let stats = frame_stats(cx, &view);
@@ -187,7 +187,7 @@ fn drag_threshold_release_and_auto_follow_round_trip(cx: &mut TestAppContext) {
 fn keyboard_pan_after_click_focuses_chart_and_escape_clears_crosshair(cx: &mut TestAppContext) {
     let series = make_series(300);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     draw(cx);
     let stats = frame_stats(cx, &view);
@@ -266,7 +266,7 @@ fn keyboard_pan_after_click_focuses_chart_and_escape_clears_crosshair(cx: &mut T
 fn injected_crosshair_paints_more_text_and_leave_clears_it(cx: &mut TestAppContext) {
     let series = make_series(300);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     draw(cx);
     let layout_stats = frame_stats(cx, &view);
@@ -343,7 +343,7 @@ fn injected_crosshair_paints_more_text_and_leave_clears_it(cx: &mut TestAppConte
 fn wheel_keeps_anchor_within_one_pixel_and_recomputes_crosshair(cx: &mut TestAppContext) {
     let series = make_series(300);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     draw(cx);
     let stats = frame_stats(cx, &view);
@@ -409,7 +409,7 @@ fn wheel_keeps_anchor_within_one_pixel_and_recomputes_crosshair(cx: &mut TestApp
 fn set_data_keeps_manual_viewport_but_auto_follow_tracks_new_data(cx: &mut TestAppContext) {
     let series = make_series(300);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     draw(cx);
     let stats = frame_stats(cx, &view);
@@ -486,7 +486,7 @@ fn keyboard_is_inert_without_focus_and_blur_routes_focus_lost_and_releases_point
 ) {
     let series = make_series(300);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
@@ -535,7 +535,7 @@ fn keyboard_is_inert_without_focus_and_blur_routes_focus_lost_and_releases_point
 fn input_event_without_scene_cache_handles_focus_lost_and_leave(cx: &mut TestAppContext) {
     let series = make_series(30);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     // No draw has happened: scene_cache is None, so handle_input_event uses a zero Rect.
     let consumed = cx.update(|_, cx| {

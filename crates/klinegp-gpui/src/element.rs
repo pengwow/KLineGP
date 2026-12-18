@@ -11,7 +11,7 @@ use gpui::{
     InspectorElementId, KeyDownEvent, LayoutId, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, Refineable, ScrollEvent, Style, StyleRefinement, Styled, Window,
 };
-use klinegp_core::{CrosshairState, Interaction, MainChartLayout, Scene};
+use klinegp_core::{CrosshairState, Interaction, Scene, SolvedLayout};
 
 use crate::painter::ShapedTextMap;
 use crate::view::KLineChartView;
@@ -20,7 +20,7 @@ use crate::view::KLineChartView;
 /// Hitbox 与交互快照。
 pub struct KLineChartPrepaint {
     pub(crate) bounds: Bounds<Pixels>,
-    pub(crate) layout: MainChartLayout,
+    pub(crate) solved_layout: SolvedLayout,
     pub(crate) scene: Arc<Scene>,
     pub(crate) shaped_texts: ShapedTextMap,
     pub(crate) hitbox: Hitbox,
@@ -179,7 +179,7 @@ impl Element for KLineChartElement {
         let origin = prepaint.bounds.origin;
         // 这些快照属于 PrepaintState 的捕获态；读取它们可确认快照在同一帧内被消费。
         let _capture_snapshot = (
-            prepaint.layout,
+            &prepaint.solved_layout,
             prepaint.interaction,
             prepaint.crosshair,
             prepaint.captured_pointer,

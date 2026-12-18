@@ -1,4 +1,4 @@
-//! KLineGP 的 GPUI 0.3.0 生产适配层（P3 交互状态机 + P2 主图渲染）。
+//! KLineGP 的 GPUI 0.3.0 生产适配层（P4 多 pane 与指标、P3 交互状态机、P2 场景渲染）。
 //!
 //! 本 crate 提供 `KLineChartView`（GPUI `Render` Entity）与 `KLineChartElement`（自定义
 //! `Element`）；不创建窗口/Root，不依赖 `canvas()`。坐标统一为 scene-local 逻辑 px
@@ -7,6 +7,10 @@
 //! P3 的鼠标、滚轮、键盘、Leave 与 FocusLost 由本 crate 翻译成 core 的 `InputEvent`，
 //! 全部交给 `KLineChartView::handle_input_event` → `InteractionMachine` →
 //! `ChartState::apply_actions`，适配层不直接修改 viewport / crosshair。
+//!
+//! P4 的默认 ChartConfig 为 1 主图 + VOL + MACD + RSI 四个 pane；单 pane opt-out 使用
+//! ChartConfig::single_pane()。图例命中、参数弹窗与分隔条拖动在 View 的薄输入层处理，
+//! 价格轴、指标图元与多 pane 场景由 core 的 P4 scene builder 生成。
 //!
 //! 典型用法：在宿主 `Render` 中把 `cx.new(|cx| KLineChartView::new(series, config,
 //! theme, cx))` 得到的 `Entity<KLineChartView>` 作为 `.child(view)` 挂入布局。

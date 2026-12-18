@@ -49,7 +49,7 @@ fn read_viewport(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> V
 fn custom_element_receives_drag_wheel_via_window_on_mouse_event(cx: &mut TestAppContext) {
     let series = make_series(300);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     draw(cx);
     let stats = cx.update(|_, cx| view.read_with(cx, |view, _| view.frame_stats()));
@@ -148,7 +148,7 @@ fn custom_element_receives_drag_wheel_via_window_on_mouse_event(cx: &mut TestApp
 fn resize_theme_and_scale_factor_changes_invalidate_layout_and_text_cache(cx: &mut TestAppContext) {
     let series = make_series(300);
     let (view, cx) = cx.add_window_view(|_window, cx| {
-        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+        KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
     });
     draw(cx);
     let initial = cx.update(|_, cx| view.read_with(cx, |view, _| view.frame_stats()));
