@@ -8,6 +8,11 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# 仅测试用：开启 GPUI 的 TestAppContext 支持以运行 tests/element_events.rs。
+# 默认关闭，生产依赖树不启用 gpui/test-support。
+gpui-test-support = ["gpui/test-support"]
+
 [dependencies]
 klinegp-core = { path = "../klinegp-core" }
 gpui = "=0.3.0"

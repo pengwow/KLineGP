@@ -1,0 +1,21 @@
+//! KLineGP 门面 crate。
+//!
+//! 只负责重导出 `klinegp-core` 的纯计算 API 与 `klinegp-gpui` 的生产渲染适配层，
+//! 不包含任何独立业务逻辑；宿主可只依赖本 crate 获得同一套 core/gpui 类型。
+
+/// 纯计算内核（数据模型、坐标换算、场景构建、主题 token）。
+pub use klinegp_core as core;
+/// GPUI 0.3.0 适配层（`KLineChartView`、自定义 Element、painter 与文本缓存）。
+pub use klinegp_gpui as gpui_adapter;
+
+// core 的模块名与顶层类型直接提升到门面（`theme` 指 core 的主题 token）。
+pub use klinegp_core::*;
+// gpui 适配层的模块名与 core 的 `theme` 冲突，因此模块本身经 `gpui_adapter` 暴露；
+// 这里只列出无歧义的常用类型与函数。
+pub use klinegp_gpui::{
+    ChartConfig, DEFAULT_TEXT_CACHE_CAPACITY, FrameStats, KLineChartElement, KLineChartPrepaint,
+    KLineChartView, MAX_TEXT_CACHE_CAPACITY, PaintContext, PaintStats, PointerButton,
+    PointerModifiers, ShapedTextMap, TextCache, TextCacheStats, TextKey, WHEEL_ZOOM_SENSITIVITY,
+    hsla, local_position, paint_scene, pointer_button, pointer_modifiers, rgba, scroll_dy_spec,
+    scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
+};
