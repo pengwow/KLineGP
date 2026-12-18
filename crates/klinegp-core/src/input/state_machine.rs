@@ -11,6 +11,9 @@ use crate::scale::{
 
 use super::state::{Action, ChartState, CrosshairState};
 
+/// P4 Pane 标识（定义在 `crate::layout`，此处 re-export 以保持 `input::PaneId` 路径）。
+pub use crate::layout::PaneId;
+
 /// 左键拖动进入 Panning 前的欧氏位移阈值，逻辑 px。
 pub const DRAG_START_THRESHOLD_PX: f64 = 3.0;
 /// 滚轮缩放灵敏度：每逻辑 px 的指数系数，`factor = exp(-delta_y * sensitivity)`。
@@ -69,6 +72,12 @@ pub enum Key {
     Minus,
     /// Escape：退出当前模式并清十字光标。
     Escape,
+    /// Enter：P3 不消费；供 P4 参数弹窗提交使用。
+    Enter,
+    /// Backspace：P3 不消费；供 P4 参数弹窗编辑输入框使用。
+    Backspace,
+    /// Tab：P3 不消费；供 P4 参数弹窗切换输入框使用。
+    Tab,
     /// Delete：P3 不消费（无 overlay）。
     Delete,
     /// 其它未知键。
@@ -120,10 +129,6 @@ pub enum InputEvent {
     /// 窗口/图表失去焦点。
     FocusLost,
 }
-
-/// P4 前向兼容的不透明 pane id（P3 不使用）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PaneId(pub u32);
 
 /// P6 前向兼容的不透明 overlay id（P3 不使用）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -215,6 +220,8 @@ pub struct InteractionMachine {
     interaction: Interaction,
     pending_pan: Option<PendingPan>,
     pan_bar_width: f64,
+    /// 多 pane `handle_layout` 手势起点的 pane plot（P3 `handle` 不使用）。
+    pub(super) layout_gesture_plot: Option<Rect>,
 }
 
 /// 点坐标是否有限。
@@ -223,7 +230,7 @@ fn valid_point(pos: Point) -> bool {
 }
 
 /// 点是否位于矩形内（含边界），并要求坐标有限。
-fn point_in_rect(rect: Rect, pos: Point) -> bool {
+pub(super) fn point_in_rect(rect: Rect, pos: Point) -> bool {
     valid_point(pos)
         && pos.x >= rect.left()
         && pos.x <= rect.right()
@@ -366,6 +373,7 @@ impl InteractionMachine {
         self.interaction = Interaction::Idle;
         self.pending_pan = None;
         self.pan_bar_width = 0.0;
+        self.layout_gesture_plot = None;
     }
 
     /// 比较 `next` 与当前状态，产出 `SetViewport` / `SetAutoFollow` 差异。
@@ -415,7 +423,7 @@ impl InteractionMachine {
     }
 
     /// 左键按下：在可用 plot 内且非空时记录 pending pan；Interaction 不变。
-    fn on_mouse_down(
+    pub(super) fn on_mouse_down(
         &mut self,
         state: &ChartState,
         ctx: &InteractionContext,
@@ -444,7 +452,7 @@ impl InteractionMachine {
     }
 
     /// 指针移动分发：按住左键进入拖动/阈值内吸附，松开按键时悬停。
-    fn on_mouse_move(
+    pub(super) fn on_mouse_move(
         &mut self,
         state: &ChartState,
         ctx: &InteractionContext,
@@ -567,13 +575,14 @@ impl InteractionMachine {
         let had_crosshair = state.crosshair().is_some();
         self.pending_pan = None;
         self.pan_bar_width = 0.0;
+        self.layout_gesture_plot = None;
         self.update_crosshair(state, ctx, pos, out);
         out.consumed =
             was_active || had_crosshair || !matches!(self.interaction, Interaction::Idle);
     }
 
     /// 左键松开：结束 pending / Panning，不因松手改 viewport。
-    fn on_mouse_up(
+    pub(super) fn on_mouse_up(
         &mut self,
         state: &ChartState,
         ctx: &InteractionContext,
@@ -592,6 +601,7 @@ impl InteractionMachine {
         out.consumed = true;
         self.pending_pan = None;
         self.pan_bar_width = 0.0;
+        self.layout_gesture_plot = None;
         if was_panning {
             self.interaction = Interaction::Idle;
             if state.crosshair().is_some() {
@@ -611,7 +621,7 @@ impl InteractionMachine {
     }
 
     /// 滚轮：锚点缩放并重算 crosshair；pending / Panning 时忽略。
-    fn on_wheel(
+    pub(super) fn on_wheel(
         &mut self,
         state: &ChartState,
         ctx: &InteractionContext,
@@ -659,7 +669,7 @@ impl InteractionMachine {
     }
 
     /// 键盘：Escape 清理；导航/缩放仅在可用非空 plot 且无指针会话时处理。
-    fn on_key(
+    pub(super) fn on_key(
         &mut self,
         state: &ChartState,
         ctx: &InteractionContext,
@@ -674,7 +684,10 @@ impl InteractionMachine {
             out.consumed = true;
             return;
         }
-        if matches!(key, Key::Delete | Key::Other) {
+        if matches!(
+            key,
+            Key::Delete | Key::Other | Key::Enter | Key::Backspace | Key::Tab
+        ) {
             return;
         }
         if !ctx.plot.is_valid() || ctx.series_len == 0 || self.has_active_pointer_session() {
@@ -729,7 +742,9 @@ impl InteractionMachine {
                 let anchor = plot.left() + plot.width / 2.0;
                 zoom_at(&viewport, anchor, factor, plot)
             }
-            Key::Escape | Key::Delete | Key::Other => return,
+            Key::Escape | Key::Delete | Key::Other | Key::Enter | Key::Backspace | Key::Tab => {
+                return;
+            }
         };
 
         let next = clamp_viewport(candidate, ctx.series_len, plot.width);
@@ -742,7 +757,7 @@ impl InteractionMachine {
     }
 
     /// Leave / FocusLost：清暂态、crosshair 与 Interaction，consumed 恒为 true。
-    fn on_leave(&mut self, state: &ChartState, out: &mut InputOutcome) {
+    pub(super) fn on_leave(&mut self, state: &ChartState, out: &mut InputOutcome) {
         self.reset();
         if state.crosshair().is_some() {
             out.actions.push(Action::SetCrosshair(None));

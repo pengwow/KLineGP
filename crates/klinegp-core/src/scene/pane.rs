@@ -1,0 +1,558 @@
+//! P4 多 pane chrome 与多 pane 十字光标场景构建器（scene-local 逻辑 px）。
+//!
+//! 与 P2/P3 的单主图 builder 并列：背景、网格、坐标轴与十字光标都从 `SolvedLayout`
+//! 读取几何；时间轴只在最底 pane 下方画一次，每个 pane 各自拥有价格轴与水平网格。
+
+use super::builder::SceneBuilder;
+use super::crosshair::{
+    AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, AXIS_BUBBLE_PAD_X, TOOLTIP_CORNER_RADIUS,
+    TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_LINES,
+    TOOLTIP_PAD_X, TOOLTIP_PAD_Y, clamp_bounds, estimate_text_width, format_change, format_price,
+    viewport_is_valid,
+};
+use super::layer::Layer;
+use super::prim::{Dash, Prim, TextAlign, TextBaseline};
+use crate::axis::{
+    AXIS_LABEL_FONT_SIZE, PRICE_AXIS_LABEL_INSET, PriceTick, TimeTick, format_time_label,
+    format_tooltip_time,
+};
+use crate::data::Series;
+use crate::geometry::{Point, Rect};
+use crate::input::CrosshairState;
+use crate::layout::SolvedLayout;
+use crate::scale::{PriceScale, Viewport, index_to_x, y_to_price};
+use crate::theme::Theme;
+
+/// 布局是否可绘制 chrome：`available` 有效且至少有一个 pane。
+fn chrome_is_usable(solved: &SolvedLayout) -> bool {
+    solved.available.is_valid() && !solved.panes.is_empty()
+}
+
+/// 追加多 pane 背景：`Layer::Background` 的一个 Quad 填满 `solved.available`。
+///
+/// `solved.panes` 非空且 `available` 有效时返回 1（颜色 `theme.bg`、无 clip），否则 0。
+pub fn build_pane_background(
+    builder: &mut SceneBuilder,
+    solved: &SolvedLayout,
+    theme: &Theme,
+) -> usize {
+    if !chrome_is_usable(solved) {
+        return 0;
+    }
+    builder.push(
+        Layer::Background,
+        None,
+        Prim::Quad {
+            rect: solved.available,
+            color: theme.bg,
+            corner_radius: 0.0,
+        },
+    );
+    1
+}
+
+/// 追加多 pane 网格：每个 pane 各自的水平价格网格与时间竖网格。
+///
+/// `price_ticks[i]` 对齐 `solved.panes[i]`（缺的当空，多余的忽略）。每个 pane 先登记
+/// 自己的 `builder.clip(pane.plot)`；每个价格 tick 在 `pane.plot` 内画一条水平线
+/// （`theme.grid`、1px），每个时间 tick 在该 pane 内画一条竖线（`theme.grid`、1px）。
+/// 返回 push 数（`Σ price_ticks[i].len() + time_ticks.len() * pane 数`）；不可用/无
+/// pane 返回 0 且不登记 clip。
+pub fn build_pane_grid(
+    builder: &mut SceneBuilder,
+    solved: &SolvedLayout,
+    price_ticks: &[Vec<PriceTick>],
+    time_ticks: &[TimeTick],
+    theme: &Theme,
+) -> usize {
+    if !chrome_is_usable(solved) {
+        return 0;
+    }
+    let mut count = 0usize;
+    for (index, pane) in solved.panes.iter().enumerate() {
+        let plot = pane.plot;
+        let clip = builder.clip(plot);
+        if let Some(ticks) = price_ticks.get(index) {
+            for tick in ticks {
+                builder.push(
+                    Layer::Grid,
+                    Some(clip),
+                    Prim::Line {
+                        from: Point {
+                            x: plot.left(),
+                            y: tick.y,
+                        },
+                        to: Point {
+                            x: plot.right(),
+                            y: tick.y,
+                        },
+                        width: 1.0,
+                        color: theme.grid,
+                        dash: None,
+                    },
+                );
+                count += 1;
+            }
+        }
+        for tick in time_ticks {
+            builder.push(
+                Layer::Grid,
+                Some(clip),
+                Prim::Line {
+                    from: Point {
+                        x: tick.x,
+                        y: plot.top(),
+                    },
+                    to: Point {
+                        x: tick.x,
+                        y: plot.bottom(),
+                    },
+                    width: 1.0,
+                    color: theme.grid,
+                    dash: None,
+                },
+            );
+            count += 1;
+        }
+    }
+    count
+}
+
+/// 追加多 pane 坐标轴：每 pane 价格轴（支持左轴）、pane 间分隔线与共享时间轴。
+///
+/// 对每个 pane：在 `x=plot.right` 画一条 `theme.axis_line` 竖线，并为每个价格 tick
+/// 在 `(plot.right()+8, tick.y)` 画 `TextAlign::Left` / `TextBaseline::Middle` / 12px /
+/// `theme.axis_text` 文本；当 `left_axis.width > 0` 时另在 `x=plot.left` 画竖线并在
+/// `(plot.left()-8, tick.y)` 画 `TextAlign::Right` 的同样文本。相邻 pane 间在两者
+/// `outer` 边界的中线（gap 中线）画一条从 `available.left` 到 `available.right` 的
+/// 水平分隔线。最底部 `solved.x_axis` 宽高均 > 0 时，在 `x_axis.top` 画一条水平线，
+/// 并为每个时间 tick 在 `(tick.x, x_axis.top + x_axis.height/2)` 画一次
+/// `TextAlign::Center` / `TextBaseline::Middle` 文本。
+///
+/// 轴图元不设 clip；返回 push 总数；不可用/无 pane 返回 0。
+pub fn build_pane_axes(
+    builder: &mut SceneBuilder,
+    solved: &SolvedLayout,
+    price_ticks: &[Vec<PriceTick>],
+    time_ticks: &[TimeTick],
+    theme: &Theme,
+) -> usize {
+    if !chrome_is_usable(solved) {
+        return 0;
+    }
+    let mut count = 0usize;
+    for (index, pane) in solved.panes.iter().enumerate() {
+        let plot = pane.plot;
+        let ticks: &[PriceTick] = price_ticks.get(index).map(Vec::as_slice).unwrap_or(&[]);
+        // 右侧价格轴分隔线（每个 pane 一条）与右对齐在轴内的价格文本。
+        builder.push(
+            Layer::Axis,
+            None,
+            Prim::Line {
+                from: Point {
+                    x: plot.right(),
+                    y: plot.top(),
+                },
+                to: Point {
+                    x: plot.right(),
+                    y: plot.bottom(),
+                },
+                width: 1.0,
+                color: theme.axis_line,
+                dash: None,
+            },
+        );
+        count += 1;
+        for tick in ticks {
+            builder.push(
+                Layer::Axis,
+                None,
+                Prim::Text {
+                    pos: Point {
+                        x: plot.right() + PRICE_AXIS_LABEL_INSET,
+                        y: tick.y,
+                    },
+                    text: tick.label.clone().into(),
+                    size: AXIS_LABEL_FONT_SIZE,
+                    color: theme.axis_text,
+                    align: TextAlign::Left,
+                    baseline: TextBaseline::Middle,
+                },
+            );
+            count += 1;
+        }
+        // 左侧价格轴仅在存在左轴（宽度 > 0）时绘制。
+        if pane.left_axis.width > 0.0 {
+            builder.push(
+                Layer::Axis,
+                None,
+                Prim::Line {
+                    from: Point {
+                        x: plot.left(),
+                        y: plot.top(),
+                    },
+                    to: Point {
+                        x: plot.left(),
+                        y: plot.bottom(),
+                    },
+                    width: 1.0,
+                    color: theme.axis_line,
+                    dash: None,
+                },
+            );
+            count += 1;
+            for tick in ticks {
+                builder.push(
+                    Layer::Axis,
+                    None,
+                    Prim::Text {
+                        pos: Point {
+                            x: plot.left() - PRICE_AXIS_LABEL_INSET,
+                            y: tick.y,
+                        },
+                        text: tick.label.clone().into(),
+                        size: AXIS_LABEL_FONT_SIZE,
+                        color: theme.axis_text,
+                        align: TextAlign::Right,
+                        baseline: TextBaseline::Middle,
+                    },
+                );
+                count += 1;
+            }
+        }
+    }
+
+    // 相邻 pane 之间的水平分隔线：位于两 pane outer 边界的中线（gap 中线）。
+    for index in 0..solved.panes.len() - 1 {
+        let boundary =
+            (solved.panes[index].outer.bottom() + solved.panes[index + 1].outer.top()) / 2.0;
+        builder.push(
+            Layer::Axis,
+            None,
+            Prim::Line {
+                from: Point {
+                    x: solved.available.left(),
+                    y: boundary,
+                },
+                to: Point {
+                    x: solved.available.right(),
+                    y: boundary,
+                },
+                width: 1.0,
+                color: theme.axis_line,
+                dash: None,
+            },
+        );
+        count += 1;
+    }
+
+    // 最底部共享时间轴：只画一次。
+    let x_axis = solved.x_axis;
+    if x_axis.width > 0.0
+        && x_axis.height > 0.0
+        && x_axis.width.is_finite()
+        && x_axis.height.is_finite()
+    {
+        builder.push(
+            Layer::Axis,
+            None,
+            Prim::Line {
+                from: Point {
+                    x: x_axis.left(),
+                    y: x_axis.top(),
+                },
+                to: Point {
+                    x: x_axis.right(),
+                    y: x_axis.top(),
+                },
+                width: 1.0,
+                color: theme.axis_line,
+                dash: None,
+            },
+        );
+        count += 1;
+        let text_y = x_axis.top() + x_axis.height / 2.0;
+        for tick in time_ticks {
+            builder.push(
+                Layer::Axis,
+                None,
+                Prim::Text {
+                    pos: Point {
+                        x: tick.x,
+                        y: text_y,
+                    },
+                    text: tick.label.clone().into(),
+                    size: AXIS_LABEL_FONT_SIZE,
+                    color: theme.axis_text,
+                    align: TextAlign::Center,
+                    baseline: TextBaseline::Middle,
+                },
+            );
+            count += 1;
+        }
+    }
+    count
+}
+
+/// 追加多 pane 十字光标、轴气泡与 OHLC tooltip，返回本次 push 的图元数。
+///
+/// 前置条件与 P3 相同（series 非空、index 合法、viewport 合法、y 有限、solved 有
+/// panes、`price_scales` 与 `solved.panes` 等长）；任一不满足或 `crosshair == None`
+/// 或 `crosshair.y` 不落在任何 pane.plot 的纵向范围内时返回 0 且不登记 clip。
+///
+/// 命中 pane 由 `crosshair.y` 找包含它的 `pane.plot`（`top <= y <= bottom`，多个取
+/// 最靠上）。随后：
+/// - 竖直虚线：在每个 pane.plot 内从 top 到 bottom（clip=各自 pane.plot）；
+/// - 水平虚线：只在命中 pane（clip=命中 pane.plot）；
+/// - 价格气泡：命中 pane 的 `price_axis` 与 `price_scales[i]`，值由
+///   `y_to_price(scale, y, hit_plot)` 得到，样式/宽度检测/夹取同 P3；
+/// - 时间气泡：使用 `solved.x_axis`，x 夹在 `[first_plot.left,
+///   first_plot.right - bubble_width]`，垂直在 `x_axis` 居中；放不下则跳过；
+/// - OHLC tooltip（7 行，同 P3 格式）：相对命中 pane 的 plot，只有整体能放进该 plot
+///   的 `TOOLTIP_EDGE_MARGIN` 内缩矩形时才画（贴边翻转/clamp 同 P3）；副图太矮则跳过。
+///
+/// 颜色只使用 `Theme` 的 crosshair / tooltip_bg / tooltip_text token。
+pub fn build_pane_crosshair(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    solved: &SolvedLayout,
+    price_scales: &[PriceScale],
+    theme: &Theme,
+    crosshair: Option<CrosshairState>,
+) -> usize {
+    if series.is_empty()
+        || solved.panes.is_empty()
+        || price_scales.len() != solved.panes.len()
+        || !viewport_is_valid(viewport)
+    {
+        return 0;
+    }
+    let Some(crosshair) = crosshair else {
+        return 0;
+    };
+    if crosshair.index >= series.len() || !crosshair.y.is_finite() {
+        return 0;
+    }
+    let Some(bar) = series.get(crosshair.index) else {
+        return 0;
+    };
+    let y_raw = crosshair.y;
+    let Some(hit_index) = solved
+        .panes
+        .iter()
+        .position(|pane| y_raw >= pane.plot.top() && y_raw <= pane.plot.bottom())
+    else {
+        return 0;
+    };
+    let hit_pane = solved.panes[hit_index];
+    let plot = hit_pane.plot;
+    let x_raw = index_to_x(viewport, crosshair.index as f64, plot);
+    if !x_raw.is_finite() {
+        return 0;
+    }
+    // 十字线 x 必须落在绘图区内；吸附到最近 bar 后可能略越过边缘，统一夹到 plot。
+    // 使用 clamp_bounds 而非 f64::clamp：畸形 plot 的 left > right 时也不 panic。
+    let x = clamp_bounds(x_raw, plot.left(), plot.right());
+    let y = clamp_bounds(y_raw, plot.top(), plot.bottom());
+    let dash = Some(Dash { on: 4.0, off: 4.0 });
+    let mut count = 0usize;
+
+    // 1) 竖直虚线：跨所有 pane，每个 pane 用自己的 plot 裁剪。
+    for pane in &solved.panes {
+        let clip = builder.clip(pane.plot);
+        builder.push(
+            Layer::Crosshair,
+            Some(clip),
+            Prim::Line {
+                from: Point {
+                    x,
+                    y: pane.plot.top(),
+                },
+                to: Point {
+                    x,
+                    y: pane.plot.bottom(),
+                },
+                width: 1.0,
+                color: theme.crosshair,
+                dash,
+            },
+        );
+        count += 1;
+    }
+
+    // 2) 水平虚线：只在命中 pane，clip=命中 pane.plot。
+    let hit_clip = builder.clip(plot);
+    builder.push(
+        Layer::Crosshair,
+        Some(hit_clip),
+        Prim::Line {
+            from: Point { x: plot.left(), y },
+            to: Point { x: plot.right(), y },
+            width: 1.0,
+            color: theme.crosshair,
+            dash,
+        },
+    );
+    count += 1;
+
+    // 3) 价格轴气泡：命中 pane 的 price_axis 与 price_scales[hit_index]。
+    let scale = &price_scales[hit_index];
+    let price = y_to_price(scale, y, plot);
+    if price.is_finite() {
+        let label = format_price(price);
+        let needed = estimate_text_width(&label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
+        let axis = hit_pane.price_axis;
+        if axis.width.is_finite()
+            && axis.height.is_finite()
+            && axis.width >= needed
+            && axis.height >= AXIS_BUBBLE_HEIGHT
+        {
+            let half = AXIS_BUBBLE_HEIGHT / 2.0;
+            let center_y = clamp_bounds(y, axis.top() + half, axis.bottom() - half);
+            builder.push(
+                Layer::Crosshair,
+                None,
+                Prim::Quad {
+                    rect: Rect::new(axis.x, center_y - half, axis.width, AXIS_BUBBLE_HEIGHT),
+                    color: theme.tooltip_bg,
+                    corner_radius: AXIS_BUBBLE_CORNER_RADIUS,
+                },
+            );
+            builder.push(
+                Layer::Crosshair,
+                None,
+                Prim::Text {
+                    pos: Point {
+                        x: axis.x + axis.width / 2.0,
+                        y: center_y,
+                    },
+                    text: label.into(),
+                    size: TOOLTIP_FONT_SIZE,
+                    color: theme.tooltip_text,
+                    align: TextAlign::Center,
+                    baseline: TextBaseline::Middle,
+                },
+            );
+            count += 2;
+        }
+    }
+
+    // 4) 时间轴气泡：使用 solved.x_axis；x 夹在首个 pane plot 的左右边界内。
+    let time_label = format_time_label(bar.ts, series.period());
+    let bubble_width =
+        estimate_text_width(&time_label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
+    let x_axis = solved.x_axis;
+    let first_plot = solved.panes[0].plot;
+    if bubble_width <= first_plot.width
+        && x_axis.width.is_finite()
+        && x_axis.height.is_finite()
+        && x_axis.width >= bubble_width
+        && x_axis.height >= AXIS_BUBBLE_HEIGHT
+    {
+        let left = clamp_bounds(
+            x - bubble_width / 2.0,
+            first_plot.left(),
+            first_plot.right() - bubble_width,
+        );
+        let center_y = x_axis.top() + x_axis.height / 2.0;
+        let top = center_y - AXIS_BUBBLE_HEIGHT / 2.0;
+        builder.push(
+            Layer::Crosshair,
+            None,
+            Prim::Quad {
+                rect: Rect::new(left, top, bubble_width, AXIS_BUBBLE_HEIGHT),
+                color: theme.tooltip_bg,
+                corner_radius: AXIS_BUBBLE_CORNER_RADIUS,
+            },
+        );
+        builder.push(
+            Layer::Crosshair,
+            None,
+            Prim::Text {
+                pos: Point {
+                    x: left + bubble_width / 2.0,
+                    y: center_y,
+                },
+                text: time_label.into(),
+                size: TOOLTIP_FONT_SIZE,
+                color: theme.tooltip_text,
+                align: TextAlign::Center,
+                baseline: TextBaseline::Middle,
+            },
+        );
+        count += 2;
+    }
+
+    // 5) OHLC tooltip：7 行，整体能放进命中 pane plot 的内缩矩形时才画。
+    let lines = [
+        format_tooltip_time(bar.ts),
+        format!("O {}", format_price(bar.open)),
+        format!("H {}", format_price(bar.high)),
+        format!("L {}", format_price(bar.low)),
+        format!("C {}", format_price(bar.close)),
+        format_change(series, crosshair.index, bar.close),
+        format!("Vol {:.2}", bar.volume),
+    ];
+    debug_assert_eq!(lines.len(), TOOLTIP_LINES);
+    let mut max_line_width = 0.0_f64;
+    for line in &lines {
+        max_line_width = max_line_width.max(estimate_text_width(line, TOOLTIP_FONT_SIZE));
+    }
+    let tooltip_width = max_line_width + 2.0 * TOOLTIP_PAD_X;
+    let tooltip_height = 2.0 * TOOLTIP_PAD_Y + TOOLTIP_LINES as f64 * TOOLTIP_LINE_HEIGHT;
+    let inner_left = plot.left() + TOOLTIP_EDGE_MARGIN;
+    let inner_top = plot.top() + TOOLTIP_EDGE_MARGIN;
+    let inner_width = plot.width - 2.0 * TOOLTIP_EDGE_MARGIN;
+    let inner_height = plot.height - 2.0 * TOOLTIP_EDGE_MARGIN;
+    if inner_width.is_finite()
+        && inner_height.is_finite()
+        && inner_width >= tooltip_width
+        && inner_height >= tooltip_height
+    {
+        let inner_right = inner_left + inner_width;
+        let inner_bottom = inner_top + inner_height;
+
+        let mut left = x + TOOLTIP_GAP;
+        if left + tooltip_width > inner_right {
+            left = x - TOOLTIP_GAP - tooltip_width;
+        }
+        let left = clamp_bounds(left, inner_left, inner_right - tooltip_width);
+
+        let mut top = y + TOOLTIP_GAP;
+        if top + tooltip_height > inner_bottom {
+            top = y - TOOLTIP_GAP - tooltip_height;
+        }
+        let top = clamp_bounds(top, inner_top, inner_bottom - tooltip_height);
+
+        builder.push(
+            Layer::Tooltip,
+            None,
+            Prim::Quad {
+                rect: Rect::new(left, top, tooltip_width, tooltip_height),
+                color: theme.tooltip_bg,
+                corner_radius: TOOLTIP_CORNER_RADIUS,
+            },
+        );
+        for (line_index, line) in lines.iter().enumerate() {
+            builder.push(
+                Layer::Tooltip,
+                None,
+                Prim::Text {
+                    pos: Point {
+                        x: left + TOOLTIP_PAD_X,
+                        y: top + TOOLTIP_PAD_Y + line_index as f64 * TOOLTIP_LINE_HEIGHT,
+                    },
+                    text: line.clone().into(),
+                    size: TOOLTIP_FONT_SIZE,
+                    color: theme.tooltip_text,
+                    align: TextAlign::Left,
+                    baseline: TextBaseline::Top,
+                },
+            );
+        }
+        count += 1 + TOOLTIP_LINES;
+    }
+
+    count
+}

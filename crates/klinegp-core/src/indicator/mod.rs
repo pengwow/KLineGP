@@ -1,0 +1,19 @@
+//! P4 指标引擎：参数键与校验、7 个内置指标、增量运行时、指标集合与参数弹窗状态。
+
+pub mod builtins;
+pub mod dialog;
+pub mod key;
+pub mod runtime;
+pub mod set;
+pub mod trait_def;
+
+pub use builtins::create_indicator;
+pub use dialog::{DialogKeyOutcome, ParamDialog};
+pub use key::{IndicatorKey, IndicatorKind, IndicatorParamError, IndicatorParams};
+pub use runtime::{IndicatorRuntime, SyncStats};
+pub use set::{IndicatorBinding, IndicatorEntry, IndicatorSet, default_analysis_indicators};
+pub use trait_def::{Indicator, IndicatorState, OutputColor, OutputDraw, OutputId, OutputSpec};
+
+/// 指标实例 id（不透明 u32，由 `IndicatorSet` 分配/引用）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct IndicatorId(pub u32);

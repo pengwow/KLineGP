@@ -1,0 +1,245 @@
+//! 指标集合：绑定、可见性、参数替换与整体同步。
+
+use super::IndicatorId;
+use super::key::IndicatorKey;
+use super::runtime::{IndicatorRuntime, SyncStats};
+use super::trait_def::OutputSpec;
+use crate::data::Series;
+use crate::input::PaneId;
+
+/// 指标实例的绑定：id、所属 pane 与参数键。
+#[derive(Clone, Debug, PartialEq)]
+pub struct IndicatorBinding {
+    /// 指标实例 id。
+    pub id: IndicatorId,
+    /// 所属 pane。
+    pub pane: PaneId,
+    /// 指标种类与参数。
+    pub key: IndicatorKey,
+}
+
+/// 默认分析指标：MA20/MA60（pane 0）、VOL（pane 1）、MACD（pane 2）、RSI（pane 3）。
+pub fn default_analysis_indicators() -> Vec<IndicatorBinding> {
+    vec![
+        IndicatorBinding {
+            id: IndicatorId(0),
+            pane: PaneId(0),
+            key: IndicatorKey::ma(20),
+        },
+        IndicatorBinding {
+            id: IndicatorId(1),
+            pane: PaneId(0),
+            key: IndicatorKey::ma(60),
+        },
+        IndicatorBinding {
+            id: IndicatorId(2),
+            pane: PaneId(1),
+            key: IndicatorKey::vol(),
+        },
+        IndicatorBinding {
+            id: IndicatorId(3),
+            pane: PaneId(2),
+            key: IndicatorKey::macd(12, 26, 9),
+        },
+        IndicatorBinding {
+            id: IndicatorId(4),
+            pane: PaneId(3),
+            key: IndicatorKey::rsi(&[6, 12, 24]),
+        },
+    ]
+}
+
+/// 指标集合中的一项：id/pane、运行时与每输出可见性。
+pub struct IndicatorEntry {
+    id: IndicatorId,
+    pane: PaneId,
+    runtime: IndicatorRuntime,
+    visible: Vec<bool>,
+}
+
+impl IndicatorEntry {
+    /// 指标实例 id。
+    pub fn id(&self) -> IndicatorId {
+        self.id
+    }
+
+    /// 所属 pane。
+    pub fn pane(&self) -> PaneId {
+        self.pane
+    }
+
+    /// 当前指标键（种类与参数副本）。
+    pub fn key(&self) -> IndicatorKey {
+        self.runtime.key()
+    }
+
+    /// 输出元数据（顺序即输出下标）。
+    pub fn outputs(&self) -> &[OutputSpec] {
+        self.runtime.outputs()
+    }
+
+    /// 该输出运行时。
+    pub fn runtime(&self) -> &IndicatorRuntime {
+        &self.runtime
+    }
+
+    /// 每输出可见性（长度等于输出数）。
+    pub fn visible(&self) -> &[bool] {
+        &self.visible
+    }
+
+    /// 某输出是否可见；越界返回 false。
+    pub fn is_visible(&self, output: usize) -> bool {
+        self.visible.get(output).copied().unwrap_or(false)
+    }
+
+    /// 某输出整段数组（隐藏也返回）；越界返回 `None`。
+    pub fn values(&self, output: usize) -> Option<&[f64]> {
+        self.runtime.values(output)
+    }
+}
+
+/// 图表持有的指标集合（view 持有；core 可测）。
+pub struct IndicatorSet {
+    entries: Vec<IndicatorEntry>,
+    revision: u64,
+}
+
+impl Default for IndicatorSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl IndicatorSet {
+    /// 空集合，revision 为 0。
+    pub fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            revision: 0,
+        }
+    }
+
+    /// 逐 binding 尝试 add；无效 key 或重复 id 跳过（不 panic）。
+    pub fn from_bindings(bindings: &[IndicatorBinding]) -> Self {
+        let mut set = Self::new();
+        for binding in bindings {
+            set.add(binding.id, binding.pane, binding.key.clone());
+        }
+        set
+    }
+
+    /// 添加指标实例。key 必须有效；重复 id 返回 false。成功时输出全可见并 bump revision。
+    pub fn add(&mut self, id: IndicatorId, pane: PaneId, key: IndicatorKey) -> bool {
+        if self.entries.iter().any(|entry| entry.id == id) {
+            return false;
+        }
+        let Some(runtime) = IndicatorRuntime::from_key(&key) else {
+            return false;
+        };
+        let visible = vec![true; runtime.outputs().len()];
+        self.entries.push(IndicatorEntry {
+            id,
+            pane,
+            runtime,
+            visible,
+        });
+        self.revision = self.revision.wrapping_add(1);
+        true
+    }
+
+    /// 指标条目数。
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// 是否没有指标。
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// 结构、可见性或参数变化时递增的 revision。
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// 全部条目（按 add 顺序）。
+    pub fn entries(&self) -> &[IndicatorEntry] {
+        &self.entries
+    }
+
+    /// 按 id 查条目。
+    pub fn entry(&self, id: IndicatorId) -> Option<&IndicatorEntry> {
+        self.entries.iter().find(|entry| entry.id == id)
+    }
+
+    /// 按 id 查当前 key。
+    pub fn key(&self, id: IndicatorId) -> Option<IndicatorKey> {
+        self.entry(id).map(IndicatorEntry::key)
+    }
+
+    /// 某实例某输出是否可见；未知 id 或越界返回 false。
+    pub fn is_visible(&self, id: IndicatorId, output: usize) -> bool {
+        self.entry(id).is_some_and(|entry| entry.is_visible(output))
+    }
+
+    /// 切换单输出可见性；不重建/不重算 runtime。返回是否有变化。
+    pub fn set_visible(&mut self, id: IndicatorId, output: usize, visible: bool) -> bool {
+        let changed = match self.entries.iter_mut().find(|entry| entry.id == id) {
+            Some(entry) => match entry.visible.get_mut(output) {
+                Some(slot) if *slot != visible => {
+                    *slot = visible;
+                    true
+                }
+                _ => false,
+            },
+            None => false,
+        };
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        changed
+    }
+
+    /// 参数变更：validate 新 key；新建运行时（清空状态、下次 sync 全量重建），
+    /// 保留原可见性（长度对齐默认 true）；bump revision。相同 key 返回 false，非法 key 不变。
+    pub fn set_key(&mut self, id: IndicatorId, key: IndicatorKey) -> bool {
+        let Some(index) = self.entries.iter().position(|entry| entry.id == id) else {
+            return false;
+        };
+        if self.entries[index].runtime.key() == key {
+            return false;
+        }
+        let Some(runtime) = IndicatorRuntime::from_key(&key) else {
+            return false;
+        };
+        let entry = &mut self.entries[index];
+        let mut visible = vec![true; runtime.outputs().len()];
+        for (slot, old) in visible.iter_mut().zip(entry.visible.iter()) {
+            *slot = *old;
+        }
+        entry.runtime = runtime;
+        entry.visible = visible;
+        self.revision = self.revision.wrapping_add(1);
+        true
+    }
+
+    /// 全部 runtime 与 series 同步并汇总 SyncStats（appended_closed/rebuilt 求和，forming 取或）。
+    pub fn sync_all(&mut self, series: &Series) -> SyncStats {
+        let mut total = SyncStats::default();
+        for entry in &mut self.entries {
+            let stats = entry.runtime.sync(series);
+            total.appended_closed += stats.appended_closed;
+            total.forming_recomputed |= stats.forming_recomputed;
+            total.rebuilt |= stats.rebuilt;
+        }
+        total
+    }
+
+    /// 对全部 runtime 从 0 重建（保留 key/visibility/pane）；用于 set_data。
+    pub fn rebuild_all(&mut self, series: &Series) {
+        for entry in &mut self.entries {
+            entry.runtime.rebuild(series);
+        }
+    }
+}

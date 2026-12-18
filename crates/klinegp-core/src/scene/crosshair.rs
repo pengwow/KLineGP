@@ -33,19 +33,19 @@ pub const TOOLTIP_EDGE_MARGIN: f64 = 6.0;
 pub const TOOLTIP_CORNER_RADIUS: f64 = 4.0;
 
 /// 轴气泡文本距气泡左右边缘的内边距，逻辑 px（每侧 8）。
-const AXIS_BUBBLE_PAD_X: f64 = 8.0;
+pub(crate) const AXIS_BUBBLE_PAD_X: f64 = 8.0;
 /// 价格格式化允许的最大小数位。
 const MAX_PRICE_DECIMALS: usize = 12;
 /// 上方价格气泡与下方时间气泡各自的文本行数。
-const TOOLTIP_LINES: usize = 7;
+pub(crate) const TOOLTIP_LINES: usize = 7;
 
 /// 按统一系数估算单行文本宽度（逻辑 px）。
-fn estimate_text_width(text: &str, font_size: f64) -> f64 {
+pub(crate) fn estimate_text_width(text: &str, font_size: f64) -> f64 {
     text.chars().count() as f64 * font_size * CROSSHAIR_TEXT_WIDTH_FACTOR
 }
 
 /// 把 `value` 夹到 `[min, max]`；当浮点误差使 `max < min` 时退回到 `min`，避免 panic。
-fn clamp_bounds(value: f64, min: f64, max: f64) -> f64 {
+pub(crate) fn clamp_bounds(value: f64, min: f64, max: f64) -> f64 {
     if max >= min {
         value.clamp(min, max)
     } else {
@@ -67,14 +67,14 @@ fn price_decimals(value: f64) -> usize {
 }
 
 /// 以定点小数格式化价格（把 -0.0 归一为 0.0）。
-fn format_price(value: f64) -> String {
+pub(crate) fn format_price(value: f64) -> String {
     let normalized = if value == 0.0 { 0.0 } else { value };
     let decimals = price_decimals(value);
     format!("{normalized:.decimals$}")
 }
 
 /// 计算涨跌幅行：相对前一根 close；index 0 / 前收非有限或 0 / 结果非有限 → Chg N/A。
-fn format_change(series: &Series, index: usize, close: f64) -> String {
+pub(crate) fn format_change(series: &Series, index: usize, close: f64) -> String {
     if index == 0 {
         return "Chg N/A".to_owned();
     }
@@ -93,7 +93,7 @@ fn format_change(series: &Series, index: usize, close: f64) -> String {
 }
 
 /// viewport 是否可用于几何计算：数值有限、bar_width 为正、padding 比例落在 [0,1]。
-fn viewport_is_valid(viewport: &Viewport) -> bool {
+pub(crate) fn viewport_is_valid(viewport: &Viewport) -> bool {
     viewport.right.is_finite()
         && viewport.bar_width.is_finite()
         && viewport.bar_width > 0.0

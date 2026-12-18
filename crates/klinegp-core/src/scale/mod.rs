@@ -4,7 +4,7 @@ mod autoscale;
 mod price;
 mod viewport;
 
-pub use autoscale::{AutoScale, ScaleWarning, autoscale_price};
+pub use autoscale::{AutoScale, ScaleWarning, autoscale_outputs, autoscale_price};
 pub use price::{PriceScale, PriceScaleMode, ScaleError, price_to_y, y_to_price};
 pub use viewport::{
     DEFAULT_BAR_WIDTH, DEFAULT_RIGHT_PADDING_RATIO, MAX_BAR_WIDTH, MAX_LEFT_BLANK_RATIO,

@@ -1,0 +1,178 @@
+//! 指标运行时：committed closed 状态 + 常量大小 snapshot 的 forming 尾部重算。
+
+use super::builtins::create_indicator;
+use super::key::IndicatorKey;
+use super::trait_def::{Indicator, IndicatorState, OutputSpec};
+use crate::data::{Bar, Series};
+
+/// 一次 `IndicatorRuntime::sync`（或 `IndicatorSet::sync_all` 汇总）的统计。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SyncStats {
+    /// 本次同步逐根 step 追加的已收盘 bar 数。
+    pub appended_closed: usize,
+    /// 本次同步是否用 committed snapshot 重算了 forming 行。
+    pub forming_recomputed: bool,
+    /// 是否因历史缩短/尾部改写而触发全量重建。
+    pub rebuilt: bool,
+}
+
+/// 一个指标实例的运行时：保存指标定义、committed 状态与 output-major 数值数组。
+pub struct IndicatorRuntime {
+    indicator: Box<dyn Indicator>,
+    committed_state: Box<dyn IndicatorState>,
+    committed_closed: usize,
+    last_committed: Option<Bar>,
+    outputs: Vec<Vec<f64>>,
+    total_len: usize,
+}
+
+impl IndicatorRuntime {
+    /// 用一个指标定义创建空运行时（尚未 sync 任何 bar）。
+    pub fn new(indicator: Box<dyn Indicator>) -> Self {
+        let output_count = indicator.outputs().len();
+        let committed_state = indicator.create_state();
+        Self {
+            indicator,
+            committed_state,
+            committed_closed: 0,
+            last_committed: None,
+            outputs: vec![Vec::new(); output_count],
+            total_len: 0,
+        }
+    }
+
+    /// 由参数键创建内置指标运行时；非法 key 返回 `None`。
+    pub fn from_key(key: &IndicatorKey) -> Option<Self> {
+        create_indicator(key).map(Self::new)
+    }
+
+    /// 该运行时的指标键（种类与参数副本）。
+    pub fn key(&self) -> IndicatorKey {
+        self.indicator.key()
+    }
+
+    /// 输出元数据（顺序即输出下标）。
+    pub fn outputs(&self) -> &[OutputSpec] {
+        self.indicator.outputs()
+    }
+
+    /// 前 `warmup` 根 bar 的所有输出缺失。
+    pub fn warmup(&self) -> usize {
+        self.indicator.warmup()
+    }
+
+    /// 各输出数组当前长度，等于 `closed + forming?1:0`。
+    pub fn len(&self) -> usize {
+        self.total_len
+    }
+
+    /// 是否还没有任何输出行（等价于空序列 sync 之前/之后）。
+    pub fn is_empty(&self) -> bool {
+        self.total_len == 0
+    }
+
+    /// 已提交（已收盘）bar 数。
+    pub fn closed_len(&self) -> usize {
+        self.committed_closed
+    }
+
+    /// 当前是否包含 forming 行。
+    pub fn has_forming(&self) -> bool {
+        self.total_len > self.committed_closed
+    }
+
+    /// 同步到序列：逐根增量追加新 closed，forming 用 committed snapshot 重算。
+    ///
+    /// 若 closed 缩短，或 committed 最后一根 bar 与序列同下标 bar 不等（尾部改写），
+    /// 则全量 rebuild 并令 `rebuilt = true`。不复制全历史：已提交 closed 不重算。
+    pub fn sync(&mut self, series: &Series) -> SyncStats {
+        let closed = series.closed();
+        let closed_len = closed.len();
+        let tail_changed = self.committed_closed > 0
+            && self.last_committed.as_ref() != closed.get(self.committed_closed - 1);
+        if closed_len < self.committed_closed || tail_changed {
+            self.rebuild(series);
+            return SyncStats {
+                appended_closed: 0,
+                forming_recomputed: series.forming().is_some(),
+                rebuilt: true,
+            };
+        }
+
+        let mut stats = SyncStats::default();
+        // 上一帧的 forming 行只是暂态：先截到 committed closed，再追加新 closed。
+        for output in &mut self.outputs {
+            output.truncate(self.committed_closed);
+        }
+        let output_count = self.outputs.len();
+        let mut buffer = vec![f64::NAN; output_count];
+        if closed_len > self.committed_closed {
+            for bar in &closed[self.committed_closed..closed_len] {
+                self.committed_state.step(bar, &mut buffer);
+                for (output, value) in self.outputs.iter_mut().zip(buffer.iter()) {
+                    output.push(*value);
+                }
+                stats.appended_closed += 1;
+            }
+        }
+        self.committed_closed = closed_len;
+        self.last_committed = closed.last().copied();
+
+        if let Some(forming) = series.forming() {
+            let mut working = self.committed_state.snapshot();
+            working.step(forming, &mut buffer);
+            for (output, value) in self.outputs.iter_mut().zip(buffer.iter()) {
+                output.push(*value);
+            }
+            stats.forming_recomputed = true;
+            self.total_len = closed_len + 1;
+        } else {
+            self.total_len = closed_len;
+        }
+        stats
+    }
+
+    /// 从空状态开始，对 `0..series.len()` 逐根 step 全量重建（含 forming 行）。
+    ///
+    /// committed 状态在 closed 末尾的基础上快照重算 forming，不会把 forming 混入 committed。
+    pub fn rebuild(&mut self, series: &Series) {
+        for output in &mut self.outputs {
+            output.clear();
+        }
+        let output_count = self.outputs.len();
+        let mut buffer = vec![f64::NAN; output_count];
+        let mut state = self.indicator.create_state();
+        let closed = series.closed();
+        for bar in closed {
+            state.step(bar, &mut buffer);
+            for (output, value) in self.outputs.iter_mut().zip(buffer.iter()) {
+                output.push(*value);
+            }
+        }
+        self.committed_state = state;
+        self.committed_closed = closed.len();
+        self.last_committed = closed.last().copied();
+
+        if let Some(forming) = series.forming() {
+            let mut working = self.committed_state.snapshot();
+            working.step(forming, &mut buffer);
+            for (output, value) in self.outputs.iter_mut().zip(buffer.iter()) {
+                output.push(*value);
+            }
+            self.total_len = closed.len() + 1;
+        } else {
+            self.total_len = closed.len();
+        }
+    }
+
+    /// 某输出的整段数组（含 forming 行，缺失为 NaN）；输出下标越界返回 `None`。
+    pub fn values(&self, output: usize) -> Option<&[f64]> {
+        self.outputs.get(output).map(Vec::as_slice)
+    }
+
+    /// 某输出某 bar 下标的值；越界或非有限（NaN/Inf）返回 `None`。
+    pub fn value(&self, output: usize, index: usize) -> Option<f64> {
+        let value = *self.outputs.get(output)?.get(index)?;
+        value.is_finite().then_some(value)
+    }
+}

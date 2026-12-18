@@ -19,6 +19,8 @@ pub enum Layer {
     Crosshair,
     /// tooltip。
     Tooltip,
+    /// 指标图例文本（位于最上层）。
+    Legend,
 }
 
 /// 场景裁剪矩形 id，对应 `Scene::clips[id.0 as usize]`。

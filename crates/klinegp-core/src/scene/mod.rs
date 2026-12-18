@@ -4,8 +4,12 @@ mod builder;
 mod candle;
 mod chrome;
 mod crosshair;
+pub mod dialog;
+pub mod indicator;
 mod layer;
+pub mod legend;
 mod lod;
+pub mod pane;
 mod prim;
 
 pub use builder::SceneBuilder;
@@ -16,6 +20,14 @@ pub use crosshair::{
     TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP,
     TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, build_crosshair,
 };
+pub use dialog::{DIALOG_WIDTH, DialogLayout, build_param_dialog, layout_param_dialog};
+pub use indicator::{INDICATOR_LINE_WIDTH, build_indicator_histogram, build_indicator_lines};
 pub use layer::{ClipId, Layer};
+pub use legend::{
+    LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT, LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT,
+    LEGEND_PAD_LEFT, LEGEND_PAD_RIGHT, LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LegendAction,
+    LegendHit, build_legends, legend_hit,
+};
 pub use lod::{LodLevel, decide_lod};
+pub use pane::{build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid};
 pub use prim::{Dash, Prim, Scene, ScenePrim, TextAlign, TextBaseline};

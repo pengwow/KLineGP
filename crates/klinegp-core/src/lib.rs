@@ -7,6 +7,7 @@
 pub mod axis;
 pub mod data;
 pub mod geometry;
+pub mod indicator;
 pub mod input;
 pub mod layout;
 pub mod scale;
@@ -22,23 +23,40 @@ pub use data::{
     Bar, BarError, DropReason, Period, Series, SeriesError, SymbolId, Tick, TickError, TickOutcome,
 };
 pub use geometry::{Point, Rect};
+pub use indicator::{
+    DialogKeyOutcome, Indicator, IndicatorBinding, IndicatorEntry, IndicatorId, IndicatorKey,
+    IndicatorKind, IndicatorParamError, IndicatorParams, IndicatorRuntime, IndicatorSet,
+    IndicatorState, OutputColor, OutputDraw, OutputId, OutputSpec, ParamDialog, SyncStats,
+    create_indicator, default_analysis_indicators,
+};
 pub use input::{
     Action, ChartState, CrosshairState, DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome,
     Interaction, InteractionContext, InteractionMachine, KEYBOARD_PAN_FRACTION,
-    KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton, OverlayId, PaneId, WHEEL_ZOOM_SENSITIVITY,
+    KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton, OverlayId, PaneInteractionContext,
+    WHEEL_ZOOM_SENSITIVITY,
 };
-pub use layout::{DEFAULT_PRICE_AXIS_WIDTH, DEFAULT_TIME_AXIS_HEIGHT, MainChartLayout};
+pub use layout::{
+    ChartLayout, DEFAULT_PANE_GAP, DEFAULT_PRICE_AXIS_WIDTH, DEFAULT_TIME_AXIS_HEIGHT,
+    DIVIDER_HIT_TOLERANCE, DividerMachine, MIN_PANE_HEIGHT, MainChartLayout, Pane, PaneId,
+    PaneKind, PaneLayout, SolvedLayout, YAxis, YAxisSide, divider_at, normalize_ratios,
+    pane_heights, resize_divider, solve_layout,
+};
 pub use scale::{
     AutoScale, DEFAULT_BAR_WIDTH, DEFAULT_RIGHT_PADDING_RATIO, MAX_BAR_WIDTH, MAX_LEFT_BLANK_RATIO,
     MIN_BAR_WIDTH, PriceScale, PriceScaleMode, ScaleError, ScaleWarning, VISIBLE_OVERSCAN_BARS,
-    Viewport, auto_follow_right, autoscale_price, clamp_viewport, index_to_x, is_auto_follow,
-    price_to_y, visible_range, x_to_index, y_to_price, zoom_at,
+    Viewport, auto_follow_right, autoscale_outputs, autoscale_price, clamp_viewport, index_to_x,
+    is_auto_follow, price_to_y, visible_range, x_to_index, y_to_price, zoom_at,
 };
 pub use scene::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, BuildStats, CROSSHAIR_TEXT_WIDTH_FACTOR, ClipId,
-    Dash, Layer, LodLevel, Prim, Scene, SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS,
-    TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X,
-    TOOLTIP_PAD_Y, TextAlign, TextBaseline, build_background, build_candles, build_crosshair,
-    build_grid, build_price_axis, build_time_axis, decide_lod,
+    DIALOG_WIDTH, Dash, DialogLayout, INDICATOR_LINE_WIDTH, LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT,
+    LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT, LEGEND_PAD_LEFT, LEGEND_PAD_RIGHT,
+    LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, Layer, LegendAction, LegendHit, LodLevel, Prim,
+    Scene, SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE,
+    TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, TextAlign, TextBaseline,
+    build_background, build_candles, build_crosshair, build_grid, build_indicator_histogram,
+    build_indicator_lines, build_legends, build_pane_axes, build_pane_background,
+    build_pane_crosshair, build_pane_grid, build_param_dialog, build_price_axis, build_time_axis,
+    decide_lod, layout_param_dialog, legend_hit,
 };
 pub use theme::{Color, Theme};
