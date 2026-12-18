@@ -6,7 +6,7 @@ use super::period::Period;
 use super::symbol::SymbolId;
 use super::tick::{DropReason, Tick, TickOutcome};
 
-/// 按时间严格递增的 bar 序列，含唯一可变的 forming bar 与变更计数 `revision`。
+/// 按时间严格递增的 bar 序列，含唯一可变的 forming bar、变更计数 `revision` 与历史原点 `epoch`。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Series {
     symbol: SymbolId,
@@ -14,10 +14,11 @@ pub struct Series {
     closed: Vec<Bar>,
     forming: Option<Bar>,
     revision: u64,
+    epoch: u64,
 }
 
 impl Series {
-    /// 创建空序列（无 closed、无 forming），`revision = 0`。
+    /// 创建空序列（无 closed、无 forming），`revision = 0`、`epoch = 0`。
     pub fn new(symbol: impl Into<SymbolId>, period: Period) -> Self {
         Self {
             symbol: symbol.into(),
@@ -25,6 +26,7 @@ impl Series {
             closed: Vec::new(),
             forming: None,
             revision: 0,
+            epoch: 0,
         }
     }
 
@@ -103,6 +105,67 @@ impl Series {
     /// 从 0 起每次有效变更加 1 的修订计数（无符号回绕不作保证，实际不可触达）。
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// 序列历史原点 epoch：初始 0，每次成功前插历史后 `wrapping_add(1)`。
+    ///
+    /// 仅用于检测“历史被前插”以触发指标全量重建；实时 `append_closed` /
+    /// `apply_tick` 与 `from_closed` 均不改变 epoch。
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// 在序列最前面插入一批已收盘 bar，成功返回插入数量 k。
+    ///
+    /// 全部输入先通过 `Bar::validate`，且输入内部时间戳必须严格递增；最后一根
+    /// 必须严格早于当前最早 bar（有 closed 时取第一根 closed，否则取 forming；
+    /// 空序列无约束），否则返回 `PrependNotOlder`。任一校验失败都不改变序列。
+    /// 成功时 `forming` 原样保留，`closed` 按输入顺序前插，`revision` 与 `epoch`
+    /// 各 `wrapping_add(1)` 一次（无论插入多少根）；空输入返回 `Ok(0)` 且不改变状态。
+    pub fn prepend_closed<I: IntoIterator<Item = Bar>>(
+        &mut self,
+        bars: I,
+    ) -> Result<usize, SeriesError> {
+        let incoming: Vec<Bar> = bars.into_iter().collect();
+        let Some(first) = incoming.first() else {
+            return Ok(0);
+        };
+        for bar in &incoming {
+            bar.validate()?;
+        }
+        let mut previous = first.ts;
+        for bar in &incoming[1..] {
+            if bar.ts <= previous {
+                return Err(SeriesError::NonIncreasingTimestamp {
+                    previous,
+                    got: bar.ts,
+                });
+            }
+            previous = bar.ts;
+        }
+        let got_ts = previous;
+        let existing_ts = self
+            .closed
+            .first()
+            .map(|bar| bar.ts)
+            .or_else(|| self.forming.as_ref().map(|bar| bar.ts));
+        if let Some(existing_ts) = existing_ts
+            && got_ts >= existing_ts
+        {
+            return Err(SeriesError::PrependNotOlder {
+                existing_ts,
+                got_ts,
+            });
+        }
+        let inserted = incoming.len();
+        let old_closed = std::mem::take(&mut self.closed);
+        let mut merged = Vec::with_capacity(inserted + old_closed.len());
+        merged.extend(incoming);
+        merged.extend(old_closed);
+        self.closed = merged;
+        self.revision = self.revision.wrapping_add(1);
+        self.epoch = self.epoch.wrapping_add(1);
+        Ok(inserted)
     }
 
     /// 追加一根已收盘 bar。

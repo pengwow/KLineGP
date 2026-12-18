@@ -8,6 +8,7 @@ pub mod dialog;
 pub mod indicator;
 mod layer;
 pub mod legend;
+pub mod load_status;
 mod lod;
 pub mod pane;
 mod prim;
@@ -27,6 +28,10 @@ pub use legend::{
     LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT, LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT,
     LEGEND_PAD_LEFT, LEGEND_PAD_RIGHT, LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LegendAction,
     LegendHit, build_legends, legend_hit,
+};
+pub use load_status::{
+    LOAD_BANNER_FONT_SIZE, LOAD_BANNER_HEIGHT, LOAD_BANNER_MARGIN, LoadBannerLayout,
+    build_load_banner,
 };
 pub use lod::{LodLevel, decide_lod};
 pub use pane::{build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid};

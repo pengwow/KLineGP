@@ -10,6 +10,8 @@ pub mod geometry;
 pub mod indicator;
 pub mod input;
 pub mod layout;
+pub mod loader;
+pub mod realtime;
 pub mod scale;
 pub mod scene;
 pub mod theme;
@@ -41,6 +43,11 @@ pub use layout::{
     PaneKind, PaneLayout, SolvedLayout, YAxis, YAxisSide, divider_at, normalize_ratios,
     pane_heights, resize_divider, solve_layout,
 };
+pub use loader::{
+    BoxFuture, DEFAULT_LOAD_LIMIT, DataLoader, DataLoaderController, LoadApply, LoadError,
+    LoadKind, LoadRequest, LoadResponse, LoadStatus, RequestTicket,
+};
+pub use realtime::DirtyFlag;
 pub use scale::{
     AutoScale, DEFAULT_BAR_WIDTH, DEFAULT_RIGHT_PADDING_RATIO, MAX_BAR_WIDTH, MAX_LEFT_BLANK_RATIO,
     MIN_BAR_WIDTH, PriceScale, PriceScaleMode, ScaleError, ScaleWarning, VISIBLE_OVERSCAN_BARS,
@@ -51,12 +58,13 @@ pub use scene::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, BuildStats, CROSSHAIR_TEXT_WIDTH_FACTOR, ClipId,
     DIALOG_WIDTH, Dash, DialogLayout, INDICATOR_LINE_WIDTH, LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT,
     LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT, LEGEND_PAD_LEFT, LEGEND_PAD_RIGHT,
-    LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, Layer, LegendAction, LegendHit, LodLevel, Prim,
-    Scene, SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE,
+    LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LOAD_BANNER_FONT_SIZE, LOAD_BANNER_HEIGHT,
+    LOAD_BANNER_MARGIN, Layer, LegendAction, LegendHit, LoadBannerLayout, LodLevel, Prim, Scene,
+    SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE,
     TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, TextAlign, TextBaseline,
     build_background, build_candles, build_crosshair, build_grid, build_indicator_histogram,
-    build_indicator_lines, build_legends, build_pane_axes, build_pane_background,
-    build_pane_crosshair, build_pane_grid, build_param_dialog, build_price_axis, build_time_axis,
-    decide_lod, layout_param_dialog, legend_hit,
+    build_indicator_lines, build_legends, build_load_banner, build_pane_axes,
+    build_pane_background, build_pane_crosshair, build_pane_grid, build_param_dialog,
+    build_price_axis, build_time_axis, decide_lod, layout_param_dialog, legend_hit,
 };
 pub use theme::{Color, Theme};

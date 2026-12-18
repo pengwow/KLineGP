@@ -24,6 +24,8 @@ pub struct IndicatorRuntime {
     last_committed: Option<Bar>,
     outputs: Vec<Vec<f64>>,
     total_len: usize,
+    /// 最近一次 sync/rebuild 对应的序列 epoch（初始 0）。
+    epoch: u64,
 }
 
 impl IndicatorRuntime {
@@ -38,6 +40,7 @@ impl IndicatorRuntime {
             last_committed: None,
             outputs: vec![Vec::new(); output_count],
             total_len: 0,
+            epoch: 0,
         }
     }
 
@@ -83,9 +86,18 @@ impl IndicatorRuntime {
 
     /// 同步到序列：逐根增量追加新 closed，forming 用 committed snapshot 重算。
     ///
-    /// 若 closed 缩短，或 committed 最后一根 bar 与序列同下标 bar 不等（尾部改写），
-    /// 则全量 rebuild 并令 `rebuilt = true`。不复制全历史：已提交 closed 不重算。
+    /// 若 `series.epoch()` 与运行时上次同步的 epoch 不同（历史被前插），或 closed
+    /// 缩短、committed 最后一根 bar 与序列同下标 bar 不等（尾部改写），则全量
+    /// rebuild 并令 `rebuilt = true`。不复制全历史：已提交 closed 不重算。
     pub fn sync(&mut self, series: &Series) -> SyncStats {
+        if series.epoch() != self.epoch {
+            self.rebuild(series);
+            return SyncStats {
+                appended_closed: 0,
+                forming_recomputed: series.forming().is_some(),
+                rebuilt: true,
+            };
+        }
         let closed = series.closed();
         let closed_len = closed.len();
         let tail_changed = self.committed_closed > 0
@@ -163,6 +175,7 @@ impl IndicatorRuntime {
         } else {
             self.total_len = closed.len();
         }
+        self.epoch = series.epoch();
     }
 
     /// 某输出的整段数组（含 forming 行，缺失为 NaN）；输出下标越界返回 `None`。

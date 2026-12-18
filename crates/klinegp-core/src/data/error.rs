@@ -19,6 +19,14 @@ pub enum SeriesError {
         /// 新传入且未严格晚于 `previous` 的时间戳（UTC 毫秒）。
         got: i64,
     },
+    /// 前插批次的最后一根 bar 未严格早于当前最早 bar。
+    #[error("prepend timestamp is not older than existing: existing {existing_ts}, got {got_ts}")]
+    PrependNotOlder {
+        /// 当前序列最早 bar 的时间戳（有 closed 时取第一根，否则取 forming；UTC 毫秒）。
+        existing_ts: i64,
+        /// 待前插批次最后一根 bar 的时间戳（UTC 毫秒）。
+        got_ts: i64,
+    },
     /// tick 未通过 `Tick::validate`。
     #[error(transparent)]
     InvalidTick(#[from] TickError),
