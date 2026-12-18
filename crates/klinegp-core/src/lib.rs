@@ -6,8 +6,15 @@
 
 pub mod data;
 pub mod geometry;
+pub mod scale;
 
 pub use data::{
     Bar, BarError, DropReason, Period, Series, SeriesError, SymbolId, Tick, TickError, TickOutcome,
 };
 pub use geometry::{Point, Rect};
+pub use scale::{
+    AutoScale, DEFAULT_BAR_WIDTH, DEFAULT_RIGHT_PADDING_RATIO, MAX_BAR_WIDTH, MAX_LEFT_BLANK_RATIO,
+    MIN_BAR_WIDTH, PriceScale, PriceScaleMode, VISIBLE_OVERSCAN_BARS, Viewport, auto_follow_right,
+    autoscale_price, clamp_viewport, index_to_x, price_to_y, visible_range, x_to_index, y_to_price,
+    zoom_at,
+};

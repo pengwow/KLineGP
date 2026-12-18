@@ -1,0 +1,218 @@
+//! 自动价格范围：只读可见 bar 与启用的指标输出，确定性求 min/max 并按模式降级。
+
+use std::ops::Range;
+
+use super::price::{PriceScale, PriceScaleMode};
+use crate::data::Series;
+
+/// 默认 padding 比例（模板 padding 非法时使用）。
+const DEFAULT_PAD_RATIO: f64 = 0.08;
+
+/// `autoscale_price` 的返回值：总会通过 `PriceScale::validate` 的 scale 与降级警告。
+#[derive(Clone, Debug, PartialEq)]
+pub struct AutoScale {
+    /// 计算结果（保证合法）。
+    pub scale: PriceScale,
+    /// 模式降级事实；`None` 表示未降级。
+    pub warning: Option<ScaleWarning>,
+}
+
+/// 价格轴自动范围过程中发生的降级。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ScaleWarning {
+    /// Log 模式的最终 `min <= 0`，已降级为 Linear；`observed_min` 为降级时的最终下界。
+    NonPositiveForLog {
+        /// 降级时的最终（含退化展开/回退域）价格下界。
+        observed_min: f64,
+    },
+    /// Percent 模式缺少有限正基期，已降级为 Linear。
+    PercentReferenceFallback,
+}
+
+/// 模板 padding 合法则沿用，否则使用默认 0.08 / 0.08。
+fn normalized_pads(template: &PriceScale) -> (f64, f64) {
+    let top = template.top_pad_ratio;
+    let bottom = template.bottom_pad_ratio;
+    if top.is_finite() && bottom.is_finite() && top >= 0.0 && bottom >= 0.0 && top + bottom < 1.0 {
+        (top, bottom)
+    } else {
+        (DEFAULT_PAD_RATIO, DEFAULT_PAD_RATIO)
+    }
+}
+
+/// 根据可见 bar 与启用指标的输出计算价格轴范围。
+///
+/// `visible` 是 bar 下标半开区间（结束端按 `series.len()` 截断）；`template` 提供模式、
+/// padding 与无数据时的回退域；`extra_series` 是与 series 同下标对齐的启用指标数值切片，
+/// 越界忽略、NaN/Inf 视为缺失。返回值总含合法的 `PriceScale`；仅当无法保留模板模式时
+/// 降级为 Linear 并给出 warning。
+pub fn autoscale_price(
+    series: &Series,
+    visible: Range<usize>,
+    template: &PriceScale,
+    extra_series: &[&[f64]],
+) -> AutoScale {
+    let start = visible.start;
+    let end = visible.end.min(series.len());
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut found = false;
+
+    if start < end {
+        for i in start..end {
+            if let Some(bar) = series.get(i)
+                && bar.low.is_finite()
+                && bar.high.is_finite()
+            {
+                min = min.min(bar.low);
+                max = max.max(bar.high);
+                found = true;
+            }
+            for extra in extra_series {
+                if let Some(value) = extra.get(i)
+                    && value.is_finite()
+                {
+                    min = min.min(*value);
+                    max = max.max(*value);
+                    found = true;
+                }
+            }
+        }
+    }
+
+    // 无任何有限数值：模板有效则原样沿用（保留 mode/pads/reference）。
+    if !found {
+        if template.validate().is_ok() {
+            let mut scale = *template;
+            // reference_price 仅 Percent 使用；Linear/Log 归一化为 None。
+            if scale.mode != PriceScaleMode::Percent {
+                scale.reference_price = None;
+            }
+            return AutoScale {
+                scale,
+                warning: None,
+            };
+        }
+        let (top_pad, bottom_pad) = normalized_pads(template);
+        let candidate = PriceScale {
+            mode: template.mode,
+            min: 0.0,
+            max: 1.0,
+            top_pad_ratio: top_pad,
+            bottom_pad_ratio: bottom_pad,
+            reference_price: if template.mode == PriceScaleMode::Percent {
+                template.reference_price
+            } else {
+                None
+            },
+        };
+        if candidate.validate().is_ok() {
+            return AutoScale {
+                scale: candidate,
+                warning: None,
+            };
+        }
+        let (mode, warning) = match template.mode {
+            PriceScaleMode::Log => (
+                PriceScaleMode::Linear,
+                Some(ScaleWarning::NonPositiveForLog {
+                    observed_min: candidate.min,
+                }),
+            ),
+            PriceScaleMode::Percent => (
+                PriceScaleMode::Linear,
+                Some(ScaleWarning::PercentReferenceFallback),
+            ),
+            PriceScaleMode::Linear => (PriceScaleMode::Linear, None),
+        };
+        let scale = PriceScale {
+            mode,
+            min: 0.0,
+            max: 1.0,
+            top_pad_ratio: top_pad,
+            bottom_pad_ratio: bottom_pad,
+            reference_price: None,
+        };
+        return AutoScale { scale, warning };
+    }
+
+    // 退化数值域：展开为 mid ± 1%（mid == 0 时 ±1）。
+    let mid = min / 2.0 + max / 2.0;
+    let tolerance = f64::EPSILON * 1.0_f64.max(mid.abs());
+    if max - min <= tolerance {
+        let mut delta = if mid == 0.0 { 1.0 } else { mid.abs() * 0.01 };
+        let mut lo = mid - delta;
+        let mut hi = mid + delta;
+        // 极端有限值的防御：保证展开后仍是有限合法区间。
+        if !hi.is_finite() {
+            hi = f64::MAX;
+        }
+        if !lo.is_finite() {
+            lo = -f64::MAX;
+        }
+        if lo >= hi {
+            delta = 1.0;
+            lo = mid - delta;
+            hi = mid + delta;
+        }
+        min = lo;
+        max = hi;
+    }
+
+    let (top_pad, bottom_pad) = normalized_pads(template);
+    let mut mode = template.mode;
+    let mut reference_price = None;
+    let mut warning = None;
+
+    match template.mode {
+        PriceScaleMode::Log => {
+            if min <= 0.0 {
+                mode = PriceScaleMode::Linear;
+                warning = Some(ScaleWarning::NonPositiveForLog { observed_min: min });
+            }
+        }
+        PriceScaleMode::Percent => {
+            let first_close = if start < end {
+                (start..end)
+                    .find_map(|i| series.get(i))
+                    .map(|bar| bar.close)
+            } else {
+                None
+            };
+            match first_close {
+                Some(close) if close.is_finite() && close > 0.0 => {
+                    reference_price = Some(close);
+                }
+                _ => {
+                    mode = PriceScaleMode::Linear;
+                    warning = Some(ScaleWarning::PercentReferenceFallback);
+                }
+            }
+        }
+        PriceScaleMode::Linear => {}
+    }
+
+    let scale = PriceScale {
+        mode,
+        min,
+        max,
+        top_pad_ratio: top_pad,
+        bottom_pad_ratio: bottom_pad,
+        reference_price,
+    };
+    // 不变式：以上路径对有限观测值总能构造合法 scale；防御性再校验一次。
+    if scale.validate().is_err() {
+        return AutoScale {
+            scale: PriceScale {
+                mode: PriceScaleMode::Linear,
+                min: 0.0,
+                max: 1.0,
+                top_pad_ratio: DEFAULT_PAD_RATIO,
+                bottom_pad_ratio: DEFAULT_PAD_RATIO,
+                reference_price: None,
+            },
+            warning,
+        };
+    }
+    AutoScale { scale, warning }
+}
