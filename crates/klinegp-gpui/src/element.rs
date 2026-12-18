@@ -1,16 +1,17 @@
 //! `KLineChartElement`：实现 GPUI `Element` 的自定义图表元素。
 //!
 //! 它把窗口 bounds 转成 scene-local 逻辑坐标，在 prepaint 中重建/复用 Scene 与文本整形，
-//! 在 paint 中调用 painter 并重新注册下一帧的鼠标事件。生产路径不使用 `canvas()`。
+//! 在 paint 中调用 painter 并重新注册下一帧的鼠标、滚轮、退出与键盘事件。生产路径不使用
+//! `canvas()`。
 
 use std::sync::Arc;
 
 use gpui::{
     App, Bounds, DispatchPhase, Element, ElementId, Entity, GlobalElementId, Hitbox, HitboxId,
-    InspectorElementId, LayoutId, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Refineable, ScrollEvent, Style, StyleRefinement, Styled, Window,
+    InspectorElementId, KeyDownEvent, LayoutId, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Refineable, ScrollEvent, Style, StyleRefinement, Styled, Window,
 };
-use klinegp_core::{MainChartLayout, Scene};
+use klinegp_core::{CrosshairState, Interaction, MainChartLayout, Scene};
 
 use crate::painter::ShapedTextMap;
 use crate::view::KLineChartView;
@@ -23,8 +24,8 @@ pub struct KLineChartPrepaint {
     pub(crate) scene: Arc<Scene>,
     pub(crate) shaped_texts: ShapedTextMap,
     pub(crate) hitbox: Hitbox,
-    pub(crate) dragging: bool,
-    pub(crate) hover: Option<Point<f64>>,
+    pub(crate) interaction: Interaction,
+    pub(crate) crosshair: Option<CrosshairState>,
     pub(crate) captured_pointer: Option<HitboxId>,
 }
 
@@ -43,12 +44,22 @@ impl KLineChartElement {
         }
     }
 
-    fn register_mouse_listeners(
+    fn register_input_listeners(
         &self,
         window: &mut Window,
         hitbox_id: HitboxId,
         origin: Point<Pixels>,
     ) {
+        let key_view = self.view.clone();
+        window.on_key_event(move |event: &KeyDownEvent, phase, _window, cx| {
+            if phase != DispatchPhase::Bubble {
+                return;
+            }
+            key_view.update(cx, |view, cx| {
+                view.on_key_down(event, cx);
+            });
+        });
+
         let down_view = self.view.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || !hitbox_id.is_hovered(window) {
@@ -100,11 +111,11 @@ impl KLineChartElement {
         });
 
         let exit_view = self.view.clone();
-        window.on_mouse_event(move |_event: &MouseExitEvent, phase, _window, cx| {
+        window.on_mouse_event(move |_event: &MouseExitEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;
             }
-            exit_view.update(cx, |view, cx| view.on_mouse_exit(cx));
+            exit_view.update(cx, |view, cx| view.on_mouse_exit(window, cx));
         });
     }
 }
@@ -151,7 +162,7 @@ impl Element for KLineChartElement {
     ) -> Self::PrepaintState {
         self.view
             .clone()
-            .update(cx, |view, _cx| view.prepaint_frame(bounds, window))
+            .update(cx, |view, cx| view.prepaint_frame(bounds, window, cx))
     }
 
     fn paint(
@@ -169,14 +180,14 @@ impl Element for KLineChartElement {
         // 这些快照属于 PrepaintState 的捕获态；读取它们可确认快照在同一帧内被消费。
         let _capture_snapshot = (
             prepaint.layout,
-            prepaint.dragging,
-            prepaint.hover,
+            prepaint.interaction,
+            prepaint.crosshair,
             prepaint.captured_pointer,
         );
         let view = self.view.clone();
         view.update(cx, |view, cx| {
             view.paint_frame(prepaint, window, cx);
         });
-        self.register_mouse_listeners(window, hitbox_id, origin);
+        self.register_input_listeners(window, hitbox_id, origin);
     }
 }

@@ -16,6 +16,8 @@ pub use klinegp_gpui::{
     ChartConfig, DEFAULT_TEXT_CACHE_CAPACITY, FrameStats, KLineChartElement, KLineChartPrepaint,
     KLineChartView, MAX_TEXT_CACHE_CAPACITY, PaintContext, PaintStats, PointerButton,
     PointerModifiers, ShapedTextMap, TextCache, TextCacheStats, TextKey, WHEEL_ZOOM_SENSITIVITY,
-    hsla, local_position, paint_scene, pointer_button, pointer_modifiers, rgba, scroll_dy_spec,
-    scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
+    hsla, key_down_core, key_from_keystroke, local_position, modifiers_to_core,
+    mouse_button_to_core, mouse_down_core, mouse_move_core, mouse_up_core, paint_scene,
+    pointer_button, pointer_modifiers, rgba, scroll_core, scroll_dy_spec, scroll_pixel_delta,
+    wheel_factor, wheel_zoom_factor,
 };

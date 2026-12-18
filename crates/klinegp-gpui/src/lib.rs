@@ -1,8 +1,12 @@
-//! KLineGP 的 GPUI 0.3.0 生产适配层（P2 主图）。
+//! KLineGP 的 GPUI 0.3.0 生产适配层（P3 交互状态机 + P2 主图渲染）。
 //!
 //! 本 crate 提供 `KLineChartView`（GPUI `Render` Entity）与 `KLineChartElement`（自定义
 //! `Element`）；不创建窗口/Root，不依赖 `canvas()`。坐标统一为 scene-local 逻辑 px
 //! （f64），时间单位 UTC 毫秒，价格单位沿用原始数值单位；滚轮 `dy_spec` 为逻辑 px。
+//!
+//! P3 的鼠标、滚轮、键盘、Leave 与 FocusLost 由本 crate 翻译成 core 的 `InputEvent`，
+//! 全部交给 `KLineChartView::handle_input_event` → `InteractionMachine` →
+//! `ChartState::apply_actions`，适配层不直接修改 viewport / crosshair。
 //!
 //! 典型用法：在宿主 `Render` 中把 `cx.new(|cx| KLineChartView::new(series, config,
 //! theme, cx))` 得到的 `Entity<KLineChartView>` 作为 `.child(view)` 挂入布局。
@@ -16,8 +20,10 @@ pub mod view;
 
 pub use element::{KLineChartElement, KLineChartPrepaint};
 pub use event::{
-    PointerButton, PointerModifiers, WHEEL_ZOOM_SENSITIVITY, local_position, pointer_button,
-    pointer_modifiers, scroll_dy_spec, scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
+    PointerButton, PointerModifiers, WHEEL_ZOOM_SENSITIVITY, key_down_core, key_from_keystroke,
+    local_position, modifiers_to_core, mouse_button_to_core, mouse_down_core, mouse_move_core,
+    mouse_up_core, pointer_button, pointer_modifiers, scroll_core, scroll_dy_spec,
+    scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
 };
 pub use painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 pub use text::{

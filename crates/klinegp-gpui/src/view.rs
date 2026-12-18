@@ -1,4 +1,4 @@
-//! `KLineChartView`：持有 core 图表状态、跨帧缓存与 P2 基础鼠标交互的 GPUI Entity。
+//! `KLineChartView`：持有 core `ChartState` / `InteractionMachine`、跨帧缓存与输入翻译的 GPUI Entity。
 //!
 //! 本 View 不创建窗口或 Root；宿主以 `cx.new(|cx| KLineChartView::new(series, config,
 //! theme, cx))` 创建 Entity，再通过 `parent.child(entity)` 挂载。所有绘制坐标来自
@@ -8,20 +8,21 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{
-    Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollEvent, SharedString,
-    Styled, Subscription, Window,
+    App, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId, IntoElement,
+    KeyDownEvent, MouseButton as GpuiMouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, Render, ScrollEvent, SharedString, Styled, Subscription, Window,
 };
 use klinegp_core::{
-    AXIS_LABEL_FONT_SIZE, DEFAULT_BAR_WIDTH, DEFAULT_RIGHT_PADDING_RATIO, MIN_PRICE_LABEL_SPACING,
-    MIN_TIME_LABEL_SPACING, MainChartLayout, PriceScale, PriceScaleMode, PriceTick, Prim, Rect,
-    Scene, SceneBuilder, Series, Theme, TimeTick, Viewport, auto_follow_right, autoscale_price,
-    build_background, build_candles, build_grid, build_price_axis, build_time_axis, clamp_viewport,
-    price_ticks, time_ticks, visible_range, zoom_at,
+    AXIS_LABEL_FONT_SIZE, Action, ChartState, CrosshairState, DEFAULT_BAR_WIDTH,
+    DEFAULT_RIGHT_PADDING_RATIO, InputEvent, Interaction, InteractionContext, InteractionMachine,
+    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, MainChartLayout, PriceScale, PriceScaleMode,
+    PriceTick, Prim, Rect, Scene, SceneBuilder, Series, Theme, TimeTick, Viewport, autoscale_price,
+    build_background, build_candles, build_crosshair, build_grid, build_price_axis,
+    build_time_axis, clamp_viewport, is_auto_follow, price_ticks, time_ticks, visible_range,
 };
 
 use crate::element::{KLineChartElement, KLineChartPrepaint};
-use crate::event::{local_position, scroll_dy_spec, wheel_factor};
+use crate::event::{key_down_core, mouse_down_core, mouse_move_core, mouse_up_core, scroll_core};
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 use crate::text::{TextCache, TextCacheStats, TextKey};
 
@@ -92,7 +93,9 @@ pub struct FrameStats {
 struct SceneCacheKey {
     series_revision: u64,
     series_len: usize,
+    state_revision: u64,
     viewport: Viewport,
+    crosshair: Option<CrosshairState>,
     price_scale: PriceScale,
     theme_revision: u64,
     width_bits: u64,
@@ -112,14 +115,11 @@ struct SceneCache {
     axis_overflows: usize,
 }
 
-struct DragState {
-    last_local_x: f64,
-}
-
-/// 主图 P2 视图：持有 Series、Viewport、主题、配置、焦点与跨帧缓存。
+/// 主图 P3 视图：Series、core 图表状态/交互状态机、主题、配置、焦点与跨帧缓存。
 pub struct KLineChartView {
     series: Series,
-    viewport: Viewport,
+    state: ChartState,
+    machine: InteractionMachine,
     theme: Theme,
     theme_revision: u64,
     config: ChartConfig,
@@ -127,11 +127,8 @@ pub struct KLineChartView {
     blur_subscription: Option<Subscription>,
     text_cache: TextCache,
     scene_cache: Option<SceneCache>,
-    /// 上次可用布局的 plot 宽度（仅用于 resize 语义）。
+    /// 上次可用布局的 plot 宽度；用于诊断入口 `set_viewport` 在同步状态前 clamp。
     last_plot_width: Option<f64>,
-    drag: Option<DragState>,
-    /// 当前指针 scene-local 位置（逻辑 px）；离开 bounds/失焦后为 None。
-    hover: Option<Point<f64>>,
     frame_stats: FrameStats,
     frame_started_at: Option<Instant>,
     first_frame_started_at: Option<Instant>,
@@ -149,9 +146,15 @@ impl KLineChartView {
     /// 本函数不创建窗口或 Root。
     pub fn new(series: Series, config: ChartConfig, theme: Theme, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        let mut view = Self {
+        let initial_viewport = Viewport {
+            right: f64::NAN,
+            bar_width: config.bar_width,
+            right_padding_ratio: config.right_padding_ratio,
+        };
+        Self {
             series,
-            viewport: Viewport::default(),
+            state: ChartState::new(initial_viewport, true),
+            machine: InteractionMachine::new(),
             theme,
             theme_revision: 0,
             config,
@@ -160,8 +163,6 @@ impl KLineChartView {
             text_cache: TextCache::new(crate::text::DEFAULT_TEXT_CACHE_CAPACITY),
             scene_cache: None,
             last_plot_width: None,
-            drag: None,
-            hover: None,
             frame_stats: FrameStats::default(),
             frame_started_at: None,
             first_frame_started_at: Some(Instant::now()),
@@ -169,24 +170,37 @@ impl KLineChartView {
             frame_index: 0,
             scene_build_us: 0.0,
             scene_shape_us: 0.0,
-        };
-        view.reset_viewport_to_latest();
-        view
+        }
     }
 
-    /// 替换数据并将视口重新贴右、失效 Scene 缓存并请求重绘。
+    /// 替换数据、失效 Scene 缓存，并用当前已知布局 reconcile 状态机与视口。
     ///
-    /// 首帧诊断计时从本调用开始（到下一次 paint 结束）；不重建实体。
+    /// 自动跟随由 ChartState 的 auto_follow 决定：为 true 时 data_changed 重新贴右；
+    /// 为 false 时只 clamp，不会无条件重置到最右端。首帧诊断计时从本调用开始，
+    /// 到下一次 paint 结束；不重建实体。
     pub fn set_data(&mut self, series: Series, cx: &mut Context<Self>) {
+        let previous_layout = match self.scene_cache.as_ref() {
+            Some(cache) if cache.layout.is_usable() => Some(cache.layout),
+            _ => None,
+        };
         self.series = series;
         self.scene_cache = None;
-        self.drag = None;
-        self.hover = None;
+        if self.machine.has_active_pointer_session() {
+            self.machine.reset();
+            let _ = self.state.apply(Action::SetCrosshair(None));
+        }
+        if let Some(layout) = previous_layout {
+            let context = InteractionContext {
+                plot: layout.plot,
+                series_len: self.series.len(),
+            };
+            let outcome = self.machine.data_changed(&self.state, &context);
+            let _ = self.state.apply_actions(outcome.actions);
+        }
         self.frame_stats = FrameStats::default();
         self.frame_index = 0;
         self.first_frame_logged = false;
         self.first_frame_started_at = Some(Instant::now());
-        self.reset_viewport_to_latest();
         cx.notify();
     }
 
@@ -214,47 +228,63 @@ impl KLineChartView {
         self.frame_stats.clone()
     }
 
-    /// 当前视口快照（逻辑 px 单位）。
+    /// 当前视口快照（逻辑 px 单位），来源为 core `ChartState`。
     pub fn viewport(&self) -> Viewport {
-        self.viewport
+        self.state.viewport()
     }
 
-    /// 直接设置视口（逻辑 px 单位），在已知 plot 宽度时按 `clamp_viewport` 归一后请求重绘。
+    /// 当前 core 图表状态（视口、auto_follow、crosshair 与 revision）。
+    pub fn state(&self) -> &ChartState {
+        &self.state
+    }
+
+    /// 当前 core 交互状态（跨帧 provisional：pending pan / Panning / Crosshair 等）。
+    pub fn interaction(&self) -> Interaction {
+        self.machine.interaction()
+    }
+
+    /// 把一条 core `InputEvent` 交给状态机并应用结果；返回事件是否被消费。
     ///
-    /// 这是 P2 供宿主诊断/程序化驱动使用的最小入口；完整交互状态机与 `Action`/`apply`
-    /// 属于 P3，届时由 state machine 产出视口变化。若尚未完成首帧布局，先保存传入值，
-    /// 由首次 prepaint 根据实际布局重新贴右/clamp。
-    pub fn set_viewport(&mut self, viewport: Viewport, cx: &mut Context<Self>) {
-        let next = match self.last_plot_width {
-            Some(width) if width.is_finite() && width > 0.0 => {
-                clamp_viewport(viewport, self.series.len(), width)
-            }
-            _ => viewport,
+    /// 使用当前 scene cache 的 plot；尚无 scene 时以零 Rect 处理（FocusLost / Leave
+    /// 仍能清理状态）。这是事件回调、宿主与测试注入共用的唯一状态变更路径。
+    pub fn handle_input_event(&mut self, event: InputEvent, cx: &mut Context<Self>) -> bool {
+        let plot = match self.scene_cache.as_ref() {
+            Some(cache) if cache.layout.is_usable() => cache.layout.plot,
+            _ => Rect::new(0.0, 0.0, 0.0, 0.0),
         };
-        if next != self.viewport {
-            self.viewport = next;
+        let context = InteractionContext {
+            plot,
+            series_len: self.series.len(),
+        };
+        let outcome = self.machine.handle(&self.state, &context, event);
+        let changed = self.state.apply_actions(outcome.actions);
+        if changed {
             cx.notify();
         }
+        outcome.consumed
     }
 
-    fn reset_viewport_to_latest(&mut self) {
-        let mut viewport = Viewport {
-            right: f64::NAN,
-            bar_width: self.config.bar_width,
-            right_padding_ratio: self.config.right_padding_ratio,
-        };
-        let width = if let Some(width) = self.last_plot_width.filter(|width| *width > 0.0) {
-            viewport.right = auto_follow_right(
-                self.series.len(),
-                viewport.bar_width,
-                width,
-                viewport.right_padding_ratio,
-            );
-            width
-        } else {
-            0.0
-        };
-        self.viewport = clamp_viewport(viewport, self.series.len(), width);
+    /// 诊断/程序化视口入口：在已知 plot 宽度时 clamp，并通过 `ChartState::apply` 更新。
+    ///
+    /// 同时以 core `is_auto_follow` 的结果 apply `SetAutoFollow`；尚不知布局时保留输入，
+    /// 由首次 prepaint 的 `data_changed` reconcile。
+    pub fn set_viewport(&mut self, viewport: Viewport, cx: &mut Context<Self>) {
+        let mut changed = false;
+        match self
+            .last_plot_width
+            .filter(|width| width.is_finite() && *width > 0.0)
+        {
+            Some(width) => {
+                let next = clamp_viewport(viewport, self.series.len(), width);
+                let auto_follow = is_auto_follow(&next, self.series.len(), width);
+                changed |= self.state.apply(Action::SetViewport(next));
+                changed |= self.state.apply(Action::SetAutoFollow(auto_follow));
+            }
+            None => changed |= self.state.apply(Action::SetViewport(viewport)),
+        }
+        if changed {
+            cx.notify();
+        }
     }
 
     fn ensure_blur_subscription(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -263,66 +293,20 @@ impl KLineChartView {
         }
         let focus_handle = self.focus_handle.clone();
         let subscription = cx.on_blur(&focus_handle, window, |this, window, cx| {
-            let had_interaction = this.drag.is_some() || this.hover.is_some();
-            let was_dragging = this.drag.take().is_some();
-            this.hover = None;
-            if was_dragging {
-                window.release_pointer();
-            }
-            if had_interaction {
-                cx.notify();
-            }
+            let _ = this.handle_input_event(InputEvent::FocusLost, cx);
+            window.release_pointer();
         });
         self.blur_subscription = Some(subscription);
     }
 
-    fn adjust_viewport_for_layout(&mut self, layout: &MainChartLayout) {
-        if !layout.is_usable() {
-            return;
-        }
-        let new_width = layout.plot.width;
-        if !new_width.is_finite() || new_width <= 0.0 {
-            return;
-        }
-        let len = self.series.len();
-        match self.last_plot_width {
-            Some(old_width) => {
-                if old_width.to_bits() != new_width.to_bits()
-                    && is_auto_follow(&self.viewport, len, old_width)
-                {
-                    self.viewport.right = auto_follow_right(
-                        len,
-                        self.viewport.bar_width,
-                        new_width,
-                        self.viewport.right_padding_ratio,
-                    );
-                }
-            }
-            None => {
-                self.viewport.right = auto_follow_right(
-                    len,
-                    self.viewport.bar_width,
-                    new_width,
-                    self.viewport.right_padding_ratio,
-                );
-            }
-        }
-        self.viewport = clamp_viewport(self.viewport, len, new_width);
-        self.last_plot_width = Some(new_width);
-    }
-
-    fn point_in_outer(&self, local: Point<f64>) -> bool {
-        self.scene_cache
-            .as_ref()
-            .is_some_and(|cache| rect_contains(cache.layout.outer, local))
-    }
-
     pub(crate) fn is_dragging(&self) -> bool {
-        self.drag.is_some()
+        self.machine.has_active_pointer_session()
     }
 
     pub(crate) fn interaction_active(&self) -> bool {
-        self.drag.is_some() || self.hover.is_some()
+        self.state.crosshair().is_some()
+            || !self.machine.is_idle()
+            || self.machine.has_pending_pan()
     }
 
     pub(crate) fn on_mouse_down(
@@ -333,23 +317,11 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.button != MouseButton::Left {
-            return;
+        let consumed = self.handle_input_event(mouse_down_core(event, origin), cx);
+        if consumed && event.button == GpuiMouseButton::Left {
+            window.focus(&self.focus_handle, cx);
+            window.capture_pointer(hitbox_id);
         }
-        let local = local_position(event.position, origin);
-        let inside_plot = self.scene_cache.as_ref().is_some_and(|cache| {
-            cache.layout.is_usable() && rect_contains(cache.layout.plot, local)
-        });
-        if !inside_plot {
-            return;
-        }
-        self.drag = Some(DragState {
-            last_local_x: local.x,
-        });
-        self.hover = Some(local);
-        window.focus(&self.focus_handle, cx);
-        window.capture_pointer(hitbox_id);
-        cx.notify();
     }
 
     pub(crate) fn on_mouse_move(
@@ -360,52 +332,15 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let local = local_position(event.position, origin);
-        let inside = hovered && self.point_in_outer(local);
-        let mut changed = false;
-
-        if self.drag.is_some() {
-            if event.pressed_button == Some(MouseButton::Left) {
-                let dx = match self.drag.as_mut() {
-                    Some(drag) => {
-                        let dx = local.x - drag.last_local_x;
-                        drag.last_local_x = local.x;
-                        dx
-                    }
-                    None => 0.0,
-                };
-                if dx.is_finite()
-                    && dx != 0.0
-                    && let Some(plot_width) = self
-                        .scene_cache
-                        .as_ref()
-                        .map(|cache| cache.layout.plot.width)
-                {
-                    let next = pan_viewport(&self.viewport, dx, self.series.len(), plot_width);
-                    if next != self.viewport {
-                        self.viewport = next;
-                        changed = true;
-                    }
-                }
-            } else {
-                self.drag = None;
-                window.release_pointer();
-                changed = true;
-            }
-        }
-
-        if inside {
-            if self.hover != Some(local) {
-                self.hover = Some(local);
-                changed = true;
-            }
-        } else if self.hover.is_some() {
-            self.hover = None;
-            changed = true;
-        }
-
-        if changed {
-            cx.notify();
+        let had_pointer_session = self.machine.has_active_pointer_session();
+        let press_left = event.pressed_button == Some(GpuiMouseButton::Left);
+        let _ = if hovered || press_left {
+            self.handle_input_event(mouse_move_core(event, origin), cx)
+        } else {
+            self.handle_input_event(InputEvent::Leave, cx)
+        };
+        if had_pointer_session && !self.machine.has_active_pointer_session() {
+            window.release_pointer();
         }
     }
 
@@ -413,25 +348,15 @@ impl KLineChartView {
         &mut self,
         event: &MouseUpEvent,
         origin: Point<Pixels>,
-        hovered: bool,
+        _hovered: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.button != MouseButton::Left {
-            return;
+        let had_pointer_session = self.machine.has_active_pointer_session();
+        let _ = self.handle_input_event(mouse_up_core(event, origin), cx);
+        if had_pointer_session && !self.machine.has_active_pointer_session() {
+            window.release_pointer();
         }
-        let had_drag = self.drag.take().is_some();
-        if !had_drag {
-            return;
-        }
-        window.release_pointer();
-        let local = local_position(event.position, origin);
-        self.hover = if hovered && self.point_in_outer(local) {
-            Some(local)
-        } else {
-            None
-        };
-        cx.notify();
     }
 
     pub(crate) fn on_scroll(
@@ -441,38 +366,33 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(layout) = self.scene_cache.as_ref().map(|cache| cache.layout) else {
-            return;
-        };
-        if !layout.is_usable() {
-            return;
-        }
-        let dy_spec = scroll_dy_spec(event.delta, window.line_height());
-        if dy_spec == 0.0 || !dy_spec.is_finite() {
-            return;
-        }
-        let factor = wheel_factor(dy_spec);
-        let local = local_position(event.position, origin);
-        let next = zoom_at(&self.viewport, local.x, factor, layout.plot);
-        let next = clamp_viewport(next, self.series.len(), layout.plot.width);
-        let changed = next != self.viewport;
-        self.viewport = next;
-        cx.stop_propagation();
-        if changed {
-            cx.notify();
+        let consumed =
+            self.handle_input_event(scroll_core(event, origin, window.line_height()), cx);
+        if consumed {
+            cx.stop_propagation();
         }
     }
 
-    pub(crate) fn on_mouse_exit(&mut self, cx: &mut Context<Self>) {
-        if self.hover.take().is_some() {
-            cx.notify();
+    pub(crate) fn on_mouse_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let had_pointer_session = self.machine.has_active_pointer_session();
+        let _ = self.handle_input_event(InputEvent::Leave, cx);
+        if had_pointer_session {
+            window.release_pointer();
         }
     }
 
+    pub(crate) fn on_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let consumed = self.handle_input_event(key_down_core(event), cx);
+        if consumed {
+            cx.stop_propagation();
+        }
+        consumed
+    }
     pub(crate) fn prepaint_frame(
         &mut self,
         bounds: Bounds<Pixels>,
         window: &mut Window,
+        cx: &mut App,
     ) -> KLineChartPrepaint {
         let prepaint_started = Instant::now();
         let width = bounds.size.width.to_f64();
@@ -480,9 +400,21 @@ impl KLineChartView {
         let scale_factor = window.scale_factor();
 
         let layout = MainChartLayout::from_available(Rect::new(0.0, 0.0, width, height));
-        self.adjust_viewport_for_layout(&layout);
+        if layout.is_usable() {
+            let context = InteractionContext {
+                plot: layout.plot,
+                series_len: self.series.len(),
+            };
+            let outcome = self.machine.data_changed(&self.state, &context);
+            let _ = self.state.apply_actions(outcome.actions);
+            self.last_plot_width = Some(layout.plot.width);
+        }
+        window.set_focus_handle(&self.focus_handle, cx);
+
+        let viewport = self.state.viewport();
+        let crosshair = self.state.crosshair();
         let visible = if layout.is_usable() {
-            visible_range(&self.viewport, layout.plot, self.series.len())
+            visible_range(&viewport, layout.plot, self.series.len())
         } else {
             0..0
         };
@@ -498,7 +430,9 @@ impl KLineChartView {
         let key = SceneCacheKey {
             series_revision: self.series.revision(),
             series_len: self.series.len(),
-            viewport: self.viewport,
+            state_revision: self.state.revision(),
+            viewport,
+            crosshair,
             price_scale,
             theme_revision: self.theme_revision,
             width_bits: width.to_bits(),
@@ -514,10 +448,11 @@ impl KLineChartView {
         if needs_rebuild {
             let built = build_scene_data(
                 &self.series,
-                &self.viewport,
+                &viewport,
                 &self.theme,
                 &layout,
                 &price_scale,
+                crosshair,
             );
             self.scene_cache = Some(SceneCache {
                 key,
@@ -539,9 +474,6 @@ impl KLineChartView {
         let shape_started = Instant::now();
         let mut shaped_texts = ShapedTextMap::new();
         for (prim_index, scene_prim) in scene.prims.iter().enumerate() {
-            if scene_prim.layer != klinegp_core::Layer::Axis {
-                continue;
-            }
             if let Prim::Text {
                 text, size, color, ..
             } = &scene_prim.prim
@@ -568,8 +500,8 @@ impl KLineChartView {
             scene,
             shaped_texts,
             hitbox,
-            dragging: self.drag.is_some(),
-            hover: self.hover,
+            interaction: self.machine.interaction(),
+            crosshair: self.state.crosshair(),
             captured_pointer,
         }
     }
@@ -684,6 +616,7 @@ fn build_scene_data(
     theme: &Theme,
     layout: &MainChartLayout,
     price_scale: &PriceScale,
+    crosshair: Option<CrosshairState>,
 ) -> BuiltSceneData {
     if !layout.is_usable() {
         return BuiltSceneData {
@@ -711,6 +644,15 @@ fn build_scene_data(
     );
     let _ = build_price_axis(&mut builder, layout, &price_tick_vec, theme);
     let _ = build_time_axis(&mut builder, layout, &time_tick_vec, theme);
+    let _ = build_crosshair(
+        &mut builder,
+        series,
+        viewport,
+        price_scale,
+        layout,
+        theme,
+        crosshair,
+    );
     BuiltSceneData {
         scene: Arc::new(builder.finish()),
         price_ticks: price_tick_vec,
@@ -756,42 +698,6 @@ fn axis_checks(
     (overlaps, overflows)
 }
 
-fn rect_contains(rect: Rect, point: Point<f64>) -> bool {
-    point.x >= rect.left()
-        && point.x <= rect.right()
-        && point.y >= rect.top()
-        && point.y <= rect.bottom()
-}
-
-fn is_auto_follow(viewport: &Viewport, series_len: usize, plot_width: f64) -> bool {
-    if !viewport.right.is_finite()
-        || !viewport.bar_width.is_finite()
-        || viewport.bar_width <= 0.0
-        || !plot_width.is_finite()
-        || plot_width <= 0.0
-    {
-        return false;
-    }
-    let target = auto_follow_right(
-        series_len,
-        viewport.bar_width,
-        plot_width,
-        viewport.right_padding_ratio,
-    );
-    (viewport.right - target).abs() <= 1e-6_f64.max(target.abs() * 1e-9)
-}
-
-fn pan_viewport(viewport: &Viewport, dx: f64, series_len: usize, plot_width: f64) -> Viewport {
-    if !dx.is_finite() || !viewport.bar_width.is_finite() || viewport.bar_width <= 0.0 {
-        return clamp_viewport(*viewport, series_len, plot_width);
-    }
-    let next = Viewport {
-        right: viewport.right - dx / viewport.bar_width,
-        ..*viewport
-    };
-    clamp_viewport(next, series_len, plot_width)
-}
-
 fn duration_us(started: Instant) -> f64 {
     started.elapsed().as_secs_f64() * 1_000_000.0
 }
@@ -799,7 +705,7 @@ fn duration_us(started: Instant) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use klinegp_core::DEFAULT_BAR_WIDTH;
+    use klinegp_core::auto_follow_right;
 
     #[test]
     fn chart_config_defaults_match_p2_contract() {
@@ -822,11 +728,24 @@ mod tests {
             right_padding_ratio: 0.08,
         };
         assert!(is_auto_follow(&viewport, len, width));
-        let panned = pan_viewport(&viewport, 80.0, len, width);
+        let panned = Viewport {
+            right: right - 80.0 / viewport.bar_width,
+            ..viewport
+        };
         assert!((viewport.right - panned.right - 10.0).abs() < 1e-9);
         assert!(!is_auto_follow(&panned, len, width));
-        let clamped = pan_viewport(&viewport, -1e12, len, width);
-        assert_eq!(clamped.right, right);
+        assert_eq!(
+            clamp_viewport(panned, len, width),
+            panned,
+            "an in-range diagnostic viewport should remain as supplied"
+        );
+    }
+
+    fn interaction_context(width: f64, series_len: usize) -> InteractionContext {
+        InteractionContext {
+            plot: Rect::new(0.0, 0.0, width, 400.0),
+            series_len,
+        }
     }
 
     #[test]
@@ -839,14 +758,27 @@ mod tests {
             bar_width: 8.0,
             right_padding_ratio: 0.08,
         };
-        assert!(is_auto_follow(&following, len, old_width));
+        let mut state = ChartState::new(following, true);
+        let mut machine = InteractionMachine::new();
+        let outcome = machine.data_changed(&state, &interaction_context(new_width, len));
+        assert!(state.apply_actions(outcome.actions));
         let expected = auto_follow_right(len, 8.0, new_width, 0.08);
-        assert!((expected - auto_follow_right(len, 8.0, new_width, 0.08)).abs() < 1e-12);
-        let panned = pan_viewport(&following, 80.0, len, old_width);
-        assert!(!is_auto_follow(&panned, len, old_width));
-        let clamped = clamp_viewport(panned, len, new_width);
-        assert_eq!(clamped.bar_width, panned.bar_width);
-        assert!(clamped.right.is_finite());
-        assert!(clamped.right >= panned.right.min(expected) - 1e-9);
+        assert!((state.viewport().right - expected).abs() < 1e-9);
+        assert!(state.auto_follow());
+
+        let panned = Viewport {
+            right: following.right - 80.0 / following.bar_width,
+            ..following
+        };
+        let mut state = ChartState::new(panned, false);
+        let mut machine = InteractionMachine::new();
+        let outcome = machine.data_changed(&state, &interaction_context(new_width, len));
+        let changed = state.apply_actions(outcome.actions);
+        assert_eq!(state.viewport().right, panned.right);
+        assert!(!state.auto_follow());
+        assert!(
+            !changed,
+            "a non-following in-range viewport should stay put"
+        );
     }
 }

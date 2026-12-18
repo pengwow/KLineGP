@@ -1,13 +1,21 @@
-//! GPUI 输入事件到 scene-local 逻辑坐标的纯换算辅助。
+//! GPUI 输入事件到 scene-local 逻辑坐标与 core `InputEvent` 的纯换算辅助。
 //!
-//! 本模块不依赖 View 状态，也不包含 P3 的完整 `InputEvent` 状态机；只做单位换算、
-//! 按钮/修饰键枚举化与滚轮方向归一。所有位置输入均为窗口逻辑 px，输出为
-//! scene-local 逻辑 px（f64）。
+//! 本模块不依赖 View 状态：保留 P2 的单位换算 / 按钮枚举 / 滚轮方向 helper，并新增
+//! GPUI 鼠标、滚轮、键盘到 core `InputEvent` 的翻译；不执行状态机，也不修改任何状态。
+//! 所有位置输入均为窗口逻辑 px，输出为 scene-local 逻辑 px（f64）。
 
-use gpui::{Modifiers as GpuiModifiers, MouseButton, Pixels, Point, ScrollDelta};
+use gpui::{
+    KeyDownEvent, Keystroke, Modifiers as GpuiModifiers, MouseButton as GpuiMouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent,
+};
+use klinegp_core::{
+    InputEvent, Key, Modifiers as CoreModifiers, MouseButton as CoreMouseButton, Point as CorePoint,
+};
 
 /// 滚轮缩放灵敏度：`factor = exp(-dy_spec * 0.002)`，`dy_spec` 单位为逻辑 px。
-pub const WHEEL_ZOOM_SENSITIVITY: f64 = 0.002;
+///
+/// 直接复用 core 的常量，保证 GPUI 翻译与纯计算状态机只有同一数值来源。
+pub use klinegp_core::WHEEL_ZOOM_SENSITIVITY;
 
 /// 简短指针按钮枚举（core 不依赖 GPUI 类型）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,17 +86,40 @@ pub fn wheel_zoom_factor(delta: ScrollDelta, line_height: Pixels) -> f64 {
     wheel_factor(scroll_dy_spec(delta, line_height))
 }
 
-/// 将 GPUI `MouseButton` 映射为简短 [`PointerButton`]。
-pub fn pointer_button(button: MouseButton) -> PointerButton {
+/// 将 GPUI `MouseButton` 映射为 core 的 [`CoreMouseButton`]。
+///
+/// 导航键（后退/前进）在 P3 中统一视为 `Other`，不会被状态机消费。
+pub fn mouse_button_to_core(button: GpuiMouseButton) -> CoreMouseButton {
     match button {
-        MouseButton::Left => PointerButton::Left,
-        MouseButton::Right => PointerButton::Right,
-        MouseButton::Middle => PointerButton::Middle,
-        MouseButton::Navigate(_) => PointerButton::Other,
+        GpuiMouseButton::Left => CoreMouseButton::Left,
+        GpuiMouseButton::Right => CoreMouseButton::Right,
+        GpuiMouseButton::Middle => CoreMouseButton::Middle,
+        GpuiMouseButton::Navigate(_) => CoreMouseButton::Other,
     }
 }
 
-/// 将 GPUI `Modifiers` 快照映射为 [`PointerModifiers`]。
+/// 将 GPUI `Modifiers` 快照映射为 core 的 [`CoreModifiers`]（保留全部五个字段）。
+pub fn modifiers_to_core(modifiers: &GpuiModifiers) -> CoreModifiers {
+    CoreModifiers {
+        control: modifiers.control,
+        alt: modifiers.alt,
+        shift: modifiers.shift,
+        platform: modifiers.platform,
+        function: modifiers.function,
+    }
+}
+
+/// 将 GPUI `MouseButton` 映射为简短 [`PointerButton`]（P2 兼容 helper）。
+pub fn pointer_button(button: GpuiMouseButton) -> PointerButton {
+    match button {
+        GpuiMouseButton::Left => PointerButton::Left,
+        GpuiMouseButton::Right => PointerButton::Right,
+        GpuiMouseButton::Middle => PointerButton::Middle,
+        GpuiMouseButton::Navigate(_) => PointerButton::Other,
+    }
+}
+
+/// 将 GPUI `Modifiers` 快照映射为 [`PointerModifiers`]（P2 兼容 helper）。
 pub fn pointer_modifiers(modifiers: &GpuiModifiers) -> PointerModifiers {
     PointerModifiers {
         control: modifiers.control,
@@ -99,10 +130,91 @@ pub fn pointer_modifiers(modifiers: &GpuiModifiers) -> PointerModifiers {
     }
 }
 
+/// 把 GPUI 键盘事件里的 key / key_char 归一为 core [`Key`]。
+///
+/// 支持 `left` / `right` / `home` / `end` / `pageup` / `pagedown` / `escape` /
+/// `delete` / `backspace` / `+` / `=` / `-` / `_`（ASCII 大小写不敏感），并在
+/// `key_char` 为 `+` 或 `-` 时补足跨键盘布局的识别。未知键返回 `Key::Other`。
+///
+/// core 没有独立 Backspace 变体，因此将 Backspace 视作 Delete；P3 对两者均不消费、
+/// 不产生 Action，不会改变图表状态。
+pub fn key_from_keystroke(keystroke: &Keystroke) -> Key {
+    let key = keystroke.key.to_ascii_lowercase();
+    match key.as_str() {
+        "left" | "arrowleft" => Key::ArrowLeft,
+        "right" | "arrowright" => Key::ArrowRight,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "pageup" => Key::PageUp,
+        "pagedown" => Key::PageDown,
+        "escape" | "esc" => Key::Escape,
+        "delete" | "backspace" => Key::Delete,
+        "+" | "=" => Key::Plus,
+        "-" | "_" => Key::Minus,
+        _ => match keystroke.key_char.as_deref() {
+            Some("+") => Key::Plus,
+            Some("-") => Key::Minus,
+            _ => Key::Other,
+        },
+    }
+}
+
+fn core_point(position: Point<f64>) -> CorePoint {
+    CorePoint {
+        x: position.x,
+        y: position.y,
+    }
+}
+
+/// 将 GPUI 的 MouseDown 转为 scene-local 的 core [`InputEvent::MouseDown`]。
+pub fn mouse_down_core(event: &MouseDownEvent, origin: Point<Pixels>) -> InputEvent {
+    InputEvent::MouseDown {
+        pos: core_point(local_position(event.position, origin)),
+        button: mouse_button_to_core(event.button),
+    }
+}
+
+/// 将 GPUI 的 MouseMove 转为 scene-local 的 core [`InputEvent::MouseMove`]。
+pub fn mouse_move_core(event: &MouseMoveEvent, origin: Point<Pixels>) -> InputEvent {
+    InputEvent::MouseMove {
+        pos: core_point(local_position(event.position, origin)),
+        pressed: event.pressed_button.map(mouse_button_to_core),
+    }
+}
+
+/// 将 GPUI 的 MouseUp 转为 scene-local 的 core [`InputEvent::MouseUp`]。
+pub fn mouse_up_core(event: &MouseUpEvent, origin: Point<Pixels>) -> InputEvent {
+    InputEvent::MouseUp {
+        pos: core_point(local_position(event.position, origin)),
+        button: mouse_button_to_core(event.button),
+    }
+}
+
+/// 将 GPUI Scroll 转为 core [`InputEvent::Wheel`]。
+///
+/// `delta_y` 取 P2 已验证方向的 `dy_spec`（向上为负）；`delta_x` 保留原始
+/// `pixel_delta.x` 的 f64 值（P3 不消费）。`line_height` 与 delta 同为单位逻辑 px。
+pub fn scroll_core(event: &ScrollEvent, origin: Point<Pixels>, line_height: Pixels) -> InputEvent {
+    let pixel = scroll_pixel_delta(event.delta, line_height);
+    InputEvent::Wheel {
+        pos: core_point(local_position(event.position, origin)),
+        delta_x: pixel.x.to_f64(),
+        delta_y: -pixel.y.to_f64(),
+    }
+}
+
+/// 将 GPUI 的 KeyDown 转为 core [`InputEvent::Key`]，携带同一 keystroke 的修饰键。
+pub fn key_down_core(event: &KeyDownEvent) -> InputEvent {
+    InputEvent::Key {
+        key: key_from_keystroke(&event.keystroke),
+        modifiers: modifiers_to_core(&event.keystroke.modifiers),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{point, px};
+    use gpui::{NavigationDirection, point, px};
 
     #[test]
     fn local_position_subtracts_window_origin_and_changes_units_to_f64() {
@@ -142,9 +254,32 @@ mod tests {
 
     #[test]
     fn button_and_modifier_mappings_are_exhaustive_conversions() {
-        assert_eq!(pointer_button(MouseButton::Left), PointerButton::Left);
-        assert_eq!(pointer_button(MouseButton::Right), PointerButton::Right);
-        assert_eq!(pointer_button(MouseButton::Middle), PointerButton::Middle);
+        assert_eq!(pointer_button(GpuiMouseButton::Left), PointerButton::Left);
+        assert_eq!(pointer_button(GpuiMouseButton::Right), PointerButton::Right);
+        assert_eq!(
+            pointer_button(GpuiMouseButton::Middle),
+            PointerButton::Middle
+        );
+        assert_eq!(
+            pointer_button(GpuiMouseButton::Navigate(NavigationDirection::Back)),
+            PointerButton::Other
+        );
+        assert_eq!(
+            mouse_button_to_core(GpuiMouseButton::Left),
+            CoreMouseButton::Left
+        );
+        assert_eq!(
+            mouse_button_to_core(GpuiMouseButton::Right),
+            CoreMouseButton::Right
+        );
+        assert_eq!(
+            mouse_button_to_core(GpuiMouseButton::Middle),
+            CoreMouseButton::Middle
+        );
+        assert_eq!(
+            mouse_button_to_core(GpuiMouseButton::Navigate(NavigationDirection::Forward)),
+            CoreMouseButton::Other
+        );
         let modifiers = GpuiModifiers {
             control: true,
             alt: false,
@@ -166,6 +301,178 @@ mod tests {
         assert_eq!(
             pointer_modifiers(&GpuiModifiers::none()),
             PointerModifiers::default()
+        );
+        let core = modifiers_to_core(&modifiers);
+        assert_eq!(
+            core,
+            CoreModifiers {
+                control: true,
+                alt: false,
+                shift: true,
+                platform: false,
+                function: true,
+            }
+        );
+        assert_eq!(
+            modifiers_to_core(&GpuiModifiers::none()),
+            CoreModifiers::default()
+        );
+    }
+
+    #[test]
+    fn core_mouse_translations_subtract_origin_and_map_buttons() {
+        let origin = point(px(10.0), px(20.0));
+        let position = point(px(110.0), px(70.0));
+        let down = MouseDownEvent {
+            button: GpuiMouseButton::Left,
+            position,
+            ..Default::default()
+        };
+        assert_eq!(
+            mouse_down_core(&down, origin),
+            InputEvent::MouseDown {
+                pos: CorePoint { x: 100.0, y: 50.0 },
+                button: CoreMouseButton::Left,
+            }
+        );
+        let moved = MouseMoveEvent {
+            position,
+            pressed_button: Some(GpuiMouseButton::Right),
+            ..Default::default()
+        };
+        assert_eq!(
+            mouse_move_core(&moved, origin),
+            InputEvent::MouseMove {
+                pos: CorePoint { x: 100.0, y: 50.0 },
+                pressed: Some(CoreMouseButton::Right),
+            }
+        );
+        let up = MouseUpEvent {
+            button: GpuiMouseButton::Middle,
+            position,
+            ..Default::default()
+        };
+        assert_eq!(
+            mouse_up_core(&up, origin),
+            InputEvent::MouseUp {
+                pos: CorePoint { x: 100.0, y: 50.0 },
+                button: CoreMouseButton::Middle,
+            }
+        );
+    }
+
+    #[test]
+    fn core_scroll_translation_uses_dy_spec_and_keeps_raw_delta_x() {
+        let origin = point(px(15.0), px(5.0));
+        let position = point(px(45.0), px(25.0));
+        let event = ScrollEvent {
+            position,
+            delta: ScrollDelta::Lines(point(2.0, 3.0)),
+            modifiers: GpuiModifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        };
+        assert_eq!(
+            scroll_core(&event, origin, px(26.0)),
+            InputEvent::Wheel {
+                pos: CorePoint { x: 30.0, y: 20.0 },
+                delta_x: 52.0,
+                delta_y: -78.0,
+            }
+        );
+        let pixel_event = ScrollEvent {
+            delta: ScrollDelta::Pixels(point(px(-4.0), px(-10.0))),
+            ..event
+        };
+        assert_eq!(
+            scroll_core(&pixel_event, origin, px(26.0)),
+            InputEvent::Wheel {
+                pos: CorePoint { x: 30.0, y: 20.0 },
+                delta_x: -4.0,
+                delta_y: 10.0,
+            }
+        );
+        assert_eq!(WHEEL_ZOOM_SENSITIVITY, klinegp_core::WHEEL_ZOOM_SENSITIVITY);
+    }
+
+    fn keystroke(key: &str, key_char: Option<&str>, modifiers: GpuiModifiers) -> Keystroke {
+        Keystroke {
+            key: key.to_string(),
+            key_char: key_char.map(str::to_string),
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn keystroke_keys_and_key_chars_map_to_core_keys() {
+        let none = GpuiModifiers::none();
+        let cases = [
+            ("left", Key::ArrowLeft),
+            ("right", Key::ArrowRight),
+            ("home", Key::Home),
+            ("end", Key::End),
+            ("pageup", Key::PageUp),
+            ("pagedown", Key::PageDown),
+            ("escape", Key::Escape),
+            ("delete", Key::Delete),
+            ("backspace", Key::Delete),
+            ("+", Key::Plus),
+            ("=", Key::Plus),
+            ("-", Key::Minus),
+            ("_", Key::Minus),
+            ("unknown", Key::Other),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(
+                key_from_keystroke(&keystroke(text, None, none)),
+                expected,
+                "{text}"
+            );
+        }
+        assert_eq!(
+            key_from_keystroke(&keystroke("q", Some("+"), none)),
+            Key::Plus
+        );
+        assert_eq!(
+            key_from_keystroke(&keystroke("q", Some("-"), none)),
+            Key::Minus
+        );
+        assert_eq!(
+            key_from_keystroke(&keystroke("q", Some("x"), none)),
+            Key::Other
+        );
+        assert_eq!(
+            key_from_keystroke(&keystroke("RIGHT", None, none)),
+            Key::ArrowRight
+        );
+    }
+
+    #[test]
+    fn key_down_translation_carries_mapped_key_and_modifiers() {
+        let modifiers = GpuiModifiers {
+            control: true,
+            alt: true,
+            shift: true,
+            platform: true,
+            function: true,
+        };
+        let event = KeyDownEvent {
+            keystroke: keystroke("right", None, modifiers),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        assert_eq!(
+            key_down_core(&event),
+            InputEvent::Key {
+                key: Key::ArrowRight,
+                modifiers: CoreModifiers {
+                    control: true,
+                    alt: true,
+                    shift: true,
+                    platform: true,
+                    function: true,
+                },
+            }
         );
     }
 }

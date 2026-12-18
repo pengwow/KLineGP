@@ -7,7 +7,9 @@
 //! 可选 `--zoom-check` 在打开窗口前离线逐帧扫描缩放范围并检查轴标签；
 //! `--zoom-check-only` 只运行扫描后退出；`--pan-sweep` 在首帧后用程序化视口变化驱动 420 帧
 //! 平移（只改 Viewport 入口，不进入 P3 交互状态机）以观测文本缓存命中率与帧预算，
-//! `--pan-sweep-only` 在该扫描结束后退出。
+//! `--pan-sweep-only` 在该扫描结束后退出。P3 新增 `--crosshair-demo`：首帧后向图表注入一次
+//! core `InputEvent::MouseMove`（不依赖桌面指针），在绘图区右下显示十字光标、双轴气泡与翻转的
+//! tooltip，供真实窗口截图验证。
 
 use std::time::Instant;
 
@@ -217,20 +219,59 @@ struct BasicCandlesHost {
     sweep: Option<PanSweep>,
     sweep_requested: bool,
     sweep_only: bool,
+    crosshair_demo: bool,
     first_frame_seen: bool,
     sweep_samples: Vec<SweepSample>,
 }
 
 impl BasicCandlesHost {
-    fn new(chart: Entity<KLineChartView>, sweep_requested: bool, sweep_only: bool) -> Self {
+    fn new(
+        chart: Entity<KLineChartView>,
+        sweep_requested: bool,
+        sweep_only: bool,
+        crosshair_demo: bool,
+    ) -> Self {
         Self {
             chart,
             sweep: None,
             sweep_requested,
             sweep_only,
+            crosshair_demo,
             first_frame_seen: false,
             sweep_samples: Vec::new(),
         }
+    }
+
+    /// P3 截图演示：像真实指针悬停一样向 View 注入 core `MouseMove`，位置放在 plot 右下，
+    /// 让 tooltip 触发贴边翻转；不进入 CUA、不依赖系统鼠标。
+    fn inject_crosshair_demo(&mut self, cx: &mut Context<Self>) {
+        let stats = self.chart.read(cx).frame_stats();
+        let layout = core::MainChartLayout::from_available(core::Rect::new(
+            0.0,
+            0.0,
+            stats.width,
+            stats.height,
+        ));
+        if !layout.is_usable() {
+            eprintln!(
+                "[crosshair-demo] cannot inject: invalid first-frame layout {:.2}x{:.2}",
+                stats.width, stats.height
+            );
+            return;
+        }
+        let pos = core::Point {
+            x: layout.plot.left() + layout.plot.width * 0.90,
+            y: layout.plot.top() + layout.plot.height * 0.86,
+        };
+        let (consumed, crosshair, interaction) = self.chart.update(cx, |view, cx| {
+            let consumed =
+                view.handle_input_event(core::InputEvent::MouseMove { pos, pressed: None }, cx);
+            (consumed, view.state().crosshair(), view.interaction())
+        });
+        println!(
+            "[crosshair-demo] injected pos=({:.2},{:.2}) consumed={consumed} crosshair={crosshair:?} interaction={interaction:?}",
+            pos.x, pos.y
+        );
     }
 
     fn start_pan_sweep(&mut self, cx: &mut Context<Self>) {
@@ -367,6 +408,11 @@ impl Render for BasicCandlesHost {
                     this.start_pan_sweep(cx);
                     cx.notify();
                 });
+            } else if self.crosshair_demo {
+                // 首帧 paint 已记录真实 scene-local 尺寸；下一帧注入悬停位置。
+                cx.on_next_frame(window, |this, _window, cx| {
+                    this.inject_crosshair_demo(cx);
+                });
             }
         }
 
@@ -401,6 +447,7 @@ fn main() {
         .iter()
         .any(|arg| arg == "--pan-sweep" || arg == "--pan-sweep-only");
     let pan_sweep_only = args.iter().any(|arg| arg == "--pan-sweep-only");
+    let crosshair_demo = args.iter().any(|arg| arg == "--crosshair-demo");
     let Some(series) = build_series() else {
         std::process::exit(1);
     };
@@ -442,7 +489,9 @@ fn main() {
                     "[basic_candles] set_data called at elapsed={:?}; first-frame timing is reported by the view",
                     set_data_started.elapsed()
                 );
-                cx.new(|_cx| BasicCandlesHost::new(chart, pan_sweep, pan_sweep_only))
+                cx.new(|_cx| {
+                    BasicCandlesHost::new(chart, pan_sweep, pan_sweep_only, crosshair_demo)
+                })
             },
         )
         .detach_and_log_err(cx);
