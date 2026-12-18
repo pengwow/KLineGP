@@ -10,18 +10,21 @@ use std::time::Instant;
 use gpui::{
     App, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId, IntoElement,
     KeyDownEvent, MouseButton as GpuiMouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Render, ScrollEvent, SharedString, Styled, Subscription, Window,
+    Pixels, Point, Render, ScrollEvent, SharedString, Styled, Subscription, Task, Window,
 };
 use klinegp_core::indicator::IndicatorId;
 use klinegp_core::{
     AXIS_LABEL_FONT_SIZE, Action, ChartLayout, ChartState, CrosshairState, DEFAULT_BAR_WIDTH,
-    DEFAULT_RIGHT_PADDING_RATIO, DialogKeyOutcome, DialogLayout, DividerMachine, IndicatorBinding,
-    IndicatorSet, InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit,
-    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputDraw, PaneId, PaneInteractionContext,
-    PaneKind, ParamDialog, Point as CorePoint, PriceScale, PriceScaleMode, PriceTick, Prim, Rect,
-    Scene, SceneBuilder, Series, SolvedLayout, Theme, TimeTick, Viewport, autoscale_outputs,
-    autoscale_price, build_candles, build_indicator_histogram, build_indicator_lines,
-    build_legends, build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid,
+    DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader, DataLoaderController,
+    DialogKeyOutcome, DialogLayout, DirtyFlag, DividerMachine, IndicatorBinding, IndicatorSet,
+    InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
+    LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus, MIN_PRICE_LABEL_SPACING,
+    MIN_TIME_LABEL_SPACING, OutputDraw, PaneId, PaneInteractionContext, PaneKind, ParamDialog,
+    Period, Point as CorePoint, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket,
+    Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome,
+    TimeTick, Viewport, autoscale_outputs, autoscale_price, build_candles,
+    build_indicator_histogram, build_indicator_lines, build_legends, build_load_banner,
+    build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid,
     build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at, is_auto_follow,
     legend_hit, price_ticks, solve_layout, time_ticks, visible_range,
 };
@@ -53,6 +56,8 @@ pub struct ChartConfig {
     pub layout: ChartLayout,
     /// 初始指标绑定；默认 MA20、MA60、VOL、MACD、RSI。
     pub indicators: Vec<IndicatorBinding>,
+    /// 每次 `load_latest` / 向前翻页请求的 bar 数量；默认 [`DEFAULT_LOAD_LIMIT`]。
+    pub load_page_size: usize,
 }
 
 impl Default for ChartConfig {
@@ -65,6 +70,7 @@ impl Default for ChartConfig {
             diagnostics: false,
             layout: ChartLayout::analysis_default(),
             indicators: default_analysis_indicators(),
+            load_page_size: DEFAULT_LOAD_LIMIT,
         }
     }
 }
@@ -119,6 +125,10 @@ pub struct FrameStats {
     pub indicator_prims: usize,
     /// 本帧 indicator sync_all 的耗时（µs）。
     pub indicator_sync_us: f64,
+    /// 本帧 prepaint 是否消费了实时 tick 脏标记。
+    pub dirty_consumed: bool,
+    /// 本帧 prepaint 消费的累计有效 tick 更新次数。
+    pub realtime_updates: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -140,6 +150,8 @@ struct SceneCacheKey {
     x_axis_height_bits: u64,
     y_axis_width_bits: u64,
     gap_bits: u64,
+    load_status: LoadStatus,
+    load_generation: u64,
 }
 
 struct SceneCache {
@@ -154,6 +166,7 @@ struct SceneCache {
     axis_overlaps: usize,
     axis_overflows: usize,
     indicator_prims: usize,
+    load_banner: Option<LoadBannerLayout>,
 }
 
 /// P4 多 pane 视图：Series、core 图表状态/交互状态机、指标集合、主题、配置与跨帧缓存。
@@ -184,6 +197,15 @@ pub struct KLineChartView {
     scene_build_us: f64,
     scene_shape_us: f64,
     indicator_sync_us: f64,
+    loader: Option<Arc<dyn DataLoader>>,
+    loader_controller: DataLoaderController,
+    /// 保持 inflight 的数据加载任务存活；完成的任务在下次 push 时清理。
+    load_tasks: Vec<Task<()>>,
+    dirty: DirtyFlag,
+    pending_realtime_updates: usize,
+    /// prepaint 消费的 tick 脏信息，供同帧 paint 写入 [`FrameStats`]。
+    frame_dirty_consumed: bool,
+    frame_realtime_updates: usize,
 }
 
 impl KLineChartView {
@@ -196,6 +218,11 @@ impl KLineChartView {
         let focus_handle = cx.focus_handle();
         let layout = config.layout.clone();
         let indicators = IndicatorSet::from_bindings(&config.indicators);
+        let loader_controller = DataLoaderController::new(
+            series.symbol().clone(),
+            series.period(),
+            config.load_page_size,
+        );
         let initial_viewport = Viewport {
             right: f64::NAN,
             bar_width: config.bar_width,
@@ -227,6 +254,13 @@ impl KLineChartView {
             scene_build_us: 0.0,
             scene_shape_us: 0.0,
             indicator_sync_us: 0.0,
+            loader: None,
+            loader_controller,
+            load_tasks: Vec::new(),
+            dirty: DirtyFlag::new(),
+            pending_realtime_updates: 0,
+            frame_dirty_consumed: false,
+            frame_realtime_updates: 0,
         }
     }
 
@@ -238,6 +272,12 @@ impl KLineChartView {
     pub fn set_data(&mut self, series: Series, cx: &mut Context<Self>) {
         let previous_solved = self.last_solved.clone();
         self.series = series;
+        // 不复位 generation：旧 in-flight ticket 即使与新会话的首次 refresh/retry
+        // 同为“第 0 代加一”也绝不能重逢；reset 继续递增并回到 Idle。
+        self.loader_controller
+            .reset(self.series.symbol().clone(), self.series.period());
+        self.dirty.clear();
+        self.pending_realtime_updates = 0;
         self.indicators.rebuild_all(&self.series);
         self.scene_cache = None;
         self.machine.reset();
@@ -262,6 +302,240 @@ impl KLineChartView {
         self.first_frame_logged = false;
         self.first_frame_started_at = Some(Instant::now());
         cx.notify();
+    }
+
+    /// 提供数据加载器；之后可通过加载 API 驱动异步加载。
+    pub fn set_loader(&mut self, loader: Arc<dyn DataLoader>) {
+        self.loader = Some(loader);
+    }
+
+    /// 当前加载状态（供宿主与测试读取）。
+    pub fn load_status(&self) -> &LoadStatus {
+        self.loader_controller.status()
+    }
+
+    /// 当前加载 generation；每次最新页刷新、切换或 Latest 重试递增。
+    pub fn loader_generation(&self) -> u64 {
+        self.loader_controller.generation()
+    }
+
+    /// 是否还有更早的历史页可继续向前加载。
+    pub fn has_more_older(&self) -> bool {
+        self.loader_controller.has_more_older()
+    }
+
+    /// 是否有最新页请求在途。
+    pub fn is_loading_latest(&self) -> bool {
+        self.loader_controller.is_loading_latest()
+    }
+
+    /// 是否有向前翻页请求在途。
+    pub fn is_loading_older(&self) -> bool {
+        self.loader_controller.is_loading_older()
+    }
+
+    /// 是否存在尚未被 prepaint 消费的实时 tick 更新。
+    pub fn is_realtime_dirty(&self) -> bool {
+        self.dirty.is_dirty()
+    }
+
+    /// 当前 Series 引用。
+    pub fn series(&self) -> &Series {
+        &self.series
+    }
+
+    /// 当前缓存加载横幅的 retry 命中区域；仅当其状态与当前 controller 一致时有效。
+    pub fn load_retry_rect(&self) -> Option<Rect> {
+        self.current_load_banner()
+            .and_then(|banner| banner.retry_rect)
+    }
+
+    /// 当前缓存的加载横幅布局；尚未绘制或状态已过期时为 None。
+    pub fn load_banner_layout(&self) -> Option<&LoadBannerLayout> {
+        self.current_load_banner()
+    }
+
+    fn current_load_banner(&self) -> Option<&LoadBannerLayout> {
+        let cache = self.scene_cache.as_ref()?;
+        if cache.key.load_status != *self.loader_controller.status()
+            || cache.key.load_generation != self.loader_controller.generation()
+        {
+            return None;
+        }
+        cache.load_banner.as_ref()
+    }
+
+    /// 保存并启动一个加载任务；任务完成后回到 `apply_load_result`。
+    fn spawn_load_task(
+        &mut self,
+        loader: Arc<dyn DataLoader>,
+        ticket: RequestTicket,
+        cx: &mut Context<Self>,
+    ) {
+        let request = ticket.request.clone();
+        self.load_tasks.retain(|task| !task.is_ready());
+        let task = cx.spawn(async move |weak, cx| {
+            let result = loader.load(request).await;
+            let _ = weak.update(cx, |view, cx| {
+                view.apply_load_result(&ticket, result, cx);
+            });
+        });
+        self.load_tasks.push(task);
+    }
+
+    /// 请求最新一页；无 loader 时返回 false。
+    pub fn load_latest(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(loader) = self.loader.clone() else {
+            return false;
+        };
+        let ticket = self.loader_controller.refresh();
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.spawn_load_task(loader, ticket, cx);
+        true
+    }
+
+    /// 切换标的；无 loader 时不改变视图并返回 false。
+    pub fn switch_symbol(&mut self, symbol: SymbolId, cx: &mut Context<Self>) -> bool {
+        let Some(loader) = self.loader.clone() else {
+            return false;
+        };
+        let period = self.loader_controller.period();
+        self.switch_loaded(symbol, period, loader, cx);
+        true
+    }
+
+    /// 切换周期；无 loader 时不改变视图并返回 false。
+    pub fn switch_period(&mut self, period: Period, cx: &mut Context<Self>) -> bool {
+        let Some(loader) = self.loader.clone() else {
+            return false;
+        };
+        let symbol = self.loader_controller.symbol().clone();
+        self.switch_loaded(symbol, period, loader, cx);
+        true
+    }
+
+    fn switch_loaded(
+        &mut self,
+        symbol: SymbolId,
+        period: Period,
+        loader: Arc<dyn DataLoader>,
+        cx: &mut Context<Self>,
+    ) {
+        let ticket = self.loader_controller.switch(symbol.clone(), period);
+        self.series = Series::new(symbol, period);
+        self.indicators.rebuild_all(&self.series);
+        let viewport = self.state.viewport();
+        let _ = self.state.apply(Action::SetViewport(Viewport {
+            right: 0.0,
+            ..viewport
+        }));
+        let _ = self.state.apply(Action::SetAutoFollow(true));
+        let _ = self.state.apply(Action::SetCrosshair(None));
+        let _ = self.divider.end();
+        self.machine.reset();
+        self.param_dialog = None;
+        self.dirty.clear();
+        self.pending_realtime_updates = 0;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.spawn_load_task(loader, ticket, cx);
+    }
+
+    /// 请求更早一页并前插；仅在已加载、仍有更早历史且无 older 请求在途时返回 true。
+    pub fn load_older(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(loader) = self.loader.clone() else {
+            return false;
+        };
+        let Some(ticket) = self.loader_controller.request_older(&self.series) else {
+            return false;
+        };
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.spawn_load_task(loader, ticket, cx);
+        true
+    }
+
+    /// 重试最近一次可重试的失败加载；无 loader 或状态不可重试时返回 false。
+    pub fn retry_load(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(loader) = self.loader.clone() else {
+            return false;
+        };
+        let Some(ticket) = self.loader_controller.retry(&self.series) else {
+            return false;
+        };
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.spawn_load_task(loader, ticket, cx);
+        true
+    }
+
+    /// 同步应用一次加载结果：按 ticket.kind 路由 controller，并把差异落到 View 状态。
+    pub fn apply_load_result(
+        &mut self,
+        ticket: &RequestTicket,
+        result: Result<LoadResponse, LoadError>,
+        cx: &mut Context<Self>,
+    ) -> LoadApply {
+        let applied = match ticket.kind {
+            LoadKind::Latest => {
+                self.loader_controller
+                    .apply_latest(ticket.generation, result, &mut self.series)
+            }
+            LoadKind::Older => {
+                self.loader_controller
+                    .apply_older(ticket.generation, result, &mut self.series)
+            }
+        };
+        match &applied {
+            LoadApply::Stale | LoadApply::Ignored => {}
+            LoadApply::Replaced { .. } => {
+                self.indicators.rebuild_all(&self.series);
+                self.machine.reset();
+                let _ = self.state.apply(Action::SetCrosshair(None));
+                self.param_dialog = None;
+                self.dirty.clear();
+                self.pending_realtime_updates = 0;
+                self.ui_revision = self.ui_revision.wrapping_add(1);
+                cx.notify();
+            }
+            LoadApply::Prepended { count, .. } => {
+                let count = *count;
+                if count > 0 {
+                    let old = self.state.viewport();
+                    let _ = self.state.apply(Action::SetViewport(Viewport {
+                        right: old.right + count as f64,
+                        ..old
+                    }));
+                    if let Some(crosshair) = self.state.crosshair()
+                        && crosshair.index + count < self.series.len()
+                    {
+                        let _ = self.state.apply(Action::SetCrosshair(Some(CrosshairState {
+                            index: crosshair.index + count,
+                            y: crosshair.y,
+                        })));
+                    }
+                }
+                self.ui_revision = self.ui_revision.wrapping_add(1);
+                cx.notify();
+            }
+            LoadApply::Failed { .. } => {
+                self.ui_revision = self.ui_revision.wrapping_add(1);
+                cx.notify();
+            }
+        }
+        applied
+    }
+
+    /// 推入一个实时 tick：有效更新只置脏并计数，由下一次 prepaint 消费（不 notify）。
+    pub fn push_tick(&mut self, tick: Tick) -> Result<TickOutcome, SeriesError> {
+        let outcome = self.series.apply_tick(tick)?;
+        if !matches!(outcome, TickOutcome::Dropped(_)) {
+            self.dirty.mark();
+            self.pending_realtime_updates = self.pending_realtime_updates.saturating_add(1);
+        }
+        Ok(outcome)
     }
 
     /// 替换主题：清文本缓存、失效 Scene 并请求重绘，不重建 Entity。
@@ -522,6 +796,14 @@ impl KLineChartView {
             }
             return;
         }
+        let retry_rect = self.load_retry_rect();
+        if event.button == GpuiMouseButton::Left
+            && retry_rect.is_some_and(|rect| rect_contains(rect, position))
+        {
+            let _ = self.retry_load(cx);
+            window.focus(&self.focus_handle, cx);
+            return;
+        }
         if event.button == GpuiMouseButton::Left {
             let legend_action = self
                 .scene_cache
@@ -693,6 +975,10 @@ impl KLineChartView {
         cx: &mut App,
     ) -> KLineChartPrepaint {
         let prepaint_started = Instant::now();
+        let dirty_consumed = self.dirty.take();
+        let realtime_updates = std::mem::take(&mut self.pending_realtime_updates);
+        self.frame_dirty_consumed = dirty_consumed;
+        self.frame_realtime_updates = realtime_updates;
         let width = bounds.size.width.to_f64();
         let height = bounds.size.height.to_f64();
         let scale_factor = window.scale_factor();
@@ -717,6 +1003,8 @@ impl KLineChartView {
 
         let viewport = self.state.viewport();
         let crosshair = self.state.crosshair();
+        let load_status = self.loader_controller.status().clone();
+        let load_generation = self.loader_controller.generation();
         let price_scales = compute_price_scales(
             &self.series,
             &viewport,
@@ -743,6 +1031,8 @@ impl KLineChartView {
             x_axis_height_bits: self.layout.x_axis_height.to_bits(),
             y_axis_width_bits: self.layout.y_axis_width.to_bits(),
             gap_bits: self.layout.gap.to_bits(),
+            load_status: load_status.clone(),
+            load_generation,
         };
         let needs_rebuild = match self.scene_cache.as_ref() {
             Some(cache) => cache.key != key || cache.price_scales != price_scales,
@@ -759,6 +1049,7 @@ impl KLineChartView {
                 &self.indicators,
                 crosshair,
                 self.param_dialog.as_ref(),
+                &load_status,
             );
             self.scene_cache = Some(SceneCache {
                 key,
@@ -772,6 +1063,7 @@ impl KLineChartView {
                 axis_overlaps: built.axis_overlaps,
                 axis_overflows: built.axis_overflows,
                 indicator_prims: built.indicator_prims,
+                load_banner: built.load_banner,
             });
         }
         self.scene_build_us = duration_us(prepaint_started);
@@ -870,6 +1162,8 @@ impl KLineChartView {
             indicator_count: self.indicators.len(),
             indicator_prims,
             indicator_sync_us: self.indicator_sync_us,
+            dirty_consumed: self.frame_dirty_consumed,
+            realtime_updates: self.frame_realtime_updates,
         };
         self.frame_stats = frame.clone();
 
@@ -938,6 +1232,7 @@ struct BuiltSceneData {
     axis_overlaps: usize,
     axis_overflows: usize,
     indicator_prims: usize,
+    load_banner: Option<LoadBannerLayout>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -951,6 +1246,7 @@ fn build_scene_data(
     indicators: &IndicatorSet,
     crosshair: Option<CrosshairState>,
     dialog: Option<&ParamDialog>,
+    load_status: &LoadStatus,
 ) -> BuiltSceneData {
     let price_ticks_by_pane = solved
         .panes
@@ -1046,6 +1342,7 @@ fn build_scene_data(
     );
     let dialog_layout =
         dialog.map(|dialog| build_param_dialog(&mut builder, solved.available, dialog, theme));
+    let load_banner = build_load_banner(&mut builder, solved.available, load_status, theme);
     BuiltSceneData {
         scene: Arc::new(builder.finish()),
         price_ticks: price_ticks_by_pane,
@@ -1055,6 +1352,7 @@ fn build_scene_data(
         axis_overlaps,
         axis_overflows,
         indicator_prims,
+        load_banner,
     }
 }
 
@@ -1231,6 +1529,8 @@ mod tests {
         assert!(!single.diagnostics);
         assert_eq!(single.layout, ChartLayout::single_main());
         assert!(single.indicators.is_empty());
+        assert_eq!(config.load_page_size, DEFAULT_LOAD_LIMIT);
+        assert_eq!(single.load_page_size, DEFAULT_LOAD_LIMIT);
     }
 
     #[test]
