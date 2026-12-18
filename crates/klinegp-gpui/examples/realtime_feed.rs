@@ -153,6 +153,8 @@ struct RealtimeHost {
     driver_task: Option<Task<()>>,
     finish_deadline: Option<Instant>,
     next_progress_sec: u64,
+    manual_draw: bool,
+    activity_guard: Option<gpui::ActivityGuard>,
 }
 
 impl RealtimeHost {
@@ -162,6 +164,7 @@ impl RealtimeHost {
         duration_secs: u64,
         last_price: f64,
         last_closed_ts: i64,
+        manual_draw: bool,
     ) -> Self {
         Self {
             chart,
@@ -189,14 +192,21 @@ impl RealtimeHost {
             driver_task: None,
             finish_deadline: None,
             next_progress_sec: 10,
+            manual_draw,
+            activity_guard: None,
         }
     }
 
     /// 首帧 paint 完成后由 `on_next_frame` 调用：以当前帧为基线，开始计时并启动 60 fps timer 驱动。
-    fn spawn_driver(&mut self, cx: &mut Context<Self>) {
+    fn spawn_driver(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.started_at = Some(Instant::now());
+        self.activity_guard = Some(
+            cx.background_executor()
+                .prevent_app_nap("KLineGP realtime_feed benchmark"),
+        );
         self.last_frame_index = self.chart.read(cx).frame_stats().frame_index;
-        let task = cx.spawn(async move |weak, cx| {
+        let manual_draw = self.manual_draw;
+        let task = cx.spawn_in(window, async move |weak, cx| {
             loop {
                 cx.background_executor().timer(FRAME_INTERVAL).await;
                 let Ok(keep_going) = weak.update(cx, |this, cx| this.on_timer(cx)) else {
@@ -204,6 +214,14 @@ impl RealtimeHost {
                 };
                 if !keep_going {
                     break;
+                }
+                if manual_draw {
+                    // 仅用于桌面会话被锁屏、平台 display link 不触发绘制时：
+                    // 显式按 16.667 ms 节奏驱动本窗口的 GPUI draw/present，
+                    // 仍然走同一 prepaint/paint 路径；不代表 OS 事件循环调度。
+                    let _ = cx.update(|window, cx| {
+                        let _ = window.draw(cx);
+                    });
                 }
             }
         });
@@ -432,8 +450,8 @@ impl Render for RealtimeHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.started {
             self.started = true;
-            cx.on_next_frame(window, |this, _window, cx| {
-                this.spawn_driver(cx);
+            cx.on_next_frame(window, |this, window, cx| {
+                this.spawn_driver(window, cx);
             });
         }
         div().size_full().child(self.chart.clone())
@@ -478,8 +496,9 @@ fn main() {
     };
     let last_price = last.close;
     let last_closed_ts = last.ts;
+    let manual_draw = args.iter().any(|arg| arg == "--manual-draw");
     println!(
-        "[realtime-feed] starting duration_secs={duration_secs} ticks_per_sec={ticks_per_sec} scheduled_ticks={} initial_bars={} last_closed_ts={last_closed_ts} stale_inject_every={STALE_INJECT_EVERY}",
+        "[realtime-feed] starting duration_secs={duration_secs} ticks_per_sec={ticks_per_sec} scheduled_ticks={} initial_bars={} last_closed_ts={last_closed_ts} stale_inject_every={STALE_INJECT_EVERY} manual_draw={manual_draw}",
         duration_secs.saturating_mul(ticks_per_sec),
         series.len(),
     );
@@ -515,6 +534,7 @@ fn main() {
                         duration_secs,
                         last_price,
                         last_closed_ts,
+                        manual_draw,
                     )
                 })
             },

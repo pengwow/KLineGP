@@ -208,6 +208,8 @@ struct LoaderDemoHost {
     saw_retryable_error: bool,
     saw_recovered_loaded: bool,
     finished: bool,
+    manual_draw: bool,
+    activity_guard: Option<gpui::ActivityGuard>,
 }
 
 impl LoaderDemoHost {
@@ -217,6 +219,7 @@ impl LoaderDemoHost {
         hold_ms: u64,
         run_secs: u64,
         auto_retry: bool,
+        manual_draw: bool,
     ) -> Self {
         Self {
             chart,
@@ -238,12 +241,18 @@ impl LoaderDemoHost {
             saw_retryable_error: false,
             saw_recovered_loaded: false,
             finished: false,
+            manual_draw,
+            activity_guard: None,
         }
     }
 
     /// 首帧 paint 完成后启动：装载延迟 loader 并发出首次 Latest 请求。
-    fn spawn_driver(&mut self, cx: &mut Context<Self>) {
+    fn spawn_driver(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.started_at = Some(Instant::now());
+        self.activity_guard = Some(
+            cx.background_executor()
+                .prevent_app_nap("KLineGP loader_demo"),
+        );
         let loader = Arc::new(DemoLoader {
             executor: cx.background_executor().clone(),
             delay_ms: self.delay_ms,
@@ -254,10 +263,11 @@ impl LoaderDemoHost {
             view.load_latest(cx)
         });
         println!(
-            "[loader-demo] start delay_ms={} hold_ms={} run_secs={} auto_retry={} load_latest_returned={load_latest_returned}",
-            self.delay_ms, self.hold_ms, self.run_secs, self.auto_retry,
+            "[loader-demo] start delay_ms={} hold_ms={} run_secs={} auto_retry={} manual_draw={} load_latest_returned={load_latest_returned}",
+            self.delay_ms, self.hold_ms, self.run_secs, self.auto_retry, self.manual_draw,
         );
-        let task = cx.spawn(async move |weak, cx| {
+        let manual_draw = self.manual_draw;
+        let task = cx.spawn_in(window, async move |weak, cx| {
             loop {
                 cx.background_executor().timer(POLL_INTERVAL).await;
                 let Ok(keep_going) = weak.update(cx, |this, cx| this.on_poll(cx)) else {
@@ -265,6 +275,13 @@ impl LoaderDemoHost {
                 };
                 if !keep_going {
                     break;
+                }
+                if manual_draw {
+                    // 锁屏/不可见时平台 display link 不触发绘制：显式驱动同一窗口的
+                    // GPUI draw 路径，仍执行 prepaint/paint 并刷新 scene cache / frame stats。
+                    let _ = cx.update(|window, cx| {
+                        let _ = window.draw(cx);
+                    });
                 }
             }
         });
@@ -453,8 +470,8 @@ impl Render for LoaderDemoHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.started {
             self.started = true;
-            cx.on_next_frame(window, |this, _window, cx| {
-                this.spawn_driver(cx);
+            cx.on_next_frame(window, |this, window, cx| {
+                this.spawn_driver(window, cx);
             });
         }
         div().size_full().child(self.chart.clone())
@@ -498,6 +515,7 @@ fn main() {
         }
     };
     let auto_retry = args.iter().any(|arg| arg == "--auto-retry");
+    let manual_draw = args.iter().any(|arg| arg == "--manual-draw");
     application().run(move |cx| {
         let window_bounds = Bounds::centered(
             None,
@@ -518,7 +536,9 @@ fn main() {
                 let chart = cx.new(|cx| {
                     KLineChartView::new(empty, ChartConfig::default(), core::Theme::dark(), cx)
                 });
-                cx.new(|_cx| LoaderDemoHost::new(chart, delay_ms, hold_ms, run_secs, auto_retry))
+                cx.new(|_cx| {
+                    LoaderDemoHost::new(chart, delay_ms, hold_ms, run_secs, auto_retry, manual_draw)
+                })
             },
         )
         .detach_and_log_err(cx);
