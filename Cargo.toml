@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/klinegp-core", "crates/klinegp-gpui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# 骨架期预置依赖尚未全部接上线，先关闭 cargo 的 unused_dependencies 诊断噪声。
+[workspace.lints.cargo]
+unused_dependencies = "allow"

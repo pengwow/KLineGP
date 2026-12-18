@@ -1,0 +1,16 @@
+[package]
+name = "klinegp-gpui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+klinegp-core = { path = "../klinegp-core" }
+gpui = "=0.3.0"
+
+[dev-dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"] }
