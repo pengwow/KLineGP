@@ -222,18 +222,25 @@ struct BasicCandlesHost {
     sweep_only: bool,
     crosshair_demo: bool,
     input_log: bool,
+    p4_demo: bool,
+    p4_toggle_demo: bool,
     last_observed_state: Option<ObservedState>,
     first_frame_seen: bool,
     sweep_samples: Vec<SweepSample>,
 }
 
-/// `--input-log` 比较的 View 状态快照。
+/// `--input-log` 比较的 View 状态快照（P3 字段 + P4 布局/指标可观测字段）。
 type ObservedState = (
     u64,
     core::Viewport,
     bool,
     Option<core::CrosshairState>,
     core::Interaction,
+    usize,
+    Vec<f64>,
+    Vec<f64>,
+    u64,
+    u64,
 );
 
 impl BasicCandlesHost {
@@ -243,6 +250,8 @@ impl BasicCandlesHost {
         sweep_only: bool,
         crosshair_demo: bool,
         input_log: bool,
+        p4_demo: bool,
+        p4_toggle_demo: bool,
     ) -> Self {
         Self {
             chart,
@@ -251,32 +260,36 @@ impl BasicCandlesHost {
             sweep_only,
             crosshair_demo,
             input_log,
+            p4_demo,
+            p4_toggle_demo,
             last_observed_state: None,
             first_frame_seen: false,
             sweep_samples: Vec::new(),
         }
     }
 
-    /// P3 截图演示：像真实指针悬停一样向 View 注入 core `MouseMove`，位置放在 plot 右下，
-    /// 让 tooltip 触发贴边翻转；不进入 CUA、不依赖系统鼠标。
+    /// P3/P4 截图演示：像真实指针悬停一样向 View 注入 core `MouseMove`，位置放在**主图**
+    /// plot 右下，让 tooltip 触发贴边翻转；不进入 CUA、不依赖系统鼠标。
+    ///
+    /// P4 默认布局是 4 pane，因此这里从 View 的已求解布局取主图 plot（而不是按整窗
+    /// `MainChartLayout` 推算，否则会注入到副图）。
     fn inject_crosshair_demo(&mut self, cx: &mut Context<Self>) {
         let stats = self.chart.read(cx).frame_stats();
-        let layout = core::MainChartLayout::from_available(core::Rect::new(
-            0.0,
-            0.0,
-            stats.width,
-            stats.height,
-        ));
-        if !layout.is_usable() {
+        let solved = self.chart.read(cx).solved_layout();
+        let main_plot = solved
+            .as_ref()
+            .and_then(|layout| layout.panes.first())
+            .map(|pane| pane.plot);
+        let Some(plot) = main_plot.filter(|plot| plot.is_valid()) else {
             eprintln!(
                 "[crosshair-demo] cannot inject: invalid first-frame layout {:.2}x{:.2}",
                 stats.width, stats.height
             );
             return;
-        }
+        };
         let pos = core::Point {
-            x: layout.plot.left() + layout.plot.width * 0.90,
-            y: layout.plot.top() + layout.plot.height * 0.86,
+            x: plot.left() + plot.width * 0.90,
+            y: plot.top() + plot.height * 0.86,
         };
         let (consumed, crosshair, interaction) = self.chart.update(cx, |view, cx| {
             let consumed =
@@ -284,9 +297,35 @@ impl BasicCandlesHost {
             (consumed, view.state().crosshair(), view.interaction())
         });
         println!(
-            "[crosshair-demo] injected pos=({:.2},{:.2}) consumed={consumed} crosshair={crosshair:?} interaction={interaction:?}",
-            pos.x, pos.y
+            "[crosshair-demo] injected pos=({:.2},{:.2}) main_plot=({:.2},{:.2},{:.2},{:.2}) consumed={consumed} crosshair={crosshair:?} interaction={interaction:?}",
+            pos.x, pos.y, plot.x, plot.y, plot.width, plot.height
         );
+    }
+
+    /// P4 截图演示（程序化注入，不是 OS 手测）：打开 MACD 参数弹窗。
+    fn inject_p4_dialog_demo(&mut self, cx: &mut Context<Self>) {
+        let opened = self.chart.update(cx, |view, cx| {
+            view.open_param_dialog(core::IndicatorId(3), cx)
+        });
+        let title = self
+            .chart
+            .read(cx)
+            .param_dialog()
+            .map(core::ParamDialog::title);
+        println!("[p4-demo] opened_param_dialog opened={opened} title={title:?}");
+    }
+
+    /// P4 截图演示（程序化注入）：隐藏主图 MA(20) 这一条线（不重算指标）。
+    fn inject_p4_toggle_demo(&mut self, cx: &mut Context<Self>) {
+        let changed = self.chart.update(cx, |view, cx| {
+            view.toggle_indicator_output(core::IndicatorId(0), 0, cx)
+        });
+        let visible = self
+            .chart
+            .read(cx)
+            .indicators()
+            .is_visible(core::IndicatorId(0), 0);
+        println!("[p4-toggle-demo] toggled={changed} ma20_visible={visible}");
     }
 
     fn start_pan_sweep(&mut self, cx: &mut Context<Self>) {
@@ -428,6 +467,15 @@ impl Render for BasicCandlesHost {
                 cx.on_next_frame(window, |this, _window, cx| {
                     this.inject_crosshair_demo(cx);
                 });
+            } else if self.p4_demo {
+                // 首帧已缓存 solved layout / legend 命中区；下一帧程序化打开 MACD 参数弹窗。
+                cx.on_next_frame(window, |this, _window, cx| {
+                    this.inject_p4_dialog_demo(cx);
+                });
+            } else if self.p4_toggle_demo {
+                cx.on_next_frame(window, |this, _window, cx| {
+                    this.inject_p4_toggle_demo(cx);
+                });
             }
         }
 
@@ -449,9 +497,38 @@ impl Render for BasicCandlesHost {
         }
 
         if self.input_log {
-            let (state, interaction) = {
+            let (state, interaction, ratios, heights, visible_mask, pane_count, indicator_revision) = {
                 let view = self.chart.read(cx);
-                (view.state().clone(), view.interaction())
+                let state = view.state().clone();
+                let ratios: Vec<f64> = view
+                    .layout()
+                    .panes
+                    .iter()
+                    .map(|pane| pane.height_ratio)
+                    .collect();
+                let heights: Vec<f64> = view
+                    .solved_layout()
+                    .map(|layout| layout.panes.iter().map(|pane| pane.outer.height).collect())
+                    .unwrap_or_default();
+                let mut mask = 0u64;
+                let mut bit = 0u32;
+                for entry in view.indicators().entries() {
+                    for &visible in entry.visible() {
+                        if visible && bit < 64 {
+                            mask |= 1u64 << bit;
+                        }
+                        bit += 1;
+                    }
+                }
+                (
+                    state,
+                    view.interaction(),
+                    ratios,
+                    heights,
+                    mask,
+                    view.frame_stats().pane_count,
+                    view.indicators().revision(),
+                )
             };
             let observed = (
                 state.revision(),
@@ -459,11 +536,16 @@ impl Render for BasicCandlesHost {
                 state.auto_follow(),
                 state.crosshair(),
                 interaction,
+                pane_count,
+                ratios.clone(),
+                heights.clone(),
+                visible_mask,
+                indicator_revision,
             );
-            if self.last_observed_state != Some(observed) {
+            if self.last_observed_state.as_ref() != Some(&observed) {
                 let viewport = state.viewport();
                 println!(
-                    "[p3-state] rev={} right={:.6} bar_width={:.6} right_padding_ratio={:.4} auto_follow={} crosshair={:?} interaction={:?}",
+                    "[p3-state] rev={} right={:.6} bar_width={:.6} right_padding_ratio={:.4} auto_follow={} crosshair={:?} interaction={:?} pane_count={} pane_ratios={:?} pane_heights={:?} indicator_visible_mask={:x} indicator_revision={}",
                     observed.0,
                     viewport.right,
                     viewport.bar_width,
@@ -471,6 +553,11 @@ impl Render for BasicCandlesHost {
                     observed.2,
                     observed.3,
                     observed.4,
+                    pane_count,
+                    ratios,
+                    heights,
+                    visible_mask,
+                    indicator_revision,
                 );
                 self.last_observed_state = Some(observed);
             }
@@ -480,6 +567,140 @@ impl Render for BasicCandlesHost {
 
         div().size_full().child(self.chart.clone())
     }
+}
+
+/// `--indicator-bench` 的 forming 更新次数。
+const INDICATOR_BENCH_UPDATES: usize = 500;
+
+/// 指标尾重算实测（不打开窗口）：
+///
+/// - 用示例同一生成器构造 99,999 根 closed + 1 根 forming 的 Series；
+/// - 默认 5 个指标（MA20、MA60、VOL、MACD、RSI6/12/24）首次 sync 全量 100k 作为参考；
+/// - 之后 500 次“同一根 forming 更新”，每次只做 committed.snapshot() + forming step（O(1)），
+///   打印 p50 / p95 / max / mean（µs）、阈值 2000µs 与是否通过；
+/// - 最后把运行时输出与各指标 recompute_all（独立全量算法）逐点对拍，要求 NaN 位置一致、
+///   有限值 abs 误差 < 1e-9。
+fn run_indicator_bench() -> bool {
+    let bars = generate_bars();
+    let Some(last_bar) = bars.last().copied() else {
+        eprintln!("[indicator-bench] no bars generated");
+        return false;
+    };
+    let closed_count = N_BARS - 1;
+    let mut series = match core::Series::from_closed(
+        DEMO_SYMBOL,
+        core::Period::Min1,
+        bars[..closed_count].iter().copied(),
+    ) {
+        Ok(series) => series,
+        Err(error) => {
+            eprintln!("[indicator-bench] failed to build closed series: {error}");
+            return false;
+        }
+    };
+    let start_tick = core::Tick {
+        ts: last_bar.ts,
+        price: last_bar.open,
+        volume_delta: last_bar.volume * 0.1,
+    };
+    if let Err(error) = series.apply_tick(start_tick) {
+        eprintln!("[indicator-bench] failed to start forming bar: {error}");
+        return false;
+    }
+    let mut set = core::IndicatorSet::from_bindings(&core::default_analysis_indicators());
+    let first_started = Instant::now();
+    let first_stats = set.sync_all(&series);
+    let first_sync_us = first_started.elapsed().as_secs_f64() * 1_000_000.0;
+    println!(
+        "[indicator-bench] indicators={} first_sync_us={first_sync_us:.1} first_stats={first_stats:?} closed={} forming={} len={}",
+        set.len(),
+        series.len_closed(),
+        series.forming().is_some(),
+        series.len(),
+    );
+    let mut times_us: Vec<f64> = Vec::with_capacity(INDICATOR_BENCH_UPDATES);
+    let mut states_ok = true;
+    for i in 0..INDICATOR_BENCH_UPDATES {
+        let phase = i as f64 * 0.11;
+        let amplitude = (last_bar.high - last_bar.low).max(0.05);
+        let price = last_bar.close + amplitude * 0.35 * phase.sin();
+        let tick = core::Tick {
+            ts: last_bar.ts,
+            price,
+            volume_delta: 0.5,
+        };
+        match series.apply_tick(tick) {
+            Ok(core::TickOutcome::UpdatedForming) => {}
+            other => {
+                eprintln!("[indicator-bench] unexpected tick outcome at {i}: {other:?}");
+                states_ok = false;
+                break;
+            }
+        }
+        let started = Instant::now();
+        let stats = set.sync_all(&series);
+        let elapsed = started.elapsed().as_secs_f64() * 1_000_000.0;
+        if !stats.forming_recomputed || stats.appended_closed != 0 || stats.rebuilt {
+            eprintln!("[indicator-bench] unexpected sync stats at {i}: {stats:?}");
+            states_ok = false;
+            break;
+        }
+        times_us.push(elapsed);
+    }
+
+    // 运行时输出（closed + forming）与独立全量参考实现逐点对拍。
+    let mut max_abs_diff = 0.0_f64;
+    let mut nan_mismatch = 0usize;
+    let mut compared_points = 0usize;
+    for entry in set.entries() {
+        let key = entry.key();
+        let Some(indicator) = core::create_indicator(&key) else {
+            eprintln!("[indicator-bench] create_indicator failed for {key:?}");
+            nan_mismatch += 1;
+            continue;
+        };
+        let expected = indicator.recompute_all(&series);
+        for output in 0..entry.outputs().len() {
+            let actual = entry.values(output).unwrap_or(&[]);
+            let reference = expected.get(output).map(Vec::as_slice).unwrap_or(&[]);
+            if actual.len() != reference.len() {
+                nan_mismatch += 1;
+                continue;
+            }
+            for (a, b) in actual.iter().zip(reference.iter()) {
+                compared_points += 1;
+                match (a.is_finite(), b.is_finite()) {
+                    (true, true) => {
+                        let diff = (a - b).abs();
+                        if diff > max_abs_diff {
+                            max_abs_diff = diff;
+                        }
+                    }
+                    (false, false) => {}
+                    (_, _) => nan_mismatch += 1,
+                }
+            }
+        }
+    }
+
+    let samples = times_us.len();
+    let mean_us = if samples == 0 {
+        0.0
+    } else {
+        times_us.iter().sum::<f64>() / samples as f64
+    };
+    let mut sorted = times_us;
+    sorted.sort_by(f64::total_cmp);
+    let p50_us = nearest_rank(&sorted, 0.50);
+    let p95_us = nearest_rank(&sorted, 0.95);
+    let max_us = sorted.last().copied().unwrap_or(0.0);
+    let match_pass = nan_mismatch == 0 && compared_points > 0 && max_abs_diff < 1e-9;
+    let pass = states_ok && samples == INDICATOR_BENCH_UPDATES && max_us < 2000.0 && match_pass;
+    println!(
+        "[indicator-bench] updates={samples} indicators={} mean_us={mean_us:.2} p50_us={p50_us:.2} p95_us={p95_us:.2} max_us={max_us:.2} threshold_us=2000.0 compared_points={compared_points} max_abs_diff={max_abs_diff:.3e} nan_mismatch={nan_mismatch} match_pass={match_pass} pass={pass}",
+        set.len(),
+    );
+    pass
 }
 
 fn main() {
@@ -494,6 +715,13 @@ fn main() {
     let pan_sweep_only = args.iter().any(|arg| arg == "--pan-sweep-only");
     let crosshair_demo = args.iter().any(|arg| arg == "--crosshair-demo");
     let input_log = args.iter().any(|arg| arg == "--input-log");
+    let p4_demo = args.iter().any(|arg| arg == "--p4-demo");
+    let p4_toggle_demo = args.iter().any(|arg| arg == "--p4-toggle-demo");
+    let indicator_bench = args.iter().any(|arg| arg == "--indicator-bench");
+    if indicator_bench {
+        let pass = run_indicator_bench();
+        std::process::exit(if pass { 0 } else { 3 });
+    }
     let Some(series) = build_series() else {
         std::process::exit(1);
     };
@@ -542,6 +770,8 @@ fn main() {
                         pan_sweep_only,
                         crosshair_demo,
                         input_log,
+                        p4_demo,
+                        p4_toggle_demo,
                     )
                 })
             },
