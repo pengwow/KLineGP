@@ -31,8 +31,8 @@ use klinegp_core::{
     PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
     PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene,
     SceneBuilder, Series, SeriesError, SolvedLayout, SvgExportError, SvgExportOptions, SymbolId,
-    Theme, Tick, TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis,
-    YAxisId, auto_follow_right, build_candles_with_style, build_indicator_circles,
+    Theme, ThemeOverrides, Tick, TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter,
+    Viewport, YAxis, YAxisId, auto_follow_right, build_candles_with_style, build_indicator_circles,
     build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends_with_locale, build_load_banner_with_locale,
@@ -86,6 +86,8 @@ pub struct ChartConfig {
     pub tick_formatters: AxisTickFormatters,
     /// 可选的 OHLC tooltip 行内容格式化器；默认空，沿用内置七行。
     pub tooltip_formatter: TooltipFormatter,
+    /// 叠加在传入 `theme` 之上的局部 token 覆盖；默认空，完全沿用基主题。
+    pub theme_overrides: ThemeOverrides,
 }
 
 impl Default for ChartConfig {
@@ -106,6 +108,7 @@ impl Default for ChartConfig {
             locale: Locale::ZhCn,
             tick_formatters: AxisTickFormatters::default(),
             tooltip_formatter: TooltipFormatter::default(),
+            theme_overrides: ThemeOverrides::default(),
         }
     }
 }
@@ -371,6 +374,8 @@ pub struct KLineChartView {
     state: ChartState,
     machine: InteractionMachine,
     theme: Theme,
+    /// 叠加覆盖层之前的基主题（预设或 `set_theme` 注入的主题）。
+    theme_base: Theme,
     theme_revision: u64,
     config: ChartConfig,
     layout: ChartLayout,
@@ -431,11 +436,14 @@ impl KLineChartView {
             bar_width: config.bar_width,
             right_padding_ratio: config.right_padding_ratio,
         };
+        let theme_base = theme;
+        let theme = config.theme_overrides.apply_to(&theme_base);
         Self {
             series,
             state: ChartState::new(initial_viewport, true),
             machine: InteractionMachine::new(),
             theme,
+            theme_base,
             theme_revision: 0,
             config,
             layout,
@@ -768,18 +776,58 @@ impl KLineChartView {
         Ok(outcome)
     }
 
-    /// 替换主题：清文本缓存、失效 Scene 并请求重绘，不重建 Entity。
+    /// 替换基主题并重新叠加当前覆盖层：清文本缓存、失效 Scene 并请求重绘，不重建 Entity。
+    ///
+    /// 已有 `theme_overrides` 会保留并作用到新基主题；要完全恢复预设需另行清除覆盖。
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
-        self.theme = theme;
+        self.theme_base = theme;
+        self.theme = self.config.theme_overrides.apply_to(&self.theme_base);
         self.theme_revision = self.theme_revision.wrapping_add(1);
         self.text_cache.clear();
         self.scene_cache = None;
         cx.notify();
     }
 
-    /// 当前主题引用。
+    /// 当前生效主题（基主题叠加覆盖层）的引用。
     pub fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// 当前基主题引用（未叠加 `theme_overrides`）。
+    pub fn base_theme(&self) -> &Theme {
+        &self.theme_base
+    }
+
+    /// 当前主题局部覆盖层。
+    pub fn theme_overrides(&self) -> &ThemeOverrides {
+        &self.config.theme_overrides
+    }
+
+    /// 设置主题局部覆盖层；等值时返回 false 且不通知，否则重建生效主题并请求重绘。
+    ///
+    /// 覆盖层仅替换指定的 token，其余继续取当前基主题；不重建 Entity，不清数据、
+    /// 指标、Overlay、选择、工具、十字光标或视口。成功时推进主题修订、清文本缓存与
+    /// Scene 缓存并请求重绘。
+    pub fn set_theme_overrides(
+        &mut self,
+        overrides: ThemeOverrides,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.config.theme_overrides == overrides {
+            return false;
+        }
+        self.config.theme_overrides = overrides;
+        self.theme = self.config.theme_overrides.apply_to(&self.theme_base);
+        self.theme_revision = self.theme_revision.wrapping_add(1);
+        self.text_cache.clear();
+        self.scene_cache = None;
+        cx.notify();
+        true
+    }
+
+    /// 清除全部主题覆盖并恢复当前基主题；没有覆盖时返回 false 且不通知。
+    pub fn clear_theme_overrides(&mut self, cx: &mut Context<Self>) -> bool {
+        self.set_theme_overrides(ThemeOverrides::default(), cx)
     }
 
     /// 当前主图序列显示形态。
@@ -895,9 +943,9 @@ impl KLineChartView {
         true
     }
 
-    /// 当前主题是否为 core 预设的浅色主题（`Theme::light()`）。
+    /// 当前基主题是否为 core 预设的浅色主题（`Theme::light()`）；局部覆盖不改变判定。
     pub fn is_light_theme(&self) -> bool {
-        self.theme == Theme::light()
+        self.theme_base == Theme::light()
     }
 
     /// 切换主题：深色到浅色，其余主题到深色；通过 `set_theme` 仅重绘，不重建 Entity。
@@ -905,12 +953,12 @@ impl KLineChartView {
     /// 返回是否实际改变了主题（深色/浅色间切换总为 true）。不清 Overlay、选择、视口
     /// 或工具，仅清文本缓存并失效 Scene 缓存。
     pub fn toggle_theme(&mut self, cx: &mut Context<Self>) -> bool {
-        let next = if self.theme == Theme::dark() {
+        let next = if self.theme_base == Theme::dark() {
             Theme::light()
         } else {
             Theme::dark()
         };
-        if self.theme == next {
+        if self.theme_base == next {
             return false;
         }
         self.set_theme(next, cx);

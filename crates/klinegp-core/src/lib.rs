@@ -101,5 +101,5 @@ pub use scene::{
     layout_param_dialog, legend_hit,
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
-pub use theme::{Color, Theme};
+pub use theme::{Color, Theme, ThemeOverrides};
 pub use tooltip_formatter::{MAX_TOOLTIP_LINES, TooltipContext, TooltipFormatter};
