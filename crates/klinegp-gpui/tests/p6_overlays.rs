@@ -274,9 +274,6 @@ fn overlay_toolbar_layout_matches_gpui_bounds_and_buttons_drive_tools_lock_delet
                 .expect("overlay_toolbar=true must produce a layout after draw")
         })
     });
-    assert_eq!(layout.rect.height, OVERLAY_TOOLBAR_HEIGHT);
-    assert!(layout.rect.width >= OVERLAY_TOOLBAR_BUTTON_WIDTH * 10.0);
-    assert_eq!(layout.buttons.len(), 10);
     let labels = [
         "选择",
         "趋势线",
@@ -286,29 +283,70 @@ fn overlay_toolbar_layout_matches_gpui_bounds_and_buttons_drive_tools_lock_delet
         "矩形",
         "斐波那契",
         "回撤",
+        "水平射线",
+        "水平线段",
+        "垂直射线",
+        "垂直线段",
+        "直线",
+        "价格线",
         "删除",
         "锁定",
     ];
+    assert_eq!(layout.buttons.len(), labels.len());
+    assert!(layout.rect.width >= 600.0);
+    let per_row = ((layout.rect.width / OVERLAY_TOOLBAR_BUTTON_WIDTH).floor() as usize).max(1);
+    let expected_rows = layout.buttons.len().div_ceil(per_row);
+    assert_eq!(layout.row_count(), expected_rows);
+    assert_eq!(
+        layout.rect.height,
+        expected_rows as f64 * OVERLAY_TOOLBAR_HEIGHT,
+        "wrapped toolbar height is rows * row height"
+    );
     for (index, (button, label)) in layout.buttons.iter().zip(labels).enumerate() {
         assert_eq!(button.label, label);
         assert_eq!(button.rect.width, OVERLAY_TOOLBAR_BUTTON_WIDTH);
         assert_eq!(button.rect.height, OVERLAY_TOOLBAR_HEIGHT);
-        assert!((button.rect.left() - (layout.rect.left() + index as f64 * 60.0)).abs() < 1e-9);
-        assert_eq!(button.rect.top(), layout.rect.top());
+        let row = index / per_row;
+        let column = index % per_row;
+        assert!(
+            (button.rect.left()
+                - (layout.rect.left() + column as f64 * OVERLAY_TOOLBAR_BUTTON_WIDTH))
+                .abs()
+                < 1e-9,
+            "button {label} column position"
+        );
+        assert!(
+            (button.rect.top() - (layout.rect.top() + row as f64 * OVERLAY_TOOLBAR_HEIGHT)).abs()
+                < 1e-9,
+            "button {label} row position"
+        );
+        assert!(button.rect.left() >= layout.rect.left() - 1e-9);
+        assert!(
+            button.rect.right() <= layout.rect.right() + 1e-9,
+            "button {label} must stay inside the toolbar width"
+        );
+        assert!(button.rect.top() >= layout.rect.top() - 1e-9);
+        assert!(button.rect.bottom() <= layout.rect.bottom() + 1e-9);
     }
-    assert!(layout.buttons[0].active);
-    assert!(layout.buttons[8].action == OverlayToolbarAction::DeleteSelected);
-    assert!(!layout.buttons[8].enabled);
-    assert_eq!(
-        layout.buttons[9].action,
-        OverlayToolbarAction::ToggleSelectedLocked
-    );
-    assert!(!layout.buttons[9].enabled);
+    let find = |action: OverlayToolbarAction, layout: &klinegp_gpui::OverlayToolbarLayout| {
+        layout
+            .buttons
+            .iter()
+            .find(|button| button.action == action)
+            .unwrap_or_else(|| panic!("missing toolbar action {action:?}"))
+            .clone()
+    };
+    assert!(find(OverlayToolbarAction::Select, &layout).active);
+    let delete = find(OverlayToolbarAction::DeleteSelected, &layout);
+    assert!(!delete.enabled);
+    let lock = find(OverlayToolbarAction::ToggleSelectedLocked, &layout);
+    assert!(!lock.enabled);
 
     for (index, selector) in [
         (0usize, "overlay-toolbar-0"),
         (5usize, "overlay-toolbar-5"),
         (9usize, "overlay-toolbar-9"),
+        (15usize, "overlay-toolbar-15"),
     ] {
         let bounds = cx
             .debug_bounds(selector)
@@ -327,22 +365,40 @@ fn overlay_toolbar_layout_matches_gpui_bounds_and_buttons_drive_tools_lock_delet
         );
     }
 
-    click_point(cx, rect_center(layout.buttons[1].rect));
+    click_point(
+        cx,
+        rect_center(find(OverlayToolbarAction::Tool(OverlayKind::TrendLine), &layout).rect),
+    );
     draw(cx);
     assert_eq!(active_tool(cx, &view), Some(OverlayKind::TrendLine));
-    assert!(!cx.update(|_, cx| {
+    let after_click = cx.update(|_, cx| {
         view.read_with(cx, |view, _| {
-            view.overlay_toolbar_layout()
-                .expect("toolbar layout")
-                .buttons[0]
-                .active
+            view.overlay_toolbar_layout().expect("toolbar layout")
         })
-    }));
+    });
+    assert!(!find(OverlayToolbarAction::Select, &after_click).active);
 
-    click_point(cx, rect_center(layout.buttons[0].rect));
+    click_point(
+        cx,
+        rect_center(find(OverlayToolbarAction::Select, &after_click).rect),
+    );
     draw(cx);
     assert_eq!(active_tool(cx, &view), None, "选择 button leaves tool mode");
-    click_point(cx, rect_center(layout.buttons[1].rect));
+    let selected_state = cx.update(|_, cx| {
+        view.read_with(cx, |view, _| {
+            view.overlay_toolbar_layout().expect("toolbar layout")
+        })
+    });
+    click_point(
+        cx,
+        rect_center(
+            find(
+                OverlayToolbarAction::Tool(OverlayKind::TrendLine),
+                &selected_state,
+            )
+            .rect,
+        ),
+    );
     draw(cx);
     assert_eq!(active_tool(cx, &view), Some(OverlayKind::TrendLine));
 
@@ -369,10 +425,14 @@ fn overlay_toolbar_layout_matches_gpui_bounds_and_buttons_drive_tools_lock_delet
             view.overlay_toolbar_layout().expect("toolbar layout")
         })
     });
-    assert!(layout.buttons[8].enabled, "delete enabled for selection");
-    assert!(layout.buttons[9].enabled, "lock enabled for selection");
-    assert!(!layout.buttons[9].active);
-    click_point(cx, rect_center(layout.buttons[9].rect));
+    assert!(
+        find(OverlayToolbarAction::DeleteSelected, &layout).enabled,
+        "delete enabled for selection"
+    );
+    let lock = find(OverlayToolbarAction::ToggleSelectedLocked, &layout);
+    assert!(lock.enabled, "lock enabled for selection");
+    assert!(!lock.active);
+    click_point(cx, rect_center(lock.rect));
     draw(cx);
     assert!(overlays(cx, &view)[0].locked, "lock button locks selected");
     let locked_layout = cx.update(|_, cx| {
@@ -380,10 +440,13 @@ fn overlay_toolbar_layout_matches_gpui_bounds_and_buttons_drive_tools_lock_delet
             view.overlay_toolbar_layout().expect("toolbar layout")
         })
     });
-    assert!(locked_layout.buttons[9].active);
-    assert!(!locked_layout.buttons[8].enabled);
+    assert!(find(OverlayToolbarAction::ToggleSelectedLocked, &locked_layout).active);
+    assert!(!find(OverlayToolbarAction::DeleteSelected, &locked_layout).enabled);
 
-    click_point(cx, rect_center(locked_layout.buttons[8].rect));
+    click_point(
+        cx,
+        rect_center(find(OverlayToolbarAction::DeleteSelected, &locked_layout).rect),
+    );
     draw(cx);
     assert_eq!(
         overlays(cx, &view).len(),
@@ -391,7 +454,10 @@ fn overlay_toolbar_layout_matches_gpui_bounds_and_buttons_drive_tools_lock_delet
         "disabled delete leaves locked overlay"
     );
 
-    click_point(cx, rect_center(locked_layout.buttons[9].rect));
+    click_point(
+        cx,
+        rect_center(find(OverlayToolbarAction::ToggleSelectedLocked, &locked_layout).rect),
+    );
     draw(cx);
     assert!(!overlays(cx, &view)[0].locked);
     let unlocked_layout = cx.update(|_, cx| {
@@ -399,9 +465,12 @@ fn overlay_toolbar_layout_matches_gpui_bounds_and_buttons_drive_tools_lock_delet
             view.overlay_toolbar_layout().expect("toolbar layout")
         })
     });
-    assert!(unlocked_layout.buttons[8].enabled);
-    assert!(!unlocked_layout.buttons[9].active);
-    click_point(cx, rect_center(unlocked_layout.buttons[8].rect));
+    assert!(find(OverlayToolbarAction::DeleteSelected, &unlocked_layout).enabled);
+    assert!(!find(OverlayToolbarAction::ToggleSelectedLocked, &unlocked_layout).active);
+    click_point(
+        cx,
+        rect_center(find(OverlayToolbarAction::DeleteSelected, &unlocked_layout).rect),
+    );
     draw(cx);
     assert!(overlays(cx, &view).is_empty());
     assert_eq!(selected(cx, &view), None);

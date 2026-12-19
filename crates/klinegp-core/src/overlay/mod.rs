@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 use thiserror::Error;
 
+use crate::data::Series;
+use crate::geometry::{Point, Rect};
+use crate::scale::{PriceScale, Viewport};
+
 pub use hit::{OverlayHit, OverlayPart, hit_test_overlay};
 pub use snap::{SnapOptions, snap_point};
 
@@ -58,7 +62,16 @@ impl DataPoint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct OverlayId(pub u32);
 
-/// 七种内置 Overlay 工具。
+/// 内置 Overlay 工具：旧七种 + 首批固定锚点图形（水平/垂直射线与线段、直线、价格线）。
+///
+/// 水平/垂直族的方向与锚点语义（与通用画线工具惯例一致）：
+/// - `HorizontalRay` / `VerticalRay`：两锚点；首锚点为起点，第二锚点只决定方向
+///   （水平射线：第二锚点在右或与首锚点重合则向右，否则向左；垂直射线：第二锚点
+///   在下或与首锚点重合则向下，否则向上）。
+/// - `HorizontalSegment` / `VerticalSegment`：两锚点；水平线段沿用首锚点价格、
+///   两端时间为两锚点时间，垂直线段沿用首锚点时间、两端价格为两锚点价格。
+/// - `StraightLine`：两锚点确定的直线双向无限延伸并裁剪到主图 plot。
+/// - `PriceLine`：单锚点水平线横跨主图，并在右侧价格轴显示格式化价格标签。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum OverlayKind {
     /// 两锚点趋势线段。
@@ -75,11 +88,23 @@ pub enum OverlayKind {
     Fibonacci,
     /// 斐波那契经典回撤（0、0.236、0.382、0.5、0.618、0.786、1）。
     FibRetracement,
+    /// 两锚点水平射线：首锚点起，第二锚点决定向左/右方向。
+    HorizontalRay,
+    /// 两锚点水平线段：价格取首锚点，横向跨两锚点时间。
+    HorizontalSegment,
+    /// 两锚点垂直射线：首锚点起，第二锚点决定向上/下方向。
+    VerticalRay,
+    /// 两锚点垂直线段：时间取首锚点，纵向跨两锚点价格。
+    VerticalSegment,
+    /// 两锚点直线：双向无限延伸并裁剪到主图。
+    StraightLine,
+    /// 单锚点价格线：横跨主图并在价格轴显示数值标签。
+    PriceLine,
 }
 
 impl OverlayKind {
-    /// 全部七种工具，顺序与计划一致。
-    pub const ALL: [Self; 7] = [
+    /// 全部工具：旧七种在前（顺序与 P6 一致），随后是首批固定锚点六种。
+    pub const ALL: [Self; 13] = [
         Self::TrendLine,
         Self::Ray,
         Self::HorizontalLine,
@@ -87,19 +112,35 @@ impl OverlayKind {
         Self::Rect,
         Self::Fibonacci,
         Self::FibRetracement,
+        Self::HorizontalRay,
+        Self::HorizontalSegment,
+        Self::VerticalRay,
+        Self::VerticalSegment,
+        Self::StraightLine,
+        Self::PriceLine,
     ];
 
-    /// 该工具所需的锚点数量：水平/垂直线为 1，其余为 2。
+    /// 该工具所需的锚点数量：水平线、垂直线、价格线为 1，其余为 2。
     pub fn anchor_count(self) -> usize {
         match self {
-            Self::HorizontalLine | Self::VerticalLine => 1,
+            Self::HorizontalLine | Self::VerticalLine | Self::PriceLine => 1,
             _ => 2,
         }
     }
 
-    /// 时间是否为离散工具：水平/垂直线为 true（时间吸附最近 bar 中心）。
+    /// 时间是否为离散工具：所有水平/垂直对齐的固定工具（含价格线）为 true，
+    /// 时间吸附最近 bar 中心；斜向的 `StraightLine` 等为 false（连续时间映射）。
     pub fn is_discrete_time(self) -> bool {
-        matches!(self, Self::HorizontalLine | Self::VerticalLine)
+        matches!(
+            self,
+            Self::HorizontalLine
+                | Self::VerticalLine
+                | Self::HorizontalRay
+                | Self::HorizontalSegment
+                | Self::VerticalRay
+                | Self::VerticalSegment
+                | Self::PriceLine
+        )
     }
 }
 
@@ -313,4 +354,20 @@ pub fn next_overlay_id(overlays: &[Overlay]) -> Option<OverlayId> {
         Some(u32::MAX) => None,
         Some(maximum) => Some(OverlayId(maximum + 1)),
     }
+}
+
+/// 投影 Overlay 的全部有效屏幕锚点（scene-local 逻辑 px），用于手柄绘制、命中与宿主布局。
+///
+/// 返回位置与命中测试使用的手柄位置一致：`HorizontalSegment`/`VerticalSegment` 的第二
+/// 锚点分别沿用首锚点价格/时间，射线在投影后也把第二锚点对齐到首锚点的轴向坐标。
+/// 锚点数量不符、任一锚点无法有限投影或 viewport/plot/价格轴不可用时返回 `None`。
+pub fn overlay_screen_points(
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    price_scale: &PriceScale,
+    overlay: &Overlay,
+) -> Option<Vec<Point>> {
+    geometry::project_anchors(series, viewport, plot, price_scale, overlay)
+        .map(|points| points.into_iter().collect())
 }

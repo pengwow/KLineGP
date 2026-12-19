@@ -1,8 +1,9 @@
 //! Overlay 命中测试：选中手柄优先，再按绘制顺序逆序命中最上层可见对象本体。
 
 use super::geometry::{
-    clip_ray_to_rect, clip_segment_to_rect, distance_to_segment, frame_is_valid, normalized_rect,
-    point_distance, point_in_rect, project_anchors, rect_edges,
+    clip_horizontal_ray_to_rect, clip_infinite_line_to_rect, clip_ray_to_rect,
+    clip_segment_to_rect, clip_vertical_ray_to_rect, distance_to_segment, frame_is_valid,
+    normalized_rect, point_distance, point_in_rect, project_anchors, rect_edges,
 };
 use super::{
     OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HIT_TOLERANCE, Overlay, OverlayId, OverlayKind, fib_levels,
@@ -50,7 +51,8 @@ impl OverlayHit {
 ///
 /// 仅可见对象参与。先当前 `selected` 对象的手柄（仅未锁定；半径 9px），再按
 /// `overlays` 数组绘制顺序逆序测对象本体（容差 6px）：线/射线使用裁剪到 plot 的
-/// 可见段，水平/垂直线横跨 plot，Rect 命中边或内部，Fib 命中水平位或带内。
+/// 可见段，水平/垂直线横跨 plot，Rect 命中边或内部，Fib 命中水平位或带内；
+/// 水平/垂直射线与线段、直线使用与绘制相同的裁剪几何；价格线为横跨 plot 的水平线。
 /// 隐藏对象不命中；锁定对象可命中本体但不能命中手柄。`pos` 在 plot 外或输入
 /// 非法返回 None。
 pub fn hit_test_overlay(
@@ -128,7 +130,7 @@ fn overlay_body_hit(
             }),
             _ => false,
         },
-        OverlayKind::HorizontalLine => match points.as_slice() {
+        OverlayKind::HorizontalLine | OverlayKind::PriceLine => match points.as_slice() {
             [point] => {
                 point.y >= plot.top()
                     && point.y <= plot.bottom()
@@ -151,6 +153,30 @@ fn overlay_body_hit(
         OverlayKind::Fibonacci | OverlayKind::FibRetracement => {
             fibonacci_body_hit(overlay, &points, plot, price_scale, pos)
         }
+        OverlayKind::HorizontalRay => match points.as_slice() {
+            [a, b] => clip_horizontal_ray_to_rect(*a, *b, plot).is_some_and(|(start, end)| {
+                distance_to_segment(pos, start, end) <= OVERLAY_HIT_TOLERANCE
+            }),
+            _ => false,
+        },
+        OverlayKind::HorizontalSegment | OverlayKind::VerticalSegment => match points.as_slice() {
+            [a, b] => clip_segment_to_rect(*a, *b, plot).is_some_and(|(start, end)| {
+                distance_to_segment(pos, start, end) <= OVERLAY_HIT_TOLERANCE
+            }),
+            _ => false,
+        },
+        OverlayKind::VerticalRay => match points.as_slice() {
+            [a, b] => clip_vertical_ray_to_rect(*a, *b, plot).is_some_and(|(start, end)| {
+                distance_to_segment(pos, start, end) <= OVERLAY_HIT_TOLERANCE
+            }),
+            _ => false,
+        },
+        OverlayKind::StraightLine => match points.as_slice() {
+            [a, b] => clip_infinite_line_to_rect(*a, *b, plot).is_some_and(|(start, end)| {
+                distance_to_segment(pos, start, end) <= OVERLAY_HIT_TOLERANCE
+            }),
+            _ => false,
+        },
     }
 }
 

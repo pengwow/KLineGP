@@ -2,7 +2,7 @@
 
 use smallvec::SmallVec;
 
-use super::{DataPoint, Overlay};
+use super::{DataPoint, Overlay, OverlayKind};
 use crate::data::Series;
 use crate::geometry::{Point, Rect};
 use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y};
@@ -51,9 +51,22 @@ pub(crate) fn project_anchors(
     if overlay.anchors.len() != overlay.kind.anchor_count() {
         return None;
     }
-    let mut points = SmallVec::with_capacity(overlay.anchors.len());
+    let mut points: SmallVec<[Point; 2]> = SmallVec::with_capacity(overlay.anchors.len());
     for anchor in &overlay.anchors {
         points.push(project_point(series, viewport, plot, price_scale, *anchor)?);
+    }
+    // 水平/垂直线段的“有效手柄位置”：第二锚点沿用首锚点的价格/时间，
+    // 与绘制、命中几何保持一致（存储的冗余坐标仍可独立持久化）。
+    if points.len() == 2 {
+        match overlay.kind {
+            OverlayKind::HorizontalRay | OverlayKind::HorizontalSegment => {
+                points[1].y = points[0].y;
+            }
+            OverlayKind::VerticalRay | OverlayKind::VerticalSegment => {
+                points[1].x = points[0].x;
+            }
+            _ => {}
+        }
     }
     Some(points)
 }
@@ -247,6 +260,152 @@ pub(crate) fn clip_ray_to_rect(
     let end = Point {
         x: origin.x + t_max * dx,
         y: origin.y + t_max * dy,
+    };
+    (start.x.is_finite() && start.y.is_finite() && end.x.is_finite() && end.y.is_finite())
+        .then_some((start, end))
+}
+
+/// 水平射线（由 `origin` 起、方向由 `toward.x` 相对 `origin.x` 决定，相等视为向右）
+/// 裁剪到矩形；仅在可见 y 范围内且与矩形 x 区间相交时返回矩内线段。
+pub(crate) fn clip_horizontal_ray_to_rect(
+    origin: Point,
+    toward: Point,
+    rect: Rect,
+) -> Option<(Point, Point)> {
+    if !rect.is_valid()
+        || !origin.x.is_finite()
+        || !origin.y.is_finite()
+        || !toward.x.is_finite()
+        || origin.y < rect.top()
+        || origin.y > rect.bottom()
+    {
+        return None;
+    }
+    let (start_x, end_x) = if toward.x >= origin.x {
+        if origin.x > rect.right() {
+            return None;
+        }
+        (origin.x.max(rect.left()), rect.right())
+    } else {
+        if origin.x < rect.left() {
+            return None;
+        }
+        (rect.left(), origin.x.min(rect.right()))
+    };
+    if !(start_x.is_finite() && end_x.is_finite()) || start_x > end_x {
+        return None;
+    }
+    Some((
+        Point {
+            x: start_x,
+            y: origin.y,
+        },
+        Point {
+            x: end_x,
+            y: origin.y,
+        },
+    ))
+}
+
+/// 垂直射线（由 `origin` 起、方向由 `toward.y` 相对 `origin.y` 决定，相等视为向下）
+/// 裁剪到矩形；仅在可见 x 范围内且与矩形 y 区间相交时返回矩内线段。
+pub(crate) fn clip_vertical_ray_to_rect(
+    origin: Point,
+    toward: Point,
+    rect: Rect,
+) -> Option<(Point, Point)> {
+    if !rect.is_valid()
+        || !origin.x.is_finite()
+        || !origin.y.is_finite()
+        || !toward.y.is_finite()
+        || origin.x < rect.left()
+        || origin.x > rect.right()
+    {
+        return None;
+    }
+    let (start_y, end_y) = if toward.y >= origin.y {
+        if origin.y > rect.bottom() {
+            return None;
+        }
+        (origin.y.max(rect.top()), rect.bottom())
+    } else {
+        if origin.y < rect.top() {
+            return None;
+        }
+        (rect.top(), origin.y.min(rect.bottom()))
+    };
+    if !(start_y.is_finite() && end_y.is_finite()) || start_y > end_y {
+        return None;
+    }
+    Some((
+        Point {
+            x: origin.x,
+            y: start_y,
+        },
+        Point {
+            x: origin.x,
+            y: end_y,
+        },
+    ))
+}
+
+/// 两点确定的无限直线（双向延长）裁剪到矩形；退化（两点投影重合）或数值不可用返回 None。
+///
+/// 使用 Liang–Barsky 的无限参数区间版本：对每个轴求 t 的闭区间，再取交集。
+/// 矩形有限且方向非零时，交集端点有限；非有限参数/坐标被拒绝，避免把不可靠几何画到屏幕上。
+pub(crate) fn clip_infinite_line_to_rect(
+    first: Point,
+    second: Point,
+    rect: Rect,
+) -> Option<(Point, Point)> {
+    if !rect.is_valid()
+        || !first.x.is_finite()
+        || !first.y.is_finite()
+        || !second.x.is_finite()
+        || !second.y.is_finite()
+    {
+        return None;
+    }
+    let dx = second.x - first.x;
+    let dy = second.y - first.y;
+    if !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
+        return None;
+    }
+    let mut t_min = f64::NEG_INFINITY;
+    let mut t_max = f64::INFINITY;
+    let axes = [
+        (first.x, dx, rect.left(), rect.right()),
+        (first.y, dy, rect.top(), rect.bottom()),
+    ];
+    for (origin_axis, direction, min, max) in axes {
+        if direction == 0.0 {
+            if origin_axis < min || origin_axis > max {
+                return None;
+            }
+        } else {
+            let a = (min - origin_axis) / direction;
+            let b = (max - origin_axis) / direction;
+            let (near, far) = if a <= b { (a, b) } else { (b, a) };
+            if !near.is_finite() || !far.is_finite() {
+                return None;
+            }
+            t_min = t_min.max(near);
+            t_max = t_max.min(far);
+            if t_min > t_max {
+                return None;
+            }
+        }
+    }
+    if !t_min.is_finite() || !t_max.is_finite() || t_min > t_max {
+        return None;
+    }
+    let start = Point {
+        x: first.x + t_min * dx,
+        y: first.y + t_min * dy,
+    };
+    let end = Point {
+        x: first.x + t_max * dx,
+        y: first.y + t_max * dy,
     };
     (start.x.is_finite() && start.y.is_finite() && end.x.is_finite() && end.y.is_finite())
         .then_some((start, end))

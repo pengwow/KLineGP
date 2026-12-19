@@ -299,3 +299,208 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod batch1_tests {
+    use super::*;
+    use klinegp_core::{DataPoint, OverlayKind, OverlayStyle};
+
+    fn point(time_ms: f64, price: f64) -> DataPoint {
+        DataPoint { time_ms, price }
+    }
+
+    fn legacy_kinds() -> [OverlayKind; 7] {
+        [
+            OverlayKind::TrendLine,
+            OverlayKind::Ray,
+            OverlayKind::HorizontalLine,
+            OverlayKind::VerticalLine,
+            OverlayKind::Rect,
+            OverlayKind::Fibonacci,
+            OverlayKind::FibRetracement,
+        ]
+    }
+
+    fn sample_new_kinds() -> Vec<Overlay> {
+        let new_kinds = [
+            OverlayKind::HorizontalRay,
+            OverlayKind::HorizontalSegment,
+            OverlayKind::VerticalRay,
+            OverlayKind::VerticalSegment,
+            OverlayKind::StraightLine,
+            OverlayKind::PriceLine,
+        ];
+        new_kinds
+            .into_iter()
+            .enumerate()
+            .map(|(index, kind)| {
+                let anchors: Vec<DataPoint> = (0..kind.anchor_count())
+                    .map(|anchor| {
+                        point(
+                            1_704_067_200_000.0 + (index as f64 + anchor as f64 * 4.0) * 60_000.0,
+                            100.0 + index as f64 + anchor as f64 * 2.0,
+                        )
+                    })
+                    .collect();
+                Overlay::new(OverlayId(100 + index as u32), kind, anchors)
+                    .expect("valid batch 1 overlay")
+            })
+            .collect()
+    }
+
+    fn sample_old_kinds() -> Vec<Overlay> {
+        legacy_kinds()
+            .into_iter()
+            .enumerate()
+            .map(|(index, kind)| {
+                let anchors: Vec<DataPoint> = (0..kind.anchor_count())
+                    .map(|_| {
+                        point(
+                            1_704_067_200_000.0 + index as f64 * 60_000.0,
+                            100.0 + index as f64,
+                        )
+                    })
+                    .collect();
+                Overlay::new(OverlayId(index as u32 + 1), kind, anchors)
+                    .expect("valid legacy overlay")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn legacy_v1_json_literal_with_all_seven_old_kinds_still_deserializes() {
+        // 这是新六种工具加入前 v1 文档的形状（含旧七种 kind、默认样式、id/anchors 字段）；
+        // 新增枚举变体后仍必须原样可读，不加版本升级。
+        let legacy = r#"{"version":1,"overlays":[
+            {"id":1,"kind":"TrendLine","anchors":[{"time_ms":1704067200000.0,"price":100.0},{"time_ms":1704067260000.0,"price":101.0}],"style":{"color_index":0,"line_width":1.5,"line_style":"Solid","fill":true,"show_labels":true},"locked":false,"visible":true},
+            {"id":2,"kind":"Ray","anchors":[{"time_ms":1704067320000.0,"price":102.0},{"time_ms":1704067380000.0,"price":103.0}],"style":{"color_index":1,"line_width":2.0,"line_style":"Dashed","fill":false,"show_labels":true},"locked":true,"visible":true},
+            {"id":3,"kind":"HorizontalLine","anchors":[{"time_ms":1704067440000.0,"price":104.0}],"style":{"color_index":2,"line_width":1.5,"line_style":"Solid","fill":true,"show_labels":true},"locked":false,"visible":true},
+            {"id":4,"kind":"VerticalLine","anchors":[{"time_ms":1704067500000.0,"price":105.0}],"style":{"color_index":3,"line_width":1.5,"line_style":"Solid","fill":true,"show_labels":true},"locked":false,"visible":false},
+            {"id":5,"kind":"Rect","anchors":[{"time_ms":1704067560000.0,"price":106.0},{"time_ms":1704067620000.0,"price":108.0}],"style":{"color_index":4,"line_width":1.5,"line_style":"Solid","fill":true,"show_labels":true},"locked":false,"visible":true},
+            {"id":6,"kind":"Fibonacci","anchors":[{"time_ms":1704067680000.0,"price":109.0},{"time_ms":1704067740000.0,"price":110.0}],"style":{"color_index":5,"line_width":1.5,"line_style":"Solid","fill":false,"show_labels":true},"locked":false,"visible":true},
+            {"id":7,"kind":"FibRetracement","anchors":[{"time_ms":1704067800000.0,"price":111.0},{"time_ms":1704067860000.0,"price":112.0}],"style":{"color_index":6,"line_width":1.5,"line_style":"Dashed","fill":true,"show_labels":false},"locked":false,"visible":true}
+        ]}"#;
+        let overlays = deserialize_overlays(legacy).expect("legacy v1 envelope must deserialize");
+        assert_eq!(overlays.len(), 7);
+        let kinds: Vec<OverlayKind> = overlays.iter().map(|overlay| overlay.kind).collect();
+        assert_eq!(kinds, legacy_kinds());
+        assert_eq!(overlays[0].style, OverlayStyle::default());
+        assert_eq!(
+            overlays[1].style.line_style,
+            klinegp_core::OverlayLineStyle::Dashed
+        );
+        assert_eq!(overlays[1].style.color_index, 1);
+        assert!(overlays[1].locked);
+        assert!(!overlays[3].visible);
+        assert_eq!(overlays[4].anchors.len(), 2);
+        assert_eq!(overlays[6].anchors[1], point(1704067860000.0, 112.0));
+
+        // 读入后重新写回，仍是当前 v1 文档且可再次读入。
+        let rewritten = serialize_overlays(&overlays).expect("rewrite legacy overlays");
+        let value: serde_json::Value = serde_json::from_str(&rewritten).expect("v1 json");
+        assert_eq!(value["version"], serde_json::json!(OVERLAY_FORMAT_VERSION));
+        assert_eq!(deserialize_overlays(&rewritten).expect("re-read"), overlays);
+    }
+
+    #[test]
+    fn new_kinds_roundtrip_in_the_same_v1_schema_without_version_bump() {
+        assert_eq!(OVERLAY_FORMAT_VERSION, 1);
+        let new_overlays = sample_new_kinds();
+        let mut combined = sample_old_kinds();
+        combined.extend(new_overlays.iter().cloned());
+        let json = serialize_overlays(&combined).expect("serialize old + new kinds");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("json value");
+        assert_eq!(value["version"], serde_json::json!(1));
+        assert_eq!(value["overlays"].as_array().map(Vec::len), Some(13));
+        for name in [
+            "HorizontalRay",
+            "HorizontalSegment",
+            "VerticalRay",
+            "VerticalSegment",
+            "StraightLine",
+            "PriceLine",
+        ] {
+            assert!(
+                value["overlays"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item["kind"] == name)),
+                "new kind name {name} appears in the v1 document"
+            );
+        }
+        let decoded = deserialize_overlays(&json).expect("deserialize old + new kinds");
+        assert_eq!(decoded, combined);
+        assert_eq!(
+            serialize_overlays(&decoded).expect("serialize decoded"),
+            json,
+            "new kinds roundtrip byte-for-byte in the same schema"
+        );
+        for (overlay, kind) in new_overlays.iter().zip([
+            OverlayKind::HorizontalRay,
+            OverlayKind::HorizontalSegment,
+            OverlayKind::VerticalRay,
+            OverlayKind::VerticalSegment,
+            OverlayKind::StraightLine,
+            OverlayKind::PriceLine,
+        ]) {
+            assert_eq!(overlay.kind, kind);
+            assert_eq!(overlay.anchors.len(), kind.anchor_count());
+            assert!(overlay.validate().is_ok());
+        }
+    }
+
+    #[test]
+    fn unknown_or_future_kind_names_fail_with_explicit_serde_unknown_variant() {
+        let mut value =
+            serde_json::to_value(OverlayEnvelope::new(sample_new_kinds())).expect("envelope value");
+        value["overlays"][0]["kind"] = serde_json::json!("FutureOverlayKind");
+        let error = deserialize_overlays(&value.to_string())
+            .expect_err("unknown kind must not be silently dropped");
+        assert!(matches!(error, OverlayEnvelopeError::Json(_)));
+        let message = error.to_string();
+        assert!(
+            message.contains("unknown variant") && message.contains("FutureOverlayKind"),
+            "unknown variant error must be explicit, got: {message}"
+        );
+    }
+
+    #[test]
+    fn new_kind_with_wrong_anchor_count_is_reported_as_invalid_overlay() {
+        let valid = Overlay::new(
+            OverlayId(77),
+            OverlayKind::HorizontalRay,
+            [point(1000.0, 10.0), point(2000.0, 10.0)],
+        )
+        .expect("valid horizontal ray");
+        let mut value = serde_json::to_value(OverlayEnvelope::new(vec![valid])).expect("value");
+        value["overlays"][0]["anchors"] = serde_json::json!([{"time_ms":1000.0,"price":10.0}]);
+        let error =
+            deserialize_overlays(&value.to_string()).expect_err("wrong anchor count must fail");
+        match error {
+            OverlayEnvelopeError::InvalidOverlay { index, source } => {
+                assert_eq!(index, 0);
+                assert!(matches!(
+                    source,
+                    klinegp_core::OverlayError::WrongAnchorCount {
+                        kind: OverlayKind::HorizontalRay,
+                        expected: 2,
+                        got: 1
+                    }
+                ));
+            }
+            other => panic!("expected InvalidOverlay, got {other:?}"),
+        }
+
+        let mut price_line =
+            Overlay::new(OverlayId(78), OverlayKind::PriceLine, [point(1000.0, 10.0)])
+                .expect("valid price line");
+        price_line.anchors.push(point(2000.0, 11.0));
+        assert!(matches!(
+            price_line.validate(),
+            Err(klinegp_core::OverlayError::WrongAnchorCount {
+                kind: OverlayKind::PriceLine,
+                expected: 1,
+                got: 2
+            })
+        ));
+    }
+}

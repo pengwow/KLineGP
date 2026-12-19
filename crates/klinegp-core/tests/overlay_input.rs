@@ -11,7 +11,7 @@ use klinegp_core::layout::{
 };
 use klinegp_core::overlay::{
     DataPoint, Overlay, OverlayId, OverlayKind, OverlayLineStyle, OverlayStyle, SnapOptions,
-    snap_point,
+    hit_test_overlay, overlay_screen_points, snap_point,
 };
 use klinegp_core::scale::{
     PriceScale, PriceScaleMode, Viewport, autoscale_price, index_to_x, price_to_y, x_to_index,
@@ -1593,4 +1593,457 @@ fn reset_drops_draft_session_and_next_overlay_event_cleans_it_up() {
             .any(|a| matches!(a, Action::DeleteOverlay(del) if *del == id))
     );
     assert!(fx.state.overlays().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// 首批固定锚点 Overlay（批次 1）：草稿、拖动、吸附、锁定/隐藏
+// ---------------------------------------------------------------------------
+
+const BATCH1_NEW_KINDS: [OverlayKind; 6] = [
+    OverlayKind::HorizontalRay,
+    OverlayKind::HorizontalSegment,
+    OverlayKind::VerticalRay,
+    OverlayKind::VerticalSegment,
+    OverlayKind::StraightLine,
+    OverlayKind::PriceLine,
+];
+
+fn batch1_prices(fx: &Fx) -> (f64, f64, f64) {
+    let span = fx.scale.max - fx.scale.min;
+    (
+        fx.scale.min + 0.3 * span,
+        fx.scale.min + 0.7 * span,
+        fx.scale.min + 0.5 * span,
+    )
+}
+
+fn batch1_anchors(fx: &Fx, kind: OverlayKind) -> Vec<DataPoint> {
+    let (lo, hi, mid) = batch1_prices(fx);
+    if kind == OverlayKind::PriceLine {
+        vec![fx.point(8.0, mid)]
+    } else {
+        vec![fx.point(6.0, lo), fx.point(14.0, hi)]
+    }
+}
+
+fn batch1_body_point(fx: &Fx, kind: OverlayKind) -> Point {
+    let (lo, _, mid) = batch1_prices(fx);
+    match kind {
+        OverlayKind::HorizontalRay => fx.screen(fx.point(18.0, lo)),
+        OverlayKind::HorizontalSegment => fx.screen(fx.point(10.0, lo)),
+        OverlayKind::VerticalRay | OverlayKind::VerticalSegment => fx.screen(fx.point(6.0, mid)),
+        OverlayKind::StraightLine => fx.screen(fx.point(10.0, mid)),
+        OverlayKind::PriceLine => fx.screen(fx.point(18.0, mid)),
+        other => panic!("not a batch 1 kind: {other:?}"),
+    }
+}
+
+#[test]
+fn batch1_two_step_tools_draw_on_second_click_and_escape_cancels_draft() {
+    for kind in [
+        OverlayKind::HorizontalRay,
+        OverlayKind::HorizontalSegment,
+        OverlayKind::VerticalRay,
+        OverlayKind::VerticalSegment,
+        OverlayKind::StraightLine,
+    ] {
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        assert!(fx.state.apply(Action::SetOverlayTool(Some(kind))));
+        let p1 = fx.screen(fx.point(4.0, fx.mid_price()));
+        let p2 = fx.screen(fx.point(12.0, fx.mid_price() + 1.0));
+
+        let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+        assert!(down.consumed);
+        let (id, got_kind, a0) = begin_action(&down).expect("BeginOverlay");
+        assert_eq!((id, got_kind), (OverlayId(1), kind));
+        assert_eq!(a0, fx.snap(p1, kind), "{kind:?} first anchor snap");
+        assert_eq!(fx.state.active_overlay_tool(), None);
+        assert_eq!(fx.state.selected_overlay(), Some(id));
+        assert_eq!(
+            fx.state.overlay(id).expect("draft").anchors.len(),
+            kind.anchor_count()
+        );
+        assert_eq!(
+            machine.interaction(),
+            Interaction::DrawingOverlay { id, step: 1 }
+        );
+        assert!(machine.has_active_pointer_session());
+
+        let up = fx.send(&mut machine, mouse_up(p1, MouseButton::Left));
+        assert!(up.consumed);
+        assert!(up.actions.is_empty(), "click without drag keeps the draft");
+        assert_eq!(
+            machine.interaction(),
+            Interaction::DrawingOverlay { id, step: 1 }
+        );
+
+        let hover = fx.send(&mut machine, mouse_move(p2, None));
+        assert!(hover.consumed);
+        assert_eq!(
+            anchor_update(&hover, 1),
+            Some(fx.snap(p2, kind)),
+            "{kind:?} hover preview uses kind snap options"
+        );
+
+        let second = fx.send(&mut machine, mouse_down(p2, MouseButton::Left));
+        assert!(second.consumed);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert!(!machine.has_active_pointer_session());
+        assert_eq!(fx.state.active_overlay_tool(), None);
+        assert_eq!(fx.state.selected_overlay(), Some(id));
+        assert_eq!(
+            fx.state.overlay(id).expect("completed").anchors[1],
+            fx.snap(p2, kind)
+        );
+
+        // ESC 在首击后删除草稿并回到 Idle。
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        assert!(fx.state.apply(Action::SetOverlayTool(Some(kind))));
+        let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+        let (id, _, _) = begin_action(&down).expect("BeginOverlay");
+        let esc = fx.send(&mut machine, key(Key::Escape));
+        assert!(esc.consumed);
+        assert!(fx.state.overlays().is_empty(), "{kind:?} draft deleted");
+        assert_eq!(fx.state.selected_overlay(), None);
+        assert_eq!(fx.state.active_overlay_tool(), None);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert!(!machine.has_active_pointer_session());
+        let _ = id;
+    }
+}
+
+#[test]
+fn batch1_price_line_is_single_step_and_escape_exits_active_tool() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::PriceLine)))
+    );
+    let esc = fx.send(&mut machine, key(Key::Escape));
+    assert!(esc.consumed);
+    assert_eq!(fx.state.active_overlay_tool(), None);
+    assert!(fx.state.overlays().is_empty());
+
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::PriceLine)))
+    );
+    let pos = fx.screen(fx.point(6.0, fx.mid_price()));
+    let down = fx.send(&mut machine, mouse_down(pos, MouseButton::Left));
+    assert!(down.consumed);
+    let (id, got_kind, anchor) = begin_action(&down).expect("BeginOverlay");
+    assert_eq!(got_kind, OverlayKind::PriceLine);
+    assert_eq!(anchor, fx.snap(pos, OverlayKind::PriceLine));
+    assert_eq!(fx.state.overlays().len(), 1);
+    assert_eq!(fx.state.overlay(id).expect("overlay").anchors.len(), 1);
+    assert_eq!(fx.state.active_overlay_tool(), None);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+
+    let up = fx.send(&mut machine, mouse_up(pos, MouseButton::Left));
+    assert!(!up.consumed);
+    assert!(up.actions.is_empty());
+    assert_eq!(fx.state.overlay(id).expect("overlay").anchors[0], anchor);
+}
+
+#[test]
+fn batch1_handle_drag_updates_first_anchor_and_only_the_free_dimension_of_second() {
+    for kind in BATCH1_NEW_KINDS {
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        let anchors = batch1_anchors(&fx, kind);
+        let id = fx.add(kind, &anchors);
+
+        if kind.anchor_count() == 2 {
+            let before = fx.state.overlay(id).expect("overlay").clone();
+            let points = overlay_screen_points(
+                &fx.series,
+                &fx.state.viewport(),
+                fx.plot(),
+                &fx.scale,
+                &before,
+            )
+            .expect("handles project");
+            assert_eq!(points.len(), 2);
+            let dest1 =
+                fx.screen(fx.point(16.0, fx.scale.min + 0.52 * (fx.scale.max - fx.scale.min)));
+            let down = fx.send(&mut machine, mouse_down(points[1], MouseButton::Left));
+            assert!(down.consumed, "{kind:?} second handle press");
+            assert_eq!(
+                machine.interaction(),
+                Interaction::DraggingOverlay {
+                    id,
+                    anchor: Some(1)
+                },
+                "{kind:?} second handle starts a handle drag"
+            );
+            let mv = fx.send(&mut machine, mouse_move(dest1, Some(MouseButton::Left)));
+            assert!(mv.consumed);
+            let snapped = fx.snap(dest1, kind);
+            let expected = match kind {
+                OverlayKind::HorizontalRay | OverlayKind::HorizontalSegment => DataPoint {
+                    time_ms: snapped.time_ms,
+                    price: anchors[1].price,
+                },
+                OverlayKind::VerticalRay | OverlayKind::VerticalSegment => DataPoint {
+                    time_ms: anchors[1].time_ms,
+                    price: snapped.price,
+                },
+                _ => snapped,
+            };
+            let overlay = fx.state.overlay(id).expect("overlay");
+            assert_point_close(overlay.anchors[1], expected, &format!("{kind:?} handle 1"));
+            assert_eq!(
+                overlay.anchors[0], before.anchors[0],
+                "{kind:?} handle 1 drag must not change anchor 0"
+            );
+            let up = fx.send(&mut machine, mouse_up(dest1, MouseButton::Left));
+            assert!(up.consumed);
+            assert_eq!(machine.interaction(), Interaction::Idle);
+        }
+
+        let before = fx.state.overlay(id).expect("overlay").clone();
+        let points = overlay_screen_points(
+            &fx.series,
+            &fx.state.viewport(),
+            fx.plot(),
+            &fx.scale,
+            &before,
+        )
+        .expect("handle 0 projects");
+        let dest0 = fx.screen(fx.point(8.0, fx.scale.min + 0.42 * (fx.scale.max - fx.scale.min)));
+        let down = fx.send(&mut machine, mouse_down(points[0], MouseButton::Left));
+        assert!(down.consumed, "{kind:?} first handle press");
+        assert_eq!(
+            machine.interaction(),
+            Interaction::DraggingOverlay {
+                id,
+                anchor: Some(0)
+            },
+            "{kind:?} first handle starts a handle drag"
+        );
+        let mv = fx.send(&mut machine, mouse_move(dest0, Some(MouseButton::Left)));
+        assert!(mv.consumed);
+        let expected = fx.snap(dest0, kind);
+        let overlay = fx.state.overlay(id).expect("overlay");
+        assert_point_close(overlay.anchors[0], expected, &format!("{kind:?} handle 0"));
+        if kind.anchor_count() == 2 {
+            assert_eq!(
+                overlay.anchors[1], before.anchors[1],
+                "{kind:?} handle 0 drag must not change anchor 1"
+            );
+        }
+        let up = fx.send(&mut machine, mouse_up(dest0, MouseButton::Left));
+        assert!(up.consumed);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+    }
+}
+
+#[test]
+fn batch1_overall_drag_moves_only_the_relevant_axis_or_translates_both() {
+    for kind in BATCH1_NEW_KINDS {
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        let anchors = batch1_anchors(&fx, kind);
+        let id = fx.add(kind, &anchors);
+        let original = fx.state.overlay(id).expect("overlay").anchors.clone();
+        let viewport = fx.state.viewport();
+        let start = batch1_body_point(&fx, kind);
+        let dest = Point {
+            x: start.x + 2.5 * viewport.bar_width,
+            y: start.y - 18.0,
+        };
+        let delta_index =
+            x_to_index(&viewport, dest.x, fx.plot()) - x_to_index(&viewport, start.x, fx.plot());
+        let delta_price =
+            y_to_price(&fx.scale, dest.y, fx.plot()) - y_to_price(&fx.scale, start.y, fx.plot());
+        assert!(delta_index.is_finite() && delta_price.is_finite());
+
+        let expected: Vec<DataPoint> = original
+            .iter()
+            .map(|original| match kind {
+                OverlayKind::HorizontalLine
+                | OverlayKind::PriceLine
+                | OverlayKind::HorizontalRay
+                | OverlayKind::HorizontalSegment => DataPoint {
+                    time_ms: original.time_ms,
+                    price: original.price + delta_price,
+                },
+                OverlayKind::VerticalLine
+                | OverlayKind::VerticalRay
+                | OverlayKind::VerticalSegment => {
+                    let original_index = fx
+                        .series
+                        .time_to_float_index(original.time_ms)
+                        .expect("anchor index");
+                    let snapped = (original_index + delta_index)
+                        .round()
+                        .clamp(0.0, (COUNT - 1) as f64);
+                    DataPoint {
+                        time_ms: fx
+                            .series
+                            .float_index_to_time(snapped)
+                            .expect("snapped bar time"),
+                        price: original.price,
+                    }
+                }
+                _ => {
+                    let original_index = fx
+                        .series
+                        .time_to_float_index(original.time_ms)
+                        .expect("anchor index");
+                    DataPoint {
+                        time_ms: fx
+                            .series
+                            .float_index_to_time(original_index + delta_index)
+                            .expect("translated time"),
+                        price: original.price + delta_price,
+                    }
+                }
+            })
+            .collect();
+
+        let down = fx.send(&mut machine, mouse_down(start, MouseButton::Left));
+        assert!(down.consumed, "{kind:?} body press consumed");
+        assert_eq!(
+            machine.interaction(),
+            Interaction::DraggingOverlay { id, anchor: None },
+            "{kind:?} body drag starts"
+        );
+        let mv = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+        assert!(mv.consumed);
+        let overlay = fx.state.overlay(id).expect("overlay");
+        assert_eq!(overlay.anchors.len(), expected.len());
+        for (index, (actual, expected)) in overlay.anchors.iter().zip(&expected).enumerate() {
+            assert_point_close(
+                *actual,
+                *expected,
+                &format!("{kind:?} overall anchor {index}"),
+            );
+        }
+        let up = fx.send(&mut machine, mouse_up(dest, MouseButton::Left));
+        assert!(up.consumed);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert!(!machine.has_active_pointer_session());
+        assert_eq!(
+            fx.state.overlay(id).expect("overlay").anchors.len(),
+            expected.len()
+        );
+    }
+}
+
+#[test]
+fn batch1_escape_during_body_drag_restores_original_anchors() {
+    for kind in BATCH1_NEW_KINDS {
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        let anchors = batch1_anchors(&fx, kind);
+        let id = fx.add(kind, &anchors);
+        let start = batch1_body_point(&fx, kind);
+        let viewport = fx.state.viewport();
+        let dest = Point {
+            x: start.x + 2.5 * viewport.bar_width,
+            y: start.y - 18.0,
+        };
+        let down = fx.send(&mut machine, mouse_down(start, MouseButton::Left));
+        assert!(down.consumed);
+        assert_eq!(
+            machine.interaction(),
+            Interaction::DraggingOverlay { id, anchor: None }
+        );
+        let mv = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+        assert!(mv.consumed);
+        assert_ne!(
+            fx.state.overlay(id).expect("overlay").anchors.as_slice(),
+            anchors.as_slice(),
+            "{kind:?} drag must change anchors before Escape"
+        );
+        let esc = fx.send(&mut machine, key(Key::Escape));
+        assert!(esc.consumed);
+        assert_eq!(
+            fx.state.overlay(id).expect("overlay").anchors.as_slice(),
+            anchors.as_slice(),
+            "{kind:?} Escape restores original anchors"
+        );
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert!(!machine.has_active_pointer_session());
+    }
+}
+
+#[test]
+fn batch1_locked_overlays_do_not_drag_and_hidden_ones_do_not_hit() {
+    for kind in BATCH1_NEW_KINDS {
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        let anchors = batch1_anchors(&fx, kind);
+        let id = fx.add(kind, &anchors);
+        let points = overlay_screen_points(
+            &fx.series,
+            &fx.state.viewport(),
+            fx.plot(),
+            &fx.scale,
+            fx.state.overlay(id).expect("overlay"),
+        )
+        .expect("anchors project");
+        assert!(
+            fx.state
+                .apply(Action::SetOverlayLocked { id, locked: true })
+        );
+        let before = fx.state.overlay(id).expect("overlay").anchors.clone();
+        let down = fx.send(&mut machine, mouse_down(points[0], MouseButton::Left));
+        assert!(
+            down.consumed,
+            "{kind:?} locked body is still hit/selectable"
+        );
+        assert!(
+            !matches!(machine.interaction(), Interaction::DraggingOverlay { .. }),
+            "{kind:?} locked overlay must not start a drag"
+        );
+        let moved = Point {
+            x: points[0].x + 33.0,
+            y: points[0].y + 21.0,
+        };
+        let mv = fx.send(&mut machine, mouse_move(moved, Some(MouseButton::Left)));
+        let _ = mv;
+        assert_eq!(
+            fx.state.overlay(id).expect("overlay").anchors,
+            before,
+            "{kind:?} locked anchors unchanged"
+        );
+        let _ = fx.send(&mut machine, mouse_up(moved, MouseButton::Left));
+
+        assert!(
+            fx.state
+                .apply(Action::SetOverlayVisible { id, visible: false })
+        );
+        assert_eq!(fx.state.selected_overlay(), None);
+        assert_eq!(
+            hit_test_overlay(
+                fx.state.overlays(),
+                None,
+                &fx.series,
+                &fx.state.viewport(),
+                fx.plot(),
+                &fx.scale,
+                points[0],
+            ),
+            None,
+            "{kind:?} hidden overlay is not hit"
+        );
+        let _ = fx.send(&mut machine, mouse_down(points[0], MouseButton::Left));
+        assert_eq!(
+            fx.state.selected_overlay(),
+            None,
+            "{kind:?} hidden overlay cannot be selected"
+        );
+        assert_eq!(
+            fx.state.overlay(id).expect("overlay").anchors,
+            before,
+            "{kind:?} hidden anchors unchanged"
+        );
+        assert!(!fx.state.overlay(id).expect("overlay").visible);
+    }
 }

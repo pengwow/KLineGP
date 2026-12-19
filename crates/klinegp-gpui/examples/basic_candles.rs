@@ -1008,7 +1008,16 @@ mod tests {
         };
         let overlays = frame_bench_overlays(&series);
         assert_eq!(overlays.len(), 7);
-        for kind in core::OverlayKind::ALL {
+        // 默认 workload 仍只覆盖旧七种；新六种不进入 P7/P8/P10 基线样本。
+        for kind in [
+            core::OverlayKind::TrendLine,
+            core::OverlayKind::Ray,
+            core::OverlayKind::HorizontalLine,
+            core::OverlayKind::VerticalLine,
+            core::OverlayKind::Rect,
+            core::OverlayKind::Fibonacci,
+            core::OverlayKind::FibRetracement,
+        ] {
             assert!(
                 overlays.iter().any(|overlay| overlay.kind == kind),
                 "missing {kind:?}"

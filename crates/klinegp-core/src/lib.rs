@@ -60,7 +60,7 @@ pub use overlay::{
     OVERLAY_LABEL_FONT_SIZE, OVERLAY_MAX_LINE_WIDTH, OVERLAY_MIN_LINE_WIDTH,
     OVERLAY_SNAP_TOLERANCE_PX, Overlay, OverlayError, OverlayHit, OverlayId, OverlayKind,
     OverlayLineStyle, OverlayPart, OverlayStyle, SnapOptions, fib_levels, hit_test_overlay,
-    next_overlay_id, snap_point, validate_overlays,
+    next_overlay_id, overlay_screen_points, snap_point, validate_overlays,
 };
 pub use realtime::DirtyFlag;
 pub use scale::{
@@ -75,13 +75,14 @@ pub use scene::{
     DIALOG_WIDTH, Dash, DialogLayout, INDICATOR_LINE_WIDTH, LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT,
     LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT, LEGEND_PAD_LEFT, LEGEND_PAD_RIGHT,
     LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LOAD_BANNER_FONT_SIZE, LOAD_BANNER_HEIGHT,
-    LOAD_BANNER_MARGIN, Layer, LegendAction, LegendHit, LoadBannerLayout, LodLevel, Prim, Scene,
-    SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE,
-    TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, TextAlign, TextBaseline,
-    build_background, build_candles, build_crosshair, build_crosshair_with_options, build_grid,
-    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
+    LOAD_BANNER_MARGIN, Layer, LegendAction, LegendHit, LoadBannerLayout, LodLevel,
+    OverlayRenderContext, Prim, Scene, SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS,
+    TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X,
+    TOOLTIP_PAD_Y, TextAlign, TextBaseline, build_background, build_candles, build_crosshair,
+    build_crosshair_with_options, build_grid, build_indicator_histogram,
+    build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends, build_load_banner, build_overlays,
-    build_pane_axes, build_pane_background, build_pane_crosshair,
+    build_overlays_with_context, build_pane_axes, build_pane_background, build_pane_crosshair,
     build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, build_price_axis,
     build_time_axis, decide_lod, layout_param_dialog, legend_hit,
 };

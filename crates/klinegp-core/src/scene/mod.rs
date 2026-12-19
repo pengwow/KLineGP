@@ -39,7 +39,7 @@ pub use load_status::{
     build_load_banner,
 };
 pub use lod::{LodLevel, decide_lod};
-pub use overlay::build_overlays;
+pub use overlay::{OverlayRenderContext, build_overlays, build_overlays_with_context};
 pub use pane::{
     build_pane_axes, build_pane_background, build_pane_crosshair,
     build_pane_crosshair_with_options, build_pane_grid,

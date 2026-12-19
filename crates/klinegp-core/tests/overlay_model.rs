@@ -1,12 +1,14 @@
 //! P6 core Overlay 模型/时间映射/吸附/投影/命中测试。
 
 use klinegp_core::{
-    Bar, ClipId, Color, Dash, DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, Layer,
-    OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_RADIUS, OVERLAY_LABEL_FONT_SIZE, Overlay, OverlayError,
-    OverlayHit, OverlayId, OverlayKind, OverlayLineStyle, OverlayPart, OverlayStyle, Period, Point,
-    PriceScale, PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SnapOptions, Theme, Tick,
-    TickOutcome, Viewport, build_overlays, fib_levels, hit_test_overlay, index_to_x,
-    next_overlay_id, price_to_y, snap_point, validate_overlays,
+    AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, Bar, ClipId, Color, Dash, DataPoint,
+    DisplayOptions, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, Layer, OVERLAY_FILL_ALPHA,
+    OVERLAY_HANDLE_RADIUS, OVERLAY_LABEL_FONT_SIZE, Overlay, OverlayError, OverlayHit, OverlayId,
+    OverlayKind, OverlayLineStyle, OverlayPart, OverlayRenderContext, OverlayStyle, Period, Point,
+    PriceScale, PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SnapOptions,
+    TOOLTIP_FONT_SIZE, Theme, Tick, TickOutcome, Viewport, build_overlays,
+    build_overlays_with_context, fib_levels, hit_test_overlay, index_to_x, next_overlay_id,
+    overlay_screen_points, price_to_y, snap_point, validate_overlays,
 };
 
 const BASE_TS: i64 = 1_700_000_000_000;
@@ -132,6 +134,33 @@ impl Frame {
             &self.price_scale,
             pos,
         )
+    }
+
+    fn build_with_axis(
+        &self,
+        overlays: &[Overlay],
+        selected: Option<OverlayId>,
+        theme: &Theme,
+        price_axis: Rect,
+        display: &DisplayOptions,
+    ) -> (Scene, usize) {
+        let mut builder = SceneBuilder::new();
+        let context = OverlayRenderContext {
+            price_axis,
+            display,
+        };
+        let count = build_overlays_with_context(
+            &mut builder,
+            overlays,
+            selected,
+            &self.series,
+            &self.viewport,
+            self.plot,
+            &self.price_scale,
+            theme,
+            Some(&context),
+        );
+        (builder.finish(), count)
     }
 
     fn snap(&self, pos: Point, options: &SnapOptions) -> Option<DataPoint> {
@@ -341,6 +370,12 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
             OverlayKind::Rect,
             OverlayKind::Fibonacci,
             OverlayKind::FibRetracement,
+            OverlayKind::HorizontalRay,
+            OverlayKind::HorizontalSegment,
+            OverlayKind::VerticalRay,
+            OverlayKind::VerticalSegment,
+            OverlayKind::StraightLine,
+            OverlayKind::PriceLine,
         ]
     );
     let expected = [
@@ -351,6 +386,12 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
         (OverlayKind::Rect, 2, false),
         (OverlayKind::Fibonacci, 2, false),
         (OverlayKind::FibRetracement, 2, false),
+        (OverlayKind::HorizontalRay, 2, true),
+        (OverlayKind::HorizontalSegment, 2, true),
+        (OverlayKind::VerticalRay, 2, true),
+        (OverlayKind::VerticalSegment, 2, true),
+        (OverlayKind::StraightLine, 2, false),
+        (OverlayKind::PriceLine, 1, true),
     ];
     for (kind, count, discrete) in expected {
         assert_eq!(kind.anchor_count(), count, "{kind:?}");
@@ -615,7 +656,21 @@ fn overlay_serde_roundtrip_is_lossless_and_has_only_data_coordinates() {
     let decoded: Vec<Overlay> = serde_json::from_str(&json).expect("deserialize overlays");
     assert_eq!(decoded, original);
     let value: serde_json::Value = serde_json::from_str(&json).expect("json value");
-    assert_eq!(value.as_array().map(Vec::len), Some(7));
+    assert_eq!(value.as_array().map(Vec::len), Some(OverlayKind::ALL.len()));
+    assert_eq!(value.as_array().map(Vec::len), Some(13));
+    for kind in OverlayKind::ALL {
+        let name = serde_json::to_value(kind).expect("kind name");
+        assert!(
+            name.is_string(),
+            "kind serializes as a stable name: {kind:?}"
+        );
+        assert!(
+            value
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["kind"] == name)),
+            "serialized sample includes {kind:?}"
+        );
+    }
     let first = &value[0];
     assert!(first.get("id").is_some());
     assert!(first.get("kind").is_some());
@@ -1538,8 +1593,15 @@ fn selected_handles_draw_for_all_kinds_and_locked_uses_secondary_color() {
             frame.build(std::slice::from_ref(&item), Some(item.id), &theme);
         let handles = handle_quads(&selected_scene);
         assert_eq!(handles.len(), expected_handles, "{kind:?} handle count");
-        for (handle, anchor) in handles.iter().zip(item.anchors.iter()) {
-            let point = frame.screen(*anchor);
+        let expected_points = overlay_screen_points(
+            &frame.series,
+            &frame.viewport,
+            frame.plot,
+            &frame.price_scale,
+            &item,
+        )
+        .expect("valid anchors project to handle points");
+        for (handle, point) in handles.iter().zip(expected_points.iter()) {
             assert_close(
                 handle.rect.x + handle.rect.width / 2.0,
                 point.x,
@@ -2085,4 +2147,646 @@ fn public_overlay_exports_and_scene_path_are_available() {
     let _: fn(&OverlayStyle) -> Result<(), OverlayError> = OverlayStyle::validate;
     let _: fn(OverlayKind) -> usize = OverlayKind::anchor_count;
     let _: fn(OverlayKind) -> bool = OverlayKind::is_discrete_time;
+}
+
+// ---------------------------------------------------------------- 首批固定锚点 Overlay（批次 1）
+
+const BATCH1_NEW_KINDS: [OverlayKind; 6] = [
+    OverlayKind::HorizontalRay,
+    OverlayKind::HorizontalSegment,
+    OverlayKind::VerticalRay,
+    OverlayKind::VerticalSegment,
+    OverlayKind::StraightLine,
+    OverlayKind::PriceLine,
+];
+
+#[test]
+fn batch1_horizontal_ray_and_segment_project_clip_and_use_first_price() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+
+    for (label, anchors, from, to) in [
+        (
+            "right ray",
+            vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+            Point { x: 200.0, y: 120.0 },
+            Point { x: 400.0, y: 120.0 },
+        ),
+        (
+            "left ray",
+            vec![frame.point(20.0, 40.0), frame.point(10.0, 60.0)],
+            Point { x: 0.0, y: 120.0 },
+            Point { x: 300.0, y: 120.0 },
+        ),
+        (
+            "ray entering from the left",
+            vec![frame.point(-15.0, 50.0), frame.point(0.0, 60.0)],
+            Point { x: 0.0, y: 100.0 },
+            Point { x: 400.0, y: 100.0 },
+        ),
+        (
+            "ray entering from the right",
+            vec![frame.point(40.0, 50.0), frame.point(35.0, 60.0)],
+            Point { x: 0.0, y: 100.0 },
+            Point { x: 400.0, y: 100.0 },
+        ),
+    ] {
+        let item = overlay(1, OverlayKind::HorizontalRay, anchors);
+        let (scene, count) = frame.build(std::slice::from_ref(&item), None, &theme);
+        assert_eq!(count, 1, "{label}");
+        let lines = overlay_lines(&scene);
+        assert_eq!(lines.len(), 1, "{label}");
+        assert!(
+            has_segment(&lines, from, to),
+            "{label}: expected {from:?}->{to:?}, got {:?}",
+            lines[0]
+        );
+        assert_overlay_layer(&scene, frame.plot);
+    }
+
+    let off_right = overlay(
+        2,
+        OverlayKind::HorizontalRay,
+        vec![frame.point(40.0, 50.0), frame.point(45.0, 60.0)],
+    );
+    let (scene, count) = frame.build(&[off_right], None, &theme);
+    assert_eq!(count, 0, "ray pointing away outside plot pushes nothing");
+    assert!(scene.prims.is_empty());
+
+    for (label, anchors, from, to) in [
+        (
+            "segment ignores second price",
+            vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+            Point { x: 200.0, y: 120.0 },
+            Point { x: 300.0, y: 120.0 },
+        ),
+        (
+            "segment reversed uses first price",
+            vec![frame.point(20.0, 60.0), frame.point(10.0, 40.0)],
+            Point { x: 300.0, y: 80.0 },
+            Point { x: 200.0, y: 80.0 },
+        ),
+    ] {
+        let item = overlay(3, OverlayKind::HorizontalSegment, anchors);
+        let (scene, count) = frame.build(std::slice::from_ref(&item), None, &theme);
+        assert_eq!(count, 1, "{label}");
+        let lines = overlay_lines(&scene);
+        assert!(has_segment(&lines, from, to), "{label}: got {:?}", lines[0]);
+    }
+
+    let outside = overlay(
+        4,
+        OverlayKind::HorizontalSegment,
+        vec![frame.point(-30.0, 50.0), frame.point(-20.0, 60.0)],
+    );
+    let (scene, count) = frame.build(&[outside], None, &theme);
+    assert_eq!(count, 0);
+    assert!(scene.prims.is_empty());
+
+    let degenerate = overlay(
+        5,
+        OverlayKind::HorizontalSegment,
+        vec![frame.point(10.0, 40.0), frame.point(10.0, 60.0)],
+    );
+    let (_, count) = frame.build(&[degenerate], None, &theme);
+    assert!(count <= 1, "degenerate horizontal segment never panics");
+}
+
+#[test]
+fn batch1_vertical_ray_and_segment_project_clip_and_use_first_time() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+
+    for (label, anchors, from, to) in [
+        (
+            "down ray",
+            vec![frame.point(10.0, 60.0), frame.point(20.0, 40.0)],
+            Point { x: 200.0, y: 80.0 },
+            Point { x: 200.0, y: 200.0 },
+        ),
+        (
+            "up ray",
+            vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+            Point { x: 200.0, y: 0.0 },
+            Point { x: 200.0, y: 120.0 },
+        ),
+        (
+            "ray entering from above",
+            vec![frame.point(10.0, 110.0), frame.point(20.0, 105.0)],
+            Point { x: 200.0, y: 0.0 },
+            Point { x: 200.0, y: 200.0 },
+        ),
+    ] {
+        let item = overlay(1, OverlayKind::VerticalRay, anchors);
+        let (scene, count) = frame.build(std::slice::from_ref(&item), None, &theme);
+        assert_eq!(count, 1, "{label}");
+        let lines = overlay_lines(&scene);
+        assert!(has_segment(&lines, from, to), "{label}: got {:?}", lines[0]);
+        assert_overlay_layer(&scene, frame.plot);
+    }
+
+    let below = overlay(
+        2,
+        OverlayKind::VerticalRay,
+        vec![frame.point(10.0, -60.0), frame.point(20.0, -70.0)],
+    );
+    let (scene, count) = frame.build(&[below], None, &theme);
+    assert_eq!(count, 0, "ray pointing down below the plot pushes nothing");
+    assert!(scene.prims.is_empty());
+
+    for (label, anchors, from, to) in [
+        (
+            "segment ignores second time",
+            vec![frame.point(10.0, 60.0), frame.point(20.0, 40.0)],
+            Point { x: 200.0, y: 80.0 },
+            Point { x: 200.0, y: 120.0 },
+        ),
+        (
+            "segment reversed uses first time",
+            vec![frame.point(20.0, 40.0), frame.point(10.0, 60.0)],
+            Point { x: 300.0, y: 80.0 },
+            Point { x: 300.0, y: 120.0 },
+        ),
+    ] {
+        let item = overlay(3, OverlayKind::VerticalSegment, anchors);
+        let (scene, count) = frame.build(std::slice::from_ref(&item), None, &theme);
+        assert_eq!(count, 1, "{label}");
+        let lines = overlay_lines(&scene);
+        assert!(has_segment(&lines, from, to), "{label}: got {:?}", lines[0]);
+    }
+
+    let outside = overlay(
+        4,
+        OverlayKind::VerticalSegment,
+        vec![frame.point(40.0, 40.0), frame.point(45.0, 60.0)],
+    );
+    let (scene, count) = frame.build(&[outside], None, &theme);
+    assert_eq!(count, 0);
+    assert!(scene.prims.is_empty());
+
+    let degenerate = overlay(
+        5,
+        OverlayKind::VerticalSegment,
+        vec![frame.point(10.0, 40.0), frame.point(20.0, 40.0)],
+    );
+    let (_, count) = frame.build(&[degenerate], None, &theme);
+    assert!(count <= 1, "degenerate vertical segment never panics");
+}
+
+#[test]
+fn batch1_straight_line_extends_both_ways_and_clips_without_panic() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+    let diagonal = overlay(
+        1,
+        OverlayKind::StraightLine,
+        vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+    );
+    let (scene, count) = frame.build(std::slice::from_ref(&diagonal), None, &theme);
+    assert_eq!(count, 1);
+    let lines = overlay_lines(&scene);
+    assert_eq!(lines.len(), 1);
+    assert_point_close(
+        lines[0].from,
+        Point { x: 0.0, y: 200.0 },
+        "straight line left clipping",
+    );
+    assert_point_close(
+        lines[0].to,
+        Point { x: 400.0, y: 40.0 },
+        "straight line right clipping",
+    );
+    assert_overlay_layer(&scene, frame.plot);
+
+    let vertical = overlay(
+        2,
+        OverlayKind::StraightLine,
+        vec![frame.point(15.0, 20.0), frame.point(15.0, 80.0)],
+    );
+    let (scene, count) = frame.build(&[vertical], None, &theme);
+    assert_eq!(count, 1);
+    let lines = overlay_lines(&scene);
+    assert!(
+        has_segment(
+            &lines,
+            Point { x: 250.0, y: 0.0 },
+            Point { x: 250.0, y: 200.0 }
+        ),
+        "vertical straight line spans plot height: {:?}",
+        lines[0]
+    );
+
+    let horizontal = overlay(
+        3,
+        OverlayKind::StraightLine,
+        vec![frame.point(10.0, 50.0), frame.point(20.0, 50.0)],
+    );
+    let (scene, count) = frame.build(&[horizontal], None, &theme);
+    assert_eq!(count, 1);
+    let lines = overlay_lines(&scene);
+    assert!(
+        has_segment(
+            &lines,
+            Point { x: 0.0, y: 100.0 },
+            Point { x: 400.0, y: 100.0 }
+        ),
+        "horizontal straight line spans plot width: {:?}",
+        lines[0]
+    );
+
+    let above = overlay(
+        4,
+        OverlayKind::StraightLine,
+        vec![frame.point(10.0, 120.0), frame.point(20.0, 120.0)],
+    );
+    let (scene, count) = frame.build(&[above], None, &theme);
+    assert_eq!(count, 0, "line entirely above plot pushes nothing");
+    assert!(scene.prims.is_empty());
+
+    let degenerate = overlay(
+        5,
+        OverlayKind::StraightLine,
+        vec![frame.point(10.0, 50.0), frame.point(10.0, 50.0)],
+    );
+    let (scene, count) = frame.build(&[degenerate], None, &theme);
+    assert_eq!(
+        count, 0,
+        "coincident projected anchors have no line direction"
+    );
+    assert!(scene.prims.is_empty());
+
+    let huge = overlay(
+        6,
+        OverlayKind::StraightLine,
+        vec![
+            DataPoint {
+                time_ms: f64::MAX,
+                price: 1.0e300,
+            },
+            DataPoint {
+                time_ms: -f64::MAX,
+                price: -1.0e300,
+            },
+        ],
+    );
+    let (scene, count) = frame.build(&[huge], None, &theme);
+    assert!(count <= 1, "huge finite anchors never panic");
+    for item in &scene.prims {
+        if let Prim::Line { from, to, .. } = &item.prim {
+            assert!(from.x.is_finite() && from.y.is_finite());
+            assert!(to.x.is_finite() && to.y.is_finite());
+        }
+    }
+}
+
+#[test]
+fn batch1_price_line_spans_plot_and_draws_clamped_axis_label() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+    let axis = Rect::new(400.0, 0.0, 76.0, 200.0);
+    let display = DisplayOptions::default();
+    let item = overlay(1, OverlayKind::PriceLine, vec![frame.point(12.0, 50.0)]);
+
+    let (scene, count) =
+        frame.build_with_axis(std::slice::from_ref(&item), None, &theme, axis, &display);
+    assert_eq!(count, 3, "body line + axis bubble quad + axis label text");
+    let lines = overlay_lines(&scene);
+    assert_eq!(lines.len(), 1);
+    assert!(
+        has_segment(
+            &lines,
+            Point { x: 0.0, y: 100.0 },
+            Point { x: 400.0, y: 100.0 }
+        ),
+        "price line spans the plot: {:?}",
+        lines[0]
+    );
+
+    let bubble = overlay_quads(&scene)
+        .into_iter()
+        .find(|quad| (quad.corner_radius - AXIS_BUBBLE_CORNER_RADIUS).abs() <= 1e-9)
+        .expect("axis label bubble quad");
+    assert_eq!(
+        bubble.rect,
+        Rect::new(400.0, 90.0, 76.0, AXIS_BUBBLE_HEIGHT)
+    );
+    assert_eq!(bubble.color, theme.tooltip_bg);
+
+    let texts = overlay_texts(&scene);
+    assert_eq!(texts.len(), 1);
+    assert_eq!(texts[0].text, "50");
+    assert_eq!(texts[0].size, TOOLTIP_FONT_SIZE);
+    assert_eq!(texts[0].color, theme.tooltip_text);
+    assert_point_close(
+        texts[0].pos,
+        Point { x: 438.0, y: 100.0 },
+        "axis label centered in price axis",
+    );
+    let text_item = scene
+        .prims
+        .iter()
+        .find(|item| matches!(&item.prim, Prim::Text { .. }))
+        .expect("text scene item");
+    assert_eq!(text_item.layer, Layer::Overlay);
+    assert_eq!(
+        text_item.clip, None,
+        "axis label is positioned inside the axis, not clipped to plot"
+    );
+
+    // 靠近上/下边界时标签中心夹在价格轴内，气泡不溢出轴矩形。
+    for (price, expected_center_y) in [(99.5, 10.0), (0.5, 190.0)] {
+        let edge = overlay(2, OverlayKind::PriceLine, vec![frame.point(12.0, price)]);
+        let (scene, count) = frame.build_with_axis(&[edge], None, &theme, axis, &display);
+        assert_eq!(count, 3);
+        let bubble = overlay_quads(&scene)
+            .into_iter()
+            .find(|quad| (quad.corner_radius - AXIS_BUBBLE_CORNER_RADIUS).abs() <= 1e-9)
+            .expect("edge label bubble");
+        assert_close(
+            bubble.rect.y + bubble.rect.height / 2.0,
+            expected_center_y,
+            "clamped label center",
+        );
+        assert!(bubble.rect.top() >= axis.top() - 1e-9);
+        assert!(bubble.rect.bottom() <= axis.bottom() + 1e-9);
+    }
+
+    let precise_display = DisplayOptions {
+        price_precision: Some(3),
+        ..DisplayOptions::default()
+    };
+    let precise = overlay(3, OverlayKind::PriceLine, vec![frame.point(12.0, 12.345)]);
+    let (scene, count) = frame.build_with_axis(
+        std::slice::from_ref(&precise),
+        None,
+        &theme,
+        axis,
+        &precise_display,
+    );
+    assert_eq!(count, 3);
+    assert_eq!(overlay_texts(&scene)[0].text, "12.345");
+
+    // 锚点价格落在 plot 垂直范围外：不绘制线也不绘制标签，不 panic。
+    for price in [110.0, -10.0] {
+        let outside = overlay(4, OverlayKind::PriceLine, vec![frame.point(12.0, price)]);
+        let (scene, count) = frame.build_with_axis(&[outside], None, &theme, axis, &display);
+        assert_eq!(count, 0);
+        assert!(scene.prims.is_empty());
+    }
+
+    // 零宽/过窄/过短的轴只跳过标签，线仍然绘制。
+    for bad_axis in [
+        Rect::new(400.0, 0.0, 0.0, 200.0),
+        Rect::new(400.0, 0.0, 20.0, 200.0),
+        Rect::new(400.0, 0.0, 76.0, 10.0),
+    ] {
+        let (scene, count) = frame.build_with_axis(
+            std::slice::from_ref(&item),
+            None,
+            &theme,
+            bad_axis,
+            &display,
+        );
+        assert_eq!(count, 1, "label skipped for unusable axis {bad_axis:?}");
+        assert_eq!(overlay_lines(&scene).len(), 1);
+        assert!(overlay_texts(&scene).is_empty());
+    }
+
+    // 旧入口不传价格轴上下文：只有横跨线，不产生未定位的标签。
+    let (scene, count) = frame.build(std::slice::from_ref(&item), None, &theme);
+    assert_eq!(count, 1);
+    assert_eq!(overlay_lines(&scene).len(), 1);
+    assert!(overlay_texts(&scene).is_empty());
+}
+
+#[test]
+fn batch1_hit_testing_covers_new_bodies_handles_lock_and_hidden() {
+    let frame = Frame::new();
+    let hit_body = |item: &Overlay, pos: Point| frame.hit(std::slice::from_ref(item), None, pos);
+
+    let ray_right = overlay(
+        1,
+        OverlayKind::HorizontalRay,
+        vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+    );
+    assert_eq!(
+        hit_body(&ray_right, Point { x: 350.0, y: 120.0 }),
+        Some(OverlayHit {
+            id: OverlayId(1),
+            part: OverlayPart::Body,
+        })
+    );
+    assert_eq!(hit_body(&ray_right, Point { x: 150.0, y: 120.0 }), None);
+    assert_eq!(
+        hit_body(&ray_right, Point { x: 350.0, y: 126.0 }),
+        Some(OverlayHit {
+            id: OverlayId(1),
+            part: OverlayPart::Body
+        })
+    );
+    assert_eq!(
+        hit_body(
+            &ray_right,
+            Point {
+                x: 350.0,
+                y: 126.001
+            }
+        ),
+        None
+    );
+
+    let ray_left = overlay(
+        2,
+        OverlayKind::HorizontalRay,
+        vec![frame.point(20.0, 40.0), frame.point(10.0, 60.0)],
+    );
+    assert_eq!(
+        hit_body(&ray_left, Point { x: 100.0, y: 120.0 }),
+        Some(OverlayHit {
+            id: OverlayId(2),
+            part: OverlayPart::Body,
+        })
+    );
+    assert_eq!(hit_body(&ray_left, Point { x: 350.0, y: 120.0 }), None);
+
+    let hseg = overlay(
+        3,
+        OverlayKind::HorizontalSegment,
+        vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+    );
+    assert_eq!(
+        hit_body(&hseg, Point { x: 250.0, y: 120.0 }),
+        Some(OverlayHit {
+            id: OverlayId(3),
+            part: OverlayPart::Body,
+        })
+    );
+    assert_eq!(hit_body(&hseg, Point { x: 350.0, y: 120.0 }), None);
+
+    let vray_down = overlay(
+        4,
+        OverlayKind::VerticalRay,
+        vec![frame.point(10.0, 60.0), frame.point(20.0, 40.0)],
+    );
+    assert_eq!(
+        hit_body(&vray_down, Point { x: 200.0, y: 150.0 }),
+        Some(OverlayHit {
+            id: OverlayId(4),
+            part: OverlayPart::Body,
+        })
+    );
+    assert_eq!(hit_body(&vray_down, Point { x: 200.0, y: 50.0 }), None);
+
+    let vray_up = overlay(
+        5,
+        OverlayKind::VerticalRay,
+        vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+    );
+    assert_eq!(
+        hit_body(&vray_up, Point { x: 200.0, y: 50.0 }),
+        Some(OverlayHit {
+            id: OverlayId(5),
+            part: OverlayPart::Body,
+        })
+    );
+    assert_eq!(hit_body(&vray_up, Point { x: 200.0, y: 150.0 }), None);
+
+    let vseg = overlay(
+        6,
+        OverlayKind::VerticalSegment,
+        vec![frame.point(10.0, 60.0), frame.point(20.0, 40.0)],
+    );
+    assert_eq!(
+        hit_body(&vseg, Point { x: 200.0, y: 100.0 }),
+        Some(OverlayHit {
+            id: OverlayId(6),
+            part: OverlayPart::Body,
+        })
+    );
+    assert_eq!(hit_body(&vseg, Point { x: 200.0, y: 150.0 }), None);
+
+    let diagonal = overlay(
+        7,
+        OverlayKind::StraightLine,
+        vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+    );
+    for pos in [Point { x: 390.0, y: 44.0 }, Point { x: 10.0, y: 196.0 }] {
+        assert_eq!(
+            hit_body(&diagonal, pos),
+            Some(OverlayHit {
+                id: OverlayId(7),
+                part: OverlayPart::Body,
+            }),
+            "straight line is hit beyond both anchors at {pos:?}"
+        );
+    }
+    assert_eq!(hit_body(&diagonal, Point { x: 250.0, y: 120.0 }), None);
+
+    let price_line = overlay(8, OverlayKind::PriceLine, vec![frame.point(12.0, 50.0)]);
+    assert_eq!(
+        hit_body(&price_line, Point { x: 350.0, y: 100.0 }),
+        Some(OverlayHit {
+            id: OverlayId(8),
+            part: OverlayPart::Body,
+        })
+    );
+    assert_eq!(hit_body(&price_line, Point { x: 350.0, y: 120.0 }), None);
+    assert_eq!(hit_body(&price_line, Point { x: 450.0, y: 100.0 }), None);
+
+    for kind in BATCH1_NEW_KINDS {
+        let item = overlay(20, kind, valid_anchors(&frame, kind));
+        let points = overlay_screen_points(
+            &frame.series,
+            &frame.viewport,
+            frame.plot,
+            &frame.price_scale,
+            &item,
+        )
+        .expect("new kind anchors project");
+        assert_eq!(points.len(), kind.anchor_count());
+        for (index, point) in points.iter().enumerate() {
+            assert_eq!(
+                frame.hit(std::slice::from_ref(&item), Some(item.id), *point),
+                Some(OverlayHit {
+                    id: item.id,
+                    part: OverlayPart::Handle(index),
+                }),
+                "{kind:?} selected handle {index} wins over body"
+            );
+        }
+        let off_anchor = Point {
+            x: points[0].x,
+            y: points[0].y + 8.0,
+        };
+        if off_anchor.y <= frame.plot.bottom() {
+            assert_eq!(
+                frame.hit(std::slice::from_ref(&item), Some(item.id), off_anchor),
+                Some(OverlayHit {
+                    id: item.id,
+                    part: OverlayPart::Handle(0),
+                }),
+                "{kind:?} 9px handle radius is inclusive"
+            );
+        }
+
+        let mut locked = item.clone();
+        locked.locked = true;
+        for point in &points {
+            assert_eq!(
+                frame.hit(std::slice::from_ref(&locked), Some(locked.id), *point),
+                Some(OverlayHit {
+                    id: item.id,
+                    part: OverlayPart::Body,
+                }),
+                "{kind:?} locked still hits body but not handle"
+            );
+        }
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&locked), Some(locked.id), off_anchor),
+            None,
+            "{kind:?} locked handle region outside body tolerance is not hit"
+        );
+
+        let mut hidden = item.clone();
+        hidden.visible = false;
+        for point in &points {
+            assert_eq!(
+                frame.hit(std::slice::from_ref(&hidden), Some(hidden.id), *point),
+                None,
+                "{kind:?} hidden never hits"
+            );
+        }
+    }
+}
+
+#[test]
+fn batch1_snap_for_kind_uses_discrete_or_continuous_time() {
+    let frame = Frame::new();
+    let pos = Point {
+        x: frame.x(10.5),
+        y: frame.y(50.0),
+    };
+    for kind in BATCH1_NEW_KINDS {
+        let options = SnapOptions::for_kind(kind);
+        assert_eq!(options.bar_center, kind.is_discrete_time(), "{kind:?}");
+        let snapped = frame.snap(pos, &options).expect("snap for new kind");
+        if kind.is_discrete_time() {
+            let expected = frame.series.get(11).expect("bar 11").ts as f64;
+            assert_eq!(
+                snapped.time_ms, expected,
+                "{kind:?} snaps to nearest bar center"
+            );
+        } else {
+            let expected = frame
+                .series
+                .float_index_to_time(10.5)
+                .expect("continuous time mapping");
+            assert_close(
+                snapped.time_ms,
+                expected,
+                &format!("{kind:?} continuous time"),
+            );
+        }
+        assert_close(snapped.price, 50.0, &format!("{kind:?} step price"));
+    }
 }

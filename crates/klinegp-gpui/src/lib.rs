@@ -13,7 +13,7 @@
 //! 价格轴、指标图元与多 pane 场景由 core 的 P4 scene builder 生成。
 //!
 //! P6 的 Overlay 画线默认关闭工具栏（兼容既有布局）；`ChartConfig::overlay_toolbar = true`
-//! 时在顶部显示 30 逻辑 px 的 GPUI 工具栏（选择/七种画线/删除/锁定）。全部 Overlay 状态修改
+//! 时在顶部显示 GPUI 工具栏（选择/十三种画线/删除/锁定，窄宽自动换行）。全部 Overlay 状态修改
 //! 仍经 `ChartState::apply` / `replace_overlays`，场景在 `Layer::Overlay` 裁剪到主图 plot。
 //!
 //! 典型用法：在宿主 `Render` 中把 `cx.new(|cx| KLineChartView::new(series, config,

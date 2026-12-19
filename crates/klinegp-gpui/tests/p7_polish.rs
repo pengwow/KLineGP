@@ -487,8 +487,8 @@ fn theme_button_at_x_600_toggles_theme_and_only_appears_when_enabled(cx: &mut Te
     });
     assert_eq!(
         plain_layout.buttons.len(),
-        10,
-        "default theme_toggle=false keeps P6 10 buttons"
+        16,
+        "default theme_toggle=false has 16 buttons (selection, 13 tools, delete, lock)"
     );
     assert!(
         plain_layout
@@ -522,15 +522,15 @@ fn theme_button_at_x_600_toggles_theme_and_only_appears_when_enabled(cx: &mut Te
     });
     assert_eq!(
         layout.buttons.len(),
-        11,
-        "theme_toggle adds the 11th button"
+        17,
+        "theme_toggle adds the 17th button"
     );
-    let theme = layout.buttons[10].clone();
+    let theme = layout.buttons[16].clone();
     assert_eq!(theme.action, OverlayToolbarAction::ToggleTheme);
     assert_eq!(theme.label, "主题");
-    assert_eq!(theme.rect.left(), layout.rect.left() + 600.0);
-    assert_eq!(theme.rect.left(), 600.0);
-    assert_eq!(theme.rect.right(), 660.0);
+    assert_eq!(theme.rect.left(), layout.rect.left() + 16.0 * 60.0);
+    assert_eq!(theme.rect.left(), 960.0);
+    assert_eq!(theme.rect.right(), 1020.0);
     assert_eq!(theme.rect.width, 60.0);
     assert_eq!(theme.rect.height, 30.0);
     assert!(theme.enabled);
@@ -544,9 +544,9 @@ fn theme_button_at_x_600_toggles_theme_and_only_appears_when_enabled(cx: &mut Te
         Some(theme.rect)
     );
     let bounds = cx
-        .debug_bounds("overlay-toolbar-10")
-        .expect("11th button debug bounds");
-    assert!((bounds.origin.x.to_f64() - 600.0).abs() < 0.01);
+        .debug_bounds("overlay-toolbar-16")
+        .expect("17th button debug bounds");
+    assert!((bounds.origin.x.to_f64() - 960.0).abs() < 0.01);
     assert!((bounds.size.width.to_f64() - 60.0).abs() < 0.01);
 
     click_point(cx, rect_center(theme.rect));
@@ -562,12 +562,12 @@ fn theme_button_at_x_600_toggles_theme_and_only_appears_when_enabled(cx: &mut Te
                 .expect("overlay toolbar layout")
         })
     });
-    assert_eq!(light_layout.buttons.len(), 11);
+    assert_eq!(light_layout.buttons.len(), 17);
     assert!(
-        light_layout.buttons[10].active,
+        light_layout.buttons[16].active,
         "active indicates light theme"
     );
-    assert_eq!(light_layout.buttons[10].rect, theme.rect);
+    assert_eq!(light_layout.buttons[16].rect, theme.rect);
 
     click_point(cx, rect_center(theme.rect));
     draw(cx);
@@ -578,7 +578,7 @@ fn theme_button_at_x_600_toggles_theme_and_only_appears_when_enabled(cx: &mut Te
                 .expect("overlay toolbar layout")
         })
     });
-    assert!(!dark_layout.buttons[10].active);
+    assert!(!dark_layout.buttons[16].active);
 }
 
 #[gpui::test]

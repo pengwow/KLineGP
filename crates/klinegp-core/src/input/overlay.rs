@@ -375,7 +375,24 @@ impl InteractionMachine {
             if index >= overlay.anchors.len() {
                 return;
             }
-            if let Some(point) = snap_for_kind(octx, &viewport, main_plot, pos, overlay.kind) {
+            if let Some(snapped) = snap_for_kind(octx, &viewport, main_plot, pos, overlay.kind) {
+                // 水平/垂直线段与射线的第二锚点只驱动各自的自由维度：
+                // 水平族第二锚点只改时间（方向/端点），垂直族第二锚点只改价格。
+                let point = match overlay.kind {
+                    OverlayKind::HorizontalRay | OverlayKind::HorizontalSegment if index == 1 => {
+                        DataPoint {
+                            time_ms: snapped.time_ms,
+                            price: overlay.anchors[1].price,
+                        }
+                    }
+                    OverlayKind::VerticalRay | OverlayKind::VerticalSegment if index == 1 => {
+                        DataPoint {
+                            time_ms: overlay.anchors[1].time_ms,
+                            price: snapped.price,
+                        }
+                    }
+                    _ => snapped,
+                };
                 push_anchor_update(state, out, drag.id, index, point);
             }
             return;
@@ -404,13 +421,18 @@ impl InteractionMachine {
                 break;
             }
             let point = match overlay.kind {
-                // 水平线整体拖动只改价格（时间不变）。
-                OverlayKind::HorizontalLine => DataPoint {
+                // 水平族整体拖动只改价格（时间不变），包括价格线。
+                OverlayKind::HorizontalLine
+                | OverlayKind::PriceLine
+                | OverlayKind::HorizontalRay
+                | OverlayKind::HorizontalSegment => DataPoint {
                     time_ms: original.time_ms,
                     price: original.price + delta_price,
                 },
-                // 垂直线整体拖动只改时间，并吸附到最近 bar 中心（离散时间）。
-                OverlayKind::VerticalLine => {
+                // 垂直族整体拖动只改时间，并吸附到最近 bar 中心（离散时间）。
+                OverlayKind::VerticalLine
+                | OverlayKind::VerticalRay
+                | OverlayKind::VerticalSegment => {
                     let Some(original_index) = octx.series.time_to_float_index(original.time_ms)
                     else {
                         continue;

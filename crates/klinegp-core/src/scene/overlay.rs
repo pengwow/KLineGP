@@ -1,24 +1,43 @@
 //! P6 Overlay 场景构建：Layer::Overlay 的线、射线、水平/垂直线、矩形、Fib 与选中手柄。
+//! 首批固定锚点扩展：水平/垂直射线与线段、直线、带价格轴标签的价格线。
 
 use super::builder::SceneBuilder;
 use super::layer::{ClipId, Layer};
 use super::prim::{Dash, Prim, TextAlign, TextBaseline};
 use crate::data::Series;
+use crate::format::DisplayOptions;
 use crate::geometry::{Point, Rect};
 use crate::overlay::geometry::{
-    clip_ray_to_rect, clip_segment_to_rect, frame_is_valid, normalized_rect, project_anchors,
-    rect_edges,
+    clip_horizontal_ray_to_rect, clip_infinite_line_to_rect, clip_ray_to_rect,
+    clip_segment_to_rect, clip_vertical_ray_to_rect, frame_is_valid, normalized_rect,
+    project_anchors, rect_edges,
 };
 use crate::overlay::{
     OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_RADIUS, OVERLAY_LABEL_FONT_SIZE, Overlay, OverlayId,
     OverlayKind, OverlayLineStyle, fib_levels,
 };
 use crate::scale::{PriceScale, Viewport, price_to_y};
+use crate::scene::crosshair::{
+    AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, TOOLTIP_FONT_SIZE, clamp_bounds,
+    estimate_text_width,
+};
 use crate::theme::{Color, Theme};
 
 const DASH_ON: f64 = 6.0;
 const DASH_OFF: f64 = 4.0;
 const LABEL_RIGHT_PADDING: f64 = 4.0;
+const PRICE_LABEL_PAD_X: f64 = 8.0;
+
+/// 渲染 Overlay 时与价格轴标签相关的附加几何/格式上下文（`klinegp-gpui` 在完整场景中传入）。
+///
+/// 不传入时（旧 [`build_overlays`] 路径）所有既有几何保持不变，仅没有 `PriceLine` 的价格轴标签。
+#[derive(Clone, Copy, Debug)]
+pub struct OverlayRenderContext<'a> {
+    /// 主图右侧价格轴矩形（scene-local 逻辑 px）；用于放置 `PriceLine` 数值标签。
+    pub price_axis: Rect,
+    /// 价格标签格式（复用当前展示精度/千分位/尾零折叠选项）。
+    pub display: &'a DisplayOptions,
+}
 
 fn dash_for(style: OverlayLineStyle) -> Option<Dash> {
     match style {
@@ -61,6 +80,9 @@ struct Painter<'a> {
     dash: Option<Dash>,
     fill: bool,
     show_labels: bool,
+    theme: &'a Theme,
+    price_axis: Option<Rect>,
+    display: Option<&'a DisplayOptions>,
 }
 
 impl Painter<'_> {
@@ -102,7 +124,7 @@ impl Painter<'_> {
                     0
                 }
             }
-            OverlayKind::HorizontalLine => {
+            OverlayKind::HorizontalLine | OverlayKind::PriceLine => {
                 let [point] = points else {
                     return 0;
                 };
@@ -117,7 +139,11 @@ impl Painter<'_> {
                             y: point.y,
                         },
                     );
-                    1
+                    let mut count = 1_usize;
+                    if overlay.kind == OverlayKind::PriceLine {
+                        count += self.draw_price_label(overlay, *point);
+                    }
+                    count
                 } else {
                     0
                 }
@@ -154,7 +180,108 @@ impl Painter<'_> {
                 };
                 self.draw_fibonacci(overlay, *a, *b)
             }
+            OverlayKind::HorizontalRay => {
+                let [a, b] = points else {
+                    return 0;
+                };
+                if let Some((from, to)) = clip_horizontal_ray_to_rect(*a, *b, self.plot) {
+                    self.line(from, to);
+                    1
+                } else {
+                    0
+                }
+            }
+            OverlayKind::HorizontalSegment | OverlayKind::VerticalSegment => {
+                let [a, b] = points else {
+                    return 0;
+                };
+                if let Some((from, to)) = clip_segment_to_rect(*a, *b, self.plot) {
+                    self.line(from, to);
+                    1
+                } else {
+                    0
+                }
+            }
+            OverlayKind::VerticalRay => {
+                let [a, b] = points else {
+                    return 0;
+                };
+                if let Some((from, to)) = clip_vertical_ray_to_rect(*a, *b, self.plot) {
+                    self.line(from, to);
+                    1
+                } else {
+                    0
+                }
+            }
+            OverlayKind::StraightLine => {
+                let [a, b] = points else {
+                    return 0;
+                };
+                if let Some((from, to)) = clip_infinite_line_to_rect(*a, *b, self.plot) {
+                    self.line(from, to);
+                    1
+                } else {
+                    0
+                }
+            }
         }
+    }
+
+    /// 在右侧价格轴内绘制价格标签气泡；宽度/高度不足或价格轴非法时跳过（不溢出）。
+    /// 标签中心 y 夹在价格轴内，圆角背景与文字复用 tooltip 主题色。
+    fn draw_price_label(&mut self, overlay: &Overlay, point: Point) -> usize {
+        let (Some(axis), Some(display)) = (self.price_axis, self.display) else {
+            return 0;
+        };
+        if !axis.is_valid()
+            || !axis.width.is_finite()
+            || !axis.height.is_finite()
+            || axis.width <= 0.0
+            || axis.height < AXIS_BUBBLE_HEIGHT
+        {
+            return 0;
+        }
+        let Some(anchor) = overlay.anchors.first() else {
+            return 0;
+        };
+        if !anchor.price.is_finite() || !point.y.is_finite() {
+            return 0;
+        }
+        let label = display.format_price(anchor.price);
+        let needed = estimate_text_width(&label, TOOLTIP_FONT_SIZE) + 2.0 * PRICE_LABEL_PAD_X;
+        if !needed.is_finite() || needed > axis.width {
+            return 0;
+        }
+        let half = AXIS_BUBBLE_HEIGHT / 2.0;
+        let center_y = clamp_bounds(point.y, axis.top() + half, axis.bottom() - half);
+        if !center_y.is_finite() {
+            return 0;
+        }
+        self.builder.push(
+            Layer::Overlay,
+            None,
+            Prim::Quad {
+                rect: Rect::new(axis.x, center_y - half, axis.width, AXIS_BUBBLE_HEIGHT),
+                color: self.theme.tooltip_bg,
+                corner_radius: AXIS_BUBBLE_CORNER_RADIUS,
+            },
+        );
+        self.builder.push(
+            Layer::Overlay,
+            None,
+            Prim::Text {
+                pos: Point {
+                    x: axis.x + axis.width / 2.0,
+                    y: center_y,
+                },
+                text: label.into(),
+                size: TOOLTIP_FONT_SIZE,
+                color: self.theme.tooltip_text,
+                align: TextAlign::Center,
+                baseline: TextBaseline::Middle,
+            },
+        );
+        2
     }
 
     fn draw_rect(&mut self, a: Point, b: Point) -> usize {
@@ -297,6 +424,8 @@ fn draw_handles(
 /// - `overlays` 按数组顺序即绘制顺序；所有图元 `layer = Layer::Overlay` 且
 ///   `clip = Some(builder.clip(plot))`，坐标为 scene-local 逻辑 px。
 /// - TrendLine/Ray 几何裁剪到 plot；Horizontal/VerticalLine 横跨/纵贯 plot；
+///   Horizontal/VerticalRay 按首锚点与第二锚点方向延伸到 plot 边界；水平/垂直线段
+///   以首锚点价格/时间为准；StraightLine 双向无限延长后裁剪；PriceLine 横跨 plot。
 ///   Rect 绘制（`fill` 时）半透明填充 + 四边边框；Fibonacci/FibRetracement 按
 ///   固定水平位绘制水平线与（`show_labels` 时）百分比标签，`fill` 时填充带内。
 /// - `selected` 指向的可见对象绘制每个锚点的手柄（半径 4.5px）；未锁定时取
@@ -305,6 +434,8 @@ fn draw_handles(
 ///   锚点或不可投影数据不 panic 且不产出图元。
 ///
 /// 返回实际 push 的图元数。viewport/plot/价格轴非法或没有可见合法对象时返回 0。
+/// 本入口不传价格轴上下文，因此 `PriceLine` 只绘制横跨线，不绘制价格轴标签；
+/// 完整宿主渲染请使用 [`build_overlays_with_context`]。
 #[allow(clippy::too_many_arguments)]
 pub fn build_overlays(
     builder: &mut SceneBuilder,
@@ -315,6 +446,37 @@ pub fn build_overlays(
     plot: Rect,
     price_scale: &PriceScale,
     theme: &Theme,
+) -> usize {
+    build_overlays_with_context(
+        builder,
+        overlays,
+        selected,
+        series,
+        viewport,
+        plot,
+        price_scale,
+        theme,
+        None,
+    )
+}
+
+/// 与 [`build_overlays`] 相同，并可按 `context` 为 `PriceLine` 在右侧价格轴绘制数值标签。
+///
+/// `context` 为 `Some` 时：价格线锚点位于 plot 垂直范围内则额外 push 2 个图元
+/// （tooltip 背景色圆角气泡 + 按 `DisplayOptions` 格式化的文本）；标签整体夹在
+/// `price_axis` 内，轴宽不足以容纳文本或轴高不足时跳过标签，不溢出、不 panic。
+/// 非法/零宽 `price_axis` 或非有限坐标同样只跳过标签。
+#[allow(clippy::too_many_arguments)]
+pub fn build_overlays_with_context(
+    builder: &mut SceneBuilder,
+    overlays: &[Overlay],
+    selected: Option<OverlayId>,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    price_scale: &PriceScale,
+    theme: &Theme,
+    context: Option<&OverlayRenderContext<'_>>,
 ) -> usize {
     if !frame_is_valid(viewport, plot, price_scale) || overlays.is_empty() {
         return 0;
@@ -352,6 +514,9 @@ pub fn build_overlays(
             dash: dash_for(overlay.style.line_style),
             fill: overlay.style.fill,
             show_labels: overlay.style.show_labels,
+            theme,
+            price_axis: context.map(|context| context.price_axis),
+            display: context.map(|context| context.display),
         };
         count += painter.draw_body(overlay, &points);
 

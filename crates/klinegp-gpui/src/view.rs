@@ -18,7 +18,7 @@ use klinegp_core::indicator::{IndicatorId, IndicatorKey};
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::overlay::{
     DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayError, OverlayHit, OverlayId,
-    OverlayKind, OverlayStyle, hit_test_overlay,
+    OverlayKind, OverlayStyle, hit_test_overlay, overlay_screen_points,
 };
 use klinegp_core::{
     AXIS_LABEL_FONT_SIZE, Action, ChartLayout, ChartState, CrosshairState, DEFAULT_BAR_WIDTH,
@@ -27,16 +27,18 @@ use klinegp_core::{
     IndicatorSet, InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit,
     LoadApply, LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus,
     MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputBlocks,
-    OutputDraw, PaneId, PaneInteractionContext, PaneKind, ParamDialog, Period, Point as CorePoint,
-    PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series,
-    SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport,
-    auto_follow_right, autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles,
-    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks, build_legends, build_load_banner, build_overlays,
-    build_pane_axes, build_pane_background, build_pane_crosshair_with_options, build_pane_grid,
-    build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at, index_to_x,
-    is_auto_follow, legend_hit, price_ticks_with_options, price_to_y, solve_layout,
-    time_ticks_with_options, visible_range, x_to_index, y_to_price, zoom_at,
+    OutputDraw, OverlayRenderContext, PaneId, PaneInteractionContext, PaneKind, ParamDialog,
+    Period, Point as CorePoint, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket,
+    Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome,
+    TimeTick, Viewport, auto_follow_right, autoscale_outputs_with_blocks,
+    autoscale_price_with_blocks, build_candles, build_indicator_histogram,
+    build_indicator_histogram_with_blocks, build_indicator_lines,
+    build_indicator_lines_with_blocks, build_legends, build_load_banner,
+    build_overlays_with_context, build_pane_axes, build_pane_background,
+    build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, clamp_viewport,
+    default_analysis_indicators, divider_at, index_to_x, is_auto_follow, legend_hit,
+    price_ticks_with_options, price_to_y, solve_layout, time_ticks_with_options, visible_range,
+    x_to_index, y_to_price, zoom_at,
 };
 
 use crate::element::{KLineChartElement, KLineChartPrepaint};
@@ -68,13 +70,13 @@ pub struct ChartConfig {
     pub indicators: Vec<IndicatorBinding>,
     /// 每次 `load_latest` / 向前翻页请求的 bar 数量；默认 [`DEFAULT_LOAD_LIMIT`]。
     pub load_page_size: usize,
-    /// 为 true 时在图表上方渲染 30 逻辑 px 高的 Overlay 工具栏；默认 false，
-    /// 此时不改变既有布局、场景 bounds 与输入语义。
+    /// 为 true 时在图表上方渲染按可用宽度自动换行的 Overlay 工具栏（单行高 30 逻辑 px）；
+    /// 默认 false，此时不改变既有布局、场景 bounds 与输入语义。
     pub overlay_toolbar: bool,
     /// 数字/时间展示格式；默认 `DisplayOptions::default()`（P7：千分位 + 折叠尾零）。
     pub display: DisplayOptions,
     /// 为 true 且 `overlay_toolbar = true` 时在工具栏末尾追加「主题」按钮；
-    /// 默认 false，保持 P6 的 10 按钮布局与坐标。
+    /// 默认 false，不追加主题按钮。
     pub theme_toggle: bool,
 }
 
@@ -107,10 +109,11 @@ impl ChartConfig {
     }
 }
 
-/// Overlay 工具栏高度，逻辑 px。工具栏位于图表 Element 上方；`overlay_toolbar = false`
-/// 时不占用高度、不改变既有布局。
+/// Overlay 工具栏单行高度（逻辑 px）。工具栏位于图表 Element 上方；按钮按可用宽度自动
+/// 换行，总高度为 `行数 × OVERLAY_TOOLBAR_HEIGHT`；`overlay_toolbar = false` 时不占用
+/// 高度、不改变既有布局。
 pub const OVERLAY_TOOLBAR_HEIGHT: f64 = 30.0;
-/// 工具栏每个按钮的固定宽度（逻辑 px）；按钮从左到右紧密排列。
+/// 工具栏每个按钮的固定宽度（逻辑 px）；按钮从左到右紧密排列，超出宽度后换到下一行。
 pub const OVERLAY_TOOLBAR_BUTTON_WIDTH: f64 = 60.0;
 
 /// 自动向前加载的边界阈值：右边界距最小合法右边界不超过该 bar 数时视为到达左边界。
@@ -127,7 +130,7 @@ pub enum OverlayToolbarAction {
     DeleteSelected,
     /// 切换当前选中 Overlay 的锁定状态。
     ToggleSelectedLocked,
-    /// 切换深色/浅色主题（仅当 `theme_toggle` 开启时作为第 11 个工具栏按钮出现）。
+    /// 切换深色/浅色主题（仅当 `theme_toggle` 开启时作为第 17 个工具栏按钮出现）。
     ToggleTheme,
 }
 
@@ -143,6 +146,12 @@ impl OverlayToolbarAction {
             Self::Tool(OverlayKind::Rect) => "矩形",
             Self::Tool(OverlayKind::Fibonacci) => "斐波那契",
             Self::Tool(OverlayKind::FibRetracement) => "回撤",
+            Self::Tool(OverlayKind::HorizontalRay) => "水平射线",
+            Self::Tool(OverlayKind::HorizontalSegment) => "水平线段",
+            Self::Tool(OverlayKind::VerticalRay) => "垂直射线",
+            Self::Tool(OverlayKind::VerticalSegment) => "垂直线段",
+            Self::Tool(OverlayKind::StraightLine) => "直线",
+            Self::Tool(OverlayKind::PriceLine) => "价格线",
             Self::DeleteSelected => "删除",
             Self::ToggleSelectedLocked => "锁定",
             Self::ToggleTheme => "主题",
@@ -150,7 +159,7 @@ impl OverlayToolbarAction {
     }
 }
 
-const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 10] = [
+const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 16] = [
     OverlayToolbarAction::Select,
     OverlayToolbarAction::Tool(OverlayKind::TrendLine),
     OverlayToolbarAction::Tool(OverlayKind::Ray),
@@ -159,6 +168,12 @@ const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 10] = [
     OverlayToolbarAction::Tool(OverlayKind::Rect),
     OverlayToolbarAction::Tool(OverlayKind::Fibonacci),
     OverlayToolbarAction::Tool(OverlayKind::FibRetracement),
+    OverlayToolbarAction::Tool(OverlayKind::HorizontalRay),
+    OverlayToolbarAction::Tool(OverlayKind::HorizontalSegment),
+    OverlayToolbarAction::Tool(OverlayKind::VerticalRay),
+    OverlayToolbarAction::Tool(OverlayKind::VerticalSegment),
+    OverlayToolbarAction::Tool(OverlayKind::StraightLine),
+    OverlayToolbarAction::Tool(OverlayKind::PriceLine),
     OverlayToolbarAction::DeleteSelected,
     OverlayToolbarAction::ToggleSelectedLocked,
 ];
@@ -181,10 +196,25 @@ pub struct OverlayToolbarButtonLayout {
 /// 工具栏只读布局，供 headless/真实窗口测试定位按钮；坐标为窗口局部逻辑 px。
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayToolbarLayout {
-    /// 整个 30 逻辑 px 高的工具栏矩形。`buttons` 默认 10 个；`theme_toggle = true` 时第 11 个是「主题」。
+    /// 整个工具栏矩形：宽为可用宽度，高为 `行数 × OVERLAY_TOOLBAR_HEIGHT`（窄窗口自动换行）。
     pub rect: Rect,
-    /// 从左到右的按钮布局；默认 10 个，`theme_toggle = true` 时第 11 个是「主题」。
+    /// 按绘制/键盘顺序排列的按钮布局（先填满一行再换行）；默认 16 个，
+    /// `theme_toggle = true` 时第 17 个是「主题」。每个按钮的 rect 给出所在行/列。
     pub buttons: Vec<OverlayToolbarButtonLayout>,
+}
+
+impl OverlayToolbarLayout {
+    /// 当前布局的行数；每行按钮数由工具栏宽度和 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`] 决定。
+    pub fn row_count(&self) -> usize {
+        let mut rows = 0_usize;
+        for button in &self.buttons {
+            let row = ((button.rect.top() - self.rect.top()) / OVERLAY_TOOLBAR_HEIGHT).round();
+            if row.is_finite() && row >= 0.0 {
+                rows = rows.max(row as usize + 1);
+            }
+        }
+        rows
+    }
 }
 
 /// 选中 Overlay 的锚点手柄命中矩形：场景局部逻辑 px 的方形区域（半径
@@ -1023,14 +1053,16 @@ impl KLineChartView {
             return Vec::new();
         };
         let viewport = self.state.viewport();
-        overlay
-            .anchors
+        let Some(points) =
+            overlay_screen_points(&self.series, &viewport, plot, price_scale, overlay)
+        else {
+            return Vec::new();
+        };
+        points
             .iter()
             .enumerate()
             .filter_map(|(anchor, point)| {
-                let index = self.series.time_to_float_index(point.time_ms)?;
-                let x = index_to_x(&viewport, index, plot);
-                let y = price_to_y(price_scale, point.price, plot);
+                let (x, y) = (point.x, point.y);
                 if !x.is_finite() || !y.is_finite() {
                     return None;
                 }
@@ -1094,30 +1126,44 @@ impl KLineChartView {
     }
 
     fn compute_overlay_toolbar_layout(&self, chart_bounds: Bounds<Pixels>) -> OverlayToolbarLayout {
-        let rect = Rect::new(
-            chart_bounds.origin.x.to_f64(),
-            chart_bounds.origin.y.to_f64() - OVERLAY_TOOLBAR_HEIGHT,
-            chart_bounds.size.width.to_f64(),
-            OVERLAY_TOOLBAR_HEIGHT,
-        );
         let mut actions = OVERLAY_TOOLBAR_ACTIONS.to_vec();
         if self.config.theme_toggle {
             actions.push(OverlayToolbarAction::ToggleTheme);
         }
+        let width = chart_bounds.size.width.to_f64();
+        let width = if width.is_finite() && width > 0.0 {
+            width
+        } else {
+            0.0
+        };
+        // 与 GPUI `flex_wrap` 的换行规则一致：每行放得下几个 60px 按钮就放几个。
+        let per_row = ((width / OVERLAY_TOOLBAR_BUTTON_WIDTH).floor() as usize).max(1);
+        let rows = actions.len().div_ceil(per_row).max(1);
+        let total_height = rows as f64 * OVERLAY_TOOLBAR_HEIGHT;
+        let rect = Rect::new(
+            chart_bounds.origin.x.to_f64(),
+            chart_bounds.origin.y.to_f64() - total_height,
+            width,
+            total_height,
+        );
         let buttons = actions
             .into_iter()
             .enumerate()
-            .map(|(index, action)| OverlayToolbarButtonLayout {
-                action,
-                label: action.label(),
-                rect: Rect::new(
-                    rect.left() + index as f64 * OVERLAY_TOOLBAR_BUTTON_WIDTH,
-                    rect.top(),
-                    OVERLAY_TOOLBAR_BUTTON_WIDTH,
-                    OVERLAY_TOOLBAR_HEIGHT,
-                ),
-                active: self.overlay_toolbar_action_active(action),
-                enabled: self.overlay_toolbar_action_enabled(action),
+            .map(|(index, action)| {
+                let row = index / per_row;
+                let column = index % per_row;
+                OverlayToolbarButtonLayout {
+                    action,
+                    label: action.label(),
+                    rect: Rect::new(
+                        rect.left() + column as f64 * OVERLAY_TOOLBAR_BUTTON_WIDTH,
+                        rect.top() + row as f64 * OVERLAY_TOOLBAR_HEIGHT,
+                        OVERLAY_TOOLBAR_BUTTON_WIDTH,
+                        OVERLAY_TOOLBAR_HEIGHT,
+                    ),
+                    active: self.overlay_toolbar_action_active(action),
+                    enabled: self.overlay_toolbar_action_enabled(action),
+                }
             })
             .collect();
         OverlayToolbarLayout { rect, buttons }
@@ -2341,9 +2387,9 @@ impl Render for KLineChartView {
 }
 
 impl KLineChartView {
-    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；默认 10 个按钮，
-    /// theme_toggle=true 时追加第 11 个「主题」；每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、
-    /// 高满 30 逻辑 px，无间距。
+    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；默认 16 个按钮，
+    /// theme_toggle=true 时追加第 17 个「主题」；每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、
+    /// 高 30 逻辑 px、无间距，超出可用宽度时按 `flex_wrap` 换行（总高度随行数增长）。
     fn render_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);
         let toolbar_text = crate::theme::rgba(self.theme.tooltip_text);
@@ -2360,7 +2406,7 @@ impl KLineChartView {
             let mut button = div()
                 .id(("overlay-toolbar-button", index))
                 .debug_selector(move || format!("overlay-toolbar-{index}"))
-                .h_full()
+                .h(px(OVERLAY_TOOLBAR_HEIGHT as f32))
                 .w(px(OVERLAY_TOOLBAR_BUTTON_WIDTH as f32))
                 .flex_none()
                 .flex()
@@ -2389,10 +2435,10 @@ impl KLineChartView {
         }
         div()
             .w_full()
-            .h(px(OVERLAY_TOOLBAR_HEIGHT as f32))
             .flex_none()
             .flex()
             .flex_row()
+            .flex_wrap()
             .bg(toolbar_bg)
             .children(buttons)
             .into_any_element()
@@ -2556,7 +2602,16 @@ fn build_scene_data(
         solved.panes.first().map(|pane| pane.plot),
         price_scales.first(),
     ) {
-        let _ = build_overlays(
+        let price_axis = solved
+            .panes
+            .first()
+            .map(|pane| pane.price_axis)
+            .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+        let overlay_context = OverlayRenderContext {
+            price_axis,
+            display: display_options,
+        };
+        let _ = build_overlays_with_context(
             &mut builder,
             overlays,
             selected_overlay,
@@ -2565,6 +2620,7 @@ fn build_scene_data(
             plot,
             price_scale,
             theme,
+            Some(&overlay_context),
         );
     }
     let _ = build_pane_crosshair_with_options(

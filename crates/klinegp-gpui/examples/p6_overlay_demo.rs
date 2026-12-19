@@ -3,7 +3,7 @@
 //! 空白工具栏模式用于真实 OS 手测：点击顶部工具栏选工具，在主图两段式画线、
 //! 拖动手柄/整体、锁定、删除；宿主在每次 Overlay/选择/工具/主题变化时打印完整数据坐标与
 //! JSON（仅用于验收日志）。`--seed-overlays` 额外预置七种工具并验证一次序列化往返。
-//! P7 起演示开启第 11 个「主题」按钮（dark↔light）与 `DisplayOptions`：symbol 精度 2、
+//! P7 起演示开启「主题」按钮（dark↔light，现为第 17 个按钮）与 `DisplayOptions`：symbol 精度 2、
 //! 千分位、折叠尾零、UTC+8 tooltip 后缀。
 
 use std::io::Write;
