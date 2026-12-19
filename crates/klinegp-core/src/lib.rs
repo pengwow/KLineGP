@@ -5,6 +5,7 @@
 //! 时间统一为 UTC 毫秒，价格使用原始数值单位。
 
 pub mod axis;
+pub mod axis_scale;
 pub mod data;
 pub mod format;
 pub mod geometry;
@@ -23,6 +24,7 @@ pub use axis::{
     PriceTick, TIME_LABEL_EDGE_MARGIN, TimeTick, format_time_label, format_tooltip_time,
     price_ticks, price_ticks_with_options, time_ticks, time_ticks_with_options,
 };
+pub use axis_scale::{AxisScale, PaneAxisScales, compute_axis_scales, resolve_indicator_axis_id};
 pub use data::{
     Bar, BarError, DropReason, Period, Series, SeriesError, SymbolId, Tick, TickError, TickOutcome,
 };
@@ -47,8 +49,8 @@ pub use input::{
 pub use layout::{
     ChartLayout, DEFAULT_PANE_GAP, DEFAULT_PRICE_AXIS_WIDTH, DEFAULT_TIME_AXIS_HEIGHT,
     DIVIDER_HIT_TOLERANCE, DividerMachine, MIN_PANE_HEIGHT, MainChartLayout, Pane, PaneId,
-    PaneKind, PaneLayout, SolvedLayout, YAxis, YAxisSide, divider_at, normalize_ratios,
-    pane_heights, resize_divider, solve_layout,
+    PaneKind, PaneLayout, PaneYAxisLayout, SolvedLayout, SolvedYAxis, YAxis, YAxisId, YAxisSide,
+    divider_at, normalize_ratios, pane_heights, resize_divider, solve_layout, solve_y_axes,
 };
 pub use loader::{
     BoxFuture, DEFAULT_LOAD_LIMIT, DataLoader, DataLoaderController, LoadApply, LoadError,
@@ -84,8 +86,9 @@ pub use scene::{
     build_indicator_circles, build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends, build_load_banner, build_overlays,
-    build_overlays_with_context, build_pane_axes, build_pane_background, build_pane_crosshair,
-    build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, build_price_axis,
-    build_time_axis, decide_lod, layout_param_dialog, legend_hit,
+    build_overlays_with_context, build_pane_axes, build_pane_axes_with_y_axis_ticks,
+    build_pane_background, build_pane_crosshair, build_pane_crosshair_with_options,
+    build_pane_grid, build_param_dialog, build_price_axis, build_time_axis, decide_lod,
+    layout_param_dialog, legend_hit,
 };
 pub use theme::{Color, Theme};

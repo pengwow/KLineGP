@@ -7,7 +7,7 @@ use klinegp_core::input::{
     Key, Modifiers, MouseButton, OverlayInteractionContext, PaneInteractionContext,
 };
 use klinegp_core::layout::{
-    ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisSide, solve_layout,
+    ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisId, YAxisSide, solve_layout,
 };
 use klinegp_core::overlay::{
     DataPoint, Overlay, OverlayId, OverlayKind, OverlayLineStyle, OverlayStyle, SnapOptions,
@@ -50,7 +50,9 @@ fn one_pane_layout() -> ChartLayout {
             kind: PaneKind::Main,
             height_ratio: 1.0,
             y_axes: vec![YAxis {
+                id: YAxisId::PRIMARY,
                 side: YAxisSide::Right,
+                inside: false,
                 mode: PriceScaleMode::Linear,
             }],
             indicators: vec![],

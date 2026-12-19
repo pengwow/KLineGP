@@ -27,19 +27,19 @@ use klinegp_core::{
     DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
     LoadResponse, LoadStatus, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
-    MIN_TIME_LABEL_SPACING, OutputBlocks, OutputDraw, OverlayRenderContext, PaneId,
-    PaneInteractionContext, PaneKind, ParamDialog, Period, Point as CorePoint, PriceScale,
-    PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError,
-    SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport, auto_follow_right,
-    autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles_with_style,
-    build_indicator_circles, build_indicator_circles_with_blocks, build_indicator_histogram,
+    MIN_TIME_LABEL_SPACING, OutputDraw, OverlayRenderContext, PaneAxisScales, PaneId,
+    PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
+    PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series,
+    SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport, YAxis,
+    YAxisId, auto_follow_right, build_candles_with_style, build_indicator_circles,
+    build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends, build_load_banner,
-    build_overlays_with_context, build_pane_axes, build_pane_background,
+    build_overlays_with_context, build_pane_axes_with_y_axis_ticks, build_pane_background,
     build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, clamp_viewport,
-    default_analysis_indicators, divider_at, index_to_x, is_auto_follow, legend_hit,
-    price_ticks_with_options, price_to_y, solve_layout, time_ticks_with_options, visible_range,
-    x_to_index, y_to_price, zoom_at,
+    compute_axis_scales, default_analysis_indicators, divider_at, index_to_x, is_auto_follow,
+    legend_hit, price_ticks_with_options, price_to_y, resolve_indicator_axis_id, solve_layout,
+    solve_y_axes, time_ticks_with_options, visible_range, x_to_index, y_to_price, zoom_at,
 };
 
 use crate::element::{KLineChartElement, KLineChartPrepaint};
@@ -48,9 +48,6 @@ use crate::event::{
 };
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 use crate::text::{TextCache, TextCacheStats, TextKey};
-
-/// 价格轴模板的默认上下 padding 占绘图区高比例（与 core autoscale 默认一致）。
-const PRICE_PAD_RATIO: f64 = 0.08;
 
 /// KLineChartView 的构造配置（P4 多 pane 与指标、P22 主图形态）。
 #[derive(Clone, Debug)]
@@ -294,7 +291,7 @@ struct SceneCacheKey {
     state_revision: u64,
     viewport: Viewport,
     crosshair: Option<CrosshairState>,
-    price_scales: Vec<PriceScale>,
+    axis_scales: Vec<PaneAxisScales>,
     theme_revision: u64,
     chart_style: ChartStyle,
     display: DisplayOptions,
@@ -316,8 +313,9 @@ struct SceneCache {
     key: SceneCacheKey,
     solved: SolvedLayout,
     scene: Arc<Scene>,
-    price_scales: Vec<PriceScale>,
-    price_ticks: Vec<Vec<PriceTick>>,
+    axis_scales: Vec<PaneAxisScales>,
+    /// 每个 pane 的每条轴各自缓存的刻度（顺序同该 pane 的 `axes`）。
+    price_ticks: Vec<Vec<Vec<PriceTick>>>,
     time_ticks: Vec<TimeTick>,
     legend_hits: Vec<LegendHit>,
     dialog_layout: Option<DialogLayout>,
@@ -909,6 +907,38 @@ impl KLineChartView {
         &self.indicators
     }
 
+    /// 指定 pane 当前配置的 Y 轴（顺序即绘制顺序，第一个是主轴）。
+    pub fn y_axes(&self, pane: PaneId) -> Option<&[YAxis]> {
+        self.layout.y_axes(pane)
+    }
+
+    /// 按 pane 内稳定 id 查找当前配置的 Y 轴。
+    pub fn y_axis(&self, pane: PaneId, axis_id: YAxisId) -> Option<&YAxis> {
+        self.layout.y_axis(pane, axis_id)
+    }
+
+    /// 最近一帧布局下指定 pane 各轴的求解矩形；尚未布局或未知 pane 时为 None。
+    pub fn y_axis_layouts(&self, pane: PaneId) -> Option<PaneYAxisLayout> {
+        let solved = self.last_solved.as_ref()?;
+        solve_y_axes(&self.layout, solved)
+            .into_iter()
+            .find(|layout| layout.pane_id == pane)
+    }
+
+    /// 最近一次已构建场景中指定 pane 的每轴独立范围；尚未绘制或未知 pane 时为 None。
+    pub fn axis_scales(&self, pane: PaneId) -> Option<&PaneAxisScales> {
+        self.scene_cache
+            .as_ref()?
+            .axis_scales
+            .iter()
+            .find(|scales| scales.pane_id == pane)
+    }
+
+    /// 最近一次已构建场景中指定 pane 主轴的范围；尚未绘制或未知 pane 时为 None。
+    pub fn price_scale(&self, pane: PaneId) -> Option<PriceScale> {
+        self.axis_scales(pane)?.primary().map(|axis| axis.scale)
+    }
+
     /// 当前参数弹窗状态；未打开时为 None。
     pub fn param_dialog(&self) -> Option<&ParamDialog> {
         self.param_dialog.as_ref()
@@ -1074,14 +1104,14 @@ impl KLineChartView {
     pub fn overlay_hit_at(&self, position: CorePoint) -> Option<OverlayHit> {
         let cache = self.scene_cache.as_ref()?;
         let plot = cache.solved.panes.first()?.plot;
-        let price_scale = cache.price_scales.first()?;
+        let price_scale = cache.axis_scales.first()?.primary()?.scale;
         hit_test_overlay(
             self.state.overlays(),
             self.state.selected_overlay(),
             &self.series,
             &self.state.viewport(),
             plot,
-            price_scale,
+            &price_scale,
             position,
         )
     }
@@ -1106,12 +1136,17 @@ impl KLineChartView {
         let Some(plot) = cache.solved.panes.first().map(|pane| pane.plot) else {
             return Vec::new();
         };
-        let Some(price_scale) = cache.price_scales.first() else {
+        let Some(price_scale) = cache
+            .axis_scales
+            .first()
+            .and_then(PaneAxisScales::primary)
+            .map(|axis| axis.scale)
+        else {
             return Vec::new();
         };
         let viewport = self.state.viewport();
         let Some(points) =
-            overlay_screen_points(&self.series, &viewport, plot, price_scale, overlay)
+            overlay_screen_points(&self.series, &viewport, plot, &price_scale, overlay)
         else {
             return Vec::new();
         };
@@ -1285,6 +1320,91 @@ impl KLineChartView {
         true
     }
 
+    /// 运行时向 pane 追加一个 Y 轴实例；重复 id 或未知 pane 返回 false 且不修改状态。
+    ///
+    /// 成功时清理场景缓存、递增 ui revision、按最近可用矩形刷新布局并请求重绘；
+    /// 不修改视口、指标或 Overlay。`pane.y_axes` 为空时新轴成为主轴。
+    pub fn add_y_axis(&mut self, pane: PaneId, axis: YAxis, cx: &mut Context<Self>) -> bool {
+        if !self.layout.add_y_axis(pane, axis) {
+            return false;
+        }
+        self.after_axis_change(cx);
+        true
+    }
+
+    /// 运行时按 id 替换 pane 的一个 Y 轴配置（侧、内外置、模式）；未知 id 或值相同返回 false。
+    pub fn update_y_axis(&mut self, pane: PaneId, axis: YAxis, cx: &mut Context<Self>) -> bool {
+        if !self.layout.update_y_axis(pane, axis) {
+            return false;
+        }
+        self.after_axis_change(cx);
+        true
+    }
+
+    /// 运行时删除 pane 的一个 Y 轴实例；未知 id 返回 false。
+    ///
+    /// 成功时把该 pane 上显式绑定到被删轴的指标重置为「主轴」绑定（None）。
+    /// 若删掉的是主轴，原先绑定 None 的指标自动跟随新的第一个轴；其它轴的显式绑定保留。
+    /// 删空后 pane 使用隐式右侧线性主轴（`YAxisId::PRIMARY`），直到再次添加轴。
+    pub fn remove_y_axis(
+        &mut self,
+        pane: PaneId,
+        axis_id: YAxisId,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.layout.remove_y_axis(pane, axis_id) {
+            return false;
+        }
+        let reset_ids = self
+            .indicators
+            .entries()
+            .iter()
+            .filter(|entry| entry.pane() == pane && entry.y_axis_id() == Some(axis_id))
+            .map(|entry| entry.id())
+            .collect::<Vec<_>>();
+        for id in reset_ids {
+            let _ = self.indicators.set_axis(id, None);
+        }
+        self.after_axis_change(cx);
+        true
+    }
+
+    fn after_axis_change(&mut self, cx: &mut Context<Self>) {
+        if let Some(current) = self.last_solved.as_ref() {
+            let available = current.available;
+            self.last_solved = Some(solve_layout(&self.layout, available));
+        }
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+    }
+
+    /// 把指标绑定到 pane 的指定轴；未知 id 归一为主轴（None），值未变化或指标未知返回 false。
+    ///
+    /// 仅清理场景缓存、递增 ui revision 并重绘，不重建指标数据，也不改变指标参数弹窗。
+    /// 返回 true 表示实际写入了不同绑定（副作用为缓存失效与重绘）。
+    pub fn set_indicator_axis(
+        &mut self,
+        id: IndicatorId,
+        y_axis_id: Option<YAxisId>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(pane) = self.indicators.entry(id).map(|entry| entry.pane()) else {
+            return false;
+        };
+        let normalized = y_axis_id.filter(|axis_id| {
+            self.layout
+                .pane(pane)
+                .is_some_and(|pane| pane.y_axes.iter().any(|axis| axis.id == *axis_id))
+        });
+        if !self.indicators.set_axis(id, normalized) {
+            return false;
+        }
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
     fn next_indicator_id(&self) -> Option<IndicatorId> {
         match self
             .indicators
@@ -1298,27 +1418,36 @@ impl KLineChartView {
         }
     }
 
-    /// 在既有 pane 上运行时创建一个内置指标实例，成功返回新 id。
+    /// 在既有 pane 上运行时创建一个绑定该 pane 主轴的指标实例，成功返回新 id。
     ///
-    /// `key` 的公式参数必须有效，`pane` 必须存在于当前布局；新实例立即与当前 Series
-    /// 同步并追加到该 pane 的图例/自动范围绑定。新实例默认全部输出可见，不改变其他
-    /// 指标、Overlay 或视口。无可用 id、无效 key 或未知 pane 时返回 None 且不修改状态。
+    /// 与 [`Self::create_indicator_on_axis`] 相同，只是不指定轴（None）。
     pub fn create_indicator(
         &mut self,
         pane: PaneId,
         key: IndicatorKey,
         cx: &mut Context<Self>,
     ) -> Option<IndicatorId> {
-        if !self
-            .layout
-            .panes
-            .iter()
-            .any(|candidate| candidate.id == pane)
-        {
-            return None;
-        }
+        self.create_indicator_on_axis(pane, key, None, cx)
+    }
+
+    /// 在既有 pane 上创建一个绑定指定 Y 轴的指标实例，成功返回新 id。
+    ///
+    /// `key` 的公式参数必须有效，`pane` 必须存在于当前布局；`y_axis_id` 为
+    /// `Some(未知 id)` 时归一为 None（主轴）。新实例立即与当前 Series 同步并追加到
+    /// 该 pane 的图例/自动范围绑定，全部输出可见。无可用 id、无效 key 或未知 pane 时
+    /// 返回 None 且不修改状态。成功后清理场景缓存并请求重绘。
+    pub fn create_indicator_on_axis(
+        &mut self,
+        pane: PaneId,
+        key: IndicatorKey,
+        y_axis_id: Option<YAxisId>,
+        cx: &mut Context<Self>,
+    ) -> Option<IndicatorId> {
+        let pane_spec = self.layout.pane(pane)?;
+        let normalized =
+            y_axis_id.filter(|axis_id| pane_spec.y_axes.iter().any(|axis| axis.id == *axis_id));
         let id = self.next_indicator_id()?;
-        if !self.indicators.add(id, pane, key) {
+        if !self.indicators.add_with_axis(id, pane, key, normalized) {
             return None;
         }
         if let Some(layout) = self
@@ -1475,8 +1604,9 @@ impl KLineChartView {
         let overlay_price_scale = self
             .scene_cache
             .as_ref()
-            .and_then(|cache| cache.price_scales.first())
-            .copied();
+            .and_then(|cache| cache.axis_scales.first())
+            .and_then(PaneAxisScales::primary)
+            .map(|axis| axis.scale);
         let outcome = match overlay_price_scale {
             Some(price_scale) => {
                 let overlay_context = OverlayInteractionContext {
@@ -1774,9 +1904,9 @@ impl KLineChartView {
             .iter()
             .position(|layout| layout.pane_id == pane)?;
         let plot = cache.solved.panes[position].plot;
-        let scale = cache.price_scales.get(position)?;
+        let scale = cache.axis_scales.get(position)?.primary()?.scale;
         let x = index_to_x(&self.state.viewport(), data_index, plot);
-        let y = price_to_y(scale, price, plot);
+        let y = price_to_y(&scale, price, plot);
         (x.is_finite() && y.is_finite()).then_some(CorePoint { x, y })
     }
 
@@ -1806,9 +1936,9 @@ impl KLineChartView {
             .iter()
             .position(|layout| layout.pane_id == pane)?;
         let plot = cache.solved.panes[pane_index].plot;
-        let scale = cache.price_scales.get(pane_index)?;
+        let scale = cache.axis_scales.get(pane_index)?.primary()?.scale;
         let index = x_to_index(&self.state.viewport(), position.x, plot);
-        let price = y_to_price(scale, position.y, plot);
+        let price = y_to_price(&scale, position.y, plot);
         (index.is_finite() && price.is_finite()).then_some(ChartCoordinate { index, price })
     }
 
@@ -2183,13 +2313,13 @@ impl KLineChartView {
         let crosshair = self.state.crosshair();
         let load_status = self.loader_controller.status().clone();
         let load_generation = self.loader_controller.generation();
-        let price_scales = compute_price_scales(
+        let axis_scales = compute_axis_scales(
             &self.series,
             &viewport,
             &self.layout,
             &solved,
             &self.indicators,
-            self.config.price_scale_mode,
+            Some(self.config.price_scale_mode),
         );
         let key = SceneCacheKey {
             series_revision: self.series.revision(),
@@ -2197,7 +2327,7 @@ impl KLineChartView {
             state_revision: self.state.revision(),
             viewport,
             crosshair,
-            price_scales: price_scales.clone(),
+            axis_scales: axis_scales.clone(),
             theme_revision: self.theme_revision,
             chart_style: self.config.chart_style,
             display: self.config.display,
@@ -2215,7 +2345,7 @@ impl KLineChartView {
             load_generation,
         };
         let needs_rebuild = match self.scene_cache.as_ref() {
-            Some(cache) => cache.key != key || cache.price_scales != price_scales,
+            Some(cache) => cache.key != key,
             None => true,
         };
         if needs_rebuild {
@@ -2226,7 +2356,7 @@ impl KLineChartView {
                 self.config.chart_style,
                 &self.layout,
                 &solved,
-                &price_scales,
+                &axis_scales,
                 &self.indicators,
                 self.state.overlays(),
                 self.state.selected_overlay(),
@@ -2239,7 +2369,7 @@ impl KLineChartView {
                 key,
                 solved: solved.clone(),
                 scene: built.scene,
-                price_scales,
+                axis_scales,
                 price_ticks: built.price_ticks,
                 time_ticks: built.time_ticks,
                 legend_hits: built.legend_hits,
@@ -2318,7 +2448,12 @@ impl KLineChartView {
             indicator_prims,
         ) = match self.scene_cache.as_ref() {
             Some(cache) => (
-                cache.price_ticks.iter().map(|ticks| ticks.len()).sum(),
+                cache
+                    .price_ticks
+                    .iter()
+                    .flat_map(|pane| pane.iter())
+                    .map(|ticks| ticks.len())
+                    .sum(),
                 cache.time_ticks.len(),
                 cache.axis_overlaps,
                 cache.axis_overflows,
@@ -2506,7 +2641,8 @@ impl KLineChartView {
 
 struct BuiltSceneData {
     scene: Arc<Scene>,
-    price_ticks: Vec<Vec<PriceTick>>,
+    /// 按 pane、再按轴分组的刻度（pane 内轴顺序同配置 `y_axes`）。
+    price_ticks: Vec<Vec<Vec<PriceTick>>>,
     time_ticks: Vec<TimeTick>,
     legend_hits: Vec<LegendHit>,
     dialog_layout: Option<DialogLayout>,
@@ -2524,7 +2660,7 @@ fn build_scene_data(
     chart_style: ChartStyle,
     chart_layout: &ChartLayout,
     solved: &SolvedLayout,
-    price_scales: &[PriceScale],
+    axis_scales: &[PaneAxisScales],
     indicators: &IndicatorSet,
     overlays: &[Overlay],
     selected_overlay: Option<OverlayId>,
@@ -2533,14 +2669,36 @@ fn build_scene_data(
     load_status: &LoadStatus,
     display_options: &DisplayOptions,
 ) -> BuiltSceneData {
+    let pane_axes = solve_y_axes(chart_layout, solved);
     let price_ticks_by_pane = solved
         .panes
         .iter()
-        .zip(price_scales.iter())
-        .map(|(pane, scale)| {
-            price_ticks_with_options(scale, pane.plot, MIN_PRICE_LABEL_SPACING, display_options)
+        .enumerate()
+        .map(|(index, pane)| {
+            axis_scales
+                .get(index)
+                .map(|scales| scales.axes.as_slice())
+                .unwrap_or(&[])
+                .iter()
+                .map(|axis_scale| {
+                    price_ticks_with_options(
+                        &axis_scale.scale,
+                        pane.plot,
+                        MIN_PRICE_LABEL_SPACING,
+                        display_options,
+                    )
+                })
+                .collect::<Vec<_>>()
         })
-        .collect::<Vec<_>>();
+        .collect::<Vec<Vec<Vec<PriceTick>>>>();
+    let primary_price_ticks = price_ticks_by_pane
+        .iter()
+        .map(|pane_ticks| pane_ticks.first().cloned().unwrap_or_default())
+        .collect::<Vec<Vec<PriceTick>>>();
+    let primary_price_scales = axis_scales
+        .iter()
+        .filter_map(|pane| pane.primary().map(|axis| axis.scale))
+        .collect::<Vec<PriceScale>>();
     let time_tick_vec = solved
         .panes
         .first()
@@ -2561,7 +2719,7 @@ fn build_scene_data(
     let _ = build_pane_grid(
         &mut builder,
         solved,
-        &price_ticks_by_pane,
+        &primary_price_ticks,
         &time_tick_vec,
         theme,
     );
@@ -2570,7 +2728,12 @@ fn build_scene_data(
             .panes
             .get(index)
             .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
-        if is_main && let Some(scale) = price_scales.get(index) {
+        if is_main
+            && let Some(scale) = axis_scales
+                .get(index)
+                .and_then(PaneAxisScales::primary)
+                .map(|axis| &axis.scale)
+        {
             let _ = build_candles_with_style(
                 &mut builder,
                 series,
@@ -2591,9 +2754,17 @@ fn build_scene_data(
         else {
             continue;
         };
-        let Some(scale) = price_scales.get(index) else {
+        let Some(pane) = chart_layout.panes.get(index) else {
             continue;
         };
+        let Some(pane_scales) = axis_scales.get(index) else {
+            continue;
+        };
+        let axis_id = resolve_indicator_axis_id(entry, &pane.y_axes);
+        let Some(axis_scale) = pane_scales.axis(axis_id) else {
+            continue;
+        };
+        let scale = &axis_scale.scale;
         let plot = solved.panes[index].plot;
         for (output_index, spec) in entry.outputs().iter().enumerate() {
             if !entry.is_visible(output_index) {
@@ -2674,9 +2845,10 @@ fn build_scene_data(
             };
         }
     }
-    let _ = build_pane_axes(
+    let _ = build_pane_axes_with_y_axis_ticks(
         &mut builder,
         solved,
+        &pane_axes,
         &price_ticks_by_pane,
         &time_tick_vec,
         theme,
@@ -2684,12 +2856,15 @@ fn build_scene_data(
     let legend_hits = build_legends(&mut builder, solved, chart_layout, indicators, theme);
     if let (Some(plot), Some(price_scale)) = (
         solved.panes.first().map(|pane| pane.plot),
-        price_scales.first(),
-    ) {
-        let price_axis = solved
-            .panes
+        axis_scales
             .first()
-            .map(|pane| pane.price_axis)
+            .and_then(PaneAxisScales::primary)
+            .map(|axis| &axis.scale),
+    ) {
+        let price_axis = pane_axes
+            .first()
+            .and_then(|layout| layout.primary_axis().map(|axis| axis.rect))
+            .or_else(|| solved.panes.first().map(|pane| pane.price_axis))
             .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
         let overlay_context = OverlayRenderContext {
             price_axis,
@@ -2712,7 +2887,7 @@ fn build_scene_data(
         series,
         viewport,
         solved,
-        price_scales,
+        &primary_price_scales,
         theme,
         crosshair,
         display_options,
@@ -2733,88 +2908,27 @@ fn build_scene_data(
     }
 }
 
-fn compute_price_scales(
-    series: &Series,
-    viewport: &Viewport,
-    chart_layout: &ChartLayout,
-    solved: &SolvedLayout,
-    indicators: &IndicatorSet,
-    price_scale_mode: PriceScaleMode,
-) -> Vec<PriceScale> {
-    let main_template = PriceScale {
-        mode: price_scale_mode,
-        min: 0.0,
-        max: 1.0,
-        top_pad_ratio: PRICE_PAD_RATIO,
-        bottom_pad_ratio: PRICE_PAD_RATIO,
-        reference_price: None,
-    };
-    let sub_template = PriceScale {
-        mode: PriceScaleMode::Linear,
-        ..main_template
-    };
-    let mut scales = Vec::with_capacity(solved.panes.len());
-    for (index, pane_layout) in solved.panes.iter().enumerate() {
-        let visible = visible_range(viewport, pane_layout.plot, series.len());
-        let outputs = visible_output_blocks_for_pane(indicators, pane_layout.pane_id);
-        let is_main = chart_layout
-            .panes
-            .get(index)
-            .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
-        let scale = if is_main {
-            autoscale_price_with_blocks(series, visible, &main_template, &outputs).scale
-        } else {
-            autoscale_outputs_with_blocks(visible, &sub_template, &outputs).scale
-        };
-        scales.push(scale);
-    }
-    scales
-}
-
-/// 某 pane 的可见指标输出连同其分块摘要（供 autoscale 用精确 min/max 摘要）。
-fn visible_output_blocks_for_pane(
-    indicators: &IndicatorSet,
-    pane_id: PaneId,
-) -> Vec<(&[f64], &OutputBlocks)> {
-    let mut outputs = Vec::new();
-    for entry in indicators.entries() {
-        if entry.pane() != pane_id {
-            continue;
-        }
-        for output_index in 0..entry.outputs().len() {
-            if !entry.is_visible(output_index) {
-                continue;
-            }
-            if let Some(values) = entry.values(output_index)
-                && !values.is_empty()
-                && let Some(blocks) = entry.output_blocks(output_index)
-            {
-                outputs.push((values, blocks));
-            }
-        }
-    }
-    outputs
-}
-
 fn axis_checks(
     solved: &SolvedLayout,
-    price_ticks_by_pane: &[Vec<PriceTick>],
+    price_ticks_by_pane: &[Vec<Vec<PriceTick>>],
     time_ticks: &[TimeTick],
 ) -> (usize, usize) {
     let mut overlaps = 0usize;
     let mut overflows = 0usize;
-    for (pane, ticks) in solved.panes.iter().zip(price_ticks_by_pane.iter()) {
-        for pair in ticks.windows(2) {
-            if pair[1].y - pair[0].y < MIN_PRICE_LABEL_SPACING - 1e-6 {
-                overlaps += 1;
+    for (pane, pane_ticks) in solved.panes.iter().zip(price_ticks_by_pane.iter()) {
+        for ticks in pane_ticks {
+            for pair in ticks.windows(2) {
+                if pair[1].y - pair[0].y < MIN_PRICE_LABEL_SPACING - 1e-6 {
+                    overlaps += 1;
+                }
             }
-        }
-        for tick in ticks {
-            if !tick.y.is_finite()
-                || tick.y < pane.plot.top() - 1e-6
-                || tick.y > pane.plot.bottom() + 1e-6
-            {
-                overflows += 1;
+            for tick in ticks {
+                if !tick.y.is_finite()
+                    || tick.y < pane.plot.top() - 1e-6
+                    || tick.y > pane.plot.bottom() + 1e-6
+                {
+                    overflows += 1;
+                }
             }
         }
     }

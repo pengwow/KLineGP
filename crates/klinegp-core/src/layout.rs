@@ -101,13 +101,70 @@ pub enum YAxisSide {
     Right,
 }
 
+/// pane 内唯一的价格轴标识；`PRIMARY` 为默认主轴。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct YAxisId(pub u32);
+
+impl YAxisId {
+    /// 默认主轴标识 0。
+    pub const PRIMARY: Self = Self(0);
+}
+
+impl Default for YAxisId {
+    fn default() -> Self {
+        Self::PRIMARY
+    }
+}
+
 /// 一个 pane 的价格轴配置。
+///
+/// 同一 pane 内的 `y_axes` 按配置顺序排列：第一个轴是主轴，`None` 绑定与未知绑定
+/// 都回退到它。`inside = true` 的轴只占用绘图区内的标签带，不缩减 plot 宽度；
+/// 外置轴按左右侧分别占用宽度。轴模式、数目与绑定变化后需重新求解布局和范围。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct YAxis {
-    /// 价格轴所在侧。
+    /// pane 内唯一标识。
+    pub id: YAxisId,
+    /// 价格轴所在侧（外置时决定左/右；内置时决定靠哪边）。
     pub side: YAxisSide,
+    /// 是否绘制在绘图区内部的侧边标签带中；不占用外部轴宽。
+    pub inside: bool,
     /// 价格轴模式（线性 / 对数 / 百分比）。
     pub mode: PriceScaleMode,
+}
+
+impl Default for YAxis {
+    fn default() -> Self {
+        Self::right_linear()
+    }
+}
+
+impl YAxis {
+    /// 默认右侧线性主轴。
+    pub const fn right_linear() -> Self {
+        Self {
+            id: YAxisId::PRIMARY,
+            side: YAxisSide::Right,
+            inside: false,
+            mode: PriceScaleMode::Linear,
+        }
+    }
+
+    /// 同侧同模式的非主轴，供宿主构造附加轴。
+    pub const fn new(id: YAxisId, side: YAxisSide, mode: PriceScaleMode) -> Self {
+        Self {
+            id,
+            side,
+            inside: false,
+            mode,
+        }
+    }
+
+    /// 转为内置轴（不占用外部轴宽）。
+    pub const fn with_inside(mut self, inside: bool) -> Self {
+        self.inside = inside;
+        self
+    }
 }
 
 /// 一个 pane 的布局配置。
@@ -164,6 +221,127 @@ pub struct SolvedLayout {
     pub available: Rect,
 }
 
+/// 单个已求解价格轴：稳定 id、所在侧、是否内置与交互/标签区域。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolvedYAxis {
+    /// 配置中的 pane 内唯一 id。
+    pub axis_id: YAxisId,
+    /// 左/右侧。
+    pub side: YAxisSide,
+    /// 是否绘制在绘图区内部。
+    pub inside: bool,
+    /// 外置轴的标签带矩形，或内置轴在 plot 内占用的侧边带。
+    pub rect: Rect,
+}
+
+/// 一个 pane 的全部已求解价格轴（顺序与配置 `y_axes` 相同，第一个是主轴）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaneYAxisLayout {
+    /// 对应 pane。
+    pub pane_id: PaneId,
+    /// 按配置顺序的每轴几何。
+    pub axes: Vec<SolvedYAxis>,
+}
+
+impl PaneYAxisLayout {
+    /// 主轴（配置中第一个轴）；没有轴时返回 `None`。
+    pub fn primary_axis(&self) -> Option<&SolvedYAxis> {
+        self.axes.first()
+    }
+
+    /// 按 id 查轴几何；没有该 id 时返回 `None`。
+    pub fn axis(&self, id: YAxisId) -> Option<&SolvedYAxis> {
+        self.axes.iter().find(|axis| axis.axis_id == id)
+    }
+}
+
+impl Pane {
+    /// 按 id 查本 pane 的轴配置。
+    pub fn y_axis(&self, id: YAxisId) -> Option<&YAxis> {
+        self.y_axes.iter().find(|axis| axis.id == id)
+    }
+
+    /// 主轴配置（`y_axes` 第一个）；无轴时为 `None`。
+    pub fn primary_y_axis(&self) -> Option<YAxis> {
+        self.y_axes.first().copied()
+    }
+
+    /// 追加一个轴配置；id 在本 pane 已存在时返回 false 且不改变顺序。
+    pub fn add_y_axis(&mut self, axis: YAxis) -> bool {
+        if self.y_axes.iter().any(|existing| existing.id == axis.id) {
+            return false;
+        }
+        self.y_axes.push(axis);
+        true
+    }
+
+    /// 以相同 id 替换轴配置；未知 id 或内容相同返回 false。
+    pub fn update_y_axis(&mut self, axis: YAxis) -> bool {
+        let Some(slot) = self
+            .y_axes
+            .iter_mut()
+            .find(|existing| existing.id == axis.id)
+        else {
+            return false;
+        };
+        if *slot == axis {
+            return false;
+        }
+        *slot = axis;
+        true
+    }
+
+    /// 移除指定 id 的轴；未知 id 返回 false。若移除的是第一个轴，下一个轴成为主轴。
+    pub fn remove_y_axis(&mut self, id: YAxisId) -> bool {
+        let Some(index) = self.y_axes.iter().position(|axis| axis.id == id) else {
+            return false;
+        };
+        self.y_axes.remove(index);
+        true
+    }
+}
+
+impl ChartLayout {
+    /// 按 id 查 pane 配置。
+    pub fn pane(&self, pane_id: PaneId) -> Option<&Pane> {
+        self.panes.iter().find(|pane| pane.id == pane_id)
+    }
+
+    /// 某 pane 的轴配置切片；未知 pane 返回 `None`。
+    pub fn y_axes(&self, pane_id: PaneId) -> Option<&[YAxis]> {
+        self.pane(pane_id).map(|pane| pane.y_axes.as_slice())
+    }
+
+    /// 某 pane 指定 id 的轴配置。
+    pub fn y_axis(&self, pane_id: PaneId, axis_id: YAxisId) -> Option<&YAxis> {
+        self.pane(pane_id)?.y_axis(axis_id)
+    }
+
+    /// 为 pane 追加轴；未知 pane 或重复 id 返回 false。空轴列表的首个轴即主轴。
+    pub fn add_y_axis(&mut self, pane_id: PaneId, axis: YAxis) -> bool {
+        self.panes
+            .iter_mut()
+            .find(|pane| pane.id == pane_id)
+            .is_some_and(|pane| pane.add_y_axis(axis))
+    }
+
+    /// 按 id 替换 pane 的轴配置；未知 pane/id 或内容相同返回 false。
+    pub fn update_y_axis(&mut self, pane_id: PaneId, axis: YAxis) -> bool {
+        self.panes
+            .iter_mut()
+            .find(|pane| pane.id == pane_id)
+            .is_some_and(|pane| pane.update_y_axis(axis))
+    }
+
+    /// 从 pane 移除指定轴；未知 pane/id 返回 false。
+    pub fn remove_y_axis(&mut self, pane_id: PaneId, axis_id: YAxisId) -> bool {
+        self.panes
+            .iter_mut()
+            .find(|pane| pane.id == pane_id)
+            .is_some_and(|pane| pane.remove_y_axis(axis_id))
+    }
+}
+
 impl ChartLayout {
     /// P3 兼容的单主图配置：单 pane Main、ratio 1、无指标、右侧 Linear 轴、
     /// 时间轴高 28、价格轴宽 76、gap 0。
@@ -173,10 +351,7 @@ impl ChartLayout {
                 id: PaneId(0),
                 kind: PaneKind::Main,
                 height_ratio: 1.0,
-                y_axes: vec![YAxis {
-                    side: YAxisSide::Right,
-                    mode: PriceScaleMode::Linear,
-                }],
+                y_axes: vec![YAxis::right_linear()],
                 indicators: Vec::new(),
             }],
             x_axis_height: DEFAULT_TIME_AXIS_HEIGHT,
@@ -188,10 +363,7 @@ impl ChartLayout {
     /// P4 默认 4 pane 配置：主图（MA20 + MA60）、VOL、MACD、RSI，
     /// 高度比例 `[0.52, 0.16, 0.16, 0.16]`，gap 0。
     pub fn analysis_default() -> Self {
-        let right_linear = vec![YAxis {
-            side: YAxisSide::Right,
-            mode: PriceScaleMode::Linear,
-        }];
+        let right_linear = vec![YAxis::right_linear()];
         Self {
             panes: vec![
                 Pane {
@@ -392,18 +564,19 @@ pub fn solve_layout(spec: &ChartLayout, available: Rect) -> SolvedLayout {
     let mut panes = Vec::with_capacity(n);
     let mut y = available.y;
     for (pane, &height) in spec.panes.iter().zip(heights.iter()) {
-        let has_left = pane.y_axes.iter().any(|axis| axis.side == YAxisSide::Left);
-        let has_right = pane.y_axes.iter().any(|axis| axis.side == YAxisSide::Right);
-        let left_w = if has_left {
-            y_axis_width.min(available.width)
-        } else {
-            0.0
-        };
-        let right_w = if has_right {
-            (available.width - left_w).max(0.0).min(y_axis_width)
-        } else {
-            0.0
-        };
+        // inside 轴不占用外部宽度；同一侧多个外置轴各占一个轴宽。
+        let left_count = pane
+            .y_axes
+            .iter()
+            .filter(|axis| axis.side == YAxisSide::Left && !axis.inside)
+            .count();
+        let right_count = pane
+            .y_axes
+            .iter()
+            .filter(|axis| axis.side == YAxisSide::Right && !axis.inside)
+            .count();
+        let left_w = (left_count as f64 * y_axis_width).min(available.width);
+        let right_w = (right_count as f64 * y_axis_width).min((available.width - left_w).max(0.0));
         let plot_w = (available.width - left_w - right_w).max(0.0);
         let outer = Rect::new(available.x, y, available.width, height);
         let plot = Rect::new(available.x + left_w, y, plot_w, height);
@@ -432,6 +605,103 @@ pub fn solve_layout(spec: &ChartLayout, available: Rect) -> SolvedLayout {
         x_axis,
         available,
     }
+}
+
+/// 解析每个 pane 的轴矩形：外置轴按侧均分对应带宽并就近排列，inside 轴只占
+/// plot 内的侧边带（左右 inside 合计按 plot 宽限幅并共用相同单位宽度，向内依次排列）。
+///
+/// 返回与 `solved.panes` 一一对应的列表；每个 pane 的 `axes` 顺序与配置
+/// `y_axes` 相同，第一个即主轴。空轴列表得到空 `axes`。
+pub fn solve_y_axes(spec: &ChartLayout, solved: &SolvedLayout) -> Vec<PaneYAxisLayout> {
+    let fallback_width = spec.y_axis_width.is_finite() && spec.y_axis_width >= 0.0;
+    let axis_width = if fallback_width {
+        spec.y_axis_width
+    } else {
+        DEFAULT_PRICE_AXIS_WIDTH
+    };
+    let mut result = Vec::with_capacity(solved.panes.len());
+    for (index, pane_layout) in solved.panes.iter().enumerate() {
+        let Some(pane) = spec.panes.get(index) else {
+            break;
+        };
+        let left_ext_total = pane
+            .y_axes
+            .iter()
+            .filter(|axis| axis.side == YAxisSide::Left && !axis.inside)
+            .count();
+        let right_ext_total = pane
+            .y_axes
+            .iter()
+            .filter(|axis| axis.side == YAxisSide::Right && !axis.inside)
+            .count();
+        let left_inside_total = pane
+            .y_axes
+            .iter()
+            .filter(|axis| axis.side == YAxisSide::Left && axis.inside)
+            .count();
+        let right_inside_total = pane
+            .y_axes
+            .iter()
+            .filter(|axis| axis.side == YAxisSide::Right && axis.inside)
+            .count();
+        let left_ext_width = if left_ext_total > 0 {
+            pane_layout.left_axis.width / left_ext_total as f64
+        } else {
+            0.0
+        };
+        let right_ext_width = if right_ext_total > 0 {
+            pane_layout.price_axis.width / right_ext_total as f64
+        } else {
+            0.0
+        };
+        // 左右 inside 共用单位宽度并按合计数量限幅，避免两侧在窄 plot 内互相覆盖。
+        let inside_total = left_inside_total + right_inside_total;
+        let inside_width = if inside_total > 0 {
+            (axis_width * inside_total as f64).min(pane_layout.plot.width.max(0.0))
+                / inside_total as f64
+        } else {
+            0.0
+        };
+        let left_inside_width = inside_width;
+        let right_inside_width = inside_width;
+        let plot = pane_layout.plot;
+        let (mut left_ext_ord, mut right_ext_ord) = (0usize, 0usize);
+        let (mut left_inside_ord, mut right_inside_ord) = (0usize, 0usize);
+        let mut axes = Vec::with_capacity(pane.y_axes.len());
+        for axis in &pane.y_axes {
+            let rect = if axis.inside {
+                if axis.side == YAxisSide::Left {
+                    let x = plot.left() + left_inside_ord as f64 * left_inside_width;
+                    left_inside_ord += 1;
+                    Rect::new(x, plot.top(), left_inside_width, plot.height)
+                } else {
+                    let x = plot.right() - (right_inside_ord as f64 + 1.0) * right_inside_width;
+                    right_inside_ord += 1;
+                    Rect::new(x, plot.top(), right_inside_width, plot.height)
+                }
+            } else if axis.side == YAxisSide::Left {
+                let x =
+                    pane_layout.left_axis.right() - (left_ext_ord as f64 + 1.0) * left_ext_width;
+                left_ext_ord += 1;
+                Rect::new(x, plot.top(), left_ext_width, plot.height)
+            } else {
+                let x = plot.right() + right_ext_ord as f64 * right_ext_width;
+                right_ext_ord += 1;
+                Rect::new(x, plot.top(), right_ext_width, plot.height)
+            };
+            axes.push(SolvedYAxis {
+                axis_id: axis.id,
+                side: axis.side,
+                inside: axis.inside,
+                rect,
+            });
+        }
+        result.push(PaneYAxisLayout {
+            pane_id: pane_layout.pane_id,
+            axes,
+        });
+    }
+    result
 }
 
 /// 命中分隔条：返回 `Some(i)` 表示 pane `i` 与 `i+1` 之间。

@@ -1465,21 +1465,25 @@ fn set_add_from_bindings_skip_invalid_and_duplicate_ids() {
             id: IndicatorId(5),
             pane: PaneId(2),
             key: IndicatorKey::ema(10),
+            y_axis_id: None,
         },
         IndicatorBinding {
             id: IndicatorId(6),
             pane: PaneId(2),
             key: IndicatorKey::ma(0), // 无效 key → 跳过
+            y_axis_id: None,
         },
         IndicatorBinding {
             id: IndicatorId(5),
             pane: PaneId(4),
             key: IndicatorKey::vol(), // 重复 id → 跳过
+            y_axis_id: None,
         },
         IndicatorBinding {
             id: IndicatorId(8),
             pane: PaneId(1),
             key: IndicatorKey::vol(),
+            y_axis_id: None,
         },
     ];
     let from = IndicatorSet::from_bindings(&bindings);

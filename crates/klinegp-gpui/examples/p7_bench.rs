@@ -383,6 +383,7 @@ fn benchmark_bindings(all_indicators: bool) -> Vec<IndicatorBinding> {
                 id: IndicatorId(index as u32),
                 pane: PaneId(pane),
                 key: IndicatorKey::default_for(kind),
+                y_axis_id: None,
             }
         })
         .collect()

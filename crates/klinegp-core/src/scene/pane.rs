@@ -20,7 +20,7 @@ use crate::format::{
 };
 use crate::geometry::{Point, Rect};
 use crate::input::CrosshairState;
-use crate::layout::SolvedLayout;
+use crate::layout::{PaneYAxisLayout, SolvedLayout, YAxisSide};
 use crate::scale::{PriceScale, Viewport, index_to_x, y_to_price};
 use crate::theme::Theme;
 
@@ -225,6 +225,217 @@ pub fn build_pane_axes(
 
     // 相邻 pane 之间的水平分隔线：位于两 pane outer 边界的中线（gap 中线）。
     for index in 0..solved.panes.len() - 1 {
+        let boundary =
+            (solved.panes[index].outer.bottom() + solved.panes[index + 1].outer.top()) / 2.0;
+        builder.push(
+            Layer::Axis,
+            None,
+            Prim::Line {
+                from: Point {
+                    x: solved.available.left(),
+                    y: boundary,
+                },
+                to: Point {
+                    x: solved.available.right(),
+                    y: boundary,
+                },
+                width: 1.0,
+                color: theme.axis_line,
+                dash: None,
+            },
+        );
+        count += 1;
+    }
+
+    // 最底部共享时间轴：只画一次。
+    let x_axis = solved.x_axis;
+    if x_axis.width > 0.0
+        && x_axis.height > 0.0
+        && x_axis.width.is_finite()
+        && x_axis.height.is_finite()
+    {
+        builder.push(
+            Layer::Axis,
+            None,
+            Prim::Line {
+                from: Point {
+                    x: x_axis.left(),
+                    y: x_axis.top(),
+                },
+                to: Point {
+                    x: x_axis.right(),
+                    y: x_axis.top(),
+                },
+                width: 1.0,
+                color: theme.axis_line,
+                dash: None,
+            },
+        );
+        count += 1;
+        let text_y = x_axis.top() + x_axis.height / 2.0;
+        for tick in time_ticks {
+            builder.push(
+                Layer::Axis,
+                None,
+                Prim::Text {
+                    pos: Point {
+                        x: tick.x,
+                        y: text_y,
+                    },
+                    text: tick.label.clone().into(),
+                    size: AXIS_LABEL_FONT_SIZE,
+                    color: theme.axis_text,
+                    align: TextAlign::Center,
+                    baseline: TextBaseline::Middle,
+                },
+            );
+            count += 1;
+        }
+    }
+    count
+}
+
+/// 按每个 pane 的已求解轴布局追加多条独立 Y 轴刻度（P23）。
+///
+/// `pane_axes` 与 `solved.panes` 按 pane id 对齐；`pane_axis_ticks[i][j]` 是 pane `i`
+/// 第 `j` 个已求解轴的刻度（顺序同 `PaneYAxisLayout.axes`，即配置 `y_axes` 顺序）。
+/// 每个非空轴绘制一条竖向轴线和其刻度文本：
+/// - 外置右轴：线在轴带左边界，文本在轴带内左对齐；
+/// - 外置左轴：线在轴带右边界，文本在轴带内右对齐；
+/// - 内置右轴：线在轴带左边界，文本靠 plot 右边缘右对齐；
+/// - 内置左轴：线在轴带右边界，文本靠 plot 左边缘左对齐。
+///
+/// 零宽/无效轴跳过。`pane_axes` 中对应项缺失或 `axes` 为空时，回退旧行为：
+/// 取该 pane 的第一组刻度，在 `plot.right()` 画一条竖线并以左对齐标签绘制。
+/// 分隔线与底部共享时间轴逻辑同 [`build_pane_axes`]。返回本次 push 的图元数。
+pub fn build_pane_axes_with_y_axis_ticks(
+    builder: &mut SceneBuilder,
+    solved: &SolvedLayout,
+    pane_axes: &[PaneYAxisLayout],
+    pane_axis_ticks: &[Vec<Vec<PriceTick>>],
+    time_ticks: &[TimeTick],
+    theme: &Theme,
+) -> usize {
+    if !chrome_is_usable(solved) {
+        return 0;
+    }
+    let mut count = 0usize;
+    for (index, pane) in solved.panes.iter().enumerate() {
+        let plot = pane.plot;
+        let ticks_by_axis = pane_axis_ticks.get(index).map(Vec::as_slice).unwrap_or(&[]);
+        let solved_axes = pane_axes
+            .iter()
+            .find(|layout| layout.pane_id == pane.pane_id)
+            .map(|layout| layout.axes.as_slice())
+            .unwrap_or(&[]);
+        if solved_axes.is_empty() {
+            let ticks = ticks_by_axis.first().map(Vec::as_slice).unwrap_or(&[]);
+            builder.push(
+                Layer::Axis,
+                None,
+                Prim::Line {
+                    from: Point {
+                        x: plot.right(),
+                        y: plot.top(),
+                    },
+                    to: Point {
+                        x: plot.right(),
+                        y: plot.bottom(),
+                    },
+                    width: 1.0,
+                    color: theme.axis_line,
+                    dash: None,
+                },
+            );
+            count += 1;
+            for tick in ticks {
+                builder.push(
+                    Layer::Axis,
+                    None,
+                    Prim::Text {
+                        pos: Point {
+                            x: plot.right() + PRICE_AXIS_LABEL_INSET,
+                            y: tick.y,
+                        },
+                        text: tick.label.clone().into(),
+                        size: AXIS_LABEL_FONT_SIZE,
+                        color: theme.axis_text,
+                        align: TextAlign::Left,
+                        baseline: TextBaseline::Middle,
+                    },
+                );
+                count += 1;
+            }
+            continue;
+        }
+        for (axis_index, axis) in solved_axes.iter().enumerate() {
+            let rect = axis.rect;
+            if !(rect.width > 0.0
+                && rect.height > 0.0
+                && rect.width.is_finite()
+                && rect.height.is_finite())
+            {
+                continue;
+            }
+            let line_x = match axis.side {
+                YAxisSide::Right => rect.x,
+                YAxisSide::Left => rect.right(),
+            };
+            builder.push(
+                Layer::Axis,
+                None,
+                Prim::Line {
+                    from: Point {
+                        x: line_x,
+                        y: plot.top(),
+                    },
+                    to: Point {
+                        x: line_x,
+                        y: plot.bottom(),
+                    },
+                    width: 1.0,
+                    color: theme.axis_line,
+                    dash: None,
+                },
+            );
+            count += 1;
+            let (text_x, align) = match (axis.side, axis.inside) {
+                (YAxisSide::Right, false) => (rect.x + PRICE_AXIS_LABEL_INSET, TextAlign::Left),
+                (YAxisSide::Left, false) => {
+                    (rect.right() - PRICE_AXIS_LABEL_INSET, TextAlign::Right)
+                }
+                (YAxisSide::Right, true) => {
+                    (rect.right() - PRICE_AXIS_LABEL_INSET, TextAlign::Right)
+                }
+                (YAxisSide::Left, true) => (rect.x + PRICE_AXIS_LABEL_INSET, TextAlign::Left),
+            };
+            let ticks = ticks_by_axis
+                .get(axis_index)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            for tick in ticks {
+                builder.push(
+                    Layer::Axis,
+                    None,
+                    Prim::Text {
+                        pos: Point {
+                            x: text_x,
+                            y: tick.y,
+                        },
+                        text: tick.label.clone().into(),
+                        size: AXIS_LABEL_FONT_SIZE,
+                        color: theme.axis_text,
+                        align,
+                        baseline: TextBaseline::Middle,
+                    },
+                );
+                count += 1;
+            }
+        }
+    }
+
+    // 相邻 pane 之间的水平分隔线：位于两 pane outer 边界的中线（gap 中线）。
+    for index in 0..solved.panes.len().saturating_sub(1) {
         let boundary =
             (solved.panes[index].outer.bottom() + solved.panes[index + 1].outer.top()) / 2.0;
         builder.push(

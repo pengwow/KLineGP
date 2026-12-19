@@ -7,7 +7,7 @@ use klinegp_core::input::{
     WHEEL_ZOOM_SENSITIVITY,
 };
 use klinegp_core::layout::{
-    ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisSide, solve_layout,
+    ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisId, YAxisSide, solve_layout,
 };
 use klinegp_core::scale::{PriceScaleMode, Viewport, clamp_viewport, x_to_index, zoom_at};
 
@@ -17,7 +17,9 @@ const RATIO: f64 = 0.08;
 
 fn right_linear() -> YAxis {
     YAxis {
+        id: YAxisId::PRIMARY,
         side: YAxisSide::Right,
+        inside: false,
         mode: PriceScaleMode::Linear,
     }
 }
@@ -78,10 +80,17 @@ fn asymmetric_solved() -> SolvedLayout {
                 height_ratio: 1.0,
                 y_axes: vec![
                     YAxis {
+                        id: YAxisId::PRIMARY,
                         side: YAxisSide::Left,
+                        inside: false,
                         mode: PriceScaleMode::Linear,
                     },
-                    right_linear(),
+                    YAxis {
+                        id: YAxisId(1),
+                        side: YAxisSide::Right,
+                        inside: false,
+                        mode: PriceScaleMode::Linear,
+                    },
                 ],
                 indicators: vec![],
             },

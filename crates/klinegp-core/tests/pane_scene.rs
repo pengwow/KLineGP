@@ -5,7 +5,7 @@ use klinegp_core::data::{Bar, Period, Series};
 use klinegp_core::geometry::{Point, Rect};
 use klinegp_core::input::CrosshairState;
 use klinegp_core::layout::{
-    ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisSide, solve_layout,
+    ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisId, YAxisSide, solve_layout,
 };
 use klinegp_core::scale::{PriceScale, PriceScaleMode, Viewport, index_to_x, y_to_price};
 use klinegp_core::scene::pane::{
@@ -475,11 +475,15 @@ fn pane_axes_support_left_axis_right_aligned_text_and_gap_dividers() {
                 height_ratio: 1.0,
                 y_axes: vec![
                     YAxis {
+                        id: YAxisId::PRIMARY,
                         side: YAxisSide::Left,
+                        inside: false,
                         mode: PriceScaleMode::Linear,
                     },
                     YAxis {
+                        id: YAxisId(1),
                         side: YAxisSide::Right,
+                        inside: false,
                         mode: PriceScaleMode::Linear,
                     },
                 ],
@@ -490,7 +494,9 @@ fn pane_axes_support_left_axis_right_aligned_text_and_gap_dividers() {
                 kind: PaneKind::Volume,
                 height_ratio: 1.0,
                 y_axes: vec![YAxis {
+                    id: YAxisId::PRIMARY,
                     side: YAxisSide::Right,
+                    inside: false,
                     mode: PriceScaleMode::Linear,
                 }],
                 indicators: vec![],

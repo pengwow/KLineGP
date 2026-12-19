@@ -7,8 +7,9 @@ use super::runtime::{IndicatorRuntime, SyncStats};
 use super::trait_def::OutputSpec;
 use crate::data::Series;
 use crate::input::PaneId;
+use crate::layout::YAxisId;
 
-/// 指标实例的绑定：id、所属 pane 与参数键。
+/// 指标实例的绑定：id、所属 pane、参数键与可选价格轴 id。
 #[derive(Clone, Debug, PartialEq)]
 pub struct IndicatorBinding {
     /// 指标实例 id。
@@ -17,6 +18,8 @@ pub struct IndicatorBinding {
     pub pane: PaneId,
     /// 指标种类与参数。
     pub key: IndicatorKey,
+    /// 绑定的价格轴；`None` 表示所在 pane 的主轴（`y_axes` 第一个）。
+    pub y_axis_id: Option<YAxisId>,
 }
 
 /// 默认分析指标：MA20/MA60（pane 0）、VOL（pane 1）、MACD（pane 2）、RSI（pane 3）。
@@ -26,26 +29,31 @@ pub fn default_analysis_indicators() -> Vec<IndicatorBinding> {
             id: IndicatorId(0),
             pane: PaneId(0),
             key: IndicatorKey::ma(20),
+            y_axis_id: None,
         },
         IndicatorBinding {
             id: IndicatorId(1),
             pane: PaneId(0),
             key: IndicatorKey::ma(60),
+            y_axis_id: None,
         },
         IndicatorBinding {
             id: IndicatorId(2),
             pane: PaneId(1),
             key: IndicatorKey::vol(),
+            y_axis_id: None,
         },
         IndicatorBinding {
             id: IndicatorId(3),
             pane: PaneId(2),
             key: IndicatorKey::macd(12, 26, 9),
+            y_axis_id: None,
         },
         IndicatorBinding {
             id: IndicatorId(4),
             pane: PaneId(3),
             key: IndicatorKey::rsi(&[6, 12, 24]),
+            y_axis_id: None,
         },
     ]
 }
@@ -55,6 +63,8 @@ pub struct IndicatorEntry {
     id: IndicatorId,
     pane: PaneId,
     runtime: IndicatorRuntime,
+    /// 绑定的价格轴；`None` 表示 pane 主轴。
+    y_axis_id: Option<YAxisId>,
     visible: Vec<bool>,
 }
 
@@ -67,6 +77,11 @@ impl IndicatorEntry {
     /// 所属 pane。
     pub fn pane(&self) -> PaneId {
         self.pane
+    }
+
+    /// 绑定的价格轴；`None` 表示 pane 主轴。视图在创建/设置时应把未知 id 归一回 `None`。
+    pub fn y_axis_id(&self) -> Option<YAxisId> {
+        self.y_axis_id
     }
 
     /// 当前指标键（种类与参数副本）。
@@ -126,17 +141,34 @@ impl IndicatorSet {
         }
     }
 
-    /// 逐 binding 尝试 add；无效 key 或重复 id 跳过（不 panic）。
+    /// 逐 binding 尝试 add_with_axis；无效 key 或重复 id 跳过（不 panic）。
     pub fn from_bindings(bindings: &[IndicatorBinding]) -> Self {
         let mut set = Self::new();
         for binding in bindings {
-            set.add(binding.id, binding.pane, binding.key.clone());
+            set.add_with_axis(
+                binding.id,
+                binding.pane,
+                binding.key.clone(),
+                binding.y_axis_id,
+            );
         }
         set
     }
 
-    /// 添加指标实例。key 必须有效；重复 id 返回 false。成功时输出全可见并 bump revision。
+    /// 添加绑定到所在 pane 主轴的指标实例。key 必须有效；重复 id 返回 false。
+    /// 成功时输出全可见并 bump revision。
     pub fn add(&mut self, id: IndicatorId, pane: PaneId, key: IndicatorKey) -> bool {
+        self.add_with_axis(id, pane, key, None)
+    }
+
+    /// 添加指标实例并记录价格轴绑定（`None` 为主轴；未知 id 的解释留给布局/视图解析）。
+    pub fn add_with_axis(
+        &mut self,
+        id: IndicatorId,
+        pane: PaneId,
+        key: IndicatorKey,
+        y_axis_id: Option<YAxisId>,
+    ) -> bool {
         if self.entries.iter().any(|entry| entry.id == id) {
             return false;
         }
@@ -148,8 +180,22 @@ impl IndicatorSet {
             id,
             pane,
             runtime,
+            y_axis_id,
             visible,
         });
+        self.revision = self.revision.wrapping_add(1);
+        true
+    }
+
+    /// 改变指标的轴绑定；`None` 表示 pane 主轴。未知 id 或值相同返回 false。
+    pub fn set_axis(&mut self, id: IndicatorId, y_axis_id: Option<YAxisId>) -> bool {
+        let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) else {
+            return false;
+        };
+        if entry.y_axis_id == y_axis_id {
+            return false;
+        }
+        entry.y_axis_id = y_axis_id;
         self.revision = self.revision.wrapping_add(1);
         true
     }

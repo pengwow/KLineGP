@@ -5,7 +5,7 @@ use klinegp_core::indicator::IndicatorId;
 use klinegp_core::layout::{
     ChartLayout, DEFAULT_PANE_GAP, DEFAULT_PRICE_AXIS_WIDTH, DEFAULT_TIME_AXIS_HEIGHT,
     DIVIDER_HIT_TOLERANCE, DividerMachine, MIN_PANE_HEIGHT, MainChartLayout, Pane, PaneId,
-    PaneKind, PaneLayout, SolvedLayout, YAxis, YAxisSide, divider_at, normalize_ratios,
+    PaneKind, PaneLayout, SolvedLayout, YAxis, YAxisId, YAxisSide, divider_at, normalize_ratios,
     pane_heights, resize_divider, solve_layout,
 };
 use klinegp_core::scale::PriceScaleMode;
@@ -21,7 +21,9 @@ fn assert_close(actual: f64, expected: f64, tolerance: f64, what: &str) {
 
 fn right_linear() -> YAxis {
     YAxis {
+        id: YAxisId::PRIMARY,
         side: YAxisSide::Right,
+        inside: false,
         mode: PriceScaleMode::Linear,
     }
 }
@@ -269,11 +271,15 @@ fn solve_layout_respects_gap_and_both_axis_sides() {
                 height_ratio: 1.0,
                 y_axes: vec![
                     YAxis {
+                        id: YAxisId::PRIMARY,
                         side: YAxisSide::Left,
+                        inside: false,
                         mode: PriceScaleMode::Log,
                     },
                     YAxis {
+                        id: YAxisId(1),
                         side: YAxisSide::Right,
+                        inside: false,
                         mode: PriceScaleMode::Linear,
                     },
                 ],
