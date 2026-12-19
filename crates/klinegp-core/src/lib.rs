@@ -5,6 +5,7 @@
 //! 时间统一为 UTC 毫秒，价格使用原始数值单位。
 
 pub mod axis;
+pub mod axis_formatter;
 pub mod axis_scale;
 pub mod data;
 pub mod format;
@@ -25,6 +26,7 @@ pub use axis::{
     PriceTick, TIME_LABEL_EDGE_MARGIN, TimeTick, format_time_label, format_tooltip_time,
     price_ticks, price_ticks_with_options, time_ticks, time_ticks_with_options,
 };
+pub use axis_formatter::{AxisTickFormatters, PriceLabelContext, TimeLabelContext};
 pub use axis_scale::{AxisScale, PaneAxisScales, compute_axis_scales, resolve_indicator_axis_id};
 pub use data::{
     Bar, BarError, DropReason, Period, Series, SeriesError, SymbolId, Tick, TickError, TickOutcome,

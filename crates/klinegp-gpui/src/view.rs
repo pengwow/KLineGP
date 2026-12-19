@@ -21,19 +21,19 @@ use klinegp_core::overlay::{
     OverlayKind, OverlayStyle, hit_test_overlay, overlay_screen_points,
 };
 use klinegp_core::{
-    AXIS_LABEL_FONT_SIZE, Action, ChartLayout, ChartState, ChartStyle, CrosshairState,
-    DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader,
+    AXIS_LABEL_FONT_SIZE, Action, AxisTickFormatters, ChartLayout, ChartState, ChartStyle,
+    CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader,
     DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
     DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
     LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
     MIN_TIME_LABEL_SPACING, OutputDraw, OverlayRenderContext, PaneAxisScales, PaneId,
     PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
-    PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series,
-    SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport, YAxis,
-    YAxisId, auto_follow_right, build_candles_with_style, build_indicator_circles,
-    build_indicator_circles_with_blocks, build_indicator_histogram,
-    build_indicator_histogram_with_blocks, build_indicator_lines,
+    PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene,
+    SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome,
+    TimeLabelContext, TimeTick, Viewport, YAxis, YAxisId, auto_follow_right,
+    build_candles_with_style, build_indicator_circles, build_indicator_circles_with_blocks,
+    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends_with_locale, build_load_banner_with_locale,
     build_overlays_with_context, build_pane_axes_with_y_axis_ticks, build_pane_background,
     build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, clamp_viewport,
@@ -80,6 +80,8 @@ pub struct ChartConfig {
     pub theme_toggle: bool,
     /// 界面语言；默认 `Locale::ZhCn`，与历史中文文案一致。
     pub locale: Locale,
+    /// 可选的价格/时间轴刻度标签格式化器；默认空，沿用内置标签。
+    pub tick_formatters: AxisTickFormatters,
 }
 
 impl Default for ChartConfig {
@@ -98,6 +100,7 @@ impl Default for ChartConfig {
             display: DisplayOptions::default(),
             theme_toggle: false,
             locale: Locale::ZhCn,
+            tick_formatters: AxisTickFormatters::default(),
         }
     }
 }
@@ -330,6 +333,7 @@ struct SceneCacheKey {
     font_family: Option<SharedString>,
     price_scale_mode: PriceScaleMode,
     locale: Locale,
+    tick_formatters: AxisTickFormatters,
     ui_revision: u64,
     indicator_revision: u64,
     x_axis_height_bits: u64,
@@ -832,6 +836,30 @@ impl KLineChartView {
         self.text_cache.clear();
         self.scene_cache = None;
         self.toolbar_layout = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
+    /// 当前轴刻度标签格式化器。
+    pub fn tick_formatters(&self) -> &AxisTickFormatters {
+        &self.config.tick_formatters
+    }
+
+    /// 替换价格/时间轴刻度标签格式化器；值真正变化时失效 Scene 并请求重绘。
+    ///
+    /// 相同 `Arc`/空格式化器返回 false 且不通知。只重算展示标签，不清数据、指标、
+    /// Overlay、选择、视口或主题；不重建 Entity。未设置的轴类型继续使用内置标签。
+    pub fn set_tick_formatters(
+        &mut self,
+        formatters: AxisTickFormatters,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.config.tick_formatters == formatters {
+            return false;
+        }
+        self.config.tick_formatters = formatters;
+        self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         true
@@ -2489,6 +2517,7 @@ impl KLineChartView {
             font_family: self.config.font_family.clone(),
             price_scale_mode: self.config.price_scale_mode,
             locale: self.config.locale,
+            tick_formatters: self.config.tick_formatters.clone(),
             ui_revision: self.ui_revision,
             indicator_revision: self.indicators.revision(),
             x_axis_height_bits: self.layout.x_axis_height.to_bits(),
@@ -2518,6 +2547,7 @@ impl KLineChartView {
                 &load_status,
                 &self.config.display,
                 self.config.locale,
+                &self.config.tick_formatters,
             );
             self.scene_cache = Some(SceneCache {
                 key,
@@ -2823,6 +2853,7 @@ fn build_scene_data(
     load_status: &LoadStatus,
     display_options: &DisplayOptions,
     locale: Locale,
+    tick_formatters: &AxisTickFormatters,
 ) -> BuiltSceneData {
     let pane_axes = solve_y_axes(chart_layout, solved);
     let price_ticks_by_pane = solved
@@ -2836,12 +2867,25 @@ fn build_scene_data(
                 .unwrap_or(&[])
                 .iter()
                 .map(|axis_scale| {
-                    price_ticks_with_options(
+                    let mut ticks = price_ticks_with_options(
                         &axis_scale.scale,
                         pane.plot,
                         MIN_PRICE_LABEL_SPACING,
                         display_options,
-                    )
+                    );
+                    if tick_formatters.has_price() {
+                        for tick in &mut ticks {
+                            let context = PriceLabelContext {
+                                pane: axis_scale.pane_id,
+                                axis_id: axis_scale.axis_id,
+                                mode: axis_scale.scale.mode,
+                                value: tick.value,
+                            };
+                            let label = tick_formatters.format_price_label(context, &tick.label);
+                            tick.label = label;
+                        }
+                    }
+                    ticks
                 })
                 .collect::<Vec<_>>()
         })
@@ -2854,7 +2898,7 @@ fn build_scene_data(
         .iter()
         .filter_map(|pane| pane.primary().map(|axis| axis.scale))
         .collect::<Vec<PriceScale>>();
-    let time_tick_vec = solved
+    let mut time_tick_vec = solved
         .panes
         .first()
         .map(|pane| {
@@ -2867,6 +2911,20 @@ fn build_scene_data(
             )
         })
         .unwrap_or_default();
+    if tick_formatters.has_time() {
+        for tick in &mut time_tick_vec {
+            if let Some(bar) = series.get(tick.index) {
+                let context = TimeLabelContext {
+                    period: series.period(),
+                    index: tick.index,
+                    timestamp_ms: bar.ts,
+                    timezone: display_options.timezone,
+                };
+                let label = tick_formatters.format_time_label(context, &tick.label);
+                tick.label = label;
+            }
+        }
+    }
     let (axis_overlaps, axis_overflows) = axis_checks(solved, &price_ticks_by_pane, &time_tick_vec);
 
     let mut builder = SceneBuilder::new();
