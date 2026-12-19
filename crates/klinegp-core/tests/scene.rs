@@ -967,3 +967,61 @@ fn candles_100k_column_prim_budget() {
         && sp.clip == Some(ClipId(0))
         && matches!(sp.prim, Prim::Line { .. })));
 }
+
+/// 超宽 plot（列数 > COLUMN_DENSE_LIMIT）时 Column 聚合走稀疏回退：
+/// 少量 bar 分散在极宽 plot 上，不分配巨型 Vec，结果仍按列升序且计数正确。
+#[test]
+fn candles_column_sparse_fallback_on_ultrawide_plot() {
+    let bars: Vec<Bar> = (0..200)
+        .map(|i| {
+            let open = 100.0 + (i % 20) as f64 * 0.05;
+            Bar {
+                ts: 1_704_067_200_000 + i as i64 * 60_000,
+                open,
+                high: open + 0.6,
+                low: open - 0.6,
+                close: if i % 2 == 0 { open + 0.2 } else { open - 0.2 },
+                volume: 100.0 + i as f64,
+            }
+        })
+        .collect();
+    let series = Series::from_closed("WIDE", Period::Min1, bars).expect("valid series");
+    let p = Rect::new(0.0, 0.0, 66_000.0, 300.0);
+    let vp = Viewport {
+        right: 200.0,
+        bar_width: 0.1,
+        right_padding_ratio: 0.08,
+    };
+    let scale = PriceScale {
+        mode: PriceScaleMode::Linear,
+        min: 90.0,
+        max: 125.0,
+        top_pad_ratio: 0.08,
+        bottom_pad_ratio: 0.08,
+        reference_price: None,
+    };
+    let mut builder = SceneBuilder::new();
+    let stats = build_candles(&mut builder, &series, &vp, &scale, p, &Theme::dark());
+    assert_eq!(stats.lod, LodLevel::Column);
+    assert_eq!(stats.skipped_non_finite, 0);
+    assert!(stats.visible_bars > 0);
+    assert!(stats.emitted > 0);
+    assert!(stats.emitted <= stats.visible_bars);
+    assert!(stats.emitted <= 200);
+    let scene = builder.finish();
+    assert_eq!(scene.prims.len(), stats.emitted);
+    // 输出按 x 升序（列升序）；稀疏 BTreeMap 与 Dense 共用 into_sorted 路径。
+    let mut last_x = f64::NEG_INFINITY;
+    for sp in &scene.prims {
+        match &sp.prim {
+            Prim::Line { from, to, .. } => {
+                assert_eq!(from.x, to.x);
+                assert!(from.x >= last_x);
+                last_x = from.x;
+                assert!(from.x >= p.left() && from.x <= p.right());
+                assert!(from.y.is_finite() && to.y.is_finite());
+            }
+            other => panic!("unexpected primitive: {other:?}"),
+        }
+    }
+}

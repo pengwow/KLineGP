@@ -26,10 +26,11 @@ use klinegp_core::{
     DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions, DividerMachine, IndicatorBinding,
     IndicatorSet, InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit,
     LoadApply, LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus,
-    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputDraw, PaneId, PaneInteractionContext,
-    PaneKind, ParamDialog, Period, Point as CorePoint, PriceScale, PriceScaleMode, PriceTick, Prim,
-    Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme,
-    Tick, TickOutcome, TimeTick, Viewport, autoscale_outputs, autoscale_price, build_candles,
+    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputBlocks, OutputDraw, PaneId,
+    PaneInteractionContext, PaneKind, ParamDialog, Period, Point as CorePoint, PriceScale,
+    PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError,
+    SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport,
+    autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles,
     build_indicator_histogram, build_indicator_lines, build_legends, build_load_banner,
     build_overlays, build_pane_axes, build_pane_background, build_pane_crosshair_with_options,
     build_pane_grid, build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at,
@@ -2093,22 +2094,26 @@ fn compute_price_scales(
     let mut scales = Vec::with_capacity(solved.panes.len());
     for (index, pane_layout) in solved.panes.iter().enumerate() {
         let visible = visible_range(viewport, pane_layout.plot, series.len());
-        let outputs = visible_outputs_for_pane(indicators, pane_layout.pane_id);
+        let outputs = visible_output_blocks_for_pane(indicators, pane_layout.pane_id);
         let is_main = chart_layout
             .panes
             .get(index)
             .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
         let scale = if is_main {
-            autoscale_price(series, visible, &main_template, &outputs).scale
+            autoscale_price_with_blocks(series, visible, &main_template, &outputs).scale
         } else {
-            autoscale_outputs(visible, &sub_template, &outputs).scale
+            autoscale_outputs_with_blocks(visible, &sub_template, &outputs).scale
         };
         scales.push(scale);
     }
     scales
 }
 
-fn visible_outputs_for_pane(indicators: &IndicatorSet, pane_id: PaneId) -> Vec<&[f64]> {
+/// 某 pane 的可见指标输出连同其分块摘要（供 autoscale 用精确 min/max 摘要）。
+fn visible_output_blocks_for_pane(
+    indicators: &IndicatorSet,
+    pane_id: PaneId,
+) -> Vec<(&[f64], &OutputBlocks)> {
     let mut outputs = Vec::new();
     for entry in indicators.entries() {
         if entry.pane() != pane_id {
@@ -2120,8 +2125,9 @@ fn visible_outputs_for_pane(indicators: &IndicatorSet, pane_id: PaneId) -> Vec<&
             }
             if let Some(values) = entry.values(output_index)
                 && !values.is_empty()
+                && let Some(blocks) = entry.output_blocks(output_index)
             {
-                outputs.push(values);
+                outputs.push((values, blocks));
             }
         }
     }

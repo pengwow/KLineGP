@@ -3,7 +3,9 @@
 use klinegp_core::data::{Bar, Period, Series};
 use klinegp_core::geometry::{Point, Rect};
 use klinegp_core::indicator::{OutputColor, OutputDraw, OutputId, OutputSpec};
-use klinegp_core::scale::{PriceScale, PriceScaleMode, Viewport, index_to_x, price_to_y};
+use klinegp_core::scale::{
+    PriceScale, PriceScaleMode, Viewport, index_to_x, price_to_y, visible_range,
+};
 use klinegp_core::scene::indicator::{
     INDICATOR_LINE_WIDTH, build_indicator_histogram, build_indicator_lines,
 };
@@ -635,4 +637,113 @@ fn empty_invalid_and_out_of_range_inputs_produce_no_primitives() {
         "only bars present in series contribute Volume quads"
     );
     assert_eq!(quad_rects(&builder.finish()).len(), 5);
+}
+
+/// 极端密度（可见 bar 数 > 像素列数 * 16）下，折线与柱状图每个像素列只取
+/// 最右可见 bar。此测试锁定该近似的采样规则，并确认中间列的代表 bar 为 NaN 时
+/// 会产生断线/缺柱（普通精确路径会回退到该列前一个有限值）。
+#[test]
+fn dense_lod_samples_rightmost_bar_per_column_above_threshold() {
+    let plot = Rect::new(0.0, 0.0, 10.0, 100.0);
+    let scale = linear(0.0, 1000.0);
+    let viewport = Viewport {
+        right: 1000.0,
+        bar_width: 0.04,
+        right_padding_ratio: 0.08,
+    };
+    let range = visible_range(&viewport, plot, 1000);
+    assert!(
+        range.len() > 10 * 16,
+        "range {} must exceed dense threshold",
+        range.len()
+    );
+
+    // 独立计算每列最右可见 bar（index -> x 映射）。
+    let mut expected_by_column: Vec<Option<usize>> = vec![None; 10];
+    for index in range.clone() {
+        let x = index_to_x(&viewport, index as f64, plot);
+        if x < plot.left() || x >= plot.right() {
+            continue;
+        }
+        let column = ((x - plot.left()).floor() as usize).min(9);
+        expected_by_column[column] = Some(index);
+    }
+    let expected: Vec<usize> = expected_by_column.iter().flatten().copied().collect();
+    assert!(
+        expected.len() >= 8,
+        "expected per-column samples: {expected:?}"
+    );
+
+    let output: Vec<f64> = (0..1000).map(|index| index as f64).collect();
+    let (scene, count) = lines_scene(
+        &output,
+        &viewport,
+        plot,
+        &scale,
+        &line_spec(OutputColor::Palette(0)),
+    );
+    assert_eq!(count, 1);
+    let polys = polyline_points(&scene);
+    assert_eq!(polys.len(), 1);
+    assert_eq!(polys[0].len(), expected.len());
+    for (point, &index) in polys[0].iter().zip(&expected) {
+        assert_close(
+            point.x,
+            index_to_x(&viewport, index as f64, plot),
+            "dense x",
+        );
+        assert_close(point.y, price_to_y(&scale, index as f64, plot), "dense y");
+        let column = ((point.x - plot.left()).floor() as usize).min(9);
+        assert_eq!(expected_by_column[column], Some(index));
+    }
+
+    let series = series_of_len(1000);
+    let (scene, quads) = histogram_scene(
+        &series,
+        &output,
+        &viewport,
+        plot,
+        &scale,
+        &hist_spec(OutputColor::Palette(0)),
+    );
+    assert_eq!(quads, expected.len());
+    let rects = quad_rects(&scene);
+    assert_eq!(rects.len(), expected.len());
+    let mut columns: Vec<usize> = rects
+        .iter()
+        .map(|rect| ((rect.left() + rect.width / 2.0) - plot.left()).floor() as usize)
+        .collect();
+    columns.sort_unstable();
+    let mut expected_columns: Vec<usize> = expected_by_column
+        .iter()
+        .enumerate()
+        .filter_map(|(column, sample)| sample.map(|_| column))
+        .collect();
+    expected_columns.sort_unstable();
+    assert_eq!(columns, expected_columns);
+
+    // 把中间列最右代表 bar 改为 NaN：近似路径只有该列代表值参与判定，因此断线/缺柱。
+    let mut output_with_nan = output.clone();
+    let middle_sample = expected[expected.len() / 2];
+    output_with_nan[middle_sample] = f64::NAN;
+    let (scene, count) = lines_scene(
+        &output_with_nan,
+        &viewport,
+        plot,
+        &scale,
+        &line_spec(OutputColor::Palette(0)),
+    );
+    assert_eq!(count, 2, "representative NaN splits dense line");
+    let vertices: usize = polyline_points(&scene).iter().map(Vec::len).sum();
+    assert_eq!(vertices, expected.len() - 1);
+    let (scene, quads) = histogram_scene(
+        &series,
+        &output_with_nan,
+        &viewport,
+        plot,
+        &scale,
+        &hist_spec(OutputColor::Palette(0)),
+    );
+    assert_eq!(quads, expected.len() - 1);
+    assert_eq!(quad_rects(&scene).len(), expected.len() - 1);
 }

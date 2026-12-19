@@ -35,8 +35,8 @@ pub use geometry::{Point, Rect};
 pub use indicator::{
     DialogKeyOutcome, Indicator, IndicatorBinding, IndicatorEntry, IndicatorId, IndicatorKey,
     IndicatorKind, IndicatorParamError, IndicatorParams, IndicatorRuntime, IndicatorSet,
-    IndicatorState, OutputColor, OutputDraw, OutputId, OutputSpec, ParamDialog, SyncStats,
-    create_indicator, default_analysis_indicators,
+    IndicatorState, OUTPUT_BLOCK_SIZE, OutputBlocks, OutputColor, OutputDraw, OutputId, OutputSpec,
+    ParamDialog, SyncStats, create_indicator, default_analysis_indicators,
 };
 pub use input::{
     Action, ChartState, CrosshairState, DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome,
@@ -66,8 +66,9 @@ pub use realtime::DirtyFlag;
 pub use scale::{
     AutoScale, DEFAULT_BAR_WIDTH, DEFAULT_RIGHT_PADDING_RATIO, MAX_BAR_WIDTH, MAX_LEFT_BLANK_RATIO,
     MIN_BAR_WIDTH, PriceScale, PriceScaleMode, ScaleError, ScaleWarning, VISIBLE_OVERSCAN_BARS,
-    Viewport, auto_follow_right, autoscale_outputs, autoscale_price, clamp_viewport, index_to_x,
-    is_auto_follow, price_to_y, visible_range, x_to_index, y_to_price, zoom_at,
+    Viewport, auto_follow_right, autoscale_outputs, autoscale_outputs_with_blocks, autoscale_price,
+    autoscale_price_with_blocks, clamp_viewport, index_to_x, is_auto_follow, price_to_y,
+    visible_range, x_to_index, y_to_price, zoom_at,
 };
 pub use scene::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, BuildStats, CROSSHAIR_TEXT_WIDTH_FACTOR, ClipId,

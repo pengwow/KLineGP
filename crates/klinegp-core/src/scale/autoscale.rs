@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use super::price::{PriceScale, PriceScaleMode};
 use crate::data::Series;
+use crate::indicator::OutputBlocks;
 
 /// 默认 padding 比例（模板 padding 非法时使用）。
 const DEFAULT_PAD_RATIO: f64 = 0.08;
@@ -262,6 +263,87 @@ pub fn autoscale_outputs(
                     max = max.max(value);
                     found = true;
                 }
+            }
+        }
+    }
+
+    if !found {
+        return autoscale_without_values(template);
+    }
+    autoscale_with_bounds(min, max, template, None)
+}
+
+/// 与 [`autoscale_price`] 相同，但启用指标输出（`extra_blocks`）的 min/max 来自
+/// [`OutputBlocks`] 分块摘要；bar 的 high/low 仍直接扫描可见范围。
+///
+/// `extra_blocks` 每项必须与同名 `extra_series` 切片按下标对齐；摘要未覆盖的
+/// 尾部（forming / 未满块）由 `OutputBlocks` 查询自动回退扫描原始切片，因此结果与
+/// 逐值扫描一致。
+pub fn autoscale_price_with_blocks(
+    series: &Series,
+    visible: Range<usize>,
+    template: &PriceScale,
+    extra_blocks: &[(&[f64], &OutputBlocks)],
+) -> AutoScale {
+    let start = visible.start;
+    let end = visible.end.min(series.len());
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut found = false;
+
+    if start < end {
+        for i in start..end {
+            if let Some(bar) = series.get(i)
+                && bar.low.is_finite()
+                && bar.high.is_finite()
+            {
+                min = min.min(bar.low);
+                max = max.max(bar.high);
+                found = true;
+            }
+        }
+        for &(output, blocks) in extra_blocks {
+            if let Some((extra_min, extra_max)) = blocks.min_max(output, start..end) {
+                min = min.min(extra_min);
+                max = max.max(extra_max);
+                found = true;
+            }
+        }
+    }
+
+    if !found {
+        return autoscale_without_values(template);
+    }
+    let first_close = if start < end {
+        (start..end)
+            .find_map(|i| series.get(i))
+            .map(|bar| bar.close)
+    } else {
+        None
+    };
+    autoscale_with_bounds(min, max, template, first_close)
+}
+
+/// 与 [`autoscale_outputs`] 相同，但每个输出使用 [`OutputBlocks`] 分块摘要求
+/// min/max。完整块用摘要，块边界/末尾未满块/forming 回退扫描原始切片，语义与
+/// 逐值扫描一致。
+pub fn autoscale_outputs_with_blocks(
+    visible: Range<usize>,
+    template: &PriceScale,
+    outputs: &[(&[f64], &OutputBlocks)],
+) -> AutoScale {
+    let start = visible.start;
+    let end = visible.end;
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut found = false;
+
+    if start < end {
+        for &(output, blocks) in outputs {
+            if let Some((output_min, output_max)) = blocks.min_max(output, start..end) {
+                min = min.min(output_min);
+                max = max.max(output_max);
+                found = true;
             }
         }
     }

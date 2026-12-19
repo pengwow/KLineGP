@@ -1,6 +1,7 @@
 //! 指标集合：绑定、可见性、参数替换与整体同步。
 
 use super::IndicatorId;
+use super::blocks::OutputBlocks;
 use super::key::IndicatorKey;
 use super::runtime::{IndicatorRuntime, SyncStats};
 use super::trait_def::OutputSpec;
@@ -96,6 +97,11 @@ impl IndicatorEntry {
     /// 某输出整段数组（隐藏也返回）；越界返回 `None`。
     pub fn values(&self, output: usize) -> Option<&[f64]> {
         self.runtime.values(output)
+    }
+
+    /// 某输出的分块摘要（只覆盖 committed closed 的完整块）；越界返回 `None`。
+    pub fn output_blocks(&self, output: usize) -> Option<&OutputBlocks> {
+        self.runtime.output_blocks(output)
     }
 }
 

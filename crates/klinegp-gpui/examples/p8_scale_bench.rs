@@ -17,7 +17,7 @@ use klinegp_core::{
     Bar, ChartLayout, DisplayOptions, IndicatorSet, MIN_BAR_WIDTH, MIN_PRICE_LABEL_SPACING,
     MIN_TIME_LABEL_SPACING, OutputDraw, Overlay, OverlayId, OverlayKind, PaneKind, Period,
     PriceScale, PriceScaleMode, SceneBuilder, Series, SolvedLayout, SymbolId, Theme, Viewport,
-    auto_follow_right, autoscale_outputs, autoscale_price, build_candles,
+    auto_follow_right, autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles,
     build_indicator_histogram, build_indicator_lines, build_legends, build_overlays,
     build_pane_axes, build_pane_background, build_pane_grid, clamp_viewport,
     default_analysis_indicators, price_ticks_with_options, solve_layout, time_ticks_with_options,
@@ -157,7 +157,7 @@ fn compute_price_scales(
     let mut scales = Vec::with_capacity(solved.panes.len());
     for (index, pane_layout) in solved.panes.iter().enumerate() {
         let visible = visible_range(viewport, pane_layout.plot, series.len());
-        let mut outputs: Vec<&[f64]> = Vec::new();
+        let mut outputs: Vec<(&[f64], &klinegp_core::OutputBlocks)> = Vec::new();
         for entry in indicators.entries() {
             if entry.pane() != pane_layout.pane_id {
                 continue;
@@ -166,8 +166,9 @@ fn compute_price_scales(
                 if entry.is_visible(output_index)
                     && let Some(values) = entry.values(output_index)
                     && !values.is_empty()
+                    && let Some(blocks) = entry.output_blocks(output_index)
                 {
-                    outputs.push(values);
+                    outputs.push((values, blocks));
                 }
             }
         }
@@ -176,9 +177,9 @@ fn compute_price_scales(
             .get(index)
             .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
         let scale = if is_main {
-            autoscale_price(series, visible, &main_template, &outputs).scale
+            autoscale_price_with_blocks(series, visible, &main_template, &outputs).scale
         } else {
-            autoscale_outputs(
+            autoscale_outputs_with_blocks(
                 visible,
                 &PriceScale {
                     mode: PriceScaleMode::Linear,

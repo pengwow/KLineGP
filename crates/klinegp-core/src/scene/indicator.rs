@@ -10,7 +10,7 @@ use super::prim::Prim;
 use crate::data::Series;
 use crate::geometry::{Point, Rect};
 use crate::indicator::{OutputColor, OutputSpec};
-use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, visible_range};
+use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, visible_range, x_to_index};
 use crate::theme::{Color, Theme};
 
 /// 指标折线宽度（逻辑 px）。
@@ -20,6 +20,62 @@ pub const INDICATOR_LINE_WIDTH: f64 = 1.5;
 const HISTOGRAM_WIDTH_RATIO: f64 = 0.7;
 /// 柱体最小宽度（逻辑 px）。
 const HISTOGRAM_MIN_WIDTH: f64 = 1.0;
+
+/// 极端缩放密度阈值：可见 bar 数超过像素列数的该倍数时，折线/柱状图改为
+/// “每列采样一个代表 bar”，把 O(visible) 扫描降到 O(columns)。
+/// 正常/高密度但未超过该阈值的视图仍走精确的逐值像素列聚合路径。
+const DENSE_COLUMN_BARS: usize = 16;
+
+/// 极端密度快速路径：返回该像素列内最靠右的可见 bar 下标（用于近似 LOD）。
+/// 若采样下标映射回不同列（空列/边界舍入），返回 `None`。
+fn dense_column_index(
+    viewport: &Viewport,
+    plot: Rect,
+    columns_f: f64,
+    column: usize,
+    start: usize,
+    end: usize,
+) -> Option<usize> {
+    if start >= end {
+        return None;
+    }
+    let x_right = plot.left() + column as f64 + 1.0;
+    let index_f = x_to_index(viewport, x_right, plot);
+    if !index_f.is_finite() {
+        return None;
+    }
+    let index = (index_f.ceil() - 1.0).clamp(start as f64, (end - 1) as f64) as usize;
+    let x = index_to_x(viewport, index as f64, plot);
+    if !x.is_finite() {
+        return None;
+    }
+    let column_f = (x - plot.left()).floor();
+    if !column_f.is_finite() || column_f < 0.0 || column_f >= columns_f {
+        return None;
+    }
+    (column_f as usize == column).then_some(index)
+}
+
+/// 可见索引区间映射到的像素列闭开范围（限制在 `0..columns`）。
+fn visible_column_bounds(
+    viewport: &Viewport,
+    plot: Rect,
+    range: std::ops::Range<usize>,
+    columns: usize,
+) -> Option<(usize, usize)> {
+    if range.is_empty() || columns == 0 {
+        return None;
+    }
+    let left_x = index_to_x(viewport, range.start as f64, plot);
+    let right_x = index_to_x(viewport, (range.end - 1) as f64, plot);
+    if !left_x.is_finite() || !right_x.is_finite() {
+        return None;
+    }
+    let first = ((left_x - plot.left()).floor().max(0.0) as usize).min(columns);
+    let last_exclusive =
+        (((right_x - plot.left()).floor() + 1.0).clamp(0.0, columns as f64)) as usize;
+    (first < last_exclusive).then_some((first, last_exclusive))
+}
 
 /// 按输出颜色语义解析一个与 bar 方向无关的固定颜色。
 ///
@@ -106,6 +162,39 @@ pub fn build_indicator_lines(
     let color = line_color(spec, theme);
     let mut count = 0usize;
     let mut segment: SmallVec<[Point; 8]> = SmallVec::new();
+    let columns_f = plot.width.ceil();
+
+    // 极端密度（>16 bar/像素列）：每列只采样最右可见 bar，避免对百万级输出逐点扫描。
+    // 这是仅在极端缩放了才启用的近似 LOD；普通/中等密度仍走下面的精确列聚合。
+    if viewport.bar_width < 1.0
+        && columns_f.is_finite()
+        && columns_f > 0.0
+        && range.len() > (columns_f as usize).saturating_mul(DENSE_COLUMN_BARS)
+        && let Some((first_column, last_column)) =
+            visible_column_bounds(viewport, plot, range.clone(), columns_f as usize)
+    {
+        for column in first_column..last_column {
+            let Some(index) =
+                dense_column_index(viewport, plot, columns_f, column, range.start, range.end)
+            else {
+                continue;
+            };
+            let value = output[index];
+            if !value.is_finite() {
+                flush_segment(builder, clip, &mut segment, color, &mut count);
+                continue;
+            }
+            let y = price_to_y(scale, value, plot);
+            let x = index_to_x(viewport, index as f64, plot);
+            if !y.is_finite() || !x.is_finite() {
+                flush_segment(builder, clip, &mut segment, color, &mut count);
+                continue;
+            }
+            segment.push(Point { x, y });
+        }
+        flush_segment(builder, clip, &mut segment, color, &mut count);
+        return count;
+    }
 
     if viewport.bar_width >= 1.0 {
         for index in range {
@@ -210,6 +299,47 @@ pub fn build_indicator_histogram(
     let clip = builder.clip(plot);
     let base_y = zero_baseline(scale, plot);
     let mut count = 0usize;
+    let columns_f = plot.width.ceil();
+
+    // 极端密度：每列采样最右可见 bar 直接生成柱体，O(columns) 而非 O(visible)。
+    if viewport.bar_width < 1.0
+        && columns_f.is_finite()
+        && columns_f > 0.0
+        && range.len() > (columns_f as usize).saturating_mul(DENSE_COLUMN_BARS)
+        && let Some((first_column, last_column)) =
+            visible_column_bounds(viewport, plot, range.clone(), columns_f as usize)
+    {
+        for column in first_column..last_column {
+            let Some(index) =
+                dense_column_index(viewport, plot, columns_f, column, range.start, range.end)
+            else {
+                continue;
+            };
+            let value = output[index];
+            if !value.is_finite() {
+                continue;
+            }
+            let y = price_to_y(scale, value, plot);
+            if !y.is_finite() {
+                continue;
+            }
+            let Some(color) = histogram_color(spec, value, series, index, theme) else {
+                continue;
+            };
+            let center_x = plot.left() + column as f64 + 0.5;
+            builder.push(
+                Layer::Series,
+                Some(clip),
+                Prim::Quad {
+                    rect: histogram_rect(center_x, HISTOGRAM_MIN_WIDTH, y, base_y),
+                    color,
+                    corner_radius: 0.0,
+                },
+            );
+            count += 1;
+        }
+        return count;
+    }
 
     if viewport.bar_width >= 1.0 {
         let width = (viewport.bar_width * HISTOGRAM_WIDTH_RATIO).max(HISTOGRAM_MIN_WIDTH);

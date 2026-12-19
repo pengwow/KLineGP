@@ -1,5 +1,6 @@
 //! P4 指标引擎：参数键与校验、7 个内置指标、增量运行时、指标集合与参数弹窗状态。
 
+pub mod blocks;
 pub mod builtins;
 pub mod dialog;
 pub mod key;
@@ -7,6 +8,7 @@ pub mod runtime;
 pub mod set;
 pub mod trait_def;
 
+pub use blocks::{OUTPUT_BLOCK_SIZE, OutputBlocks};
 pub use builtins::create_indicator;
 pub use dialog::{DialogKeyOutcome, ParamDialog};
 pub use key::{IndicatorKey, IndicatorKind, IndicatorParamError, IndicatorParams};

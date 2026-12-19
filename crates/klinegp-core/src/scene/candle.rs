@@ -34,6 +34,81 @@ struct Bucket {
     count: usize,
 }
 
+impl Bucket {
+    fn new(bar: &Bar) -> Self {
+        Self {
+            min_low: bar.low,
+            max_high: bar.high,
+            first_open: bar.open,
+            last_close: bar.close,
+            count: 1,
+        }
+    }
+
+    fn add(&mut self, bar: &Bar) {
+        if bar.low < self.min_low {
+            self.min_low = bar.low;
+        }
+        if bar.high > self.max_high {
+            self.max_high = bar.high;
+        }
+        self.last_close = bar.close;
+        self.count += 1;
+    }
+}
+
+/// Dense 像素列桶的容量上限：常规窗口（含 Retina 8K 逻辑宽）远小于该值；
+/// 极端超宽 plot 回退到稀疏 BTreeMap，避免为少量可见 bar 分配巨大数组。
+const COLUMN_DENSE_LIMIT: usize = 65_536;
+
+/// Column 模式的像素列聚合容器。可见 bar 数通常 ≥ 像素列数，用按列下标的
+/// Vec<Option<Bucket>> 替代每 bar 一次 BTreeMap 查找，保持“按列升序输出”的语义。
+enum ColumnBuckets {
+    Dense(Vec<Option<Bucket>>),
+    Sparse(BTreeMap<usize, Bucket>),
+}
+
+impl ColumnBuckets {
+    fn new(cols: usize, visible_bars: usize) -> Self {
+        if cols <= COLUMN_DENSE_LIMIT && cols <= visible_bars.saturating_mul(8).max(64) {
+            Self::Dense(vec![None; cols])
+        } else {
+            Self::Sparse(BTreeMap::new())
+        }
+    }
+
+    fn add(&mut self, col: usize, bar: &Bar) {
+        match self {
+            Self::Dense(slots) => {
+                if let Some(slot) = slots.get_mut(col) {
+                    match slot {
+                        Some(bucket) => bucket.add(bar),
+                        None => *slot = Some(Bucket::new(bar)),
+                    }
+                }
+            }
+            Self::Sparse(buckets) => {
+                buckets
+                    .entry(col)
+                    .and_modify(|bucket| bucket.add(bar))
+                    .or_insert_with(|| Bucket::new(bar));
+            }
+        }
+    }
+
+    /// 转为按列下标升序的 `(col, bucket)` 序列；所有输出都走这一条稳定路径。
+    fn into_sorted(self) -> Vec<(usize, Bucket)> {
+        match self {
+            Self::Dense(slots) => slots
+                .into_iter()
+                .enumerate()
+                .filter_map(|(col, bucket)| bucket.map(|bucket| (col, bucket)))
+                .collect(),
+            Self::Sparse(buckets) => buckets.into_iter().collect(),
+        }
+    }
+}
+
 /// 柱体颜色：收盘 >= 开盘用 `theme.up`（平盘归 up），否则用 `theme.down`。
 fn direction_color(bar: &Bar, theme: &Theme) -> Color {
     if bar.close >= bar.open {
@@ -158,7 +233,7 @@ pub fn build_candles(
             if cols == 0 {
                 return stats;
             }
-            let mut buckets: BTreeMap<usize, Bucket> = BTreeMap::new();
+            let mut buckets = ColumnBuckets::new(cols, range.len());
             for i in range {
                 let Some(bar) = series.get(i) else {
                     continue;
@@ -175,28 +250,10 @@ pub fn build_candles(
                     continue;
                 }
                 let col = ((x - plot.left()).floor() as usize).min(cols - 1);
-                buckets
-                    .entry(col)
-                    .and_modify(|bucket| {
-                        if bar.low < bucket.min_low {
-                            bucket.min_low = bar.low;
-                        }
-                        if bar.high > bucket.max_high {
-                            bucket.max_high = bar.high;
-                        }
-                        bucket.last_close = bar.close;
-                        bucket.count += 1;
-                    })
-                    .or_insert(Bucket {
-                        min_low: bar.low,
-                        max_high: bar.high,
-                        first_open: bar.open,
-                        last_close: bar.close,
-                        count: 1,
-                    });
+                buckets.add(col, &bar);
             }
-            // BTreeMap 迭代即按 col 升序。
-            for (col, bucket) in buckets {
+            // 输出始终按 col 升序（Dense/Sparse 两条路径统一为 Vec）。
+            for (col, bucket) in buckets.into_sorted() {
                 let x_col = plot.left() + col as f64 + 0.5;
                 let y_hi = price_to_y(price, bucket.max_high, plot);
                 let y_lo = price_to_y(price, bucket.min_low, plot);

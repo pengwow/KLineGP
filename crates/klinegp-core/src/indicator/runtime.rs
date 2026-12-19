@@ -1,5 +1,6 @@
 //! 指标运行时：committed closed 状态 + 常量大小 snapshot 的 forming 尾部重算。
 
+use super::blocks::OutputBlocks;
 use super::builtins::create_indicator;
 use super::key::IndicatorKey;
 use super::trait_def::{Indicator, IndicatorState, OutputSpec};
@@ -23,6 +24,8 @@ pub struct IndicatorRuntime {
     committed_closed: usize,
     last_committed: Option<Bar>,
     outputs: Vec<Vec<f64>>,
+    /// 与 `outputs` 一一对应的分块摘要，只覆盖 committed closed 的完整块。
+    output_blocks: Vec<OutputBlocks>,
     total_len: usize,
     /// 最近一次 sync/rebuild 对应的序列 epoch（初始 0）。
     epoch: u64,
@@ -39,6 +42,7 @@ impl IndicatorRuntime {
             committed_closed: 0,
             last_committed: None,
             outputs: vec![Vec::new(); output_count],
+            output_blocks: vec![OutputBlocks::new(); output_count],
             total_len: 0,
             epoch: 0,
         }
@@ -129,6 +133,7 @@ impl IndicatorRuntime {
         }
         self.committed_closed = closed_len;
         self.last_committed = closed.last().copied();
+        self.refresh_output_blocks();
 
         if let Some(forming) = series.forming() {
             let mut working = self.committed_state.snapshot();
@@ -151,6 +156,9 @@ impl IndicatorRuntime {
         for output in &mut self.outputs {
             output.clear();
         }
+        for blocks in &mut self.output_blocks {
+            blocks.clear();
+        }
         let output_count = self.outputs.len();
         let mut buffer = vec![f64::NAN; output_count];
         let mut state = self.indicator.create_state();
@@ -164,6 +172,7 @@ impl IndicatorRuntime {
         self.committed_state = state;
         self.committed_closed = closed.len();
         self.last_committed = closed.last().copied();
+        self.refresh_output_blocks();
 
         if let Some(forming) = series.forming() {
             let mut working = self.committed_state.snapshot();
@@ -178,9 +187,22 @@ impl IndicatorRuntime {
         self.epoch = series.epoch();
     }
 
+    /// 补齐每个输出在 committed closed 前缀内的完整块摘要（无新块时为 O(1)）。
+    fn refresh_output_blocks(&mut self) {
+        for (blocks, output) in self.output_blocks.iter_mut().zip(self.outputs.iter()) {
+            blocks.refresh(output, self.committed_closed);
+        }
+    }
+
     /// 某输出的整段数组（含 forming 行，缺失为 NaN）；输出下标越界返回 `None`。
     pub fn values(&self, output: usize) -> Option<&[f64]> {
         self.outputs.get(output).map(Vec::as_slice)
+    }
+
+    /// 某输出的分块摘要；越界返回 `None`。摘要只覆盖 committed closed 的完整块，
+    /// 查询尾部/forming 时调用者必须同时传入完整的 `values` 切片。
+    pub fn output_blocks(&self, output: usize) -> Option<&OutputBlocks> {
+        self.output_blocks.get(output)
     }
 
     /// 某输出某 bar 下标的值；越界或非有限（NaN/Inf）返回 `None`。
