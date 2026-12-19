@@ -44,6 +44,7 @@ use klinegp_core::{
     x_to_index, y_to_price, zoom_at,
 };
 
+use crate::chart_events::{ChartEvent, ChartEventListener};
 use crate::element::{KLineChartElement, KLineChartPrepaint};
 use crate::event::{
     key_down_core, local_position, mouse_down_core, mouse_move_core, mouse_up_core, scroll_core,
@@ -412,6 +413,23 @@ pub struct KLineChartView {
     toolbar_layout: Option<OverlayToolbarLayout>,
     /// 本次到达左边界后是否已经自动请求过更早历史，避免小数据集/resize 重复请求。
     auto_load_older_armed: bool,
+    /// 宿主事件监听器；空监听器时派发与快照均跳过。
+    event_listener: ChartEventListener,
+    /// 最近一次派发后的公开状态快照；安装监听器时以当前状态初始化。
+    last_event_snapshot: Option<EventSnapshot>,
+}
+
+/// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
+#[derive(Clone, Debug, PartialEq)]
+struct EventSnapshot {
+    viewport: Viewport,
+    auto_follow: bool,
+    range: Option<std::ops::Range<usize>>,
+    bar_count: usize,
+    crosshair: Option<CrosshairState>,
+    overlays: Vec<Overlay>,
+    selected: Option<OverlayId>,
+    tool: Option<OverlayKind>,
 }
 
 impl KLineChartView {
@@ -474,6 +492,8 @@ impl KLineChartView {
             frame_realtime_updates: 0,
             toolbar_layout: None,
             auto_load_older_armed: true,
+            event_listener: ChartEventListener::new(),
+            last_event_snapshot: None,
         }
     }
 
@@ -516,6 +536,7 @@ impl KLineChartView {
         self.first_frame_logged = false;
         self.first_frame_started_at = Some(Instant::now());
         cx.notify();
+        self.emit_chart_events();
     }
 
     /// 设置或清除当前序列的成交额列，并同步重建依赖它的指标。
@@ -678,6 +699,7 @@ impl KLineChartView {
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         self.spawn_load_task(loader, ticket, cx);
+        self.emit_chart_events();
     }
 
     /// 请求更早一页并前插；仅在已加载、仍有更早历史且无 older 请求在途时返回 true。
@@ -763,6 +785,7 @@ impl KLineChartView {
                 cx.notify();
             }
         }
+        self.emit_chart_events();
         applied
     }
 
@@ -773,6 +796,7 @@ impl KLineChartView {
             self.dirty.mark();
             self.pending_realtime_updates = self.pending_realtime_updates.saturating_add(1);
         }
+        self.emit_chart_events();
         Ok(outcome)
     }
 
@@ -1100,6 +1124,104 @@ impl KLineChartView {
         &self.state
     }
 
+    /// 当前宿主事件监听器。
+    pub fn event_listener(&self) -> &ChartEventListener {
+        &self.event_listener
+    }
+
+    /// 设置/替换/清除宿主事件监听器；返回监听器身份或空/非空是否改变。
+    ///
+    /// 新安装监听器时以当前状态作为基线，不追溯历史变化；同一 `Arc` 无操作返回
+    /// `false`。监听器只影响后续事件派发，不改变 Scene、缓存、notify 或图表状态。
+    /// 回调同步执行，应快速返回且不得在回调内同步修改当前 View。
+    pub fn set_event_listener(&mut self, listener: ChartEventListener) -> bool {
+        if self.event_listener == listener {
+            return false;
+        }
+        self.event_listener = listener;
+        self.last_event_snapshot = if self.event_listener.has_handler() {
+            Some(self.event_snapshot())
+        } else {
+            None
+        };
+        true
+    }
+
+    fn event_snapshot(&self) -> EventSnapshot {
+        EventSnapshot {
+            viewport: self.state.viewport(),
+            auto_follow: self.state.auto_follow(),
+            range: self.visible_range(PaneId(0)),
+            bar_count: self.series.len(),
+            crosshair: self.state.crosshair(),
+            overlays: self.state.overlays().to_vec(),
+            selected: self.state.selected_overlay(),
+            tool: self.state.active_overlay_tool(),
+        }
+    }
+
+    /// 比较上一次公开状态并同步派发变化事件；未设置监听器时零快照/零回调。
+    fn emit_chart_events(&mut self) {
+        if !self.event_listener.has_handler() {
+            return;
+        }
+        let Some(mut previous) = self.last_event_snapshot.take() else {
+            self.last_event_snapshot = Some(self.event_snapshot());
+            return;
+        };
+        let viewport = self.state.viewport();
+        let auto_follow = self.state.auto_follow();
+        let range = self.visible_range(PaneId(0));
+        let bar_count = self.series.len();
+        let crosshair = self.state.crosshair();
+        let selected = self.state.selected_overlay();
+        let tool = self.state.active_overlay_tool();
+        let mut events = Vec::new();
+        if previous.viewport != viewport
+            || previous.auto_follow != auto_follow
+            || previous.range != range
+            || previous.bar_count != bar_count
+        {
+            events.push(ChartEvent::VisibleRangeChanged {
+                viewport,
+                auto_follow,
+                range: range.clone(),
+                bar_count,
+            });
+        }
+        if previous.crosshair != crosshair {
+            events.push(ChartEvent::CrosshairChanged { crosshair });
+        }
+        if previous.overlays.as_slice() != self.state.overlays() {
+            let overlays = self.state.overlays().to_vec();
+            previous.overlays = overlays.clone();
+            events.push(ChartEvent::OverlaysChanged { overlays });
+        }
+        if previous.selected != selected {
+            events.push(ChartEvent::SelectionChanged {
+                selected_overlay: selected,
+            });
+        }
+        if previous.tool != tool {
+            events.push(ChartEvent::OverlayToolChanged { tool });
+        }
+        previous.viewport = viewport;
+        previous.auto_follow = auto_follow;
+        previous.range = range;
+        previous.bar_count = bar_count;
+        previous.crosshair = crosshair;
+        previous.selected = selected;
+        previous.tool = tool;
+        self.last_event_snapshot = Some(previous);
+        if events.is_empty() {
+            return;
+        }
+        let listener = self.event_listener.clone();
+        for event in &events {
+            listener.dispatch(event);
+        }
+    }
+
     /// 当前 core 交互状态（跨帧 provisional：pending pan / Panning / Crosshair 等）。
     pub fn interaction(&self) -> Interaction {
         self.machine.interaction()
@@ -1314,6 +1436,7 @@ impl KLineChartView {
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
+        self.emit_chart_events();
         Ok(id)
     }
 
@@ -1333,6 +1456,7 @@ impl KLineChartView {
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
+        self.emit_chart_events();
         true
     }
 
@@ -1541,6 +1665,7 @@ impl KLineChartView {
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
+        self.emit_chart_events();
     }
 
     /// 切换指标单输出的可见性；实际变化时递增 ui_revision 并请求重绘。
@@ -1623,6 +1748,7 @@ impl KLineChartView {
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
+        self.emit_chart_events();
     }
 
     /// 把指标绑定到 pane 的指定轴；未知 id 归一为主轴（None），值未变化或指标未知返回 false。
@@ -1875,6 +2001,7 @@ impl KLineChartView {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
+        self.emit_chart_events();
         outcome.consumed
     }
 
@@ -1896,6 +2023,7 @@ impl KLineChartView {
                 let _ = self.note_viewport_transition(was_near_left_edge, cx);
             }
         }
+        self.emit_chart_events();
     }
 
     fn valid_plot_width(&self) -> Option<f64> {
@@ -1977,6 +2105,7 @@ impl KLineChartView {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
+        self.emit_chart_events();
         changed
     }
 
@@ -2708,6 +2837,7 @@ impl KLineChartView {
             None => (Arc::new(Scene::default()), solved),
         };
         self.last_solved = Some(cached_solved.clone());
+        self.emit_chart_events();
         let font_family = self.config.font_family.clone();
         let shape_started = Instant::now();
         let mut shaped_texts = ShapedTextMap::new();

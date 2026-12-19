@@ -22,6 +22,7 @@
 //! 典型用法：在宿主 `Render` 中把 `cx.new(|cx| KLineChartView::new(series, config,
 //! theme, cx))` 得到的 `Entity<KLineChartView>` 作为 `.child(view)` 挂入布局。
 
+pub mod chart_events;
 pub mod element;
 pub mod event;
 pub mod painter;
@@ -29,6 +30,7 @@ pub mod text;
 pub mod theme;
 pub mod view;
 
+pub use chart_events::{ChartEvent, ChartEventListener};
 pub use element::{KLineChartElement, KLineChartPrepaint};
 pub use event::{
     PointerButton, PointerModifiers, WHEEL_ZOOM_SENSITIVITY, key_down_core, key_from_keystroke,
