@@ -1,15 +1,15 @@
-# KLineGP 性能基线（P7–P9）
+# KLineGP 性能基线（P7–P10）
 
-> P7 headless 基线：[p7-baseline.json](benchmarks/p7-baseline.json)；生成/门禁脚本：[bench_gate.sh](../scripts/bench_gate.sh)；基准示例：[p7_bench.rs](../crates/klinegp-gpui/examples/p7_bench.rs)；决策记录：[ADR 0002](adr/0002-p7-polish.md) D6。P8 真实窗口基线：[p8-frame-baseline.json](benchmarks/p8-frame-baseline.json)；门禁脚本：[frame_gate.sh](../scripts/frame_gate.sh)；真实窗口示例：[basic_candles.rs](../crates/klinegp-gpui/examples/basic_candles.rs)（`--frame-bench`）；1M 压力探针：[p8_scale_bench.rs](../crates/klinegp-gpui/examples/p8_scale_bench.rs)；P9 优化与复测：[P9 报告](superpowers/specs/2026-12-19-klinegp-p9-report.md)、[ADR 0004](adr/0004-p9-scale-lod.md)。
+> P7 headless 基线：[p7-baseline.json](benchmarks/p7-baseline.json)；生成/门禁脚本：[bench_gate.sh](../scripts/bench_gate.sh)；基准示例：[p7_bench.rs](../crates/klinegp-gpui/examples/p7_bench.rs)；决策记录：[ADR 0002](adr/0002-p7-polish.md) D6。P8 真实窗口基线：[p8-frame-baseline.json](benchmarks/p8-frame-baseline.json)；门禁脚本：[frame_gate.sh](../scripts/frame_gate.sh)；真实窗口示例：[basic_candles.rs](../crates/klinegp-gpui/examples/basic_candles.rs)（`--frame-bench`）；1M 压力探针：[p8_scale_bench.rs](../crates/klinegp-gpui/examples/p8_scale_bench.rs)；P9 优化与复测：[P9 报告](superpowers/specs/2026-12-19-klinegp-p9-report.md)、[ADR 0004](adr/0004-p9-scale-lod.md)。P10 1M 真实窗口基线：[p10-fullview-baseline.json](benchmarks/p10-fullview-baseline.json)；门禁脚本：[fullview_gate.sh](../scripts/fullview_gate.sh)；真实窗口 1M 示例：[p10_fullview_bench.rs](../crates/klinegp-gpui/examples/p10_fullview_bench.rs)；P10 报告：[P10 报告](superpowers/specs/2026-12-19-klinegp-p10-report.md)、[ADR 0005](adr/0005-p10-fullview-window.md)。
 
 ## 1. 门禁口径与边界
 
-P7 的性能门禁选择设计规格 §7.6 允许的 **场景构建 P95 退化 > 15% 阻断** 分支（headless）；P8 在同一 15% 规则下追加 **真实窗口帧工作 P95（`frame_work_us`）** 的固定机器门禁（§6）与 1M 全览压力探针（§6.1）；P9 优化了 1M 全览的 headless 场景构建，但不改变 P7/P8 的 100k 门禁与基线。
+P7 的性能门禁选择设计规格 §7.6 允许的 **场景构建 P95 退化 > 15% 阻断** 分支（headless）；P8 在同一 15% 规则下追加 **真实窗口帧工作 P95（`frame_work_us`）** 的固定机器门禁（§6）与 1M 全览压力探针（§6.1）；P9 优化了 1M 全览的 headless 场景构建，但不改变 P7/P8 的 100k 门禁与基线；P10 在 P9 基础上新增 1M 全览真实窗口帧基准与固定机器门禁（§6.2）。
 
 - 指标：`scene_build_us`，单位微秒（µs），只统计 **纯 core 场景构建**（无 GPUI 窗口、无 paint/encode、无 present、无 vsync）。
 - 每一帧的完整构建链路：`solve_layout` → 指标 `sync_all` → `autoscale_price` / `autoscale_outputs` → 价格/时间刻度 → pane 背景/网格 → K 线 → 指标线/柱 → 轴 → 图例 → Overlay → `SceneBuilder::finish()`。布局、自缩放、刻度、图例、画线均计入。
 - 不包含：`KLineChartView` 的 GPUI element prepaint/paint、文本 shaping cache 命中率、窗口 frame interval、GPU present、crosshair（基准未注入十字光标）与加载横幅。
-- 这是 **headless 场景构建基线**，不是真实窗口的 frame P95；二者口径不同，不能直接拿绝对数比较（P7 历史窗口数据见 §7；P8 真实窗口门禁见 §6；P9 的 1M 结果见 §6.1）。
+- 这是 **headless 场景构建基线**，不是真实窗口的 frame P95；二者口径不同，不能直接拿绝对数比较（P7 历史窗口数据见 §7；P8 真实窗口门禁见 §6；P9 的 1M headless 结果见 §6.1；P10 的 1M 真实窗口结果见 §6.2）。
 
 ## 2. 固定工作负载
 
@@ -79,7 +79,7 @@ bash scripts/bench_gate.sh --baseline docs/benchmarks/p7-baseline.json
 
 复测离散度（同一二进制/同一基线，开发桌面并行负载下）：连续 4 次 `bash scripts/bench_gate.sh` 的当前 P95 分别为 **33.62 / 35.42 / 33.75 / 35.83 µs**（相对基线 +0.63% / +5.99% / +1.00% / +7.24%），全部 PASS；最终保存的 pass 日志为 33.46 µs（+0.13%）。注意这些数字是门禁值，不是新基线。
 
-## 6. 真实窗口帧门禁（P8）
+## 6. 真实窗口帧门禁（P8–P10）
 
 P7 的 headless 门禁不含 GPUI paint。P8 补齐真实窗口 `frame_work_us`（scene build + paint encode，不含 present/GPU）的固定机器 15% 门禁：
 
@@ -143,7 +143,35 @@ P9 在同一 workload/schema 上做了三项优化（详见 [ADR 0004](adr/0004-
 | overlays | 3.875 | 2.666 |
 | finish | 31.291 | 30.375 |
 
-结论：**P9 已把 headless 1M 全览 P95 降到中位 10,197.08 µs（最差一次 10,757.46 µs），为 16.7 ms 预算的 61.1%，全部低于预算；相对 P8 的 92,301.79 µs 降低 88.95%，约 9.05× 提升**。收益来自上述 Column 列桶、autoscale 分块摘要与极端密度列采样；1M 全览的剩余主要成本是蜡烛 Column 遍历（约 8.8 ms）。**边界**：该结果是 headless 纯场景构建，不含 GPUI paint/present，不构成 1M 真实窗口 60fps 承诺；极端密度指标列采样是近似（列内极值/NaN 可能被代表 bar 掩盖），仅用于全览几何，阈值内与 100k 默认路径精确。1M 全览仍**不设 CI 门禁/固定基线**，P7（headless 100k）与 P8（真实窗口 100k）门禁及各自基线继续有效；P8 报告/ADR 0003 保留为历史记录。
+结论：**P9 已把 headless 1M 全览 P95 降到中位 10,197.08 µs（最差一次 10,757.46 µs），为 16.7 ms 预算的 61.1%，全部低于预算；相对 P8 的 92,301.79 µs 降低 88.95%，约 9.05× 提升**。收益来自上述 Column 列桶、autoscale 分块摘要与极端密度列采样；1M 全览的剩余主要成本是蜡烛 Column 遍历（约 8.8 ms）。**边界**：该结果是 headless 纯场景构建，不含 GPUI paint/present，不构成 1M 真实窗口 60fps 承诺；极端密度指标列采样是近似（列内极值/NaN 可能被代表 bar 掩盖），仅用于全览几何，阈值内与 100k 默认路径精确。P9 这个 headless 探针本身仍**不设 CI 门禁/固定基线**（仅作定位与对照）；P10 已补充 1M 真实窗口帧基准与固定机器门禁（§6.2）。P7（headless 100k）与 P8（真实窗口 100k）门禁及各自基线继续有效；P8 报告/ADR 0003 保留为历史记录。
+
+### 6.2 百万 bar 全览真实窗口帧门禁（P10）
+
+P10 新增 [`p10_fullview_bench.rs`](../crates/klinegp-gpui/examples/p10_fullview_bench.rs)：在真实 1280×720 窗口中用生产 `KLineChartView` 展示 1,000,000 根 1 分钟 bar，`bar_width = MIN_BAR_WIDTH = 0.001`、全览、默认 4 pane（主图 + VOL/MACD/RSI）、5 指标、7 Overlay（锚点位于末尾约 600 bar）、dark、默认 DisplayOptions。数据/种子/生成公式与 P9 `p8_scale_bench` 相同；实际 FrameStats 报 1280×721、scale_factor=2.0。
+
+- 驱动：首帧完成后程序化推进 420 帧，`right -= 0.05 px / bar_width` = 50 bar/帧，共 21,000 bar / 21 px；起点右留白约 96,000 bar，因此全程主图可见 bar 数 `min = max = last = 1,000,000`（每帧用 core `visible_range` 校验）。小步长是为了在 `bar_width=0.001` 下不越出右留白、避免扫描后期只显示部分数据；P8 100k 的 3 px/帧工作负载不变。
+- 指标：`frame_work_us` = render 入口到 paint 结束的 CPU 墙钟耗时（scene build + GPUI paint encode，不含 GPU present/vsync）；420 个扫描样本 nearest-rank P50/P95/P99/max/mean；同时输出 p95 scene_build / scene_shape / paint / indicator_sync、text cache、axis overlaps/overflows、skipped、visible、paint/indicator prims、窗口尺寸/scale。JSON schema **`klinegp.fullview_bench.v1`**（metric `frame_work_us`，unit `us`），输出前缀 `FULLVIEW_BENCH_JSON`。
+- 健康/`pass`：frames=420、min visible=1,000,000、7 Overlay、4 pane、5 指标、text cache hit≥0.95、axis overlaps/overflows/skipped=0、`p95_us ≤ 16,700`。
+
+基线文件 [p10-fullview-baseline.json](benchmarks/p10-fullview-baseline.json)（`captured_on=2026-12-19`、`threshold_pct=15.0`）：
+
+| 指标 | 基线（Apple M4 / macOS 27.2.1 / release） |
+|---|---:|
+| P50 / P95 / P99 / max | 13,024.79 / **13,609.29** / 13,974.54 / 14,604.38 µs |
+| mean | 13,133.13 µs |
+| p95 scene_build / scene_shape / paint / indicator_sync | 10,855.17 / 10.50 / 2,769.00 / 1.00 µs |
+| 最后一帧 visible / paint prims / indicator prims | 1,000,000 / 3,127 / 2,009 |
+| text cache hit / misses | 0.998030 / 34 |
+| axis overlaps / overflows / skipped_total | 0 / 0 / 0 |
+
+门限 = 13,609.292 × 1.15 = **15,650.69 µs**；`pass` 同时要求 p95 ≤ 16,700 µs。
+
+- 正向门禁（[fullview-gate-pass.log](superpowers/evidence/2026-12-19-p10/fullview-gate-pass.log)）：最终二进制 P95 13,565.04 µs（-0.33%），PASS exit 0；复测（[repeat1](superpowers/evidence/2026-12-19-p10/fullview-gate-pass-repeat1.log)、[repeat2](superpowers/evidence/2026-12-19-p10/fullview-gate-pass-repeat2.log)）13,497.50 / 13,619.42 µs（-0.82% / +0.07%），均 PASS。
+- 三次带 `/usr/bin/time -l` 的手动测量（[run1](superpowers/evidence/2026-12-19-p10/fullview-run1.json)、[run2](superpowers/evidence/2026-12-19-p10/fullview-run2.json)、[run3](superpowers/evidence/2026-12-19-p10/fullview-run3.json)）：P95 **13,614.50 / 13,552.25 / 13,649.96 µs**，中位 **13,614.50 µs**（16.7 ms 预算的 81.5%，余量 3,085.5 µs）；p95 paint **2,753.96 µs**（低于设计 <3 ms paint encode 参考预算），p95 scene_build 10,836.83 µs、scene_shape 9.92 µs；峰值 RSS 中位 **295,190,528 B ≈ 281.52 MiB**，进程 real 中位 7.29 s。最大样本三次为 14.06 / 15.22 / 19.15 ms（个别离群帧超 16.7 ms），门禁按 P95。
+- 负向（同目录证据）：临时基线 p95=1000.00 → 当前 13,602.42 > 1150，`gate=FAIL` **exit 3**；machine 不同 **exit 4**；非法 JSON **exit 2**。
+- 与 §6.1 的关系：P9 headless 1M 中位 P95 10,197.08 µs → P10 真实窗口 13,614.50 µs（+33.5%）；增量主要是 GPUI paint 2.75 ms，真实窗口 scene_build 10.84 ms 也略高于 headless 10.20 ms。**这是 headless 优化后的真实窗口测量，不代表 GPU present/vsync 或端到端 1M 60fps 承诺。**
+- 门禁脚本 [fullview_gate.sh](../scripts/fullview_gate.sh) 与 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 的 `fullview-benchmark` job（`[self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]`）已建立；只在同机基线与已登录未锁屏 GUI 会话下生效，未注册 runner 时不会假装通过。
+- P10 只新增示例/脚本/基线/CI/文档；不改 core 或 P7/P8/P9 既有代码/基线/工作负载。完整限制见 [P10 报告](superpowers/specs/2026-12-19-klinegp-p10-report.md) 与 [ADR 0005](adr/0005-p10-fullview-window.md)。
 
 ## 7. 与其他性能数据的口径区别（历史/互补）
 
@@ -155,26 +183,28 @@ P9 在同一 workload/schema 上做了三项优化（详见 [ADR 0004](adr/0004-
 | **P7 本文件** | release headless core 场景构建，100k bar、4 pane、5 指标、7 Overlay、600 帧，best-of-16 后 P95 | **33.42 µs** | 只测场景生成；不含 GPUI paint、present、窗口事件；作为可阻断的快速回归门禁 |
 | **P8 本文件 §6** | release 真实窗口 `basic_candles --frame-bench`，100k bar、4 pane、5 指标、7 Overlay、420 帧平移，`frame_work_us`（scene build + paint encode，不含 present） | **4110.96 µs**（P95；P95 paint 3637.21 µs） | 固定机器 15% 可阻断门禁；基线 [p8-frame-baseline.json](benchmarks/p8-frame-baseline.json)；见 §6 |
 | **P8 本文件 §6.1（历史）** | release headless 1M bar 全览（bar_width=0.001），4 pane、5 指标、7 Overlay，60 帧，单次构建 scene_build_us | **92,301.79 µs**（P95） | P8 未优化历史基线；仅压力探针，不设门禁 |
-| **P9 本文件 §6.1** | 同 P8 探针/workload，P9 优化后连续 3 次 release 运行 | **10,197.08 µs**（三次中位 P95；最差 10,757.46） | headless 1M 达到 16.7 ms 预算内；仍不设门禁，未测真实窗口 paint；见 §6.1/ADR 0004 |
+| **P9 本文件 §6.1** | 同 P8 探针/workload，P9 优化后连续 3 次 release 运行 | **10,197.08 µs**（三次中位 P95；最差 10,757.46） | headless 1M 达到 16.7 ms 预算内；探针本身不设门禁，真实窗口测量见 P10 §6.2 |
+| **P10 本文件 §6.2** | release 真实窗口 `p10_fullview_bench`，1M bar、bar_width=0.001，4 pane、5 指标、7 Overlay，420 帧小步平移，`frame_work_us`（scene build + paint encode，不含 present） | **13,614.50 µs**（三次手动中位 P95；p95 paint 2,753.96 µs） | 固定机器 15% 可阻断门禁；基线 [p10-fullview-baseline.json](benchmarks/p10-fullview-baseline.json)；见 §6.2 |
 
-结论：P7 的 33 µs headless 场景构建、P9 的 10.2 ms headless 1M 场景构建与 P0/P4/P5/P8 的毫秒级真实窗口 `frame_work_us` **不矛盾也不可相互替代**。P7 门禁擅长快速发现 core 场景构建/布局/指标/刻度代码的计算回归；P8 门禁在固定硬件真实窗口阻断完整 build+paint 的 15% 回归（基线 P95 4.11 ms，约 16.7 ms 预算的 24.6%）。P0/P4/P5 是一次性历史实测（环境/负载/功能集/口径不同），仅作量级参考；当前可阻断基线以 P7、P8 的 JSON 为准。P9 的 1M 结果只说明 headless 场景构建降到预算内，不是真实窗口帧承诺。
+结论：P7 的 33 µs headless 场景构建、P9 的 10.2 ms headless 1M 场景构建与 P0/P4/P5/P8/P10 的毫秒级真实窗口 `frame_work_us` **不矛盾也不可相互替代**。P7 门禁擅长快速发现 core 场景构建/布局/指标/刻度代码的计算回归；P8 门禁在固定硬件真实窗口阻断 100k 默认平移完整 build+paint 的 15% 回归（基线 P95 4.11 ms，约 16.7 ms 预算的 24.6%）；P10 门禁在固定硬件真实窗口阻断 1M 全览 build+paint 的 15% 回归（基线 P95 13.61 ms，约预算 81.5%）。P0/P4/P5 是一次性历史实测（环境/负载/功能集/口径不同），仅作量级参考；当前可阻断基线以 P7、P8、P10 的 JSON 为准。P9 的 1M headless 结果只说明场景构建降到预算内，P10 的真实窗口结果也不含 present/vsync，均不是端到端 60fps 承诺。
 
 ## 8. CI
 
-`.github/workflows/ci.yml` 含三个 job：
+`.github/workflows/ci.yml` 含四个 job：
 
 - `test`（`macos-latest`）：`cargo fmt --all -- --check`、workspace clippy、gpui feature clippy、workspace 测试、gpui feature 测试（含 `p7_polish`）、依赖守卫（core 不得依赖 gpui；仅单一 `gpui v0.3.0`；无重复 gpui）。
 - `benchmark`（`runs-on: [self-hosted, macOS, arm64, klinegp-baseline]`）：在带有已登记标签的固定硬件 runner 上执行 `bash scripts/bench_gate.sh --baseline docs/benchmarks/p7-baseline.json`。基线机器不同不能比较（脚本会 exit 4），所以不能用托管 runner 冒充；未注册该 runner 时此 job 只是等待/不运行，不会显示通过。
 - `frame-benchmark`（`runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]`）：执行 `bash scripts/frame_gate.sh --baseline docs/benchmarks/p8-frame-baseline.json`。真实窗口帧测量需要已登录且未锁屏的 WindowServer/GUI 会话，所以额外要求 `klinegp-gui` 标签；同样只有同一固定机器基线可比。
+- `fullview-benchmark`（`runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]`）：执行 `bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.json`，对 1M 全览真实窗口 `frame_work_us` P95 做 15% 回归门禁；同样依赖固定机器 + 已登录未锁屏 GUI。
 
-说明：本次交付在本地完成 P7/P8 两个门禁脚本、工作流、基线与正负向门禁实测，未在 GitHub 远端触发 Actions（无远端 runner 与推送）；CI 的实际运行结果需推送后由托管/自托管 runner 产生。
+说明：本次交付在本地完成 P7/P8/P10 三个门禁脚本、工作流、基线与正负向门禁实测，未在 GitHub 远端触发 Actions（无远端 runner 与推送）；CI 的实际运行结果需推送后由托管/自托管 runner 产生。
 
 ## 9. 重新生成基线与限制
 
-- 仅在同一固定机器、同一工具链下 `bash scripts/bench_gate.sh --update` 并提交 `docs/benchmarks/p7-baseline.json`；P8 真实窗口基线用 `bash scripts/frame_gate.sh --update` 提交 `docs/benchmarks/p8-frame-baseline.json`。更换 CPU/OS/编译器/关键依赖后必须重新基线；P8 还需已登录未锁屏的 GUI 会话。
+- 仅在同一固定机器、同一工具链下 `bash scripts/bench_gate.sh --update` 并提交 `docs/benchmarks/p7-baseline.json`；P8 真实窗口基线用 `bash scripts/frame_gate.sh --update` 提交 `docs/benchmarks/p8-frame-baseline.json`；P10 1M 真实窗口基线用 `bash scripts/fullview_gate.sh --update` 提交 `docs/benchmarks/p10-fullview-baseline.json`。更换 CPU/OS/编译器/关键依赖后必须重新基线；P8/P10 还需已登录未锁屏的 GUI 会话。
 - 采样应在机器相对空闲时进行；best-of-16 已能抵抗一般调度噪声，但严重后台负载/降频仍可能让门禁误报。复测时若接近 15% 边界，先确认无并行构建再复跑。
-- 合成数据是固定种子的随机游走，不代表所有真实行情（跳空、稀疏、极端值）；视口 1280×720、bar 宽 8 只覆盖默认平移，不覆盖缩放/极小 bar 宽 LOD 压力。
+- 合成数据是固定种子的随机游走，不代表所有真实行情（跳空、稀疏、极端值）；视口 1280×720。P7/P8 的 bar 宽 8 覆盖 100k 默认平移；P10 的 bar_width=0.001 覆盖 1,000,000 bar 全览下 420 帧小步平移，但不覆盖缩放过渡、实时 tick 或 1M 下其他视口尺寸。
 - 工作负载覆盖 7 种 Overlay 的可见绘制路径、4 pane、默认 5 指标；不覆盖参数对话框、图例交互命中、加载横幅、主题 light、显式 symbol 精度/非 UTC 时区选项（这些由功能测试覆盖）。
 - 指标已用 `black_box` 防止 finish/读数被优化掉；未启用 PGO/LTO/CPU 特定 flags，与默认 release 构建一致。
-- P7 headless 门禁不替代 P8 真实窗口帧门禁；两者互补（P8 基线 P95 4.11 ms、P7 基线 P95 33.42 µs，P9 复跑均 PASS）。P8 门禁只覆盖 100k 默认平移 + 7 Overlay，不含缩放/实时 tick/跨屏缩放/系统负载。1M 全览：P8 历史 P95 92.30 ms 未达标，P9 优化后 headless 中位 P95 10.20 ms（61.1% 预算）但**未测真实窗口 paint、未纳入门禁**，见 §6.1 与 P9 报告/ADR 0004。
-- `p8_scale_bench` 的峰值 RSS 是整进程 `/usr/bin/time -l` maximum resident set size（含 1M 数据、指标数组、场景及分配器保留），不等同于设计 §9.3 的单 bar 内存预算口径；仅作压力参考。
+- P7 headless 门禁不替代 P8/P10 真实窗口帧门禁；三者互补（P7 基线 P95 33.42 µs、P8 基线 4.11 ms、P10 基线 13.61 ms；P9 复跑均 PASS）。P8 门禁只覆盖 100k 默认平移 + 7 Overlay；P10 门禁只覆盖 1M 全览 bar_width=0.001 的 420 帧小步平移；两者都不含缩放过渡、实时 tick、跨屏缩放、系统重负载、GPU present/vsync。1M 全览：P8 历史 headless P95 92.30 ms 未达标，P9 headless 优化到中位 10.20 ms（61.1% 预算），P10 真实窗口 P95 中位 13.61 ms（81.5% 预算）并有固定机器门禁；详见 §6.1/§6.2、P9/P10 报告与 ADR 0004/0005。
+- `p8_scale_bench` 的峰值 RSS 是整进程 `/usr/bin/time -l` maximum resident set size（含 1M 数据、指标数组、场景及分配器保留）；P10 `p10_fullview_bench` 的 RSS 同样包含 GPUI 窗口/字体/绘制场景，两者不能直接比较，也不等同于设计 §9.3 的单 bar 内存预算口径；仅作压力参考。
