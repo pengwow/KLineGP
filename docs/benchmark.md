@@ -354,6 +354,21 @@ P18A 对当前 P14 规格的 P10 基线（**6,125.292 µs / limit 7,044.09 µs**
 - 回归：无代码改动；fmt、workspace/feature clippy、workspace tests **437 passed / 43 suites**、feature tests **69 passed / 7 suites**、`git diff --check` 全 PASS；P10 正向两次在本轮重验，P7/P8 本轮未重跑（无代码变化，沿用 P17B 的两次 PASS）。未逐一复测缺文件/schema 不匹配/baseline `pass=false`/`--update` 等其它分支；P18B runner 未做。
 - 证据：[2026-12-19-p18a](superpowers/evidence/2026-12-19-p18a/)；报告 [P18A 报告](superpowers/specs/2026-12-19-klinegp-p18a-report.md)、[ADR 0013](adr/0013-p18a-negative-gate-evidence.md)。
 
+### 6.11 P18B 自托管 runner 与远端 CI 核验（2026-12-19，未全绿/阻塞）
+
+P18B 在固定 M4 机注册自托管 GitHub Actions runner `self-hosted-macos-arm64`（v2.339.1；标签 `self-hosted, macOS, ARM64, klinegp-baseline, klinegp-gui`，由本机自托管 runner 承载），并 push `cda5925` 触发远端 run [50462633141](https://github.com/pengwow/KLineGP/actions/runs/50462633141)。**最终 attempt 3 conclusion 为 `failure`，不是全绿**；三份基线、`bench_gate.sh`/`frame_gate.sh`/`fullview_gate.sh` 与 `.github/workflows/ci.yml` 均未修改。
+
+| workflow job | runner | 远端结论 | 基线 P95 | 本次当前 P95 | limit | 相对基线 | health | exit |
+|---|---|---|---:|---:|---:|---:|---|---:|
+| `test` (`fmt-clippy-tests-deps`) | `macos-latest` 托管 | **success** | — | 506 passed / 0 failed（50 条 test_result） | — | — | — | 0 |
+| `benchmark` (`scene-build-p95-gate`) | `self-hosted-macos-arm64` | **failure** | 33.42 µs (P7) | **43.75 µs** | 38.43 µs | **+30.93%** | n/a（P7 无该字段） | **3** |
+| `frame-benchmark` (`real-window-frame-p95-gate`) | `self-hosted-macos-arm64` | **success** | 4,110.96 µs (P8) | **4,366.75 µs** | 4,727.60 µs | +6.22% | true | 0 |
+| `fullview-benchmark` (`real-window-fullview-1m-p95-gate`) | `self-hosted-macos-arm64` | **failure** | 6,125.29 µs (P10) | **7,961.88 µs** | 7,044.09 µs | **+29.98%** | true | **3** |
+
+- **尝试历史**：attempt 1 因自托管 checkout 未完成取消；attempt 2 注入 Git HTTP/1.1 后 hosted test 成功（506 passed / 0 failed），但后台调度的 P7 当前 P95 70.12 µs（+109.85%）FAIL，随后取消；attempt 3 改为 `ProcessType=Interactive`、复用同一代码的预热 release 构建缓存后，`rerun-failed-jobs` 得到上表结果，run `completed/failure`。两次 P7 失败日志与 attempt 3 的 P8/P10 日志均保存在证据目录。
+- **阻塞证据**：宿主期间 `vm.swapusage` 已用约 14.18–14.58 GB / 15.36 GB、load avg 约 5–15，多个用户态应用占内存；普通 shell 中同一 `p7_bench` 的 9 个样本 P95 为 41.92–71.00 µs，全部 exit 3（> limit 38.43）。交互调度把 CI P7 从 70.12 降到 43.75 µs，仍高于门限；P10 health=true 但当前值超 limit，均为真实门禁失败。按验收记录阻塞、不伪装绿灯、不通过刷新基线/放宽门限制造通过。
+- **证据**：[P18B 报告](superpowers/specs/2026-12-19-klinegp-p18b-report.md)、[ADR 0014](adr/0014-p18b-self-hosted-runner.md)、[summary.json](superpowers/evidence/2026-12-19-p18b/summary.json)（17 项证据检查 true、`all_required_jobs_green=false`）、[证据目录](superpowers/evidence/2026-12-19-p18b/)、[runner 注册信息](superpowers/evidence/2026-12-19-p18b/runner-registration.txt)、[资源压力记录](superpowers/evidence/2026-12-19-p18b/resource-pressure.txt)。资源恢复后可直接重跑失败 job，不应改基线。
+
 ## 7. 与其他性能数据的口径区别（历史/互补）
 
 | 数据 | 口径 | 数值 | 说明 |
@@ -385,7 +400,7 @@ P18A 对当前 P14 规格的 P10 基线（**6,125.292 µs / limit 7,044.09 µs**
 - `frame-benchmark`（`runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]`）：执行 `bash scripts/frame_gate.sh --baseline docs/benchmarks/p8-frame-baseline.json`。真实窗口帧测量需要已登录且未锁屏的 WindowServer/GUI 会话，所以额外要求 `klinegp-gui` 标签；同样只有同一固定机器基线可比。
 - `fullview-benchmark`（`runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]`）：执行 `bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.json`，对 1M 全览真实窗口 `frame_work_us` P95 做 15% 回归门禁；同样依赖固定机器 + 已登录未锁屏 GUI。
 
-说明：本次交付在本地完成 P7/P8/P10 三个门禁脚本、工作流、基线与正负向门禁实测，未在 GitHub 远端触发 Actions（无远端 runner 与推送）；CI 的实际运行结果需推送后由托管/自托管 runner 产生。
+说明：P18B（2026-12-19）已注册带 `klinegp-baseline`/`klinegp-gui` 标签的自托管 runner，并 push `cda5925` 触发远端 run [50462633141](https://github.com/pengwow/KLineGP/actions/runs/50462633141)。**最终 attempt 3 为 `completed/failure`，未全绿**：hosted `test` 与 `frame-benchmark` PASS，`benchmark`（P7 43.75 µs > limit 38.43 µs，exit 3）与 `fullview-benchmark`（P10 7,961.88 µs > limit 7,044.09 µs，health true，exit 3）FAIL；阻塞为宿主内存/负载压力，基线与 gate 脚本未改。详见 [§6.11](#611-p18b-自托管-runner-与远端-ci-核验2026-12-19未全绿阻塞) 与 [P18B 报告](superpowers/specs/2026-12-19-klinegp-p18b-report.md)。
 
 ## 9. 重新生成基线与限制
 
