@@ -450,7 +450,7 @@ pub struct KLineChartView {
     toolbar_layout: Option<OverlayToolbarLayout>,
     /// 当前展开的 Overlay 工具栏分组菜单；属于 GPUI 过渡状态，不进入 ChartState/ChartEvent。
     open_overlay_toolbar_group: Option<OverlayToolGroup>,
-    /// 展开菜单中由键盘方向键高亮的菜单项下标；打开/切换/收起/动作后清空。
+    /// 展开菜单中由键盘导航高亮的菜单项下标；打开/切换/收起/动作后清空。
     open_overlay_toolbar_menu_index: Option<usize>,
     /// 最近一帧图表 Element 的窗口局部矩形（不含 GPUI 工具栏）；用于样式面板与分组菜单定位。
     last_chart_bounds: Option<Rect>,
@@ -2990,12 +2990,17 @@ impl KLineChartView {
             }
             return true;
         }
-        if self.open_overlay_toolbar_group.is_some()
-            && modifiers_to_core(&event.keystroke.modifiers) == Modifiers::default()
-        {
+        if self.open_overlay_toolbar_group.is_some() {
+            let modifiers = modifiers_to_core(&event.keystroke.modifiers);
+            let plain_modifiers = modifiers == Modifiers::default();
+            let shift_only = modifiers
+                == Modifiers {
+                    shift: true,
+                    ..Modifiers::default()
+                };
             let key = HotkeyKey::from_keystroke(&event.keystroke);
             match key {
-                Some(HotkeyKey::Escape) => {
+                Some(HotkeyKey::Escape) if plain_modifiers => {
                     self.open_overlay_toolbar_group = None;
                     self.open_overlay_toolbar_menu_index = None;
                     self.ui_revision = self.ui_revision.wrapping_add(1);
@@ -3008,14 +3013,23 @@ impl KLineChartView {
                     | HotkeyKey::ArrowUp
                     | HotkeyKey::Home
                     | HotkeyKey::End),
-                ) => {
-                    if self.move_overlay_menu_highlight(key) {
+                ) if plain_modifiers => {
+                    if self.move_overlay_menu_highlight(key, false) {
                         cx.notify();
                     }
                     cx.stop_propagation();
                     return true;
                 }
-                Some(HotkeyKey::Enter | HotkeyKey::Space) => {
+                Some(HotkeyKey::Tab) if plain_modifiers || shift_only => {
+                    if self.move_overlay_menu_highlight(HotkeyKey::Tab, shift_only) {
+                        cx.notify();
+                    }
+                    // Tab/Shift+Tab 在展开菜单内循环待确认高亮，不把焦点移出
+                    // 图表包装层；关闭菜单后仍走 GPUI 原有焦点遍历。
+                    cx.stop_propagation();
+                    return true;
+                }
+                Some(HotkeyKey::Enter | HotkeyKey::Space) if plain_modifiers => {
                     if let Some(index) = self.open_overlay_toolbar_menu_index
                         && let Some(group) = self.open_overlay_toolbar_group
                         && let Some(tool) = group.tools().get(index).copied()
@@ -3086,9 +3100,10 @@ impl KLineChartView {
         }
     }
 
-    /// 在展开菜单中移动键盘高亮：Down/Up 首尾循环，Home/End 跳到两端。
-    /// 仅改 GPUI 过渡下标并递增 ui_revision；不改核心状态、选择、工具或视口。
-    fn move_overlay_menu_highlight(&mut self, key: HotkeyKey) -> bool {
+    /// 在展开菜单中移动键盘高亮：Down/Tab 首尾向前循环，Up/Shift+Tab 反向循环，
+    /// Home/End 跳到两端。仅改 GPUI 过渡下标并递增 ui_revision；不改核心状态、
+    /// 选择、工具或视口。
+    fn move_overlay_menu_highlight(&mut self, key: HotkeyKey, reverse: bool) -> bool {
         let Some(group) = self.open_overlay_toolbar_group else {
             return false;
         };
@@ -3099,17 +3114,17 @@ impl KLineChartView {
         let current = self
             .open_overlay_toolbar_menu_index
             .filter(|&index| index < count);
-        let next = match key {
-            HotkeyKey::ArrowDown => Some(match current {
+        let next = match (key, reverse) {
+            (HotkeyKey::ArrowDown, _) | (HotkeyKey::Tab, false) => Some(match current {
                 Some(index) => (index + 1) % count,
                 None => 0,
             }),
-            HotkeyKey::ArrowUp => Some(match current {
+            (HotkeyKey::ArrowUp, _) | (HotkeyKey::Tab, true) => Some(match current {
                 Some(0) | None => count - 1,
                 Some(index) => index - 1,
             }),
-            HotkeyKey::Home => Some(0),
-            HotkeyKey::End => Some(count - 1),
+            (HotkeyKey::Home, _) => Some(0),
+            (HotkeyKey::End, _) => Some(count - 1),
             _ => return false,
         };
         self.open_overlay_toolbar_menu_index = next;

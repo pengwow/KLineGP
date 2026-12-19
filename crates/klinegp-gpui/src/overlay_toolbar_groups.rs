@@ -152,7 +152,7 @@ pub struct OverlayToolbarGroupMenuLayout {
     pub rect: Rect,
     /// 按 `group.tools()` 顺序排列的菜单项，标签/激活/可用状态实时计算。
     pub items: Vec<OverlayToolbarButtonLayout>,
-    /// 键盘导航当前高亮的菜单项下标（0 基）；尚未按方向键时为 None。
+    /// 键盘导航当前高亮的菜单项下标（0 基）；尚未移动时（含 Tab/方向键）为 None。
     /// 与菜单项的 `active`（当前活动工具）相互独立，鼠标点击仍按动作提交。
     pub highlighted_index: Option<usize>,
 }
