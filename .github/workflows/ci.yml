@@ -56,3 +56,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Real-window frame_work P95 regression gate (15%)
         run: bash scripts/frame_gate.sh --baseline docs/benchmarks/p8-frame-baseline.json
+
+  fullview-benchmark:
+    name: real-window-fullview-1m-p95-gate
+    # 1M 全览真实窗口帧门禁同样需要固定机器（klinegp-baseline）与已登录未锁屏 GUI（klinegp-gui）。
+    # 基线 p10-fullview-baseline.json 只在同机生成；未注册该 runner 时本 job 不会假装通过。
+    runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real-window 1M full-view frame_work P95 regression gate (15%)
+        run: bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.json
