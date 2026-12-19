@@ -354,7 +354,7 @@ P18A 对当前 P14 规格的 P10 基线（**6,125.292 µs / limit 7,044.09 µs**
 - 回归：无代码改动；fmt、workspace/feature clippy、workspace tests **437 passed / 43 suites**、feature tests **69 passed / 7 suites**、`git diff --check` 全 PASS；P10 正向两次在本轮重验，P7/P8 本轮未重跑（无代码变化，沿用 P17B 的两次 PASS）。未逐一复测缺文件/schema 不匹配/baseline `pass=false`/`--update` 等其它分支；P18B runner 未做。
 - 证据：[2026-12-19-p18a](superpowers/evidence/2026-12-19-p18a/)；报告 [P18A 报告](superpowers/specs/2026-12-19-klinegp-p18a-report.md)、[ADR 0013](adr/0013-p18a-negative-gate-evidence.md)。
 
-### 6.11 P18B 自托管 runner 与远端 CI 核验（2026-12-19，未全绿/阻塞）
+### 6.11 P18B 自托管 runner 与远端 CI 核验（2026-12-19，P18B 结束时未全绿/阻塞；后续 P18C 已全绿）
 
 P18B 在固定 M4 机注册自托管 GitHub Actions runner `self-hosted-macos-arm64`（v2.339.1；标签 `self-hosted, macOS, ARM64, klinegp-baseline, klinegp-gui`，由本机自托管 runner 承载），并 push `cda5925` 触发远端 run [50462633141](https://github.com/pengwow/KLineGP/actions/runs/50462633141)。**最新 attempt 4 conclusion 为 `failure`，不是全绿**；三份基线、`bench_gate.sh`/`frame_gate.sh`/`fullview_gate.sh` 与 `.github/workflows/ci.yml` 均未修改。
 
@@ -373,7 +373,7 @@ P18B 在固定 M4 机注册自托管 GitHub Actions runner `self-hosted-macos-ar
 - **阻塞演变**：attempt 2–3 是真实性能失败，宿主 swap 已用约 14.18–14.58 GB / 15.36 GB、load avg 约 5–15，普通 shell 的 13 个 P7 样本 P95 41.92–71.00 µs 全 exit 3（`taskpolicy` 变体 42.62–64.79 µs 也全失败）。重启后 swap=0，本地 P7 恢复至 27.75/29.88/28.17 µs、远端 attempt 4 实测 34.25 µs，旧性能阻塞已解除；新阻塞为 macOS 27.3 / Darwin 27.3.0 与三份 Darwin 27.2.0 基线不匹配 exit 4。按验收保留红灯、不伪装绿灯、不通过刷新基线/放宽门限制造通过。
 - **证据**：[P18B 报告](superpowers/specs/2026-12-19-klinegp-p18b-report.md)、[ADR 0014](adr/0014-p18b-self-hosted-runner.md)、[summary.json](superpowers/evidence/2026-12-19-p18b/summary.json)（23 项证据检查 true、`all_required_jobs_green=false`、`acceptance=blocked_not_green_evidence_recorded`）、[证据目录](superpowers/evidence/2026-12-19-p18b/)、[重启后环境](superpowers/evidence/2026-12-19-p18b/environment-after-reboot.txt)、[attempt 4 P7 日志](superpowers/evidence/2026-12-19-p18b/ci-logs/scene-build-p95-gate-attempt4.log)、[attempt 4 P10 日志](superpowers/evidence/2026-12-19-p18b/ci-logs/real-window-fullview-1m-p95-gate-attempt4.log)。后续若用户授权按路线图 §6 在 Darwin 27.3.0 重新基线，需保留旧值副本/update 日志/前后门禁/负载并重跑四个 job。
 
-### 6.12 P18C macOS 27.3 固定机基线刷新（2026-12-19，本地完成；远端 P10 验证待解锁后继续）
+### 6.12 P18C macOS 27.3 固定机基线刷新与远端 CI 全绿（2026-12-19）
 
 用户明确授权后，在 **macOS 27.3 Build 26C62 / Darwin 27.3.0 arm64 Apple M4** 上按 §6 流程用官方 `bench_gate.sh --update`、`frame_gate.sh --update`、`fullview_gate.sh --update` 重新捕获三份固定机基线，并推送 `2094990`（只改三份基线 JSON；未改门禁脚本、15% 阈值、workload、workflow 或产品代码）。
 
@@ -383,9 +383,9 @@ P18B 在固定 M4 机注册自托管 GitHub Actions runner `self-hosted-macos-ar
 | P8 100k real window | 4110.958 / Darwin 27.2.0 | **2179.667** / Darwin 27.3.0 | 2506.62 | 1914.583 / 2417.208 / 2772.584 | 2208.04 (+1.30%)、2196.42 (+0.77%)，health true，均 PASS exit 0 |
 | P10 1M full view real window | 6125.292 / Darwin 27.2.0 | **5265.041** / Darwin 27.3.0 | 6054.80 | 5002.25 / 5400.584 / 6677.541 | 5226.33 (-0.74%)、5198.38 (-1.27%)，health true，均 PASS exit 0 |
 
-- 旧基线 SHA-256 逐字副本、三次刷新前原始 P95（P7 30.00/25.958/29.959、P8 2186.25/2201.00/2143.708、P10 5266.25/5315.917/5240.209）、刷新前 gate 全 exit 4 machine mismatch、三次 update exit 0、refresh 前后两次 gate 与 load/swap 证据均在 [2026-12-19-p18c-baseline-refresh](superpowers/evidence/2026-12-19-p18c-baseline-refresh/)；`summary.json` 的 18 项本地检查全 true。捕获时 swap=0、load avg 约 2.39–3.21，新 P95 均落在刷新前三次样本范围内。P8/P10 `pass=true`、`captured_on=2026-12-19`。
-- **远端未全绿**：push `2094990` 自动触发 run [50470077616](https://github.com/pengwow/KLineGP/actions/runs/50470077616)。attempt 1：hosted test 506 passed/0 failed、P7 PASS 28.00 µs（+0.60%）、P10 FAIL 7515.29 µs（+42.74%，health true，exit 3）、P8 checkout 因 runner 重启被取消。attempt 2：P8 PASS 2471.62 µs（+13.39%，limit 2506.62，health true）、P10 FAIL 8990.92 µs（+70.77%，health true，exit 3）；run `completed/failure`。attempt 3 只重跑 P10，09:33:54Z 开始后宿主桌面锁屏，benchmark 约 11 分钟仅 0.29s CPU，等待帧回调，报告生成时仍 `in_progress`，不能宣称通过。
-- Runner 侧曾因系统代理配置问题导致 git fetch 超时；已修复本机自托管 runner 的本地运行环境配置（不改仓库 workflow 或口径）。后续需用户手动解锁并保持亮屏后才能继续 P10 验证；详见 [P18C 报告](superpowers/specs/2026-12-19-klinegp-p18c-baseline-refresh-report.md)、[ADR 0015](adr/0015-p18c-macos-273-baseline-refresh.md)。
+- 旧基线 SHA-256 逐字副本、三次刷新前原始 P95（P7 30.00/25.958/29.959、P8 2186.25/2201.00/2143.708、P10 5266.25/5315.917/5240.209）、刷新前 gate 全 exit 4 machine mismatch、三次 update exit 0、refresh 后两次 gate 与 load/swap 证据均在 [2026-12-19-p18c-baseline-refresh](superpowers/evidence/2026-12-19-p18c-baseline-refresh/)。捕获时 swap=0、load avg 约 2.39–3.21，新 P95 均落在刷新前三次样本范围内。P8/P10 `pass=true`、`captured_on=2026-12-19`。
+- **远端全绿**：push `2094990` 自动触发 run [50470077616](https://github.com/pengwow/KLineGP/actions/runs/50470077616)。attempt 1–9 期间依次遇到 runner 代理缺失导致 git fetch 超时、桌面锁屏导致 P10 等待约 2h57m（attempt 3 FAIL 14214.92 µs）、解锁后 runner 调度优先级低于交互会话（attempt 4–9 P10 FAIL 7547.25–8043.08 µs，含一次被诊断采样干扰的 19570.17 µs）。修复仅限自托管 runner 的本地运行环境配置；仓库 workflow/gate/阈值未改。**attempt 10 最终 `completed/success`**：hosted test 506 passed/0 failed；P7 28.00 µs PASS（+0.60%）；P8 2471.62 µs PASS（+13.39%，health true）；P10 **5911.83 µs PASS**（+12.28%，limit 6054.80，health true，exit 0）。
+- 最终 `summary.json` 的 **24 项检查全 true**（18 本地 + 6 远端），`all_checks_passed=true`、`acceptance=all_green`。最终 P10/P8 余量较窄（+12.28%/+13.39%，门限 15%）；后续重负载仍可能误报，应保持有效解锁/亮屏并避免并行构建。详见 [P18C 报告](superpowers/specs/2026-12-19-klinegp-p18c-baseline-refresh-report.md)、[ADR 0015](adr/0015-p18c-macos-273-baseline-refresh.md)。
 
 ## 7. 与其他性能数据的口径区别（历史/互补）
 
@@ -418,9 +418,9 @@ P18B 在固定 M4 机注册自托管 GitHub Actions runner `self-hosted-macos-ar
 - `frame-benchmark`（`runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]`）：执行 `bash scripts/frame_gate.sh --baseline docs/benchmarks/p8-frame-baseline.json`。真实窗口帧测量需要已登录且未锁屏的 WindowServer/GUI 会话，所以额外要求 `klinegp-gui` 标签；同样只有同一固定机器基线可比。
 - `fullview-benchmark`（`runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]`）：执行 `bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.json`，对 1M 全览真实窗口 `frame_work_us` P95 做 15% 回归门禁；同样依赖固定机器 + 已登录未锁屏 GUI。
 
-说明：P18B（2026-12-19）已注册带 `klinegp-baseline`/`klinegp-gui` 标签的自托管 runner，并 push `cda5925` 触发远端 run [50462633141](https://github.com/pengwow/KLineGP/actions/runs/50462633141)。**最新 attempt 4 为 `completed/failure`，未全绿**：hosted `test` 与旧内核的 `frame-benchmark` 沿用 PASS；宿主重启升级到 macOS 27.3 / Darwin 27.3.0 后，attempt 4 的 `benchmark`（P7 实测 34.25 µs 后因 baseline machine 不匹配 exit 4）与 `fullview-benchmark`（同样 exit 4）FAIL，三份基线仍为 Darwin 27.2.0，未改基线或 gate 脚本。详见 [§6.11](#611-p18b-自托管-runner-与远端-ci-核验2026-12-19未全绿阻塞) 与 [P18B 报告](superpowers/specs/2026-12-19-klinegp-p18b-report.md)。
+说明：P18B（2026-12-19）已注册带 `klinegp-baseline`/`klinegp-gui` 标签的自托管 runner，并 push `cda5925` 触发远端 run [50462633141](https://github.com/pengwow/KLineGP/actions/runs/50462633141)。**P18B 结束时 attempt 4 为 `completed/failure`，当时未全绿**：hosted `test` 与旧内核的 `frame-benchmark` 沿用 PASS；宿主重启升级到 macOS 27.3 / Darwin 27.3.0 后，attempt 4 的 `benchmark`（P7 实测 34.25 µs 后因 baseline machine 不匹配 exit 4）与 `fullview-benchmark`（同样 exit 4）FAIL，三份基线仍为 Darwin 27.2.0，未改基线或 gate 脚本。详见 [§6.11](#611-p18b-自托管-runner-与远端-ci-核验2026-12-19未全绿阻塞) 与 [P18B 报告](superpowers/specs/2026-12-19-klinegp-p18b-report.md)。
 
-**P18C 后续（2026-12-19 17:20 CST）**：用户授权刷新后，push `2094990`（仅三份基线 JSON）触发 run [50470077616](https://github.com/pengwow/KLineGP/actions/runs/50470077616)。该 run attempt 1/2 的 hosted `test`、P7 与 P8 已见 success，但 P10 fullview 两次 FAIL（7515.29 / 8990.92 µs）；attempt 3 重跑 P10 时宿主桌面锁屏，GUI 基准等待帧回调仍 `in_progress`，因此 **当前仍未全绿**。基线 machine 已匹配 Darwin 27.3.0，新的阻塞是桌面锁屏而非 machine mismatch。详见 [§6.12](#612-p18c-macos-273-固定机基线刷新2026-12-19本地完成远端-p10-验证待解锁后继续) 与 [P18C 报告](superpowers/specs/2026-12-19-klinegp-p18c-baseline-refresh-report.md)。
+**P18C 最终状态（2026-12-19）**：用户授权刷新并 push `2094990` 后，run [50470077616](https://github.com/pengwow/KLineGP/actions/runs/50470077616) 在 **attempt 10 `completed/success`**，四个 required job 全绿：hosted test 506 passed/0 failed；P7 28.00 µs PASS；P8 2471.62 µs PASS（health true）；P10 **5911.83 µs PASS**（+12.28%，limit 6054.80，health true，exit 0）。中间 attempts 1–9 的真实失败、锁屏阻塞及 runner 调度对齐过程完整保留在 [§6.12](#612-p18c-macos-273-固定机基线刷新与远端-ci-全绿2026-12-19) 与 [P18C 报告](superpowers/specs/2026-12-19-klinegp-p18c-baseline-refresh-report.md)；基线 machine 已匹配 Darwin 27.3.0，未改 workflow/gate 脚本或 15% 阈值。
 
 ## 9. 重新生成基线与限制
 
