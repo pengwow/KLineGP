@@ -1,9 +1,14 @@
-//! 七个内置指标：MA、EMA、VOL、MACD、BOLL、KDJ、RSI 的增量状态与独立全量参考算法。
+//! 内置指标（既有 7 个与新增 18 个）的增量状态与独立全量参考算法。
+//!
+//! 本文件承载既有 7 个指标的实现与统一分派；新增 18 个指标的状态在
+//! `extended`、独立参考在 `extended_ref`。
 
 use std::collections::VecDeque;
 
 use smol_str::SmolStr;
 
+use super::extended;
+use super::extended_ref;
 use super::key::{IndicatorKey, IndicatorKind};
 use super::trait_def::{Indicator, IndicatorState, OutputColor, OutputDraw, OutputId, OutputSpec};
 use crate::data::{Bar, Series};
@@ -726,6 +731,7 @@ impl BuiltinIndicator {
                     .collect();
                 (outputs, min_period.saturating_sub(1))
             }
+            other => extended::metadata(other, params),
         };
         Self {
             key,
@@ -794,6 +800,7 @@ impl Indicator for BuiltinIndicator {
                 self.param_u32(2),
             )),
             IndicatorKind::Rsi => Box::new(RsiState::new(self.rsi_periods())),
+            other => extended::create_state(other, self.key.params.as_slice()),
         }
     }
 
@@ -819,6 +826,7 @@ impl Indicator for BuiltinIndicator {
                 self.param_u32(2),
             ),
             IndicatorKind::Rsi => recompute_rsi(&bars, self.rsi_periods()),
+            other => extended_ref::recompute(other, self.key.params.as_slice(), &bars),
         }
     }
 }

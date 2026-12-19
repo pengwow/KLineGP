@@ -18,7 +18,8 @@ use klinegp_core::{
     MIN_TIME_LABEL_SPACING, OutputDraw, Overlay, OverlayId, OverlayKind, PaneKind, Period,
     PriceScale, PriceScaleMode, SceneBuilder, Series, SolvedLayout, SymbolId, Theme, Viewport,
     auto_follow_right, autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles,
-    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
+    build_indicator_circles, build_indicator_circles_with_blocks, build_indicator_histogram,
+    build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends, build_overlays, build_pane_axes,
     build_pane_background, build_pane_grid, clamp_viewport, default_analysis_indicators,
     price_ticks_with_options, solve_layout, time_ticks_with_options, visible_range,
@@ -330,6 +331,33 @@ fn build_frame_scene(
                     }
                     None => {
                         let _ = build_indicator_histogram(
+                            &mut builder,
+                            series,
+                            &viewport,
+                            plot,
+                            scale,
+                            output,
+                            spec,
+                            theme,
+                        );
+                    }
+                },
+                OutputDraw::Circle => match blocks {
+                    Some(blocks) => {
+                        let _ = build_indicator_circles_with_blocks(
+                            &mut builder,
+                            series,
+                            &viewport,
+                            plot,
+                            scale,
+                            output,
+                            blocks,
+                            spec,
+                            theme,
+                        );
+                    }
+                    None => {
+                        let _ = build_indicator_circles(
                             &mut builder,
                             series,
                             &viewport,

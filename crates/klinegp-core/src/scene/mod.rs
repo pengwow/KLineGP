@@ -25,8 +25,10 @@ pub use crosshair::{
 };
 pub use dialog::{DIALOG_WIDTH, DialogLayout, build_param_dialog, layout_param_dialog};
 pub use indicator::{
-    INDICATOR_LINE_WIDTH, build_indicator_histogram, build_indicator_histogram_with_blocks,
-    build_indicator_lines, build_indicator_lines_with_blocks,
+    INDICATOR_CIRCLE_RADIUS, INDICATOR_LINE_WIDTH, build_indicator_circles,
+    build_indicator_circles_with_blocks, build_indicator_histogram,
+    build_indicator_histogram_with_blocks, build_indicator_lines,
+    build_indicator_lines_with_blocks,
 };
 pub use layer::{ClipId, Layer};
 pub use legend::{

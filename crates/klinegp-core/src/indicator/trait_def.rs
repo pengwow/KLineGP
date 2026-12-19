@@ -16,6 +16,8 @@ pub enum OutputDraw {
     Line,
     /// 以零为基线的柱状图。
     Histogram,
+    /// 按 bar 位置绘制的圆点（每个有限值一个圆；密集缩放时按像素列取最后一个有限值）。
+    Circle,
 }
 
 /// 输出的颜色语义；显示层按 Theme 的调色板/成交量色/涨跌色解析。
@@ -27,6 +29,12 @@ pub enum OutputColor {
     Volume,
     /// 符号色：值 `>= 0 -> theme.up`，否则 `theme.down`。
     Sign,
+    /// 区间中价色：值 `< (bar.high + bar.low) / 2 -> theme.up`，否则 `theme.down`。
+    /// 缺少对应 bar 时该点不绘制。
+    Midpoint,
+    /// 相对前值色：当前值 `>` 上一 bar 的原始输出值（缺失或非有限视为负无穷）
+    /// 时 `theme.up`，否则 `theme.down`；首根 bar 因而按上升着色。
+    Rising,
 }
 
 /// 单个指标输出的元数据。

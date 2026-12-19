@@ -31,7 +31,8 @@ use klinegp_core::{
     Period, Point as CorePoint, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket,
     Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome,
     TimeTick, Viewport, auto_follow_right, autoscale_outputs_with_blocks,
-    autoscale_price_with_blocks, build_candles, build_indicator_histogram,
+    autoscale_price_with_blocks, build_candles, build_indicator_circles,
+    build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends, build_load_banner,
     build_overlays_with_context, build_pane_axes, build_pane_background,
@@ -810,6 +811,16 @@ impl KLineChartView {
                 _ => None,
             })
             .collect()
+    }
+
+    /// 最近一帧 core `Scene` 的共享快照（测试/诊断辅助）。
+    ///
+    /// 仅在 `gpui-test-support` feature 下提供；尚未绘制时返回 `None`。
+    #[cfg(feature = "gpui-test-support")]
+    pub fn scene_for_tests(&self) -> Option<Arc<Scene>> {
+        self.scene_cache
+            .as_ref()
+            .map(|cache| Arc::clone(&cache.scene))
     }
 
     /// 当前文本缓存累计统计；`entries` 为当前条目数，`hit_rate` 为 `hits/(hits+misses)`。
@@ -2577,6 +2588,29 @@ fn build_scene_data(
                         theme,
                     ),
                     None => build_indicator_histogram(
+                        &mut builder,
+                        series,
+                        viewport,
+                        plot,
+                        scale,
+                        output,
+                        spec,
+                        theme,
+                    ),
+                },
+                OutputDraw::Circle => match blocks {
+                    Some(blocks) => build_indicator_circles_with_blocks(
+                        &mut builder,
+                        series,
+                        viewport,
+                        plot,
+                        scale,
+                        output,
+                        blocks,
+                        spec,
+                        theme,
+                    ),
+                    None => build_indicator_circles(
                         &mut builder,
                         series,
                         viewport,

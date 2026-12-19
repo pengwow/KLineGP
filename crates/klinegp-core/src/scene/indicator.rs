@@ -3,6 +3,9 @@
 //! P12 起，公开 builder 的像素列聚合始终是精确语义；提供 `OutputBlocks` 的
 //! `*_with_blocks` 变体在极端密度下用块摘要把 O(visible) 降到 O(columns)，
 //! 结果与逐值精确聚合逐位一致。
+//!
+//! 2a 新增圆点输出（`OutputDraw::Circle`）：逐 bar 绘制圆点，密集时按像素列
+//! 保留最后一个有限值；摘要路径与逐值路径同样逐位一致。
 
 use std::collections::BTreeMap;
 
@@ -21,6 +24,9 @@ use crate::theme::{Color, Theme};
 
 /// 指标折线宽度（逻辑 px）。
 pub const INDICATOR_LINE_WIDTH: f64 = 1.5;
+
+/// 指标圆点半径（逻辑 px）；圆点用 2r × 2r、圆角半径 r 的 `Prim::Quad` 绘制。
+pub const INDICATOR_CIRCLE_RADIUS: f64 = 2.0;
 
 /// 非 LOD 柱状图的柱宽占 bar 间距的比例。
 const HISTOGRAM_WIDTH_RATIO: f64 = 0.7;
@@ -115,14 +121,30 @@ fn line_color(spec: &OutputSpec, theme: &Theme) -> Color {
         OutputColor::Palette(index) => theme.series_palette[usize::from(index) % 8],
         OutputColor::Volume => theme.volume_up,
         OutputColor::Sign => theme.up,
+        OutputColor::Midpoint | OutputColor::Rising => theme.up,
     }
 }
 
-/// 解析一根柱的颜色；Volume 需要取该下标 bar 的开盘/收盘方向，越界返回 None。
-fn histogram_color(
+/// 上一个 bar 的原始输出值；缺失或非有限时视为负无穷（用于 Rising 颜色语义）。
+fn previous_output_value(output: &[f64], index: usize) -> f64 {
+    if index == 0 {
+        return f64::NEG_INFINITY;
+    }
+    match output.get(index - 1).copied() {
+        Some(previous) if previous.is_finite() => previous,
+        _ => f64::NEG_INFINITY,
+    }
+}
+
+/// 解析一个值相关输出的颜色（柱与圆点共用）。
+///
+/// Volume 需要取该下标 bar 的开盘/收盘方向、Midpoint 需要该 bar 的高低点，
+/// 越界返回 None；Rising 读取 `output` 的前一元素，缺失/非有限视为负无穷。
+fn value_color(
     spec: &OutputSpec,
     value: f64,
     series: &Series,
+    output: &[f64],
     index: usize,
     theme: &Theme,
 ) -> Option<Color> {
@@ -135,6 +157,18 @@ fn histogram_color(
             } else {
                 theme.volume_down
             }
+        }),
+        OutputColor::Midpoint => series.get(index).map(|bar| {
+            if value < (bar.high + bar.low) / 2.0 {
+                theme.up
+            } else {
+                theme.down
+            }
+        }),
+        OutputColor::Rising => Some(if value > previous_output_value(output, index) {
+            theme.up
+        } else {
+            theme.down
         }),
     }
 }
@@ -517,7 +551,7 @@ fn build_indicator_histogram_impl(
                 if !y.is_finite() {
                     continue;
                 }
-                let Some(color) = histogram_color(spec, value, series, index, theme) else {
+                let Some(color) = value_color(spec, value, series, output, index, theme) else {
                     continue;
                 };
                 let center_x = plot.left() + column as f64 + 0.5;
@@ -551,7 +585,7 @@ fn build_indicator_histogram_impl(
             if !x.is_finite() {
                 continue;
             }
-            let Some(color) = histogram_color(spec, value, series, index, theme) else {
+            let Some(color) = value_color(spec, value, series, output, index, theme) else {
                 continue;
             };
             builder.push(
@@ -595,7 +629,7 @@ fn build_indicator_histogram_impl(
         if !y.is_finite() {
             continue;
         }
-        let Some(color) = histogram_color(spec, value, series, index, theme) else {
+        let Some(color) = value_color(spec, value, series, output, index, theme) else {
             continue;
         };
         let center_x = plot.left() + column as f64 + 0.5;
@@ -608,6 +642,207 @@ fn build_indicator_histogram_impl(
                 corner_radius: 0.0,
             },
         );
+        count += 1;
+    }
+    count
+}
+
+/// 圆点包围盒：以 (x, y) 为中心、半径 [`INDICATOR_CIRCLE_RADIUS`] 的正方形。
+fn circle_rect(center_x: f64, center_y: f64) -> Rect {
+    let radius = INDICATOR_CIRCLE_RADIUS;
+    Rect::new(
+        center_x - radius,
+        center_y - radius,
+        radius * 2.0,
+        radius * 2.0,
+    )
+}
+
+/// 向 builder 追加一个指标圆点（圆角半径等于半边长，绘制为圆）。
+fn push_circle(
+    builder: &mut SceneBuilder,
+    clip: ClipId,
+    center_x: f64,
+    center_y: f64,
+    color: Color,
+) {
+    builder.push(
+        Layer::Series,
+        Some(clip),
+        Prim::Quad {
+            rect: circle_rect(center_x, center_y),
+            color,
+            corner_radius: INDICATOR_CIRCLE_RADIUS,
+        },
+    );
+}
+
+/// 向 builder 追加圆点输出的图元，返回实际 push 的 Quad 数。
+///
+/// bar_width >= 1.0 时每个有限值一个圆点；bar_width < 1.0 时按像素列聚合，每列
+/// 保留最后一个有限值，圆点落在列中心 x 与该值的 y。`Midpoint` 颜色需要该下标
+/// bar 的高/低点，`Rising` 颜色需要前一 bar 的原始输出值（缺失/非有限视为负无穷）。
+/// 颜色解析失败或 y 非有限的点跳过。所有圆点使用 `Layer::Series`、clip=plot。
+///
+/// 此入口没有块摘要，极端密度下也逐值精确聚合（O(visible)）；性能敏感的调用方
+/// 应使用 [`build_indicator_circles_with_blocks`]。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_circles(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    spec: &OutputSpec,
+    theme: &Theme,
+) -> usize {
+    build_indicator_circles_impl(
+        builder, series, viewport, plot, scale, output, None, spec, theme,
+    )
+}
+
+/// 与 [`build_indicator_circles`] 语义相同，但使用 `output` 对应的 `OutputBlocks`
+/// 摘要做精确像素列聚合（每列取最后一个有限值及其下标），复杂度
+/// O(columns + 块边界扫描)，结果与逐值路径逐位一致。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_circles_with_blocks(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: &OutputBlocks,
+    spec: &OutputSpec,
+    theme: &Theme,
+) -> usize {
+    build_indicator_circles_impl(
+        builder,
+        series,
+        viewport,
+        plot,
+        scale,
+        output,
+        Some(blocks),
+        spec,
+        theme,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_indicator_circles_impl(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: Option<&OutputBlocks>,
+    spec: &OutputSpec,
+    theme: &Theme,
+) -> usize {
+    if !plot.is_valid() || scale.validate().is_err() || output.is_empty() {
+        return 0;
+    }
+    let range = visible_range(viewport, plot, output.len());
+    if range.is_empty() {
+        return 0;
+    }
+    let mapper = PriceMapper::new(scale, plot);
+    let y_of = |value| mapper.as_ref().map_or(f64::NAN, |mapper| mapper.y(value));
+    let clip = builder.clip(plot);
+    let mut count = 0usize;
+    let columns_f = plot.width.ceil();
+
+    // 精确块摘要列聚合：仅在提供摘要、bar_width<1 且列边界可映射时启用。
+    if let Some(blocks) = blocks
+        && viewport.bar_width < 1.0
+        && columns_f.is_finite()
+        && columns_f > 0.0
+        && let Some((first_column, last_column)) =
+            visible_column_bounds(viewport, plot, range.clone(), columns_f as usize)
+    {
+        let Some((min, max)) = blocks.min_max(output, range.clone()) else {
+            return 0;
+        };
+        if y_of(min).is_finite() && y_of(max).is_finite() {
+            let mut cursor = range.start;
+            for column in first_column..last_column {
+                let indices =
+                    column_index_range_from(viewport, plot, range.clone(), column, &mut cursor);
+                let Some((index, value)) = blocks.last_finite(output, indices) else {
+                    continue;
+                };
+                let y = y_of(value);
+                if !y.is_finite() {
+                    continue;
+                }
+                let Some(color) = value_color(spec, value, series, output, index, theme) else {
+                    continue;
+                };
+                let center_x = plot.left() + column as f64 + 0.5;
+                push_circle(builder, clip, center_x, y, color);
+                count += 1;
+            }
+            return count;
+        }
+    }
+
+    if viewport.bar_width >= 1.0 {
+        for index in range {
+            let value = output[index];
+            if !value.is_finite() {
+                continue;
+            }
+            let y = y_of(value);
+            if !y.is_finite() {
+                continue;
+            }
+            let x = index_to_x(viewport, index as f64, plot);
+            if !x.is_finite() {
+                continue;
+            }
+            let Some(color) = value_color(spec, value, series, output, index, theme) else {
+                continue;
+            };
+            push_circle(builder, clip, x, y, color);
+            count += 1;
+        }
+        return count;
+    }
+
+    // 像素列 LOD：每列只保留遍历顺序中最后一个有限值及其 bar 下标。
+    let mut buckets: BTreeMap<usize, (usize, f64)> = BTreeMap::new();
+    for index in range {
+        let value = output[index];
+        if !value.is_finite() {
+            continue;
+        }
+        let y = y_of(value);
+        if !y.is_finite() {
+            continue;
+        }
+        let x = index_to_x(viewport, index as f64, plot);
+        if !x.is_finite() {
+            continue;
+        }
+        let column_f = (x - plot.left()).floor();
+        if !column_f.is_finite() || column_f < 0.0 || column_f >= columns_f {
+            continue;
+        }
+        buckets.insert(column_f as usize, (index, value));
+    }
+    for (column, (index, value)) in buckets {
+        let y = y_of(value);
+        if !y.is_finite() {
+            continue;
+        }
+        let Some(color) = value_color(spec, value, series, output, index, theme) else {
+            continue;
+        };
+        let center_x = plot.left() + column as f64 + 0.5;
+        push_circle(builder, clip, center_x, y, color);
         count += 1;
     }
     count
@@ -1059,6 +1294,251 @@ mod block_lod_tests {
                     );
                 }
             }
+        }
+    }
+
+    fn circle_spec(color: OutputColor) -> OutputSpec {
+        OutputSpec {
+            id: OutputId(0),
+            name: "C".into(),
+            draw: OutputDraw::Circle,
+            color,
+        }
+    }
+
+    fn assert_circle_same(
+        series: &Series,
+        output: &[f64],
+        blocks: &OutputBlocks,
+        viewport: &Viewport,
+        plot: Rect,
+        scale: &PriceScale,
+        spec: &OutputSpec,
+    ) {
+        let theme = Theme::dark();
+        let mut exact_builder = SceneBuilder::new();
+        let exact_count = build_indicator_circles(
+            &mut exact_builder,
+            series,
+            viewport,
+            plot,
+            scale,
+            output,
+            spec,
+            &theme,
+        );
+        let exact_scene = exact_builder.finish();
+        let mut block_builder = SceneBuilder::new();
+        let block_count = build_indicator_circles_with_blocks(
+            &mut block_builder,
+            series,
+            viewport,
+            plot,
+            scale,
+            output,
+            blocks,
+            spec,
+            &theme,
+        );
+        let block_scene = block_builder.finish();
+        assert_eq!(exact_count, block_count, "circle primitive count");
+        assert_eq!(exact_scene, block_scene, "circle scene must match exactly");
+    }
+
+    #[test]
+    fn block_circle_lod_matches_scalar_exact_across_colors_and_variants() {
+        let plot = Rect::new(0.0, 0.0, 137.5, 120.0);
+        let scale = linear(-100.0, 1200.0);
+        let len = 8_192;
+        let series = fixture_series(len);
+        for &(right, bar_width) in &[
+            (len as f64, 0.05),
+            (len as f64, 0.2),
+            (5_000.0, 0.05),
+            (len as f64, 0.999),
+            (len as f64, 1.0),
+            (len as f64, 3.7),
+        ] {
+            let viewport = viewport(right, bar_width);
+            for kind in [0u8, 1, 2, 4, 5] {
+                let values = output(len, kind);
+                let mut blocks = OutputBlocks::new();
+                blocks.refresh(&values, len - 45);
+                assert!(blocks.covered_len() < len);
+                for spec in [
+                    circle_spec(OutputColor::Palette(5)),
+                    circle_spec(OutputColor::Sign),
+                    circle_spec(OutputColor::Volume),
+                    circle_spec(OutputColor::Midpoint),
+                    circle_spec(OutputColor::Rising),
+                ] {
+                    assert_circle_same(&series, &values, &blocks, &viewport, plot, &scale, &spec);
+                }
+            }
+        }
+
+        let log = log_scale(1.0, 200.0);
+        let len = 5_000;
+        let series = fixture_series(len);
+        for kind in [3u8, 5] {
+            let values = output(len, kind);
+            let mut blocks = OutputBlocks::new();
+            blocks.refresh(&values, len - 13);
+            let vp = viewport(len as f64, 0.05);
+            for spec in [
+                circle_spec(OutputColor::Palette(0)),
+                circle_spec(OutputColor::Midpoint),
+                circle_spec(OutputColor::Rising),
+            ] {
+                assert_circle_same(&series, &values, &blocks, &vp, plot, &log, &spec);
+            }
+        }
+    }
+
+    #[test]
+    fn circle_scene_uses_rounded_quads_and_midpoint_colors() {
+        let len = 20;
+        let series = fixture_series(len);
+        let plot = Rect::new(10.0, 15.0, 400.0, 200.0);
+        let scale = linear(0.0, 200.0);
+        let theme = Theme::dark();
+        let values: Vec<f64> = (0..len)
+            .map(|i| {
+                if i == 3 || i == 10 {
+                    f64::NAN
+                } else {
+                    30.0 + i as f64 * 8.0
+                }
+            })
+            .collect();
+        let vp = viewport(len as f64, 6.0);
+        let spec = circle_spec(OutputColor::Midpoint);
+        let mut builder = SceneBuilder::new();
+        let count = build_indicator_circles(
+            &mut builder,
+            &series,
+            &vp,
+            plot,
+            &scale,
+            &values,
+            &spec,
+            &theme,
+        );
+        let scene = builder.finish();
+        let expected_indices: Vec<usize> = (0..len)
+            .filter(|index| values[*index].is_finite())
+            .collect();
+        assert_eq!(count, expected_indices.len());
+        let quads: Vec<(Rect, Color, f64)> = scene
+            .prims
+            .iter()
+            .filter_map(|sp| match &sp.prim {
+                Prim::Quad {
+                    rect,
+                    color,
+                    corner_radius,
+                } => Some((*rect, *color, *corner_radius)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(quads.len(), count);
+        let radius = INDICATOR_CIRCLE_RADIUS;
+        for (slot, index) in expected_indices.iter().enumerate() {
+            let value = values[*index];
+            let (rect, color, corner_radius) = quads[slot];
+            let center_x = index_to_x(&vp, *index as f64, plot);
+            let center_y = price_to_y(&scale, value, plot);
+            assert_eq!(corner_radius, radius);
+            assert!((rect.width - radius * 2.0).abs() < 1e-12);
+            assert!((rect.height - radius * 2.0).abs() < 1e-12);
+            assert!((rect.left() + rect.width / 2.0 - center_x).abs() < 1e-12);
+            assert!((rect.top() + rect.height / 2.0 - center_y).abs() < 1e-12);
+            let bar = series.get(*index).expect("bar exists");
+            let midpoint = (bar.high + bar.low) / 2.0;
+            let expected = if value < midpoint {
+                theme.up
+            } else {
+                theme.down
+            };
+            assert_eq!(color, expected, "index {index}");
+        }
+        // 隐藏实现细节：中点两侧的圆点确实出现不同颜色。
+        assert!(quads.iter().any(|(_, color, _)| *color == theme.up));
+        assert!(quads.iter().any(|(_, color, _)| *color == theme.down));
+    }
+
+    #[test]
+    fn rising_histogram_uses_previous_value_colors_and_zero_baseline() {
+        let len = 9;
+        let series = fixture_series(len);
+        let values = vec![2.0, 4.0, 4.0, 1.0, -3.0, -1.0, f64::NAN, 5.0, 5.0];
+        let plot = Rect::new(0.0, 0.0, 300.0, 200.0);
+        let scale = linear(-10.0, 10.0);
+        let theme = Theme::dark();
+        let vp = viewport(len as f64, 5.0);
+        let spec = OutputSpec {
+            id: OutputId(0),
+            name: "AO".into(),
+            draw: OutputDraw::Histogram,
+            color: OutputColor::Rising,
+        };
+        let mut builder = SceneBuilder::new();
+        let count = build_indicator_histogram(
+            &mut builder,
+            &series,
+            &vp,
+            plot,
+            &scale,
+            &values,
+            &spec,
+            &theme,
+        );
+        let scene = builder.finish();
+        let expected_indices = [0usize, 1, 2, 3, 4, 5, 7, 8];
+        assert_eq!(count, expected_indices.len());
+        let quads: Vec<(Rect, Color)> = scene
+            .prims
+            .iter()
+            .filter_map(|sp| match &sp.prim {
+                Prim::Quad { rect, color, .. } => Some((*rect, *color)),
+                _ => None,
+            })
+            .collect();
+        let base_y = price_to_y(&scale, 0.0, plot).clamp(plot.top(), plot.bottom());
+        for (slot, index) in expected_indices.iter().enumerate() {
+            let value = values[*index];
+            let previous = if *index > 0 {
+                output_previous(&values, *index)
+            } else {
+                f64::NEG_INFINITY
+            };
+            let expected = if value > previous {
+                theme.up
+            } else {
+                theme.down
+            };
+            let (rect, color) = quads[slot];
+            assert_eq!(color, expected, "index {index}");
+            let value_y = price_to_y(&scale, value, plot);
+            let top = value_y.min(base_y);
+            let bottom = value_y.max(base_y);
+            assert!((rect.top() - top).abs() < 1e-12, "index {index} top");
+            assert!(
+                (rect.bottom() - bottom).abs() < 1e-12,
+                "index {index} bottom"
+            );
+        }
+        // 相等与下跌都按 down 着色；首个有限值（前值为 NaN）按 up。
+        assert_eq!(quads[0].1, theme.up);
+        assert_eq!(quads[2].1, theme.down);
+        assert_eq!(quads[6].1, theme.up);
+        assert_eq!(quads[7].1, theme.down);
+    }
+
+    fn output_previous(output: &[f64], index: usize) -> f64 {
+        match output.get(index - 1).copied() {
+            Some(previous) if previous.is_finite() => previous,
+            _ => f64::NEG_INFINITY,
         }
     }
 }

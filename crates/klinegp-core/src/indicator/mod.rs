@@ -1,8 +1,10 @@
-//! P4 指标引擎：参数键与校验、7 个内置指标、增量运行时、指标集合与参数弹窗状态。
+//! 指标引擎：参数键与校验、25 个内置指标、增量运行时、指标集合与参数弹窗状态。
 
 pub mod blocks;
 pub mod builtins;
 pub mod dialog;
+mod extended;
+mod extended_ref;
 pub mod key;
 pub mod runtime;
 pub mod set;

@@ -18,7 +18,7 @@ use klinegp_core::{
     Bar, ChartLayout, DisplayOptions, IndicatorSet, MIN_PRICE_LABEL_SPACING,
     MIN_TIME_LABEL_SPACING, OutputDraw, Overlay, OverlayId, OverlayKind, PaneKind, Period,
     PriceScale, PriceScaleMode, SceneBuilder, Series, SolvedLayout, SymbolId, Theme, Viewport,
-    auto_follow_right, autoscale_outputs, autoscale_price, build_candles,
+    auto_follow_right, autoscale_outputs, autoscale_price, build_candles, build_indicator_circles,
     build_indicator_histogram, build_indicator_lines, build_legends, build_overlays,
     build_pane_axes, build_pane_background, build_pane_grid, clamp_viewport,
     default_analysis_indicators, price_ticks_with_options, solve_layout, time_ticks_with_options,
@@ -276,6 +276,18 @@ fn build_frame_scene(
                 }
                 OutputDraw::Histogram => {
                     let _ = build_indicator_histogram(
+                        &mut builder,
+                        series,
+                        &viewport,
+                        plot,
+                        scale,
+                        output,
+                        spec,
+                        theme,
+                    );
+                }
+                OutputDraw::Circle => {
+                    let _ = build_indicator_circles(
                         &mut builder,
                         series,
                         &viewport,

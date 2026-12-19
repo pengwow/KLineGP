@@ -64,6 +64,7 @@ fn legend_color(color: OutputColor, theme: &Theme) -> Color {
         OutputColor::Palette(index) => theme.series_palette[usize::from(index) % 8],
         OutputColor::Volume => theme.volume_up,
         OutputColor::Sign => theme.up,
+        OutputColor::Midpoint | OutputColor::Rising => theme.up,
     }
 }
 

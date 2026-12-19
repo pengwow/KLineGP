@@ -6,15 +6,7 @@ use klinegp_core::indicator::{
 use klinegp_core::input::Key;
 
 fn dialog(kind: IndicatorKind) -> ParamDialog {
-    match kind {
-        IndicatorKind::Ma => ParamDialog::new(IndicatorId(9), IndicatorKey::ma(20)),
-        IndicatorKind::Ema => ParamDialog::new(IndicatorId(9), IndicatorKey::ema(20)),
-        IndicatorKind::Vol => ParamDialog::new(IndicatorId(9), IndicatorKey::vol()),
-        IndicatorKind::Macd => ParamDialog::new(IndicatorId(9), IndicatorKey::macd(12, 26, 9)),
-        IndicatorKind::Boll => ParamDialog::new(IndicatorId(9), IndicatorKey::boll(20, 2.0)),
-        IndicatorKind::Kdj => ParamDialog::new(IndicatorId(9), IndicatorKey::kdj(9, 3, 3)),
-        IndicatorKind::Rsi => ParamDialog::new(IndicatorId(9), IndicatorKey::rsi(&[6, 12, 24])),
-    }
+    ParamDialog::new(IndicatorId(9), IndicatorKey::default_for(kind))
 }
 
 fn field_texts(dialog: &ParamDialog) -> Vec<&str> {

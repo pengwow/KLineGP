@@ -323,6 +323,9 @@ fn reference_for(key: &IndicatorKey, bars: &[Bar]) -> Vec<Vec<f64>> {
         IndicatorKind::Boll => ref_boll(bars, p[0] as usize, p[1]),
         IndicatorKind::Kdj => ref_kdj(bars, p[0] as usize, p[1], p[2]),
         IndicatorKind::Rsi => ref_rsi(bars, [p[0] as usize, p[1] as usize, p[2] as usize]),
+        other => panic!(
+            "no reference here for {other:?}; extended kinds are covered in indicator_extended.rs"
+        ),
     }
 }
 
@@ -424,7 +427,13 @@ fn assert_runtime_matches_full(runtime: &IndicatorRuntime, series: &Series) {
 #[test]
 fn kind_defaults_labels_and_display_names() {
     use IndicatorKind::*;
-    assert_eq!(IndicatorKind::ALL, [Ma, Ema, Vol, Macd, Boll, Kdj, Rsi]);
+    assert_eq!(
+        IndicatorKind::ALL,
+        [
+            Ma, Ema, Vol, Macd, Boll, Kdj, Rsi, Sma, Bbi, Bias, Brar, Cci, Dmi, Cr, Psy, Dma, Trix,
+            Obv, Vr, Wr, Mtm, Sar, Ao, Roc, Pvt
+        ]
+    );
     let expected = [
         (Ma, "MA", 1_usize, vec!["周期"], vec![20.0], "MA(20)"),
         (Ema, "EMA", 1, vec!["周期"], vec![20.0], "EMA(20)"),
