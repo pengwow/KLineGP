@@ -639,11 +639,11 @@ fn empty_invalid_and_out_of_range_inputs_produce_no_primitives() {
     assert_eq!(quad_rects(&builder.finish()).len(), 5);
 }
 
-/// 极端密度（可见 bar 数 > 像素列数 * 16）下，折线与柱状图每个像素列只取
-/// 最右可见 bar。此测试锁定该近似的采样规则，并确认中间列的代表 bar 为 NaN 时
-/// 会产生断线/缺柱（普通精确路径会回退到该列前一个有限值）。
+/// 极端密度（可见 bar 数 > 像素列数 * 16）下，折线与柱状图仍按像素列精确聚合：
+/// 每列取该列最后一个有限值；中间列最右可见 bar 为 NaN 时应回退到该列更早的
+/// 有限值（P12 已移除 P9“只采样最右可见 bar”的近似）。
 #[test]
-fn dense_lod_samples_rightmost_bar_per_column_above_threshold() {
+fn dense_lod_keeps_last_finite_per_column_above_threshold() {
     let plot = Rect::new(0.0, 0.0, 10.0, 100.0);
     let scale = linear(0.0, 1000.0);
     let viewport = Viewport {
@@ -722,10 +722,22 @@ fn dense_lod_samples_rightmost_bar_per_column_above_threshold() {
     expected_columns.sort_unstable();
     assert_eq!(columns, expected_columns);
 
-    // 把中间列最右代表 bar 改为 NaN：近似路径只有该列代表值参与判定，因此断线/缺柱。
+    // 把中间列最右可见 bar 改为 NaN：折线在该列尾部断线且不再有该列顶点；
+    // 柱状图则忽略 NaN 并回退到该列更早的有限值（P9 近似会漏掉该柱）。
     let mut output_with_nan = output.clone();
-    let middle_sample = expected[expected.len() / 2];
+    let middle_position = expected.len() / 2;
+    let middle_sample = expected[middle_position];
+    let middle_column = (index_to_x(&viewport, middle_sample as f64, plot) - plot.left()).floor();
+    let fallback_index = (range.start..middle_sample)
+        .rev()
+        .find(|&index| {
+            let x = index_to_x(&viewport, index as f64, plot);
+            x >= plot.left() && x < plot.right() && (x - plot.left()).floor() == middle_column
+        })
+        .expect("middle column has an earlier finite bar");
     output_with_nan[middle_sample] = f64::NAN;
+    let mut expected_with_nan = expected.clone();
+    expected_with_nan[middle_position] = fallback_index;
     let (scene, count) = lines_scene(
         &output_with_nan,
         &viewport,
@@ -733,9 +745,21 @@ fn dense_lod_samples_rightmost_bar_per_column_above_threshold() {
         &scale,
         &line_spec(OutputColor::Palette(0)),
     );
-    assert_eq!(count, 2, "representative NaN splits dense line");
-    let vertices: usize = polyline_points(&scene).iter().map(Vec::len).sum();
-    assert_eq!(vertices, expected.len() - 1);
+    assert_eq!(count, 2, "trailing NaN splits the dense line");
+    let points: Vec<Point> = polyline_points(&scene).into_iter().flatten().collect();
+    assert_eq!(points.len(), expected_with_nan.len());
+    for (point, &index) in points.iter().zip(&expected_with_nan) {
+        assert_close(
+            point.x,
+            index_to_x(&viewport, index as f64, plot),
+            "nan fallback x",
+        );
+        assert_close(
+            point.y,
+            price_to_y(&scale, index as f64, plot),
+            "nan fallback y",
+        );
+    }
     let (scene, quads) = histogram_scene(
         &series,
         &output_with_nan,
@@ -744,6 +768,61 @@ fn dense_lod_samples_rightmost_bar_per_column_above_threshold() {
         &scale,
         &hist_spec(OutputColor::Palette(0)),
     );
-    assert_eq!(quads, expected.len() - 1);
-    assert_eq!(quad_rects(&scene).len(), expected.len() - 1);
+    assert_eq!(quads, expected_with_nan.len());
+    let rects = quad_rects(&scene);
+    assert_eq!(rects.len(), expected_with_nan.len());
+    let middle_rect = rects
+        .iter()
+        .find(|rect| ((rect.left() + rect.width / 2.0) - plot.left()).floor() == middle_column)
+        .expect("middle column quad");
+    let expected_y = price_to_y(&scale, fallback_index as f64, plot);
+    let base_y = price_to_y(&scale, 0.0, plot);
+    assert_close(
+        middle_rect.top(),
+        expected_y.min(base_y),
+        "fallback histogram top",
+    );
+
+    // 列内非末尾 bar 为 NaN 而最右可见 bar 仍有限：精确折线必须在 NaN 处断线，
+    // 之后从该列最后有限值重新起段；P9 近似只读最右 bar，会漏掉这次断线。
+    let inner_nan_index = (range.start..fallback_index)
+        .rev()
+        .find(|&index| {
+            let x = index_to_x(&viewport, index as f64, plot);
+            x >= plot.left() && x < plot.right() && (x - plot.left()).floor() == middle_column
+        })
+        .expect("middle column has another earlier bar");
+    let before_nan_index = (range.start..inner_nan_index)
+        .rev()
+        .find(|&index| {
+            let x = index_to_x(&viewport, index as f64, plot);
+            x >= plot.left() && x < plot.right() && (x - plot.left()).floor() == middle_column
+        })
+        .expect("middle column has a finite bar before the inner NaN");
+    let mut output_with_inner_nan = output.clone();
+    output_with_inner_nan[inner_nan_index] = f64::NAN;
+    let (scene, count) = lines_scene(
+        &output_with_inner_nan,
+        &viewport,
+        plot,
+        &scale,
+        &line_spec(OutputColor::Palette(0)),
+    );
+    assert_eq!(count, 2, "inner NaN must split the exact dense line");
+    let points: Vec<Point> = polyline_points(&scene).into_iter().flatten().collect();
+    let mut expected_with_inner_nan = expected.clone();
+    expected_with_inner_nan.insert(middle_position, before_nan_index);
+    assert_eq!(points.len(), expected_with_inner_nan.len());
+    for (point, &index) in points.iter().zip(&expected_with_inner_nan) {
+        assert_close(
+            point.x,
+            index_to_x(&viewport, index as f64, plot),
+            "inner nan x",
+        );
+        assert_close(
+            point.y,
+            price_to_y(&scale, index as f64, plot),
+            "inner nan y",
+        );
+    }
 }

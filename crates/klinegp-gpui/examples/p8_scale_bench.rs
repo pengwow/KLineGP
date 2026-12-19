@@ -18,10 +18,10 @@ use klinegp_core::{
     MIN_TIME_LABEL_SPACING, OutputDraw, Overlay, OverlayId, OverlayKind, PaneKind, Period,
     PriceScale, PriceScaleMode, SceneBuilder, Series, SolvedLayout, SymbolId, Theme, Viewport,
     auto_follow_right, autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles,
-    build_indicator_histogram, build_indicator_lines, build_legends, build_overlays,
-    build_pane_axes, build_pane_background, build_pane_grid, clamp_viewport,
-    default_analysis_indicators, price_ticks_with_options, solve_layout, time_ticks_with_options,
-    visible_range,
+    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
+    build_indicator_lines_with_blocks, build_legends, build_overlays, build_pane_axes,
+    build_pane_background, build_pane_grid, clamp_viewport, default_analysis_indicators,
+    price_ticks_with_options, solve_layout, time_ticks_with_options, visible_range,
 };
 
 const BARS: usize = 1_000_000;
@@ -287,30 +287,60 @@ fn build_frame_scene(
             let Some(output) = entry.values(output_index) else {
                 continue;
             };
+            let blocks = entry.output_blocks(output_index);
             match spec.draw {
-                OutputDraw::Line => {
-                    let _ = build_indicator_lines(
-                        &mut builder,
-                        &viewport,
-                        plot,
-                        scale,
-                        output,
-                        spec,
-                        theme,
-                    );
-                }
-                OutputDraw::Histogram => {
-                    let _ = build_indicator_histogram(
-                        &mut builder,
-                        series,
-                        &viewport,
-                        plot,
-                        scale,
-                        output,
-                        spec,
-                        theme,
-                    );
-                }
+                OutputDraw::Line => match blocks {
+                    Some(blocks) => {
+                        let _ = build_indicator_lines_with_blocks(
+                            &mut builder,
+                            &viewport,
+                            plot,
+                            scale,
+                            output,
+                            blocks,
+                            spec,
+                            theme,
+                        );
+                    }
+                    None => {
+                        let _ = build_indicator_lines(
+                            &mut builder,
+                            &viewport,
+                            plot,
+                            scale,
+                            output,
+                            spec,
+                            theme,
+                        );
+                    }
+                },
+                OutputDraw::Histogram => match blocks {
+                    Some(blocks) => {
+                        let _ = build_indicator_histogram_with_blocks(
+                            &mut builder,
+                            series,
+                            &viewport,
+                            plot,
+                            scale,
+                            output,
+                            blocks,
+                            spec,
+                            theme,
+                        );
+                    }
+                    None => {
+                        let _ = build_indicator_histogram(
+                            &mut builder,
+                            series,
+                            &viewport,
+                            plot,
+                            scale,
+                            output,
+                            spec,
+                            theme,
+                        );
+                    }
+                },
             }
         }
     }

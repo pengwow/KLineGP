@@ -79,8 +79,9 @@ pub use scene::{
     SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE,
     TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, TextAlign, TextBaseline,
     build_background, build_candles, build_crosshair, build_crosshair_with_options, build_grid,
-    build_indicator_histogram, build_indicator_lines, build_legends, build_load_banner,
-    build_overlays, build_pane_axes, build_pane_background, build_pane_crosshair,
+    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
+    build_indicator_lines_with_blocks, build_legends, build_load_banner, build_overlays,
+    build_pane_axes, build_pane_background, build_pane_crosshair,
     build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, build_price_axis,
     build_time_axis, decide_lod, layout_param_dialog, legend_hit,
 };

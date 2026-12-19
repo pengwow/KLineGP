@@ -1,5 +1,5 @@
 //! 指标输出的分块摘要索引：为全览/密集缩放下的 autoscale 提供精确 min/max，
-//! 为未来的列代表/LOD 查询提供 last-finite 与 NaN 摘要。
+//! 为像素列代表/LOD 查询提供 last-finite 与 NaN 摘要。
 //!
 //! 摘要只覆盖已经提交的前缀中的 **完整** 块；尾部（含 forming 行）始终由查询者
 //! 直接扫描原始切片。这样 `IndicatorRuntime` 追加 closed bar 时只需维护新完成的块，
@@ -17,6 +17,8 @@ struct Block {
     last_finite: Option<f64>,
     last_offset: usize,
     any_nonfinite: bool,
+    first_nonfinite_offset: Option<usize>,
+    last_nonfinite_offset: Option<usize>,
 }
 
 /// 某个 `f64` 输出数组的分块摘要（块大小 [`OUTPUT_BLOCK_SIZE`]）。
@@ -63,6 +65,8 @@ impl OutputBlocks {
                 last_finite: None,
                 last_offset: 0,
                 any_nonfinite: false,
+                first_nonfinite_offset: None,
+                last_nonfinite_offset: None,
             };
             for (offset, &value) in values[start..start + OUTPUT_BLOCK_SIZE].iter().enumerate() {
                 if value.is_finite() {
@@ -72,6 +76,10 @@ impl OutputBlocks {
                     block.last_offset = offset;
                 } else {
                     block.any_nonfinite = true;
+                    if block.first_nonfinite_offset.is_none() {
+                        block.first_nonfinite_offset = Some(offset);
+                    }
+                    block.last_nonfinite_offset = Some(offset);
                 }
             }
             self.blocks.push(block);
@@ -214,6 +222,91 @@ impl OutputBlocks {
         }
         None
     }
+
+    /// `range` 内最后一个非有限值（NaN/±Inf）的下标；不存在返回 `None`。
+    ///
+    /// 语义与逐值反向查找第一个 `!value.is_finite()` 的下标一致；越界区间按
+    /// `values.len()` 截断。与 [`Self::last_finite`] 配合可精确判断某像素列内
+    /// 最后一个有限值之后是否还有 NaN/±Inf（决定折线是否在该列之后断线）。
+    pub fn last_nonfinite(&self, values: &[f64], range: Range<usize>) -> Option<usize> {
+        let range = clamp_range(values, range);
+        if range.is_empty() {
+            return None;
+        }
+        let mut position = range.end;
+        while position > range.start && !position.is_multiple_of(OUTPUT_BLOCK_SIZE) {
+            position -= 1;
+            if !values[position].is_finite() {
+                return Some(position);
+            }
+        }
+        while position > range.start {
+            let block_index = position / OUTPUT_BLOCK_SIZE - 1;
+            let block_start = block_index * OUTPUT_BLOCK_SIZE;
+            if block_start >= range.start && block_index < self.blocks.len() {
+                let block = self.blocks[block_index];
+                if let Some(offset) = block.last_nonfinite_offset {
+                    return Some(block_start + offset);
+                }
+                position = block_start;
+            } else if block_index < self.blocks.len() {
+                for index in (range.start..position).rev() {
+                    if !values[index].is_finite() {
+                        return Some(index);
+                    }
+                }
+                return None;
+            } else {
+                for index in (block_start.max(range.start)..position).rev() {
+                    if !values[index].is_finite() {
+                        return Some(index);
+                    }
+                }
+                position = block_start;
+            }
+        }
+        None
+    }
+
+    /// `range` 内第一个非有限值（NaN/±Inf）的下标；不存在返回 `None`。
+    ///
+    /// 语义与逐值正向查找第一个 `!value.is_finite()` 的下标一致；越界区间按
+    /// `values.len()` 截断。折线列聚合用它定位列内第一次断线；最后一次断线
+    /// 决定列尾是否还能开启新段（见 [`Self::last_nonfinite`]）。
+    pub fn first_nonfinite(&self, values: &[f64], range: Range<usize>) -> Option<usize> {
+        let range = clamp_range(values, range);
+        if range.is_empty() {
+            return None;
+        }
+        let end = range.end;
+        let mut position = range.start;
+        while position < end && !position.is_multiple_of(OUTPUT_BLOCK_SIZE) {
+            if !values[position].is_finite() {
+                return Some(position);
+            }
+            position += 1;
+        }
+        while position < end {
+            let block_index = position / OUTPUT_BLOCK_SIZE;
+            let block_end = (block_index + 1) * OUTPUT_BLOCK_SIZE;
+            if block_index < self.blocks.len() && block_end <= end {
+                let block = self.blocks[block_index];
+                if let Some(offset) = block.first_nonfinite_offset {
+                    return Some(position + offset);
+                }
+                position = block_end;
+            } else {
+                if let Some(offset) = values[position..end]
+                    .iter()
+                    .position(|value| !value.is_finite())
+                {
+                    return Some(position + offset);
+                }
+                return None;
+            }
+        }
+        None
+    }
 }
 
 fn clamp_range(values: &[f64], range: Range<usize>) -> Range<usize> {
@@ -232,6 +325,18 @@ mod tests {
         (start..end)
             .rev()
             .find_map(|index| values[index].is_finite().then_some((index, values[index])))
+    }
+
+    fn naive_last_nonfinite(values: &[f64], range: Range<usize>) -> Option<usize> {
+        let end = range.end.min(values.len());
+        let start = range.start.min(end);
+        (start..end).rev().find(|&index| !values[index].is_finite())
+    }
+
+    fn naive_first_nonfinite(values: &[f64], range: Range<usize>) -> Option<usize> {
+        let end = range.end.min(values.len());
+        let start = range.start.min(end);
+        (start..end).find(|&index| !values[index].is_finite())
     }
 
     #[test]
@@ -271,6 +376,76 @@ mod tests {
                     blocks.last_finite(&values, start..end),
                     naive_last_finite(&values, start..end),
                     "range [{start},{end})"
+                );
+            }
+        }
+
+        values[5] = f64::NEG_INFINITY;
+        values[70] = f64::NAN;
+        values[129] = f64::INFINITY;
+        values[240] = f64::NAN;
+        let mut blocks = OutputBlocks::new();
+        blocks.refresh(&values, 192);
+        assert_eq!(blocks.covered_len(), 192);
+        for start in [
+            0usize, 1, 5, 6, 10, 63, 64, 65, 70, 71, 127, 128, 129, 130, 131, 191, 192, 193, 240,
+            255,
+        ] {
+            for end in [
+                start,
+                start + 1,
+                5,
+                6,
+                64,
+                65,
+                70,
+                71,
+                128,
+                129,
+                130,
+                131,
+                192,
+                193,
+                241,
+                256,
+                300,
+            ] {
+                assert_eq!(
+                    blocks.last_nonfinite(&values, start..end),
+                    naive_last_nonfinite(&values, start..end),
+                    "nonfinite range [{start},{end})"
+                );
+                assert_eq!(
+                    blocks.first_nonfinite(&values, start..end),
+                    naive_first_nonfinite(&values, start..end),
+                    "first nonfinite range [{start},{end})"
+                );
+            }
+        }
+        // 未覆盖尾部（forming/尚未 refresh）仍逐值扫描。
+        let mut tail_values = vec![0.0; 256];
+        tail_values[70] = f64::NAN;
+        tail_values[129] = f64::INFINITY;
+        tail_values[254] = f64::NAN;
+        let mut blocks = OutputBlocks::new();
+        blocks.refresh(&tail_values, 128);
+        assert_eq!(blocks.last_nonfinite(&tail_values, 100..256), Some(254));
+        assert_eq!(blocks.last_nonfinite(&tail_values, 100..200), Some(129));
+        assert_eq!(blocks.last_nonfinite(&tail_values, 64..129), Some(70));
+        assert_eq!(blocks.last_nonfinite(&tail_values, 100..129), None);
+        assert_eq!(blocks.last_nonfinite(&tail_values, 100..100), None);
+        assert_eq!(blocks.first_nonfinite(&tail_values, 0..128), Some(70));
+        assert_eq!(blocks.first_nonfinite(&tail_values, 0..129), Some(70));
+        assert_eq!(blocks.first_nonfinite(&tail_values, 100..256), Some(129));
+        assert_eq!(blocks.first_nonfinite(&tail_values, 130..256), Some(254));
+        assert_eq!(blocks.first_nonfinite(&tail_values, 130..254), None);
+        assert_eq!(blocks.first_nonfinite(&tail_values, 256..300), None);
+        for start in [0usize, 1, 5, 63, 64, 65, 70, 71, 127, 128, 129, 130] {
+            for end in [start, start + 1, 64, 65, 70, 71, 128, 129, 130, 200, 256] {
+                assert_eq!(
+                    blocks.first_nonfinite(&tail_values, start..end),
+                    naive_first_nonfinite(&tail_values, start..end),
+                    "tail first nonfinite range [{start},{end})"
                 );
             }
         }

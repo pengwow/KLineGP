@@ -1,4 +1,8 @@
 //! P4 指标图元场景：折线（含 NaN 断线与像素列 LOD）与柱状图。
+//!
+//! P12 起，公开 builder 的像素列聚合始终是精确语义；提供 `OutputBlocks` 的
+//! `*_with_blocks` 变体在极端密度下用块摘要把 O(visible) 降到 O(columns)，
+//! 结果与逐值精确聚合逐位一致。
 
 use std::collections::BTreeMap;
 
@@ -9,7 +13,7 @@ use super::layer::{ClipId, Layer};
 use super::prim::Prim;
 use crate::data::Series;
 use crate::geometry::{Point, Rect};
-use crate::indicator::{OutputColor, OutputSpec};
+use crate::indicator::{OutputBlocks, OutputColor, OutputSpec};
 use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, visible_range, x_to_index};
 use crate::theme::{Color, Theme};
 
@@ -20,41 +24,6 @@ pub const INDICATOR_LINE_WIDTH: f64 = 1.5;
 const HISTOGRAM_WIDTH_RATIO: f64 = 0.7;
 /// 柱体最小宽度（逻辑 px）。
 const HISTOGRAM_MIN_WIDTH: f64 = 1.0;
-
-/// 极端缩放密度阈值：可见 bar 数超过像素列数的该倍数时，折线/柱状图改为
-/// “每列采样一个代表 bar”，把 O(visible) 扫描降到 O(columns)。
-/// 正常/高密度但未超过该阈值的视图仍走精确的逐值像素列聚合路径。
-const DENSE_COLUMN_BARS: usize = 16;
-
-/// 极端密度快速路径：返回该像素列内最靠右的可见 bar 下标（用于近似 LOD）。
-/// 若采样下标映射回不同列（空列/边界舍入），返回 `None`。
-fn dense_column_index(
-    viewport: &Viewport,
-    plot: Rect,
-    columns_f: f64,
-    column: usize,
-    start: usize,
-    end: usize,
-) -> Option<usize> {
-    if start >= end {
-        return None;
-    }
-    let x_right = plot.left() + column as f64 + 1.0;
-    let index_f = x_to_index(viewport, x_right, plot);
-    if !index_f.is_finite() {
-        return None;
-    }
-    let index = (index_f.ceil() - 1.0).clamp(start as f64, (end - 1) as f64) as usize;
-    let x = index_to_x(viewport, index as f64, plot);
-    if !x.is_finite() {
-        return None;
-    }
-    let column_f = (x - plot.left()).floor();
-    if !column_f.is_finite() || column_f < 0.0 || column_f >= columns_f {
-        return None;
-    }
-    (column_f as usize == column).then_some(index)
-}
 
 /// 可见索引区间映射到的像素列闭开范围（限制在 `0..columns`）。
 fn visible_column_bounds(
@@ -75,6 +44,57 @@ fn visible_column_bounds(
     let last_exclusive =
         (((right_x - plot.left()).floor() + 1.0).clamp(0.0, columns as f64)) as usize;
     (first < last_exclusive).then_some((first, last_exclusive))
+}
+
+/// 返回 `range` 内中心 x 落入指定像素列的连续索引区间。
+///
+/// x 随 index 单调递增：由列左右边的 `x_to_index` 取 ceil 得到候选边界，
+/// 再用实际的 `floor(x-left)` 校验并修正边界，既避免逐值扫描，也不会在恰好
+/// 压在列边界的索引上多算/漏算一根 bar。空列返回空区间。
+fn column_index_range(
+    viewport: &Viewport,
+    plot: Rect,
+    range: std::ops::Range<usize>,
+    column: usize,
+) -> std::ops::Range<usize> {
+    if range.is_empty() {
+        return range.end..range.end;
+    }
+    let left_x = index_to_x(viewport, range.start as f64, plot);
+    let right_x = index_to_x(viewport, (range.end - 1) as f64, plot);
+    if !left_x.is_finite() || !right_x.is_finite() {
+        return range.end..range.end;
+    }
+    let target = column as f64;
+    let left_index = x_to_index(viewport, plot.left() + target, plot).ceil();
+    let right_index = x_to_index(viewport, plot.left() + target + 1.0, plot).ceil();
+    if !left_index.is_finite() || !right_index.is_finite() {
+        return range.end..range.end;
+    }
+    let mut start = left_index.clamp(range.start as f64, range.end as f64) as usize;
+    let mut end = right_index.clamp(start as f64, range.end as f64) as usize;
+    let column_at = |index: usize| (index_to_x(viewport, index as f64, plot) - plot.left()).floor();
+    // 浮点边界舍入可能让 ceil 候选差一个下标；按实际列号向外修正。
+    while start < range.end && column_at(start) < target {
+        start += 1;
+    }
+    while start > range.start && column_at(start - 1) >= target {
+        start -= 1;
+    }
+    if end < start {
+        end = start;
+    }
+    while end > start && column_at(end - 1) > target {
+        end -= 1;
+    }
+    while end < range.end && column_at(end) <= target {
+        end += 1;
+    }
+    if start < end && column_at(start) == target {
+        start..end
+    } else {
+        range.end..range.end
+    }
 }
 
 /// 按输出颜色语义解析一个与 bar 方向无关的固定颜色。
@@ -142,12 +162,59 @@ fn flush_segment(
 /// bar_width < 1.0 时按 floor(x - plot.left()) 像素列聚合，每列只保留该列内最后
 /// 一个有限值，列范围为 0..ceil(plot.width)。NaN/非有限值以及非有限 y 都会断开
 /// 当前连续段；单点段被丢弃。所有 Polyline 使用 Layer::Series、clip=plot。
+///
+/// 此入口没有块摘要，极端密度下也逐值精确聚合（O(visible)）；性能敏感的调用方
+/// 应使用 [`build_indicator_lines_with_blocks`]。
 pub fn build_indicator_lines(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
     plot: Rect,
     scale: &PriceScale,
     output: &[f64],
+    spec: &OutputSpec,
+    theme: &Theme,
+) -> usize {
+    build_indicator_lines_impl(builder, viewport, plot, scale, output, None, spec, theme)
+}
+
+/// 与 [`build_indicator_lines`] 语义相同，但使用 `output` 对应的 `OutputBlocks`
+/// 摘要做精确像素列聚合：按列查询首次/末次非有限值与相应的最后有限值，复杂度
+/// O(columns + 块边界扫描)，结果与逐值精确路径逐位一致。
+///
+/// `blocks` 可以只覆盖已提交 closed 的完整块（forming 行与不足 64 的尾部由
+/// 查询方法逐值扫描）。若区间所有有限值无法保证映射到有限 y（例如 Log 域或
+/// 极端溢出），自动回退逐值精确路径。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_lines_with_blocks(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: &OutputBlocks,
+    spec: &OutputSpec,
+    theme: &Theme,
+) -> usize {
+    build_indicator_lines_impl(
+        builder,
+        viewport,
+        plot,
+        scale,
+        output,
+        Some(blocks),
+        spec,
+        theme,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_indicator_lines_impl(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: Option<&OutputBlocks>,
     spec: &OutputSpec,
     theme: &Theme,
 ) -> usize {
@@ -164,36 +231,101 @@ pub fn build_indicator_lines(
     let mut segment: SmallVec<[Point; 8]> = SmallVec::new();
     let columns_f = plot.width.ceil();
 
-    // 极端密度（>16 bar/像素列）：每列只采样最右可见 bar，避免对百万级输出逐点扫描。
-    // 这是仅在极端缩放了才启用的近似 LOD；普通/中等密度仍走下面的精确列聚合。
-    if viewport.bar_width < 1.0
+    // P12 精确块摘要列聚合：仅在提供摘要、bar_width<1 且列边界可映射时启用。
+    if let Some(blocks) = blocks
+        && viewport.bar_width < 1.0
         && columns_f.is_finite()
         && columns_f > 0.0
-        && range.len() > (columns_f as usize).saturating_mul(DENSE_COLUMN_BARS)
         && let Some((first_column, last_column)) =
             visible_column_bounds(viewport, plot, range.clone(), columns_f as usize)
     {
-        for column in first_column..last_column {
-            let Some(index) =
-                dense_column_index(viewport, plot, columns_f, column, range.start, range.end)
-            else {
-                continue;
+        let Some((min, max)) = blocks.min_max(output, range.clone()) else {
+            // 区间全为非有限值：精确逐值路径也只会反复 flush，不会生成任何顶点。
+            return 0;
+        };
+        if price_to_y(scale, min, plot).is_finite() && price_to_y(scale, max, plot).is_finite() {
+            // 价格映射单调，区间内所有有限值都落在 [min,max] 之间，因此 y 必有限；
+            // 按列查询首次/末次非有限值，以及首次之前、末次之后各自的最后有限值，
+            // 即可复现逐值精确语义：列内第一次 NaN 之前可能留下一个顶点并触发
+            // flush，最后一次 NaN 之后还可能从更晚的有限值重新起段。
+            let mut current_column: Option<usize> = None;
+            let add_point = |segment: &mut SmallVec<[Point; 8]>,
+                             current_column: &mut Option<usize>,
+                             index: usize,
+                             value: f64| {
+                let y = price_to_y(scale, value, plot);
+                let x = index_to_x(viewport, index as f64, plot);
+                if !y.is_finite() || !x.is_finite() {
+                    return;
+                }
+                let column_f = (x - plot.left()).floor();
+                if !column_f.is_finite() || column_f < 0.0 || column_f >= columns_f {
+                    return;
+                }
+                let actual = column_f as usize;
+                let point = Point { x, y };
+                if *current_column == Some(actual) {
+                    if let Some(last) = segment.last_mut() {
+                        *last = point;
+                    }
+                } else {
+                    segment.push(point);
+                    *current_column = Some(actual);
+                }
             };
-            let value = output[index];
-            if !value.is_finite() {
-                flush_segment(builder, clip, &mut segment, color, &mut count);
-                continue;
+            // 先求整个可见区间的非有限范围：只有与之相交的列才需要逐列再查
+            // first/last_nonfinite。典型指标仅开头预热区有 NaN，绝大多数列可
+            // 直接 O(1) 取 last_finite，避免每列反向扫块。
+            let any_nonfinite = blocks.any_nonfinite(output, range.clone());
+            let (global_first_bad, global_last_bad) = if any_nonfinite {
+                (
+                    blocks.first_nonfinite(output, range.clone()),
+                    blocks.last_nonfinite(output, range.clone()),
+                )
+            } else {
+                (None, None)
+            };
+            for column in first_column..last_column {
+                let indices = column_index_range(viewport, plot, range.clone(), column);
+                if indices.is_empty() {
+                    continue;
+                }
+                let last_finite = blocks.last_finite(output, indices.clone());
+                let may_have_nonfinite = match (global_first_bad, global_last_bad) {
+                    (Some(first_bad), Some(last_bad)) => {
+                        indices.end > first_bad && indices.start <= last_bad
+                    }
+                    _ => false,
+                };
+                if may_have_nonfinite {
+                    let first_nonfinite = blocks.first_nonfinite(output, indices.clone());
+                    let last_nonfinite = blocks.last_nonfinite(output, indices.clone());
+                    if let (Some(first_bad), Some(last_bad)) = (first_nonfinite, last_nonfinite) {
+                        // 第一次断线前的最后有限点仍接在旧段尾部，随后 flush；
+                        // 多次断线之间的单点小段会被下一次 flush 丢弃。
+                        if let Some((index, value)) =
+                            blocks.last_finite(output, indices.start..first_bad)
+                        {
+                            add_point(&mut segment, &mut current_column, index, value);
+                        }
+                        flush_segment(builder, clip, &mut segment, color, &mut count);
+                        current_column = None;
+                        // 最后一次断线之后若还有有限值，从最后有限值重新起段。
+                        if let Some((index, value)) = last_finite
+                            && index > last_bad
+                        {
+                            add_point(&mut segment, &mut current_column, index, value);
+                        }
+                        continue;
+                    }
+                }
+                if let Some((index, value)) = last_finite {
+                    add_point(&mut segment, &mut current_column, index, value);
+                }
             }
-            let y = price_to_y(scale, value, plot);
-            let x = index_to_x(viewport, index as f64, plot);
-            if !y.is_finite() || !x.is_finite() {
-                flush_segment(builder, clip, &mut segment, color, &mut count);
-                continue;
-            }
-            segment.push(Point { x, y });
+            flush_segment(builder, clip, &mut segment, color, &mut count);
+            return count;
         }
-        flush_segment(builder, clip, &mut segment, color, &mut count);
-        return count;
     }
 
     if viewport.bar_width >= 1.0 {
@@ -278,6 +410,9 @@ fn histogram_rect(center_x: f64, width: f64, y: f64, base_y: f64) -> Rect {
 /// 聚合，每列取最后一个有限值，柱宽 1.0 且落在列中心。基线为 price_to_y(0) 并
 /// 夹到 plot 内；颜色 Palette 按调色板、Sign 按值正负、Volume 按代表 bar 的
 /// close >= open 方向。所有 Quad 使用 Layer::Series、clip=plot。
+///
+/// 此入口没有块摘要，极端密度下也逐值精确聚合（O(visible)）；性能敏感的调用方
+/// 应使用 [`build_indicator_histogram_with_blocks`]。
 #[allow(clippy::too_many_arguments)]
 pub fn build_indicator_histogram(
     builder: &mut SceneBuilder,
@@ -286,6 +421,51 @@ pub fn build_indicator_histogram(
     plot: Rect,
     scale: &PriceScale,
     output: &[f64],
+    spec: &OutputSpec,
+    theme: &Theme,
+) -> usize {
+    build_indicator_histogram_impl(
+        builder, series, viewport, plot, scale, output, None, spec, theme,
+    )
+}
+
+/// 与 [`build_indicator_histogram`] 语义相同，但使用 `output` 对应的
+/// `OutputBlocks` 摘要做精确像素列聚合：每列只查询最后有限值（及 Volume 对应
+/// 的代表 bar 下标），复杂度 O(columns + 块边界扫描)，结果与逐值路径逐位一致。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_histogram_with_blocks(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: &OutputBlocks,
+    spec: &OutputSpec,
+    theme: &Theme,
+) -> usize {
+    build_indicator_histogram_impl(
+        builder,
+        series,
+        viewport,
+        plot,
+        scale,
+        output,
+        Some(blocks),
+        spec,
+        theme,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_indicator_histogram_impl(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: Option<&OutputBlocks>,
     spec: &OutputSpec,
     theme: &Theme,
 ) -> usize {
@@ -301,44 +481,44 @@ pub fn build_indicator_histogram(
     let mut count = 0usize;
     let columns_f = plot.width.ceil();
 
-    // 极端密度：每列采样最右可见 bar 直接生成柱体，O(columns) 而非 O(visible)。
-    if viewport.bar_width < 1.0
+    // P12 精确块摘要列聚合：仅在提供摘要、bar_width<1 且列边界可映射时启用。
+    if let Some(blocks) = blocks
+        && viewport.bar_width < 1.0
         && columns_f.is_finite()
         && columns_f > 0.0
-        && range.len() > (columns_f as usize).saturating_mul(DENSE_COLUMN_BARS)
         && let Some((first_column, last_column)) =
             visible_column_bounds(viewport, plot, range.clone(), columns_f as usize)
     {
-        for column in first_column..last_column {
-            let Some(index) =
-                dense_column_index(viewport, plot, columns_f, column, range.start, range.end)
-            else {
-                continue;
-            };
-            let value = output[index];
-            if !value.is_finite() {
-                continue;
+        let Some((min, max)) = blocks.min_max(output, range.clone()) else {
+            return 0;
+        };
+        if price_to_y(scale, min, plot).is_finite() && price_to_y(scale, max, plot).is_finite() {
+            for column in first_column..last_column {
+                let indices = column_index_range(viewport, plot, range.clone(), column);
+                let Some((index, value)) = blocks.last_finite(output, indices) else {
+                    continue;
+                };
+                let y = price_to_y(scale, value, plot);
+                if !y.is_finite() {
+                    continue;
+                }
+                let Some(color) = histogram_color(spec, value, series, index, theme) else {
+                    continue;
+                };
+                let center_x = plot.left() + column as f64 + 0.5;
+                builder.push(
+                    Layer::Series,
+                    Some(clip),
+                    Prim::Quad {
+                        rect: histogram_rect(center_x, HISTOGRAM_MIN_WIDTH, y, base_y),
+                        color,
+                        corner_radius: 0.0,
+                    },
+                );
+                count += 1;
             }
-            let y = price_to_y(scale, value, plot);
-            if !y.is_finite() {
-                continue;
-            }
-            let Some(color) = histogram_color(spec, value, series, index, theme) else {
-                continue;
-            };
-            let center_x = plot.left() + column as f64 + 0.5;
-            builder.push(
-                Layer::Series,
-                Some(clip),
-                Prim::Quad {
-                    rect: histogram_rect(center_x, HISTOGRAM_MIN_WIDTH, y, base_y),
-                    color,
-                    corner_radius: 0.0,
-                },
-            );
-            count += 1;
+            return count;
         }
-        return count;
     }
 
     if viewport.bar_width >= 1.0 {
@@ -416,4 +596,407 @@ pub fn build_indicator_histogram(
         count += 1;
     }
     count
+}
+
+#[cfg(test)]
+mod block_lod_tests {
+    use super::*;
+    use crate::data::{Bar, Period};
+    use crate::indicator::{OutputDraw, OutputId};
+
+    fn linear(min: f64, max: f64) -> PriceScale {
+        PriceScale {
+            mode: crate::scale::PriceScaleMode::Linear,
+            min,
+            max,
+            top_pad_ratio: 0.0,
+            bottom_pad_ratio: 0.0,
+            reference_price: None,
+        }
+    }
+
+    fn log_scale(min: f64, max: f64) -> PriceScale {
+        PriceScale {
+            mode: crate::scale::PriceScaleMode::Log,
+            min,
+            max,
+            top_pad_ratio: 0.0,
+            bottom_pad_ratio: 0.0,
+            reference_price: None,
+        }
+    }
+
+    fn line_spec(color: OutputColor) -> OutputSpec {
+        OutputSpec {
+            id: OutputId(0),
+            name: "T".into(),
+            draw: OutputDraw::Line,
+            color,
+        }
+    }
+
+    fn hist_spec(color: OutputColor) -> OutputSpec {
+        OutputSpec {
+            id: OutputId(0),
+            name: "H".into(),
+            draw: OutputDraw::Histogram,
+            color,
+        }
+    }
+
+    fn viewport(right: f64, bar_width: f64) -> Viewport {
+        Viewport {
+            right,
+            bar_width,
+            right_padding_ratio: 0.08,
+        }
+    }
+
+    fn bars(n: usize) -> Vec<Bar> {
+        (0..n)
+            .map(|i| {
+                let open = 100.0 + (i % 31) as f64;
+                let close = if i % 2 == 0 { open + 1.0 } else { open - 1.0 };
+                Bar {
+                    ts: 1_700_000_000_000 + i as i64 * 60_000,
+                    open,
+                    high: open.max(close) + 0.5,
+                    low: open.min(close) - 0.5,
+                    close,
+                    volume: 10.0 + i as f64,
+                }
+            })
+            .collect()
+    }
+
+    fn fixture_series(n: usize) -> Series {
+        Series::from_closed("TEST", Period::Min1, bars(n)).expect("valid fixture")
+    }
+
+    /// 确定性输出：0 全有限；1 稀疏 NaN/Inf（含块边界）；2 全非有限；
+    /// 3 Log 非法域（含 0/负数）；4 有限/NaN 长交替；5 正值小范围。
+    fn output(len: usize, kind: u8) -> Vec<f64> {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as f64
+        };
+        let mut values: Vec<f64> = (0..len)
+            .map(|_| {
+                if kind == 5 {
+                    1.0 + next() % 9900.0 / 100.0
+                } else {
+                    -100.0 + next() % 130_001.0 / 100.0
+                }
+            })
+            .collect();
+        match kind {
+            1 => {
+                for (i, value) in values.iter_mut().enumerate() {
+                    if i % 97 == 0 {
+                        *value = f64::NAN;
+                    } else if i % 313 == 7 {
+                        *value = f64::INFINITY;
+                    } else if i % 521 == 13 {
+                        *value = f64::NEG_INFINITY;
+                    }
+                }
+                for i in (63..len).step_by(64) {
+                    values[i] = if (i / 64) % 2 == 0 {
+                        f64::NAN
+                    } else {
+                        f64::INFINITY
+                    };
+                    if i + 1 < len {
+                        values[i + 1] = f64::NEG_INFINITY;
+                    }
+                }
+            }
+            2 => {
+                for (i, value) in values.iter_mut().enumerate() {
+                    *value = if i % 7 == 0 {
+                        f64::INFINITY
+                    } else {
+                        f64::NEG_INFINITY
+                    };
+                }
+            }
+            3 => {
+                for (i, value) in values.iter_mut().enumerate() {
+                    if i % 11 == 0 {
+                        *value = -5.0;
+                    } else if i % 17 == 0 {
+                        *value = 0.0;
+                    }
+                }
+            }
+            4 => {
+                for (i, value) in values.iter_mut().enumerate() {
+                    if (i / 97) % 2 == 1 {
+                        *value = f64::NAN;
+                    }
+                }
+            }
+            _ => {}
+        }
+        values
+    }
+
+    fn assert_line_same(
+        output: &[f64],
+        blocks: &OutputBlocks,
+        viewport: &Viewport,
+        plot: Rect,
+        scale: &PriceScale,
+        spec: &OutputSpec,
+    ) {
+        let theme = Theme::dark();
+        let mut exact_builder = SceneBuilder::new();
+        let exact_count = build_indicator_lines(
+            &mut exact_builder,
+            viewport,
+            plot,
+            scale,
+            output,
+            spec,
+            &theme,
+        );
+        let exact_scene = exact_builder.finish();
+        let mut block_builder = SceneBuilder::new();
+        let block_count = build_indicator_lines_with_blocks(
+            &mut block_builder,
+            viewport,
+            plot,
+            scale,
+            output,
+            blocks,
+            spec,
+            &theme,
+        );
+        let block_scene = block_builder.finish();
+        assert_eq!(exact_count, block_count, "line primitive count");
+        assert_eq!(exact_scene, block_scene, "line scene must match exactly");
+    }
+
+    fn assert_hist_same(
+        series: &Series,
+        output: &[f64],
+        blocks: &OutputBlocks,
+        viewport: &Viewport,
+        plot: Rect,
+        scale: &PriceScale,
+        spec: &OutputSpec,
+    ) {
+        let theme = Theme::dark();
+        let mut exact_builder = SceneBuilder::new();
+        let exact_count = build_indicator_histogram(
+            &mut exact_builder,
+            series,
+            viewport,
+            plot,
+            scale,
+            output,
+            spec,
+            &theme,
+        );
+        let exact_scene = exact_builder.finish();
+        let mut block_builder = SceneBuilder::new();
+        let block_count = build_indicator_histogram_with_blocks(
+            &mut block_builder,
+            series,
+            viewport,
+            plot,
+            scale,
+            output,
+            blocks,
+            spec,
+            &theme,
+        );
+        let block_scene = block_builder.finish();
+        assert_eq!(exact_count, block_count, "histogram primitive count");
+        assert_eq!(
+            exact_scene, block_scene,
+            "histogram scene must match exactly"
+        );
+    }
+
+    #[test]
+    fn block_line_lod_matches_scalar_exact_across_dense_and_moderate_variants() {
+        let plot = Rect::new(0.0, 0.0, 200.0, 120.0);
+        let scale = linear(-100.0, 1200.0);
+        let theme = Theme::dark();
+        let spec = line_spec(OutputColor::Palette(3));
+        let len = 65_536;
+        for &(right, bar_width) in &[
+            (len as f64, 0.003),
+            (len as f64 - 137.0, 0.003),
+            (len as f64, 0.25),
+            (50_000.0, 0.25),
+            (len as f64, 0.999),
+            (len as f64, 1.0),
+            (len as f64, 3.7),
+        ] {
+            let viewport = viewport(right, bar_width);
+            for kind in [0u8, 1, 2, 4] {
+                let values = output(len, kind);
+                let mut blocks = OutputBlocks::new();
+                // 留 64 个尾元素未摘要（forming/尚未 refresh），强制尾部逐值扫描。
+                blocks.refresh(&values, len - 37);
+                assert!(blocks.covered_len() < len);
+                assert_line_same(&values, &blocks, &viewport, plot, &scale, &spec);
+            }
+        }
+
+        // Log 域：非法非正值触发逐值回退；全正值走摘要路径，逐位一致。
+        let log = log_scale(1.0, 200.0);
+        let len = 5_000;
+        for kind in [3u8, 5] {
+            let values = output(len, kind);
+            let mut blocks = OutputBlocks::new();
+            blocks.refresh(&values, len - 13);
+            let vp = viewport(len as f64, 0.01);
+            assert_line_same(
+                &values,
+                &blocks,
+                &vp,
+                plot,
+                &log,
+                &line_spec(OutputColor::Palette(0)),
+            );
+        }
+        let _ = theme;
+    }
+
+    #[test]
+    fn block_line_lod_uses_mutated_uncovered_tail() {
+        let plot = Rect::new(0.0, 0.0, 200.0, 120.0);
+        let scale = linear(-100.0, 1200.0);
+        let spec = line_spec(OutputColor::Palette(1));
+        let len = 5_000;
+        let mut values = output(len, 0);
+        let mut blocks = OutputBlocks::new();
+        blocks.refresh(&values, 4_096);
+        assert_eq!(blocks.covered_len(), 4_096);
+        // 只摘要前 4096 元素后改尾部（forming 行的典型行为）：尾部不能使用陈旧摘要。
+        let tail = output(len, 1);
+        values[4_096..].copy_from_slice(&tail[4_096..]);
+        values[4_500] = f64::NAN;
+        values[4_499] = -75.0;
+        assert_line_same(
+            &values,
+            &blocks,
+            &viewport(len as f64, 0.01),
+            plot,
+            &scale,
+            &spec,
+        );
+    }
+
+    #[test]
+    fn block_histogram_lod_matches_scalar_exact_across_colors_and_variants() {
+        let plot = Rect::new(0.0, 0.0, 137.5, 120.0);
+        let scale = linear(-100.0, 1200.0);
+        let len = 8_192;
+        let series = fixture_series(len);
+        for &(right, bar_width) in &[
+            (len as f64, 0.05),
+            (len as f64, 0.2),
+            (5_000.0, 0.05),
+            (len as f64, 0.999),
+            (len as f64, 1.0),
+        ] {
+            let viewport = viewport(right, bar_width);
+            for kind in [0u8, 1, 2, 4, 5] {
+                let values = output(len, kind);
+                let mut blocks = OutputBlocks::new();
+                blocks.refresh(&values, len - 45);
+                assert!(blocks.covered_len() < len);
+                for spec in [
+                    hist_spec(OutputColor::Palette(5)),
+                    hist_spec(OutputColor::Sign),
+                    hist_spec(OutputColor::Volume),
+                ] {
+                    assert_hist_same(&series, &values, &blocks, &viewport, plot, &scale, &spec);
+                }
+            }
+        }
+
+        // Log 非法域回退 + 全正值摘要路径。
+        let log = log_scale(1.0, 200.0);
+        let len = 5_000;
+        let series = fixture_series(len);
+        for kind in [3u8, 5] {
+            let values = output(len, kind);
+            let mut blocks = OutputBlocks::new();
+            blocks.refresh(&values, len - 13);
+            let vp = viewport(len as f64, 0.05);
+            for spec in [
+                hist_spec(OutputColor::Palette(0)),
+                hist_spec(OutputColor::Sign),
+                hist_spec(OutputColor::Volume),
+            ] {
+                assert_hist_same(&series, &values, &blocks, &vp, plot, &log, &spec);
+            }
+        }
+
+        // 输出比 series 长：Volume 颜色在越界代表 bar 时跳过，不能错误回退到更早 bar。
+        let mut values = output(len + 7, 0);
+        values[len + 6] = 500.0;
+        let mut blocks = OutputBlocks::new();
+        blocks.refresh(&values, values.len() - 3);
+        assert_hist_same(
+            &series,
+            &values,
+            &blocks,
+            &viewport(values.len() as f64, 0.05),
+            plot,
+            &scale,
+            &hist_spec(OutputColor::Volume),
+        );
+    }
+
+    #[test]
+    fn block_lod_handles_invalid_inputs_and_empty_blocks() {
+        let theme = Theme::dark();
+        let plot = Rect::new(0.0, 0.0, 10.0, 100.0);
+        let scale = linear(0.0, 100.0);
+        let values = vec![1.0; 128];
+        let mut blocks = OutputBlocks::new();
+        blocks.refresh(&values, 0);
+        assert_eq!(blocks.covered_len(), 0);
+        for (vp, a_plot, a_scale, output, expected) in [
+            (viewport(128.0, 0.05), plot, scale, &values[..], 1),
+            (
+                viewport(128.0, 0.05),
+                Rect::new(0.0, 0.0, 0.0, 100.0),
+                scale,
+                &values[..],
+                0,
+            ),
+            (
+                viewport(128.0, 0.05),
+                plot,
+                linear(10.0, 10.0),
+                &values[..],
+                0,
+            ),
+            (viewport(128.0, 0.0), plot, scale, &values[..], 0),
+            (viewport(128.0, 0.05), plot, scale, &[f64::NAN][..], 0),
+        ] {
+            let mut b = SceneBuilder::new();
+            let c = build_indicator_lines_with_blocks(
+                &mut b,
+                &vp,
+                a_plot,
+                &a_scale,
+                output,
+                &blocks,
+                &line_spec(OutputColor::Palette(0)),
+                &theme,
+            );
+            assert_eq!(c, expected);
+        }
+    }
 }

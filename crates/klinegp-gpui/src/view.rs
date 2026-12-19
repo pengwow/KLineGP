@@ -31,10 +31,11 @@ use klinegp_core::{
     PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError,
     SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport,
     autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles,
-    build_indicator_histogram, build_indicator_lines, build_legends, build_load_banner,
-    build_overlays, build_pane_axes, build_pane_background, build_pane_crosshair_with_options,
-    build_pane_grid, build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at,
-    index_to_x, is_auto_follow, legend_hit, price_ticks_with_options, price_to_y, solve_layout,
+    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
+    build_indicator_lines_with_blocks, build_legends, build_load_banner, build_overlays,
+    build_pane_axes, build_pane_background, build_pane_crosshair_with_options, build_pane_grid,
+    build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at, index_to_x,
+    is_auto_follow, legend_hit, price_ticks_with_options, price_to_y, solve_layout,
     time_ticks_with_options, visible_range,
 };
 
@@ -2005,20 +2006,52 @@ fn build_scene_data(
             let Some(output) = entry.values(output_index) else {
                 continue;
             };
+            let blocks = entry.output_blocks(output_index);
             indicator_prims += match spec.draw {
-                OutputDraw::Line => {
-                    build_indicator_lines(&mut builder, viewport, plot, scale, output, spec, theme)
-                }
-                OutputDraw::Histogram => build_indicator_histogram(
-                    &mut builder,
-                    series,
-                    viewport,
-                    plot,
-                    scale,
-                    output,
-                    spec,
-                    theme,
-                ),
+                OutputDraw::Line => match blocks {
+                    Some(blocks) => build_indicator_lines_with_blocks(
+                        &mut builder,
+                        viewport,
+                        plot,
+                        scale,
+                        output,
+                        blocks,
+                        spec,
+                        theme,
+                    ),
+                    None => build_indicator_lines(
+                        &mut builder,
+                        viewport,
+                        plot,
+                        scale,
+                        output,
+                        spec,
+                        theme,
+                    ),
+                },
+                OutputDraw::Histogram => match blocks {
+                    Some(blocks) => build_indicator_histogram_with_blocks(
+                        &mut builder,
+                        series,
+                        viewport,
+                        plot,
+                        scale,
+                        output,
+                        blocks,
+                        spec,
+                        theme,
+                    ),
+                    None => build_indicator_histogram(
+                        &mut builder,
+                        series,
+                        viewport,
+                        plot,
+                        scale,
+                        output,
+                        spec,
+                        theme,
+                    ),
+                },
             };
         }
     }
