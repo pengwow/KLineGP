@@ -6,6 +6,7 @@
 
 pub mod axis;
 pub mod data;
+pub mod format;
 pub mod geometry;
 pub mod indicator;
 pub mod input;
@@ -20,10 +21,15 @@ pub mod theme;
 pub use axis::{
     AXIS_LABEL_FONT_SIZE, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, PRICE_AXIS_LABEL_INSET,
     PriceTick, TIME_LABEL_EDGE_MARGIN, TimeTick, format_time_label, format_tooltip_time,
-    price_ticks, time_ticks,
+    price_ticks, price_ticks_with_options, time_ticks, time_ticks_with_options,
 };
 pub use data::{
     Bar, BarError, DropReason, Period, Series, SeriesError, SymbolId, Tick, TickError, TickOutcome,
+};
+pub use format::{
+    DisplayOptions, MAX_PRICE_PRECISION, TimeZoneOffset, format_change_percent_with_options,
+    format_decimal, format_price_with_options, format_time_label_in_zone,
+    format_tooltip_time_in_zone, format_volume_with_options,
 };
 pub use geometry::{Point, Rect};
 pub use indicator::{
@@ -71,9 +77,10 @@ pub use scene::{
     LOAD_BANNER_MARGIN, Layer, LegendAction, LegendHit, LoadBannerLayout, LodLevel, Prim, Scene,
     SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE,
     TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, TextAlign, TextBaseline,
-    build_background, build_candles, build_crosshair, build_grid, build_indicator_histogram,
-    build_indicator_lines, build_legends, build_load_banner, build_overlays, build_pane_axes,
-    build_pane_background, build_pane_crosshair, build_pane_grid, build_param_dialog,
-    build_price_axis, build_time_axis, decide_lod, layout_param_dialog, legend_hit,
+    build_background, build_candles, build_crosshair, build_crosshair_with_options, build_grid,
+    build_indicator_histogram, build_indicator_lines, build_legends, build_load_banner,
+    build_overlays, build_pane_axes, build_pane_background, build_pane_crosshair,
+    build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, build_price_axis,
+    build_time_axis, decide_lod, layout_param_dialog, legend_hit,
 };
 pub use theme::{Color, Theme};

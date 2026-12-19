@@ -21,6 +21,7 @@ pub use crosshair::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, CROSSHAIR_TEXT_WIDTH_FACTOR,
     TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP,
     TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, build_crosshair,
+    build_crosshair_with_options,
 };
 pub use dialog::{DIALOG_WIDTH, DialogLayout, build_param_dialog, layout_param_dialog};
 pub use indicator::{INDICATOR_LINE_WIDTH, build_indicator_histogram, build_indicator_lines};
@@ -36,5 +37,8 @@ pub use load_status::{
 };
 pub use lod::{LodLevel, decide_lod};
 pub use overlay::build_overlays;
-pub use pane::{build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid};
+pub use pane::{
+    build_pane_axes, build_pane_background, build_pane_crosshair,
+    build_pane_crosshair_with_options, build_pane_grid,
+};
 pub use prim::{Dash, Prim, Scene, ScenePrim, TextAlign, TextBaseline};

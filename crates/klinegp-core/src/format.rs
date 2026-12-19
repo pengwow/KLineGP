@@ -1,0 +1,270 @@
+//! 展示层数字/时间格式化：千分位、小数折叠、symbol 精度与固定 UTC 偏移时区。
+//!
+//! 本模块只做纯计算，不依赖系统时区、当前时间或外部日期库；时间戳单位始终为
+//! UTC 毫秒。时区只支持固定 UTC 偏移（分钟），不支持 IANA 规则或夏令时（DST）。
+
+use crate::axis::{format_time_label, format_tooltip_time};
+use crate::data::Period;
+
+/// 价格/小数允许的最大小数位（超出会被夹到该值）。
+pub const MAX_PRICE_PRECISION: usize = 12;
+/// 固定时区偏移允许的绝对值上限：14 小时 = 840 分钟。
+const MAX_TIMEZONE_MINUTES: i32 = 840;
+/// 每分钟的毫秒数。
+const MS_PER_MINUTE: i64 = 60_000;
+
+/// 固定 UTC 偏移时区；内部单位为分钟，东半球为正（UTC+8 为 `480`）。
+///
+/// 仅支持固定偏移，不处理 IANA 时区或夏令时（DST）切换；允许范围 `[-840, 840]`
+/// 分钟（UTC-14..=UTC+14）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimeZoneOffset(i32);
+
+impl TimeZoneOffset {
+    /// UTC 零偏移（`UTC`）。
+    pub const UTC: Self = Self(0);
+
+    /// 由分钟偏移构造时区（东为正）；超出 `[-840, 840]` 时返回 `None`。
+    pub fn new(minutes: i32) -> Option<Self> {
+        if (-MAX_TIMEZONE_MINUTES..=MAX_TIMEZONE_MINUTES).contains(&minutes) {
+            Some(Self(minutes))
+        } else {
+            None
+        }
+    }
+
+    /// 返回分钟偏移（东为正）。
+    pub fn minutes(self) -> i32 {
+        self.0
+    }
+
+    /// 返回用于显示/时区后缀的标签：`UTC`、`UTC+8`、`UTC+5:30`、`UTC-3` 等。
+    pub fn label(self) -> String {
+        if self.0 == 0 {
+            return "UTC".to_owned();
+        }
+        let sign = if self.0 < 0 { '-' } else { '+' };
+        let absolute = self.0.unsigned_abs();
+        let hours = absolute / 60;
+        let minutes = absolute % 60;
+        if minutes == 0 {
+            format!("UTC{sign}{hours}")
+        } else {
+            format!("UTC{sign}{hours}:{minutes:02}")
+        }
+    }
+}
+
+/// 展示格式化选项：价格精度、千分位、小数折叠、固定时区与 tooltip 时区后缀。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DisplayOptions {
+    /// symbol 价格精度；`None` 表示按刻度步长 / tooltip 数值自适应（2..=12），
+    /// `Some` 时强制该小数位并夹到 `0..=MAX_PRICE_PRECISION`。
+    pub price_precision: Option<u8>,
+    /// 是否在整数部分插入千分位 `,`（只影响整数部分）。
+    pub group_thousands: bool,
+    /// 是否折叠小数尾零与末尾小数点（如 `1,234.00 -> 1,234`）。
+    pub trim_trailing_zeros: bool,
+    /// 时间轴标签与 tooltip 使用的固定 UTC 偏移时区。
+    pub timezone: TimeZoneOffset,
+    /// tooltip 时间末尾是否追加时区标签（如 ` UTC+8`）。
+    pub show_timezone_suffix: bool,
+}
+
+impl Default for DisplayOptions {
+    fn default() -> Self {
+        Self {
+            price_precision: None,
+            group_thousands: true,
+            trim_trailing_zeros: true,
+            timezone: TimeZoneOffset::UTC,
+            show_timezone_suffix: false,
+        }
+    }
+}
+
+impl DisplayOptions {
+    /// P0–P6 旧版行为：不分组、不折叠小数、UTC、无时区后缀、价格精度自适应。
+    pub fn legacy() -> Self {
+        Self {
+            price_precision: None,
+            group_thousands: false,
+            trim_trailing_zeros: false,
+            timezone: TimeZoneOffset::UTC,
+            show_timezone_suffix: false,
+        }
+    }
+
+    /// 按本选项格式化价格：精度取 `price_precision` 或按值自适应 2..=12。
+    pub fn format_price(self, value: f64) -> String {
+        format_price_with_options(value, &self)
+    }
+
+    /// 按本选项格式化成交量（固定 2 位小数，受 group/trim 影响，不含 `Vol ` 前缀）。
+    pub fn format_volume(self, value: f64) -> String {
+        format_volume_with_options(value, &self)
+    }
+
+    /// 按本选项时区格式化 tooltip 时间（`YYYY-MM-DD HH:mm`），可选追加时区后缀。
+    pub fn format_tooltip_time(self, ts_ms: i64) -> String {
+        let base = format_tooltip_time_in_zone(ts_ms, self.timezone);
+        if self.show_timezone_suffix {
+            format!("{base} {}", self.timezone.label())
+        } else {
+            base
+        }
+    }
+}
+
+/// 固定小数位格式化数值：`-0.0`（及舍入到零的负数）归一为正零、可选千分位与尾零折叠。
+///
+/// `decimals` 会被夹到 `0..=MAX_PRICE_PRECISION`；非有限值返回 `NaN` / `inf` / `-inf`，
+/// 不 panic。千分位只作用于整数部分；trim 只折叠小数尾零与末尾小数点。
+pub fn format_decimal(
+    value: f64,
+    decimals: usize,
+    group_thousands: bool,
+    trim_trailing_zeros: bool,
+) -> String {
+    if value.is_nan() {
+        return "NaN".to_owned();
+    }
+    if value.is_infinite() {
+        return if value.is_sign_negative() {
+            "-inf".to_owned()
+        } else {
+            "inf".to_owned()
+        };
+    }
+    let decimals = decimals.min(MAX_PRICE_PRECISION);
+    let normalized = if value == 0.0 { 0.0 } else { value };
+    let raw = format!("{normalized:.decimals$}");
+    let (negative, unsigned) = match raw.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, raw.as_str()),
+    };
+    let (integer_part, fraction_part) = match unsigned.split_once('.') {
+        Some((integer, fraction)) => (integer, fraction),
+        None => (unsigned, ""),
+    };
+    let all_zero = integer_part.chars().all(|digit| digit == '0')
+        && fraction_part.chars().all(|digit| digit == '0');
+    let negative = negative && !all_zero;
+
+    let mut result = String::new();
+    if negative {
+        result.push('-');
+    }
+    if group_thousands {
+        push_grouped_integer(&mut result, integer_part);
+    } else {
+        result.push_str(integer_part);
+    }
+    if !fraction_part.is_empty() {
+        let fraction = if trim_trailing_zeros {
+            fraction_part.trim_end_matches('0')
+        } else {
+            fraction_part
+        };
+        if !fraction.is_empty() {
+            result.push('.');
+            result.push_str(fraction);
+        }
+    }
+    result
+}
+
+/// 把纯数字整数部分按每 3 位插入 `,` 后追加到 `out`。
+fn push_grouped_integer(out: &mut String, digits: &str) {
+    let length = digits.len();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (length - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+}
+
+/// 价格自适应小数位：至少 2 位；绝对值小于 1 时按首位有效数字提高，最多 12 位。
+fn adaptive_price_decimals(value: f64) -> usize {
+    let absolute = value.abs();
+    if absolute == 0.0 || absolute >= 1.0 || !absolute.is_finite() {
+        return 2;
+    }
+    let exponent = (-absolute.log10()).ceil();
+    if !exponent.is_finite() || exponent <= 0.0 {
+        return 2;
+    }
+    (2usize.saturating_add(exponent as usize)).min(MAX_PRICE_PRECISION)
+}
+
+/// 按展示选项格式化价格：`price_precision` 为 `Some` 时强制该小数位（夹到 0..=12），
+/// 否则沿用旧自适应规则；再按 `group_thousands` / `trim_trailing_zeros` 格式化。
+pub fn format_price_with_options(value: f64, options: &DisplayOptions) -> String {
+    let decimals = match options.price_precision {
+        Some(precision) => usize::from(precision).min(MAX_PRICE_PRECISION),
+        None => adaptive_price_decimals(value),
+    };
+    format_decimal(
+        value,
+        decimals,
+        options.group_thousands,
+        options.trim_trailing_zeros,
+    )
+}
+
+/// 按展示选项格式化成交量：固定 2 位小数，受 `group_thousands` 与
+/// `trim_trailing_zeros` 影响；`Vol ` 前缀由调用方拼接。
+pub fn format_volume_with_options(value: f64, options: &DisplayOptions) -> String {
+    format_decimal(
+        value,
+        2,
+        options.group_thousands,
+        options.trim_trailing_zeros,
+    )
+}
+
+/// 按展示选项格式化涨跌幅百分比：正数带 `+`、负数带 `-`，负零/舍入到零归为
+/// `+0...%`；精度取 `price_precision.unwrap_or(2)`（夹到 0..=12），并受
+/// `group_thousands` / `trim_trailing_zeros` 影响。
+pub fn format_change_percent_with_options(value: f64, options: &DisplayOptions) -> String {
+    let decimals = options
+        .price_precision
+        .map(|precision| usize::from(precision).min(MAX_PRICE_PRECISION))
+        .unwrap_or(2);
+    let magnitude = format_decimal(
+        value,
+        decimals,
+        options.group_thousands,
+        options.trim_trailing_zeros,
+    );
+    if !value.is_finite() {
+        return format!("{magnitude}%");
+    }
+    if magnitude.starts_with('-') {
+        format!("{magnitude}%")
+    } else {
+        format!("+{magnitude}%")
+    }
+}
+
+/// 把 UTC 毫秒时间戳偏移到给定时区（使用饱和加法，极值不 panic）。
+fn shift_timestamp(ts_ms: i64, timezone: TimeZoneOffset) -> i64 {
+    ts_ms.saturating_add(i64::from(timezone.minutes()) * MS_PER_MINUTE)
+}
+
+/// 按固定 UTC 偏移时区与 period 自适应格式格式化时间轴标签。
+///
+/// 偏移后的时间复用既有 UTC 规则：分钟/小时周期 `HH:mm`、`Day1` `MM-DD`、
+/// `Week1`/`Month1` `YYYY-MM`。只支持固定偏移，不处理 DST / IANA 规则。
+pub fn format_time_label_in_zone(ts_ms: i64, period: Period, timezone: TimeZoneOffset) -> String {
+    format_time_label(shift_timestamp(ts_ms, timezone), period)
+}
+
+/// 按固定 UTC 偏移时区把 UTC 毫秒时间戳格式化为 tooltip 时间 `YYYY-MM-DD HH:mm`。
+///
+/// 使用饱和加法偏移；只支持固定偏移，不处理 DST / IANA 规则；不追加时区后缀
+/// （后缀由 [`DisplayOptions::format_tooltip_time`] 控制）。
+pub fn format_tooltip_time_in_zone(ts_ms: i64, timezone: TimeZoneOffset) -> String {
+    format_tooltip_time(shift_timestamp(ts_ms, timezone))
+}

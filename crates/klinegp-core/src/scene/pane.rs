@@ -7,16 +7,17 @@ use super::builder::SceneBuilder;
 use super::crosshair::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, AXIS_BUBBLE_PAD_X, TOOLTIP_CORNER_RADIUS,
     TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_LINES,
-    TOOLTIP_PAD_X, TOOLTIP_PAD_Y, clamp_bounds, estimate_text_width, format_change, format_price,
+    TOOLTIP_PAD_X, TOOLTIP_PAD_Y, clamp_bounds, estimate_text_width, format_change,
     viewport_is_valid,
 };
 use super::layer::Layer;
 use super::prim::{Dash, Prim, TextAlign, TextBaseline};
-use crate::axis::{
-    AXIS_LABEL_FONT_SIZE, PRICE_AXIS_LABEL_INSET, PriceTick, TimeTick, format_time_label,
-    format_tooltip_time,
-};
+use crate::axis::{AXIS_LABEL_FONT_SIZE, PRICE_AXIS_LABEL_INSET, PriceTick, TimeTick};
 use crate::data::Series;
+use crate::format::{
+    DisplayOptions, format_price_with_options, format_time_label_in_zone,
+    format_volume_with_options,
+};
 use crate::geometry::{Point, Rect};
 use crate::input::CrosshairState;
 use crate::layout::SolvedLayout;
@@ -321,6 +322,35 @@ pub fn build_pane_crosshair(
     theme: &Theme,
     crosshair: Option<CrosshairState>,
 ) -> usize {
+    build_pane_crosshair_with_options(
+        builder,
+        series,
+        viewport,
+        solved,
+        price_scales,
+        theme,
+        crosshair,
+        &DisplayOptions::legacy(),
+    )
+}
+
+/// 按展示选项追加多 pane 十字光标、轴气泡与 OHLC tooltip，返回本次 push 的图元数。
+///
+/// 几何/前置条件/翻转/裁剪与旧 [`build_pane_crosshair`] 相同；文本格式：价格气泡与
+/// O/H/L/C 使用 [`format_price_with_options`]，Chg 用 options 的精度/trim，`Vol`
+/// 使用 [`format_volume_with_options`]，tooltip 时间含可选时区后缀，时间轴气泡
+/// 使用 [`format_time_label_in_zone`]；宽度估算基于新文本且 tooltip 固定 7 行。
+#[allow(clippy::too_many_arguments)]
+pub fn build_pane_crosshair_with_options(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    solved: &SolvedLayout,
+    price_scales: &[PriceScale],
+    theme: &Theme,
+    crosshair: Option<CrosshairState>,
+    options: &DisplayOptions,
+) -> usize {
     if series.is_empty()
         || solved.panes.is_empty()
         || price_scales.len() != solved.panes.len()
@@ -400,7 +430,7 @@ pub fn build_pane_crosshair(
     let scale = &price_scales[hit_index];
     let price = y_to_price(scale, y, plot);
     if price.is_finite() {
-        let label = format_price(price);
+        let label = format_price_with_options(price, options);
         let needed = estimate_text_width(&label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
         let axis = hit_pane.price_axis;
         if axis.width.is_finite()
@@ -439,7 +469,7 @@ pub fn build_pane_crosshair(
     }
 
     // 4) 时间轴气泡：使用 solved.x_axis；x 夹在首个 pane plot 的左右边界内。
-    let time_label = format_time_label(bar.ts, series.period());
+    let time_label = format_time_label_in_zone(bar.ts, series.period(), options.timezone);
     let bubble_width =
         estimate_text_width(&time_label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
     let x_axis = solved.x_axis;
@@ -486,13 +516,13 @@ pub fn build_pane_crosshair(
 
     // 5) OHLC tooltip：7 行，整体能放进命中 pane plot 的内缩矩形时才画。
     let lines = [
-        format_tooltip_time(bar.ts),
-        format!("O {}", format_price(bar.open)),
-        format!("H {}", format_price(bar.high)),
-        format!("L {}", format_price(bar.low)),
-        format!("C {}", format_price(bar.close)),
-        format_change(series, crosshair.index, bar.close),
-        format!("Vol {:.2}", bar.volume),
+        options.format_tooltip_time(bar.ts),
+        format!("O {}", format_price_with_options(bar.open, options)),
+        format!("H {}", format_price_with_options(bar.high, options)),
+        format!("L {}", format_price_with_options(bar.low, options)),
+        format!("C {}", format_price_with_options(bar.close, options)),
+        format_change(series, crosshair.index, bar.close, options),
+        format!("Vol {}", format_volume_with_options(bar.volume, options)),
     ];
     debug_assert_eq!(lines.len(), TOOLTIP_LINES);
     let mut max_line_width = 0.0_f64;

@@ -3,8 +3,11 @@
 use super::builder::SceneBuilder;
 use super::layer::Layer;
 use super::prim::{Dash, Prim, TextAlign, TextBaseline};
-use crate::axis::{format_time_label, format_tooltip_time};
 use crate::data::Series;
+use crate::format::{
+    DisplayOptions, format_change_percent_with_options, format_price_with_options,
+    format_time_label_in_zone, format_volume_with_options,
+};
 use crate::geometry::{Point, Rect};
 use crate::input::CrosshairState;
 use crate::layout::MainChartLayout;
@@ -34,8 +37,6 @@ pub const TOOLTIP_CORNER_RADIUS: f64 = 4.0;
 
 /// 轴气泡文本距气泡左右边缘的内边距，逻辑 px（每侧 8）。
 pub(crate) const AXIS_BUBBLE_PAD_X: f64 = 8.0;
-/// 价格格式化允许的最大小数位。
-const MAX_PRICE_DECIMALS: usize = 12;
 /// 上方价格气泡与下方时间气泡各自的文本行数。
 pub(crate) const TOOLTIP_LINES: usize = 7;
 
@@ -53,28 +54,13 @@ pub(crate) fn clamp_bounds(value: f64, min: f64, max: f64) -> f64 {
     }
 }
 
-/// 价格显示小数位：至少 2 位；绝对值小于 1 时按首位有效数字提高小数位，避免显示 0.00。
-fn price_decimals(value: f64) -> usize {
-    let abs = value.abs();
-    if abs == 0.0 || abs >= 1.0 || !abs.is_finite() {
-        return 2;
-    }
-    let exponent = (-abs.log10()).ceil();
-    if !exponent.is_finite() || exponent <= 0.0 {
-        return 2;
-    }
-    (2usize.saturating_add(exponent as usize)).min(MAX_PRICE_DECIMALS)
-}
-
-/// 以定点小数格式化价格（把 -0.0 归一为 0.0）。
-pub(crate) fn format_price(value: f64) -> String {
-    let normalized = if value == 0.0 { 0.0 } else { value };
-    let decimals = price_decimals(value);
-    format!("{normalized:.decimals$}")
-}
-
 /// 计算涨跌幅行：相对前一根 close；index 0 / 前收非有限或 0 / 结果非有限 → Chg N/A。
-pub(crate) fn format_change(series: &Series, index: usize, close: f64) -> String {
+pub(crate) fn format_change(
+    series: &Series,
+    index: usize,
+    close: f64,
+    options: &DisplayOptions,
+) -> String {
     if index == 0 {
         return "Chg N/A".to_owned();
     }
@@ -88,8 +74,10 @@ pub(crate) fn format_change(series: &Series, index: usize, close: f64) -> String
     if !change.is_finite() {
         return "Chg N/A".to_owned();
     }
-    let normalized = if change == 0.0 { 0.0 } else { change };
-    format!("Chg {normalized:+.2}%")
+    format!(
+        "Chg {}",
+        format_change_percent_with_options(change, options)
+    )
 }
 
 /// viewport 是否可用于几何计算：数值有限、bar_width 为正、padding 比例落在 [0,1]。
@@ -123,6 +111,36 @@ pub fn build_crosshair(
     layout: &MainChartLayout,
     theme: &Theme,
     crosshair: Option<CrosshairState>,
+) -> usize {
+    build_crosshair_with_options(
+        builder,
+        series,
+        viewport,
+        price_scale,
+        layout,
+        theme,
+        crosshair,
+        &DisplayOptions::legacy(),
+    )
+}
+
+/// 按展示选项追加十字线、双轴气泡与 OHLC tooltip，返回本次 push 的图元数。
+///
+/// 几何/前置条件/翻转/裁剪与旧 [`build_crosshair`] 相同；区别在文本：价格气泡与
+/// O/H/L/C 使用 [`format_price_with_options`]，Chg 用 options 的精度/trim，
+/// `Vol` 使用 [`format_volume_with_options`]，tooltip 时间含可选时区后缀，时间轴
+/// 气泡使用 [`format_time_label_in_zone`] 的带时区标签。宽度估算基于新文本；
+/// tooltip 仍固定 7 行。
+#[allow(clippy::too_many_arguments)]
+pub fn build_crosshair_with_options(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    price_scale: &PriceScale,
+    layout: &MainChartLayout,
+    theme: &Theme,
+    crosshair: Option<CrosshairState>,
+    options: &DisplayOptions,
 ) -> usize {
     if !layout.is_usable() || price_scale.validate().is_err() || !viewport_is_valid(viewport) {
         return 0;
@@ -180,7 +198,7 @@ pub fn build_crosshair(
     // 2) 价格轴气泡：占满价格轴宽度、中心 y 夹在价格轴内。
     let price = y_to_price(price_scale, y, plot);
     if price.is_finite() {
-        let label = format_price(price);
+        let label = format_price_with_options(price, options);
         let needed = estimate_text_width(&label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
         let axis = layout.price_axis;
         if axis.width >= needed && axis.height >= AXIS_BUBBLE_HEIGHT {
@@ -215,7 +233,7 @@ pub fn build_crosshair(
     }
 
     // 3) 时间轴气泡：以吸附 bar 的 x 为中心，水平夹到 plot，垂直在时间轴居中。
-    let time_label = format_time_label(bar.ts, series.period());
+    let time_label = format_time_label_in_zone(bar.ts, series.period(), options.timezone);
     let bubble_width =
         estimate_text_width(&time_label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
     let time_axis = layout.time_axis;
@@ -261,13 +279,13 @@ pub fn build_crosshair(
 
     // 4) tooltip：7 行；整体能放入 TOOLTIP_EDGE_MARGIN 内缩矩形时才画。
     let lines = [
-        format_tooltip_time(bar.ts),
-        format!("O {}", format_price(bar.open)),
-        format!("H {}", format_price(bar.high)),
-        format!("L {}", format_price(bar.low)),
-        format!("C {}", format_price(bar.close)),
-        format_change(series, crosshair.index, bar.close),
-        format!("Vol {:.2}", bar.volume),
+        options.format_tooltip_time(bar.ts),
+        format!("O {}", format_price_with_options(bar.open, options)),
+        format!("H {}", format_price_with_options(bar.high, options)),
+        format!("L {}", format_price_with_options(bar.low, options)),
+        format!("C {}", format_price_with_options(bar.close, options)),
+        format_change(series, crosshair.index, bar.close, options),
+        format!("Vol {}", format_volume_with_options(bar.volume, options)),
     ];
     debug_assert_eq!(lines.len(), TOOLTIP_LINES);
     let mut max_line_width = 0.0_f64;

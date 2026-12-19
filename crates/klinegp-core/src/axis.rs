@@ -1,6 +1,9 @@
 //! 价格/时间轴刻度生成与 UTC 时间标签格式化（scene-local 逻辑 px / UTC 毫秒）。
 
 use crate::data::{Period, Series};
+use crate::format::{
+    DisplayOptions, MAX_PRICE_PRECISION, format_decimal, format_time_label_in_zone,
+};
 use crate::geometry::Rect;
 use crate::scale::{PriceScale, PriceScaleMode, Viewport, index_to_x, price_to_y, x_to_index};
 
@@ -147,6 +150,21 @@ fn format_fixed(value: f64, decimals: usize) -> String {
     format!("{normalized:.decimals$}")
 }
 
+/// 按展示选项格式化刻度数值；legacy 等价参数走旧路径以保持超过 12 位小数时的旧输出。
+fn format_tick_number(value: f64, decimals: usize, options: &DisplayOptions) -> String {
+    if options.price_precision.is_none() && !options.group_thousands && !options.trim_trailing_zeros
+    {
+        format_fixed(value, decimals)
+    } else {
+        format_decimal(
+            value,
+            decimals,
+            options.group_thousands,
+            options.trim_trailing_zeros,
+        )
+    }
+}
+
 /// 计算价格轴刻度（按 y 升序，相邻 y 间距 >= `min_spacing_px`）。
 ///
 /// 支持 Linear / Log / Percent：
@@ -158,6 +176,25 @@ fn format_fixed(value: f64, decimals: usize) -> String {
 ///
 /// `min_spacing_px` 单位为逻辑 px。
 pub fn price_ticks(scale: &PriceScale, plot: Rect, min_spacing_px: f64) -> Vec<PriceTick> {
+    price_ticks_with_options(scale, plot, min_spacing_px, &DisplayOptions::legacy())
+}
+
+/// 按展示选项计算价格轴刻度（按 y 升序，相邻 y 间距 >= `min_spacing_px`）。
+///
+/// 候选生成与旧 [`price_ticks`] 相同：Linear 在原始价格空间、Log 在 `ln(price)`
+/// 空间、Percent 在相对 `reference_price` 的百分比空间按 nice step 倍数生成，过滤到
+/// `[scale.min, scale.max]` 与 plot 内部后换算 y。格式化遵循 `options`：
+/// `price_precision == Some` 时强制该小数位（夹到 0..=12），`None` 沿用 nice-step
+/// 小数位；Linear/Log 对实际价格做千分位/尾零折叠，Percent 对 mapped 百分比值
+/// 格式化后追加 `%`。非法 scale/plot/min_spacing 返回空 Vec。
+///
+/// `min_spacing_px` 单位为逻辑 px。
+pub fn price_ticks_with_options(
+    scale: &PriceScale,
+    plot: Rect,
+    min_spacing_px: f64,
+    options: &DisplayOptions,
+) -> Vec<PriceTick> {
     if scale.validate().is_err()
         || !plot.is_valid()
         || !min_spacing_px.is_finite()
@@ -283,6 +320,11 @@ pub fn price_ticks(scale: &PriceScale, plot: Rect, min_spacing_px: f64) -> Vec<P
         }
     };
 
+    let decimals = match options.price_precision {
+        Some(precision) => usize::from(precision).min(MAX_PRICE_PRECISION),
+        None => decimals,
+    };
+
     let mut ticks = Vec::with_capacity(candidates.len());
     let mut last_y = f64::NEG_INFINITY;
     for (mapped, value, y) in candidates {
@@ -290,8 +332,12 @@ pub fn price_ticks(scale: &PriceScale, plot: Rect, min_spacing_px: f64) -> Vec<P
             continue;
         }
         let label = match scale.mode {
-            PriceScaleMode::Linear | PriceScaleMode::Log => format_fixed(value, decimals),
-            PriceScaleMode::Percent => format!("{}%", format_fixed(mapped, decimals)),
+            PriceScaleMode::Linear | PriceScaleMode::Log => {
+                format_tick_number(value, decimals, options)
+            }
+            PriceScaleMode::Percent => {
+                format!("{}%", format_tick_number(mapped, decimals, options))
+            }
         };
         ticks.push(PriceTick { value, y, label });
         last_y = y;
@@ -311,6 +357,22 @@ pub fn time_ticks(
     vp: &Viewport,
     plot: Rect,
     min_spacing_px: f64,
+) -> Vec<TimeTick> {
+    time_ticks_with_options(series, vp, plot, min_spacing_px, &DisplayOptions::legacy())
+}
+
+/// 按展示选项计算时间轴刻度（x 升序；索引始终为全局步长倍数）。
+///
+/// 步长/候选/边界过滤与旧 [`time_ticks`] 完全相同；标签使用 `options.timezone` 的
+/// 固定 UTC 偏移时区经 [`format_time_label_in_zone`] 生成（分钟周期 `HH:mm`、
+/// `Day1` `MM-DD`、`Week1`/`Month1` `YYYY-MM`）。不支持 DST / IANA 规则；时区
+/// 标签不追加后缀。非法输入/空序列返回空 Vec。
+pub fn time_ticks_with_options(
+    series: &Series,
+    vp: &Viewport,
+    plot: Rect,
+    min_spacing_px: f64,
+    options: &DisplayOptions,
 ) -> Vec<TimeTick> {
     if series.is_empty()
         || !plot.is_valid()
@@ -369,7 +431,7 @@ pub fn time_ticks(
         if !x.is_finite() || x < x_min || x > x_max {
             continue;
         }
-        let label = format_time_label(bar.ts, series.period());
+        let label = format_time_label_in_zone(bar.ts, series.period(), options.timezone);
         ticks.push(TimeTick { index, x, label });
     }
     ticks
