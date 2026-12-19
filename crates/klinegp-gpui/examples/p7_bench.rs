@@ -7,6 +7,8 @@
 //!
 //! 用法：
 //! `p7_bench [--json]` 输出结果；
+//! `p7_bench --all-indicators` 使用全部 25 个内置指标的默认键作为补充信息负载
+//! （只用于观察成本，不能与默认 5 指标基线比较）；
 //! `p7_bench --write-baseline docs/benchmarks/p7-baseline.json` 写本机基线；
 //! `p7_bench --baseline docs/benchmarks/p7-baseline.json [--max-regression 0.15]` 回归门禁
 //! （P95 超过 baseline*1.15 → exit 3；机器不匹配 → exit 4；基线/参数非法 → exit 2）。
@@ -15,14 +17,14 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use klinegp_core::{
-    Bar, ChartLayout, DisplayOptions, IndicatorSet, MIN_PRICE_LABEL_SPACING,
-    MIN_TIME_LABEL_SPACING, OutputDraw, Overlay, OverlayId, OverlayKind, PaneKind, Period,
-    PriceScale, PriceScaleMode, SceneBuilder, Series, SolvedLayout, SymbolId, Theme, Viewport,
-    auto_follow_right, autoscale_outputs, autoscale_price, build_candles, build_indicator_circles,
-    build_indicator_histogram, build_indicator_lines, build_legends, build_overlays,
-    build_pane_axes, build_pane_background, build_pane_grid, clamp_viewport,
-    default_analysis_indicators, price_ticks_with_options, solve_layout, time_ticks_with_options,
-    visible_range,
+    Bar, ChartLayout, DisplayOptions, IndicatorBinding, IndicatorId, IndicatorKey, IndicatorKind,
+    IndicatorSet, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputDraw, Overlay, OverlayId,
+    OverlayKind, PaneId, PaneKind, Period, PriceScale, PriceScaleMode, SceneBuilder, Series,
+    SolvedLayout, SymbolId, Theme, Viewport, auto_follow_right, autoscale_outputs, autoscale_price,
+    build_candles, build_indicator_circles, build_indicator_histogram, build_indicator_lines,
+    build_legends, build_overlays, build_pane_axes, build_pane_background, build_pane_grid,
+    clamp_viewport, default_analysis_indicators, price_ticks_with_options, solve_layout,
+    time_ticks_with_options, visible_range,
 };
 
 const BARS: usize = 100_000;
@@ -337,13 +339,57 @@ fn machine_name() -> String {
 
 fn usage() {
     eprintln!(
-        "usage: p7_bench [--json] [--write-baseline PATH] [--baseline PATH] [--max-regression 0.15]"
+        "usage: p7_bench [--json] [--all-indicators] [--write-baseline PATH] [--baseline PATH] [--max-regression 0.15]"
     );
+}
+
+/// 默认基线与补充全指标负载的绑定。全指标负载覆盖全部 25 个默认键，
+/// 并把副图按量能/振荡类分为三组，避免所有输出堆在主图。
+fn benchmark_bindings(all_indicators: bool) -> Vec<IndicatorBinding> {
+    if !all_indicators {
+        return default_analysis_indicators();
+    }
+    IndicatorKind::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| {
+            let pane = match kind {
+                IndicatorKind::Vol
+                | IndicatorKind::Obv
+                | IndicatorKind::Vr
+                | IndicatorKind::Pvt
+                | IndicatorKind::Cr
+                | IndicatorKind::Brar => 1,
+                IndicatorKind::Macd
+                | IndicatorKind::Kdj
+                | IndicatorKind::Sma
+                | IndicatorKind::Bbi
+                | IndicatorKind::Bias
+                | IndicatorKind::Cci
+                | IndicatorKind::Dmi
+                | IndicatorKind::Psy
+                | IndicatorKind::Dma
+                | IndicatorKind::Trix
+                | IndicatorKind::Wr
+                | IndicatorKind::Mtm
+                | IndicatorKind::Ao
+                | IndicatorKind::Roc => 2,
+                IndicatorKind::Rsi => 3,
+                _ => 0,
+            };
+            IndicatorBinding {
+                id: IndicatorId(index as u32),
+                pane: PaneId(pane),
+                key: IndicatorKey::default_for(kind),
+            }
+        })
+        .collect()
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut json_only = false;
+    let mut all_indicators = false;
     let mut write_baseline: Option<String> = None;
     let mut baseline_path: Option<String> = None;
     let mut max_regression = DEFAULT_MAX_REGRESSION;
@@ -352,6 +398,10 @@ fn main() {
         match args[index].as_str() {
             "--json" => {
                 json_only = true;
+                index += 1;
+            }
+            "--all-indicators" => {
+                all_indicators = true;
                 index += 1;
             }
             "--help" | "-h" => {
@@ -393,12 +443,18 @@ fn main() {
             }
         }
     }
+    if all_indicators && (write_baseline.is_some() || baseline_path.is_some()) {
+        eprintln!(
+            "[p7-bench] --all-indicators is an informational workload and cannot be used with baseline options"
+        );
+        std::process::exit(2);
+    }
     let Some(series) = generate_series() else {
         std::process::exit(2);
     };
     let overlays = bench_overlays(&series);
     let layout = ChartLayout::analysis_default();
-    let mut indicators = IndicatorSet::from_bindings(&default_analysis_indicators());
+    let mut indicators = IndicatorSet::from_bindings(&benchmark_bindings(all_indicators));
     let theme = Theme::dark();
     let options = DisplayOptions::default();
     let mut samples = Vec::with_capacity(MEASURED_FRAMES);

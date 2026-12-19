@@ -282,8 +282,8 @@ fn sar_circle_output_renders_and_legend_click_toggles_it(cx: &mut TestAppContext
             .all(|color| *color == theme.up || *color == theme.down),
         "SAR dots use only up/down theme colors"
     );
-    assert!(colors.iter().any(|color| *color == theme.up));
-    assert!(colors.iter().any(|color| *color == theme.down));
+    assert!(colors.contains(&theme.up));
+    assert!(colors.contains(&theme.down));
     let stats_before = cx.update(|_, cx| view.read_with(cx, |view, _| view.frame_stats()));
     assert!(stats_before.indicator_prims > 0);
 
