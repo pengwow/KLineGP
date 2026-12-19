@@ -504,3 +504,149 @@ mod batch1_tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+    use klinegp_core::{DataPoint, OverlayKind};
+
+    fn point(time_ms: f64, price: f64) -> DataPoint {
+        DataPoint { time_ms, price }
+    }
+
+    #[test]
+    fn annotation_and_tag_text_roundtrip_in_v1_and_omit_fields_for_fixed_tools() {
+        assert_eq!(OVERLAY_FORMAT_VERSION, 1);
+        let annotation = Overlay::new(
+            OverlayId(201),
+            OverlayKind::SimpleAnnotation,
+            [point(1_704_067_200_000.0, 101.25)],
+        )
+        .expect("annotation placeholder")
+        .with_text("盘前高点 A1");
+        let tag = Overlay::new(
+            OverlayId(202),
+            OverlayKind::SimpleTag,
+            [point(1_704_067_260_000.0, 102.5)],
+        )
+        .expect("tag placeholder")
+        .with_text("突破 / 压力");
+        let overlays = vec![annotation.clone(), tag.clone()];
+        let json = serialize_overlays(&overlays).expect("serialize text overlays");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("json value");
+        assert_eq!(value["version"], serde_json::json!(1));
+        assert_eq!(value["overlays"].as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            value["overlays"][0]["kind"],
+            serde_json::json!("SimpleAnnotation")
+        );
+        assert_eq!(
+            value["overlays"][0]["text"],
+            serde_json::json!("盘前高点 A1")
+        );
+        assert_eq!(value["overlays"][1]["kind"], serde_json::json!("SimpleTag"));
+        assert_eq!(
+            value["overlays"][1]["text"],
+            serde_json::json!("突破 / 压力")
+        );
+        assert_eq!(
+            value["overlays"][0]["anchors"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            value["overlays"][1]["anchors"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            deserialize_overlays(&json).expect("deserialize text overlays"),
+            overlays
+        );
+        assert_eq!(
+            serialize_overlays(&deserialize_overlays(&json).expect("decoded"))
+                .expect("reserialize"),
+            json,
+            "custom CJK text roundtrips byte-for-byte in the existing v1 envelope"
+        );
+
+        let trend = Overlay::new(
+            OverlayId(203),
+            OverlayKind::TrendLine,
+            [point(1000.0, 10.0), point(2000.0, 11.0)],
+        )
+        .expect("fixed overlay");
+        let trend_json = serde_json::to_value(&trend).expect("trend value");
+        assert!(
+            trend_json.get("text").is_none(),
+            "None text stays absent for old tools"
+        );
+        let plain_envelope = serialize_overlays(std::slice::from_ref(&trend)).expect("envelope");
+        let plain_value: serde_json::Value = serde_json::from_str(&plain_envelope).expect("value");
+        assert!(plain_value["overlays"][0].get("text").is_none());
+    }
+
+    #[test]
+    fn missing_or_invalid_text_in_v1_is_rejected_atomically_with_typed_error() {
+        let annotation = Overlay::new(
+            OverlayId(211),
+            OverlayKind::SimpleAnnotation,
+            [point(1000.0, 10.0)],
+        )
+        .expect("valid annotation");
+        let mut value =
+            serde_json::to_value(OverlayEnvelope::new(vec![annotation])).expect("value");
+        value["overlays"][0]
+            .as_object_mut()
+            .expect("object")
+            .remove("text");
+        let error = deserialize_overlays(&value.to_string())
+            .expect_err("missing text must fail validation");
+        assert!(matches!(
+            error,
+            OverlayEnvelopeError::InvalidOverlay {
+                index: 0,
+                source: klinegp_core::OverlayError::InvalidText {
+                    kind: OverlayKind::SimpleAnnotation
+                }
+            }
+        ));
+
+        let tag = Overlay::new(
+            OverlayId(212),
+            OverlayKind::SimpleTag,
+            [point(1000.0, 10.0)],
+        )
+        .expect("valid tag");
+        let mut value = serde_json::to_value(OverlayEnvelope::new(vec![tag])).expect("value");
+        value["overlays"][0]["text"] = serde_json::json!("line one\nline two");
+        let error = deserialize_overlays(&value.to_string()).expect_err("multiline must fail");
+        assert!(matches!(
+            error,
+            OverlayEnvelopeError::InvalidOverlay {
+                index: 0,
+                source: klinegp_core::OverlayError::InvalidText {
+                    kind: OverlayKind::SimpleTag
+                }
+            }
+        ));
+
+        let trend = Overlay::new(
+            OverlayId(213),
+            OverlayKind::TrendLine,
+            [point(1000.0, 10.0), point(2000.0, 11.0)],
+        )
+        .expect("trend");
+        let mut value = serde_json::to_value(OverlayEnvelope::new(vec![trend])).expect("value");
+        value["overlays"][0]["text"] = serde_json::json!("not allowed");
+        let error =
+            deserialize_overlays(&value.to_string()).expect_err("fixed tool with text must fail");
+        assert!(matches!(
+            error,
+            OverlayEnvelopeError::InvalidOverlay {
+                index: 0,
+                source: klinegp_core::OverlayError::UnexpectedText {
+                    kind: OverlayKind::TrendLine
+                }
+            }
+        ));
+    }
+}

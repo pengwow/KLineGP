@@ -1,4 +1,5 @@
-//! P3 图表状态与 `Action`：所有状态修改的唯一落点是 `ChartState::apply`。
+//! P3 图表状态与 `Action`：常规交互状态修改经 `ChartState::apply`；宿主导入与动态文本
+//! 编辑由 `replace_overlays` / `set_overlay_text` 原子校验后直接落盘并 bump revision。
 
 use crate::overlay::validate_overlays;
 use crate::overlay::{
@@ -372,6 +373,36 @@ impl ChartState {
             self.revision = self.revision.wrapping_add(1);
         }
         Ok(())
+    }
+
+    /// 更新指定文本类 Overlay 的文本；未知 id、非文本类、锁定对象、同值或校验失败返回 false。
+    ///
+    /// 仅替换文本，不改变选择、活动工具、其他对象或视口；成功 bump revision。
+    /// 文本为动态 String，不能放入保持 `Copy` 的 `Action`，因此与 `replace_overlays` 一样
+    /// 作为宿主直接编辑入口，并复用同一 `Overlay::validate` 规则；失败不修改状态。
+    pub fn set_overlay_text(&mut self, id: OverlayId, text: impl Into<String>) -> bool {
+        let text = text.into();
+        let Some(index) = self.overlays.iter().position(|overlay| overlay.id == id) else {
+            return false;
+        };
+        let candidate = {
+            let overlay = &self.overlays[index];
+            if overlay.locked
+                || !overlay.kind.is_textual()
+                || overlay.text.as_deref() == Some(text.as_str())
+            {
+                return false;
+            }
+            let mut candidate = overlay.clone();
+            candidate.text = Some(text);
+            if candidate.validate().is_err() {
+                return false;
+            }
+            candidate
+        };
+        self.overlays[index] = candidate;
+        self.revision = self.revision.wrapping_add(1);
+        true
     }
 
     /// 程序化新增一个已完成锚点的 Overlay，成功返回新分配的 id。

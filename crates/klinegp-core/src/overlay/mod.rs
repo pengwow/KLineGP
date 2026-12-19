@@ -6,6 +6,7 @@
 pub(crate) mod geometry;
 mod hit;
 pub mod snap;
+pub(crate) mod text;
 
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
@@ -38,6 +39,10 @@ pub const OVERLAY_MAX_LINE_WIDTH: f64 = 8.0;
 pub const OVERLAY_DEFAULT_LINE_WIDTH: f64 = 1.5;
 /// 自由画笔允许的最大锚点数；超过时 `Overlay::validate` 拒绝，避免无限增长。
 pub const OVERLAY_BRUSH_MAX_ANCHORS: usize = 1024;
+/// 文本标注/标签的字号，逻辑 px。
+pub const OVERLAY_TEXT_FONT_SIZE: f64 = 12.0;
+/// 文本标注/标签允许的最大字符数（Unicode 标量计数，不含首尾空白裁剪）。
+pub const OVERLAY_TEXT_MAX_CHARS: usize = 160;
 
 /// Fibonacci 扩展位（anchor0 价格对应 0，anchor1 对应 1）。
 pub const FIBONACCI_EXTENSION_LEVELS: [f64; 6] = [0.0, 0.618, 1.0, 1.272, 1.618, 2.618];
@@ -65,7 +70,8 @@ impl DataPoint {
 pub struct OverlayId(pub u32);
 
 /// 内置 Overlay 工具：旧七种 + 首批固定锚点图形（水平/垂直射线与线段、直线、价格线）
-/// + 第二批三锚点平行族（平行通道、平行直线）+ 可变锚点的自由画笔。
+/// + 第二批三锚点平行族（平行通道、平行直线）+ 可变锚点的自由画笔
+/// + 单锚点文本类（文本标注、标签）。
 ///
 /// 水平/垂直族的方向与锚点语义（与通用画线工具惯例一致）：
 /// - `HorizontalRay` / `VerticalRay`：两锚点；首锚点为起点，第二锚点只决定方向
@@ -111,11 +117,16 @@ pub enum OverlayKind {
     /// 自由画笔：按顺序连接的可变锚点折线（至少 1 个、最多 `OVERLAY_BRUSH_MAX_ANCHORS` 个），
     /// 通常由按住拖动采样生成；整条笔画可整体平移，但不提供逐点手柄。
     Brush,
+    /// 单锚点文本标注：在锚点画小圆点、引线与无背景文本，文本由 `Overlay::text` 保存。
+    SimpleAnnotation,
+    /// 单锚点标签：在锚点画小圆点、引线与主题底色/调色板填充的圆角标签，文本由 `Overlay::text` 保存。
+    SimpleTag,
 }
 
 impl OverlayKind {
-    /// 全部工具：旧七种在前（顺序与 P6 一致），随后是首批固定锚点六种、第二批平行族两种与画笔。
-    pub const ALL: [Self; 16] = [
+    /// 全部工具：旧七种在前（顺序与 P6 一致），随后是首批固定锚点六种、第二批平行族两种、
+    /// 画笔与两种文本类。
+    pub const ALL: [Self; 18] = [
         Self::TrendLine,
         Self::Ray,
         Self::HorizontalLine,
@@ -132,13 +143,20 @@ impl OverlayKind {
         Self::ParallelChannel,
         Self::ParallelStraightLine,
         Self::Brush,
+        Self::SimpleAnnotation,
+        Self::SimpleTag,
     ];
 
     /// 固定工具所需的锚点数量；自由画笔返回最小锚点数 1，实际可持有更多锚点。
     /// 对画笔请结合 [`Self::is_freehand`] 与 `OVERLAY_BRUSH_MAX_ANCHORS` 解读。
     pub fn anchor_count(self) -> usize {
         match self {
-            Self::HorizontalLine | Self::VerticalLine | Self::PriceLine | Self::Brush => 1,
+            Self::HorizontalLine
+            | Self::VerticalLine
+            | Self::PriceLine
+            | Self::Brush
+            | Self::SimpleAnnotation
+            | Self::SimpleTag => 1,
             Self::ParallelChannel | Self::ParallelStraightLine => 3,
             _ => 2,
         }
@@ -147,6 +165,11 @@ impl OverlayKind {
     /// 是否为可变锚点数的自由画笔。
     pub const fn is_freehand(self) -> bool {
         matches!(self, Self::Brush)
+    }
+
+    /// 是否需要并显示 `Overlay::text`（文本标注与标签）。
+    pub const fn is_textual(self) -> bool {
+        matches!(self, Self::SimpleAnnotation | Self::SimpleTag)
     }
 
     /// 时间是否为离散工具：所有水平/垂直对齐的固定工具（含价格线）为 true，
@@ -192,7 +215,7 @@ pub struct OverlayStyle {
     pub line_width: f64,
     /// 实线或虚线。
     pub line_style: OverlayLineStyle,
-    /// 是否为 Rect/Fibonacci/ParallelChannel 填充内部区域；画笔与其他工具忽略此项。
+    /// 是否为 Rect/Fibonacci/ParallelChannel 填充内部区域；画笔、文本类与其他工具忽略此项。
     pub fill: bool,
     /// 是否显示 Fibonacci 百分比标签。
     pub show_labels: bool,
@@ -238,6 +261,11 @@ pub struct Overlay {
     pub kind: OverlayKind,
     /// 数据坐标锚点；固定工具数量等于 `kind.anchor_count()`，画笔为 1..=1024 个可变点。
     pub anchors: SmallVec<[DataPoint; 2]>,
+    /// 文本内容：`SimpleAnnotation`/`SimpleTag` 必须为非空单行且不超过
+    /// `OVERLAY_TEXT_MAX_CHARS` 个字符的 Some；其他工具必须为 None。
+    /// 缺省序列化省略 None，保持旧固定工具 JSON 不变。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     /// 外观样式。
     pub style: OverlayStyle,
     /// 锁定后不可拖拽/修改/删除，但仍可选择以及命中本体。
@@ -249,7 +277,8 @@ pub struct Overlay {
 impl Overlay {
     /// 用标识、种类和锚点创建 Overlay（默认样式、未锁定、可见）。
     ///
-    /// 校验锚点数量、每个锚点的 `time_ms`/`price` 有限性以及样式；失败不产生对象。
+    /// 文本类使用占位文本 `"Text"`，可通过 [`Self::with_text`] 替换；其他工具 `text = None`。
+    /// 校验锚点数量、每个锚点的 `time_ms`/`price` 有限性、文本规则以及样式；失败不产生对象。
     pub fn new(
         id: OverlayId,
         kind: OverlayKind,
@@ -259,12 +288,20 @@ impl Overlay {
             id,
             kind,
             anchors: anchors.into_iter().collect(),
+            text: kind.is_textual().then(|| "Text".to_owned()),
             style: OverlayStyle::default(),
             locked: false,
             visible: true,
         };
         overlay.validate()?;
         Ok(overlay)
+    }
+
+    /// 设置文本内容并返回自身；合法性在 [`Self::validate`] 或存储时检查。
+    /// 非文本类设置文本会被校验拒绝，文本类可用 `"Text"` 以外的宿主文案替换。
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text = Some(text.into());
+        self
     }
 
     /// 完整校验锚点数量、锚点有限性和样式；可重复调用且不修改状态。
@@ -307,7 +344,26 @@ impl Overlay {
                 });
             }
         }
-        self.style.validate()
+        self.style.validate()?;
+        if self.kind.is_textual() {
+            let Some(text) = self.text.as_deref() else {
+                return Err(OverlayError::InvalidText { kind: self.kind });
+            };
+            if text.trim().is_empty() || text.chars().any(char::is_control) {
+                return Err(OverlayError::InvalidText { kind: self.kind });
+            }
+            let length = text.chars().count();
+            if length > OVERLAY_TEXT_MAX_CHARS {
+                return Err(OverlayError::TextTooLong {
+                    kind: self.kind,
+                    maximum: OVERLAY_TEXT_MAX_CHARS,
+                    length,
+                });
+            }
+        } else if self.text.is_some() {
+            return Err(OverlayError::UnexpectedText { kind: self.kind });
+        }
+        Ok(())
     }
 }
 
@@ -361,6 +417,28 @@ pub enum OverlayError {
         maximum: usize,
         /// 实际提供的锚点数。
         got: usize,
+    },
+    /// 文本类缺少文本，或文本为空白/含控制字符（包括换行）。
+    #[error("overlay {kind:?} requires non-empty single-line text without control characters")]
+    InvalidText {
+        /// 工具种类。
+        kind: OverlayKind,
+    },
+    /// 文本长度超过字符上限。
+    #[error("overlay {kind:?} text exceeds {maximum} characters, got {length}")]
+    TextTooLong {
+        /// 工具种类。
+        kind: OverlayKind,
+        /// 允许的最大字符数。
+        maximum: usize,
+        /// 实际字符数。
+        length: usize,
+    },
+    /// 非文本类携带了文本内容。
+    #[error("overlay {kind:?} does not accept text")]
+    UnexpectedText {
+        /// 工具种类。
+        kind: OverlayKind,
     },
     /// 可用 `OverlayId` 已耗尽（当前最大 id 为 `u32::MAX`）。
     #[error("overlay id space is exhausted")]

@@ -6,6 +6,7 @@ use super::geometry::{
     frame_is_valid, normalized_rect, parallel_direction, point_distance, point_in_rect,
     project_anchors, rect_edges,
 };
+use super::text::overlay_text_layout;
 use super::{
     OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HIT_TOLERANCE, Overlay, OverlayId, OverlayKind, fib_levels,
 };
@@ -56,7 +57,8 @@ impl OverlayHit {
 /// 水平/垂直射线与线段、直线使用与绘制相同的裁剪几何；价格线为横跨 plot 的水平线；
 /// 平行族命中任一条裁剪后的线（容差 6px），平行通道还命中两线之间的带状区域。
 /// 画笔是无手柄的开放折线，命中任一裁剪到 plot 的相邻线段（容差 6px）；
-/// 单点草稿没有可命中线段。隐藏对象不命中；锁定对象可命中本体但不能命中手柄。`pos` 在 plot 外或输入
+/// 单点草稿没有可命中线段。文本标注/标签命中完整文本盒或锚点 6px 内；选中时单锚点
+/// 手柄仍优先于本体。隐藏对象不命中；锁定对象可命中本体但不能命中手柄。`pos` 在 plot 外或输入
 /// 非法返回 None。
 pub fn hit_test_overlay(
     overlays: &[Overlay],
@@ -185,6 +187,13 @@ fn overlay_body_hit(
             parallel_body_hit(overlay, &points, plot, pos)
         }
         OverlayKind::Brush => brush_body_hit(&points, plot, pos),
+        OverlayKind::SimpleAnnotation | OverlayKind::SimpleTag => {
+            let Some(layout) = overlay_text_layout(overlay, &points, plot) else {
+                return false;
+            };
+            point_in_rect(layout.rect, pos)
+                || point_distance(pos, layout.anchor) <= OVERLAY_HIT_TOLERANCE
+        }
     }
 }
 

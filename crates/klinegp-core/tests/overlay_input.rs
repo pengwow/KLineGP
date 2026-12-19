@@ -2744,3 +2744,236 @@ fn brush_overall_drag_updates_and_restores_more_than_256_anchors() {
     assert_eq!(machine.interaction(), Interaction::Idle);
     assert_eq!(fx.state.selected_overlay(), Some(id));
 }
+
+#[test]
+fn state_set_overlay_text_is_atomic_preserves_selection_and_tool_and_respects_lock_kind() {
+    let mut state = ChartState::new(Viewport::default(), false);
+    let id = OverlayId(1);
+    let anchor = DataPoint {
+        time_ms: 1_000.0,
+        price: 20.0,
+    };
+    assert!(state.apply(Action::BeginOverlay {
+        id,
+        kind: OverlayKind::SimpleAnnotation,
+        anchor
+    }));
+    assert_eq!(state.selected_overlay(), Some(id));
+    assert_eq!(state.active_overlay_tool(), None);
+    assert_eq!(
+        state.overlay(id).expect("annotation").text.as_deref(),
+        Some("Text")
+    );
+    let rev = state.revision();
+    assert!(state.set_overlay_text(id, "盘前高点 A1"));
+    assert_eq!(state.revision(), rev + 1);
+    assert_eq!(
+        state.overlay(id).expect("annotation").text.as_deref(),
+        Some("盘前高点 A1")
+    );
+    assert_eq!(
+        state.selected_overlay(),
+        Some(id),
+        "text edit keeps selection"
+    );
+    assert_eq!(state.active_overlay_tool(), None);
+
+    let rev = state.revision();
+    assert!(
+        !state.set_overlay_text(id, "盘前高点 A1"),
+        "same text is a no-op"
+    );
+    assert_eq!(state.revision(), rev);
+    for bad in ["", "   ", "a\nb", "a\tb", "a\rb"] {
+        assert!(!state.set_overlay_text(id, bad), "rejects {bad:?}");
+        assert_eq!(state.revision(), rev, "invalid text never bumps revision");
+        assert_eq!(
+            state.overlay(id).expect("unchanged").text.as_deref(),
+            Some("盘前高点 A1")
+        );
+    }
+    let too_long = "字".repeat(klinegp_core::OVERLAY_TEXT_MAX_CHARS + 1);
+    assert!(!state.set_overlay_text(id, too_long));
+    assert_eq!(state.revision(), rev);
+    assert_eq!(state.selected_overlay(), Some(id));
+    assert_eq!(
+        state.overlay(id).expect("unchanged").text.as_deref(),
+        Some("盘前高点 A1")
+    );
+
+    assert!(state.apply(Action::SetOverlayLocked { id, locked: true }));
+    let rev = state.revision();
+    assert!(!state.set_overlay_text(id, "锁定后不可改"));
+    assert_eq!(state.revision(), rev);
+    assert_eq!(
+        state.overlay(id).expect("locked").text.as_deref(),
+        Some("盘前高点 A1")
+    );
+    assert!(state.apply(Action::SetOverlayLocked { id, locked: false }));
+    assert!(state.apply(Action::SetOverlayTool(Some(OverlayKind::SimpleTag))));
+    assert_eq!(state.selected_overlay(), None);
+    assert_eq!(state.active_overlay_tool(), Some(OverlayKind::SimpleTag));
+    let rev = state.revision();
+    assert!(state.set_overlay_text(id, "突破"));
+    assert_eq!(state.revision(), rev + 1);
+    assert_eq!(
+        state.overlay(id).expect("active edit").text.as_deref(),
+        Some("突破")
+    );
+    assert_eq!(
+        state.selected_overlay(),
+        None,
+        "active tool mode stays without selection"
+    );
+    assert_eq!(
+        state.active_overlay_tool(),
+        Some(OverlayKind::SimpleTag),
+        "text edit does not cancel the tool"
+    );
+
+    let trend = OverlayId(2);
+    assert!(state.apply(Action::BeginOverlay {
+        id: trend,
+        kind: OverlayKind::TrendLine,
+        anchor
+    }));
+    let rev = state.revision();
+    assert!(
+        !state.set_overlay_text(trend, "not allowed"),
+        "non-text overlay rejects text"
+    );
+    assert!(!state.set_overlay_text(OverlayId(99), "missing"));
+    assert_eq!(state.revision(), rev);
+    assert_eq!(state.overlay(trend).expect("trend").text, None);
+    let tag = OverlayId(3);
+    assert!(state.apply(Action::BeginOverlay {
+        id: tag,
+        kind: OverlayKind::SimpleTag,
+        anchor
+    }));
+    assert_eq!(
+        state.overlay(tag).expect("tag").text.as_deref(),
+        Some("Text")
+    );
+    assert!(state.set_overlay_text(tag, "压力位"));
+    assert_eq!(
+        state.overlay(tag).expect("tag").text.as_deref(),
+        Some("压力位")
+    );
+    assert_eq!(state.selected_overlay(), Some(tag));
+}
+
+#[test]
+fn text_overlays_draw_with_one_click_and_handle_or_body_drag_keep_text() {
+    for kind in [OverlayKind::SimpleAnnotation, OverlayKind::SimpleTag] {
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        let p0 = fx.screen(fx.point(4.0, fx.mid_price()));
+        let dest = fx.screen(fx.point(8.0, fx.mid_price() + 1.0));
+        assert!(fx.state.apply(Action::SetOverlayTool(Some(kind))));
+        let down = fx.send(&mut machine, mouse_down(p0, MouseButton::Left));
+        assert!(down.consumed, "{kind:?} one click creates a text overlay");
+        let (id, got_kind, first) = begin_action(&down).expect("BeginOverlay");
+        assert_eq!((id, got_kind), (OverlayId(1), kind));
+        assert_eq!(first, fx.snap(p0, kind));
+        let created = fx.state.overlay(id).expect("created text overlay");
+        assert_eq!(created.anchors.as_slice(), &[first]);
+        assert_eq!(created.text.as_deref(), Some("Text"));
+        assert_eq!(fx.state.overlays().len(), 1);
+        assert_eq!(fx.state.selected_overlay(), Some(id));
+        assert_eq!(fx.state.active_overlay_tool(), None);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert!(!machine.has_active_pointer_session());
+        let up = fx.send(&mut machine, mouse_up(p0, MouseButton::Left));
+        assert!(!up.consumed);
+        assert!(up.actions.is_empty());
+        assert_eq!(
+            fx.state.overlay(id).expect("finished").text.as_deref(),
+            Some("Text")
+        );
+
+        // 单锚点手柄拖动：锚点吸附更新，文本和类型不变。
+        let before = fx.state.overlay(id).expect("before handle drag").clone();
+        let points = overlay_screen_points(
+            &fx.series,
+            &fx.state.viewport(),
+            fx.plot(),
+            &fx.scale,
+            &before,
+        )
+        .expect("text anchor projects");
+        assert_eq!(points.len(), 1);
+        let hd = fx.send(&mut machine, mouse_down(points[0], MouseButton::Left));
+        assert!(hd.consumed);
+        assert_eq!(
+            machine.interaction(),
+            Interaction::DraggingOverlay {
+                id,
+                anchor: Some(0)
+            }
+        );
+        let hm = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+        assert!(hm.consumed);
+        let after_handle = fx.state.overlay(id).expect("after handle drag").clone();
+        assert_point_close(
+            after_handle.anchors[0],
+            fx.snap(dest, kind),
+            &format!("{kind:?} snapped text anchor"),
+        );
+        assert_eq!(after_handle.text, before.text);
+        assert_eq!(after_handle.kind, kind);
+        let hu = fx.send(&mut machine, mouse_up(dest, MouseButton::Left));
+        assert!(hu.consumed);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+
+        // 文本盒本体整体拖动：即使 shift 出较大位移，锚点时间与价格一起平移。
+        let anchor_screen = fx.screen(after_handle.anchors[0]);
+        let body = Point {
+            x: anchor_screen.x + 30.0,
+            y: anchor_screen.y,
+        };
+        assert!(
+            body.x < fx.plot().right() && body.y > fx.plot().top() && body.y < fx.plot().bottom()
+        );
+        let before_body = fx.state.overlay(id).expect("before body drag").clone();
+        let bd = fx.send(&mut machine, mouse_down(body, MouseButton::Left));
+        assert!(bd.consumed, "{kind:?} text box is a body hit");
+        assert_eq!(
+            machine.interaction(),
+            Interaction::DraggingOverlay { id, anchor: None }
+        );
+        let target = Point {
+            x: body.x + 20.0,
+            y: body.y - 12.0,
+        };
+        let bm = fx.send(&mut machine, mouse_move(target, Some(MouseButton::Left)));
+        assert!(bm.consumed);
+        let after_body = fx.state.overlay(id).expect("after body drag").clone();
+        assert_eq!(after_body.anchors.len(), 1);
+        assert_eq!(after_body.kind, kind);
+        assert_eq!(after_body.text, before_body.text);
+        assert!(
+            after_body.anchors[0].time_ms > before_body.anchors[0].time_ms,
+            "{kind:?} moves right"
+        );
+        assert!(
+            after_body.anchors[0].price > before_body.anchors[0].price,
+            "{kind:?} moves up"
+        );
+        let bu = fx.send(&mut machine, mouse_up(target, MouseButton::Left));
+        assert!(bu.consumed);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert_eq!(fx.state.selected_overlay(), Some(id));
+        assert_eq!(
+            fx.state.overlays().len(),
+            1,
+            "{kind:?} drag never creates another overlay"
+        );
+        assert!(fx.state.set_overlay_text(id, "盘前高点"));
+        assert_eq!(
+            fx.state.overlay(id).expect("edited").text.as_deref(),
+            Some("盘前高点")
+        );
+        assert_eq!(fx.state.selected_overlay(), Some(id));
+    }
+}

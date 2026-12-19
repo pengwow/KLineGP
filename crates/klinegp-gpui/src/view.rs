@@ -182,6 +182,8 @@ impl OverlayToolbarAction {
                 Self::Tool(OverlayKind::ParallelChannel) => "Parallel Channel",
                 Self::Tool(OverlayKind::ParallelStraightLine) => "Parallel Lines",
                 Self::Tool(OverlayKind::Brush) => "Brush",
+                Self::Tool(OverlayKind::SimpleAnnotation) => "Annotation",
+                Self::Tool(OverlayKind::SimpleTag) => "Tag",
                 Self::DeleteSelected => "Delete",
                 Self::ToggleSelectedLocked => "Lock",
                 Self::ToggleTheme => "Theme",
@@ -205,6 +207,8 @@ impl OverlayToolbarAction {
             Self::Tool(OverlayKind::ParallelChannel) => "平行通道",
             Self::Tool(OverlayKind::ParallelStraightLine) => "平行直线",
             Self::Tool(OverlayKind::Brush) => "画笔",
+            Self::Tool(OverlayKind::SimpleAnnotation) => "标注",
+            Self::Tool(OverlayKind::SimpleTag) => "标签",
             Self::DeleteSelected => "删除",
             Self::ToggleSelectedLocked => "锁定",
             Self::ToggleTheme => "主题",
@@ -212,7 +216,7 @@ impl OverlayToolbarAction {
     }
 }
 
-const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 19] = [
+const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 21] = [
     OverlayToolbarAction::Select,
     OverlayToolbarAction::Tool(OverlayKind::TrendLine),
     OverlayToolbarAction::Tool(OverlayKind::Ray),
@@ -230,6 +234,8 @@ const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 19] = [
     OverlayToolbarAction::Tool(OverlayKind::ParallelChannel),
     OverlayToolbarAction::Tool(OverlayKind::ParallelStraightLine),
     OverlayToolbarAction::Tool(OverlayKind::Brush),
+    OverlayToolbarAction::Tool(OverlayKind::SimpleAnnotation),
+    OverlayToolbarAction::Tool(OverlayKind::SimpleTag),
     OverlayToolbarAction::DeleteSelected,
     OverlayToolbarAction::ToggleSelectedLocked,
 ];
@@ -254,8 +260,8 @@ pub struct OverlayToolbarButtonLayout {
 pub struct OverlayToolbarLayout {
     /// 整个工具栏矩形：宽为可用宽度，高为 `行数 × OVERLAY_TOOLBAR_HEIGHT`（窄窗口自动换行）。
     pub rect: Rect,
-    /// 按绘制/键盘顺序排列的按钮布局（先填满一行再换行）；默认 19 个，
-    /// `theme_toggle = true` 时追加第 20 个「主题」。每个按钮的 rect 给出所在行/列。
+    /// 按绘制/键盘顺序排列的按钮布局（先填满一行再换行）；默认 21 个，
+    /// `theme_toggle = true` 时追加第 22 个「主题」。每个按钮的 rect 给出所在行/列。
     pub buttons: Vec<OverlayToolbarButtonLayout>,
 }
 
@@ -1482,6 +1488,26 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.state.apply(Action::SetOverlayStyle { id, style }) {
+            return false;
+        }
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        true
+    }
+
+    /// 程序化更新文本标注/标签的文本；仅未锁定文本类、非空单行且不超上限时成功。
+    ///
+    /// 校验、原子更新与 revision bump 复用 `ChartState::set_overlay_text`，保持当前选择、
+    /// 活动工具与视口；成功后使场景失效、发事件并请求重绘。失败不改状态。
+    pub fn set_overlay_text(
+        &mut self,
+        id: OverlayId,
+        text: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.state.set_overlay_text(id, text) {
             return false;
         }
         self.scene_cache = None;
@@ -3111,8 +3137,8 @@ impl Render for KLineChartView {
 }
 
 impl KLineChartView {
-    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；默认 19 个按钮，
-    /// theme_toggle=true 时追加第 20 个「主题」；每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、
+    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；默认 21 个按钮，
+    /// theme_toggle=true 时追加第 22 个「主题」；每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、
     /// 高 30 逻辑 px、无间距，超出可用宽度时按 `flex_wrap` 换行（总高度随行数增长）。
     fn render_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);

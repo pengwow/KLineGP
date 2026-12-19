@@ -1,6 +1,7 @@
 //! P6 Overlay 场景构建：Layer::Overlay 的线、射线、水平/垂直线、矩形、Fib 与选中手柄。
 //! 首批固定锚点扩展：水平/垂直射线与线段、直线、带价格轴标签的价格线。
 //! 自由画笔按顺序连接任意多个锚点，是无填充、无手柄的开放折线。
+//! 文本标注/标签为单锚点：圆点、引线与主题着色的单行文本/圆角标签。
 
 use super::builder::SceneBuilder;
 use super::layer::{ClipId, Layer};
@@ -13,9 +14,10 @@ use crate::overlay::geometry::{
     clip_ray_to_rect, clip_segment_to_rect, clip_vertical_ray_to_rect,
     clipped_parallel_band_polygon, frame_is_valid, normalized_rect, project_anchors, rect_edges,
 };
+use crate::overlay::text::{ANNOTATION_MARKER_RADIUS, TAG_CORNER_RADIUS, overlay_text_layout};
 use crate::overlay::{
-    OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_RADIUS, OVERLAY_LABEL_FONT_SIZE, Overlay, OverlayId,
-    OverlayKind, OverlayLineStyle, fib_levels,
+    OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_RADIUS, OVERLAY_LABEL_FONT_SIZE, OVERLAY_TEXT_FONT_SIZE,
+    Overlay, OverlayId, OverlayKind, OverlayLineStyle, fib_levels,
 };
 use crate::scale::{PriceScale, Viewport, price_to_y};
 use crate::scene::crosshair::{
@@ -237,6 +239,8 @@ impl Painter<'_> {
                 )
             }
             OverlayKind::Brush => self.draw_brush(points),
+            OverlayKind::SimpleAnnotation => self.draw_text_overlay(overlay, points, false),
+            OverlayKind::SimpleTag => self.draw_text_overlay(overlay, points, true),
         }
     }
 
@@ -279,6 +283,66 @@ impl Painter<'_> {
             },
         );
         1
+    }
+
+    /// 文本类：共享布局给出 plot 内文本盒；先画标签背景（仅标签），再画从锚点到
+    /// 最近文本盒边的引线、锚点圆点与单行文本。
+    /// 标注文本用调色板色且无背景；标签用调色板色填充圆角盒，文字用 `theme.bg`。
+    /// 引线沿用 `style.line_width`/`line_style`，圆点半径与盒高固定；`fill` 与
+    /// `show_labels` 均忽略。锚点离屏、文本盒放不下或数据非法时不产图元。
+    fn draw_text_overlay(&mut self, overlay: &Overlay, points: &[Point], tag: bool) -> usize {
+        let Some(layout) = overlay_text_layout(overlay, points, self.plot) else {
+            return 0;
+        };
+        let Some(text) = overlay.text.as_deref() else {
+            return 0;
+        };
+        let mut count = 0_usize;
+        if tag {
+            self.builder.push(
+                Layer::Overlay,
+                Some(self.clip),
+                Prim::Quad {
+                    rect: layout.rect,
+                    color: self.color,
+                    corner_radius: TAG_CORNER_RADIUS,
+                },
+            );
+            count += 1;
+        }
+        if layout.leader_end != layout.anchor {
+            self.line(layout.anchor, layout.leader_end);
+            count += 1;
+        }
+        let radius = ANNOTATION_MARKER_RADIUS;
+        self.builder.push(
+            Layer::Overlay,
+            Some(self.clip),
+            Prim::Quad {
+                rect: Rect::new(
+                    layout.anchor.x - radius,
+                    layout.anchor.y - radius,
+                    radius * 2.0,
+                    radius * 2.0,
+                ),
+                color: self.color,
+                corner_radius: radius,
+            },
+        );
+        count += 1;
+        self.builder.push(
+            Layer::Overlay,
+            Some(self.clip),
+            Prim::Text {
+                pos: layout.text_center,
+                text: text.to_owned().into(),
+                size: OVERLAY_TEXT_FONT_SIZE,
+                color: if tag { self.theme.bg } else { self.color },
+                align: TextAlign::Center,
+                baseline: TextBaseline::Middle,
+            },
+        );
+        count + 1
     }
 
     /// 平行族：前两锚点确定基线，第三锚点确定同方向的另一条无限线。
@@ -523,7 +587,8 @@ fn draw_handles(
 ///   ParallelChannel/ParallelStraightLine 将两条等方向无限直线裁剪到 plot；
 ///   ParallelChannel 在 `fill` 时额外填充两线夹角（裁剪后的凸多边形），无虚线描边。
 ///   Brush 按锚点顺序连接为开放折线，忽略 `fill`/`show_labels`，实线一条 Polyline，
-///   虚线按相邻点逐段绘制。
+///   虚线按相邻点逐段绘制。SimpleAnnotation/SimpleTag 画圆点、引线与单行文本；
+///   标签额外画圆角填充背景，文本盒夹在 plot 内，放不下或锚点离屏时跳过。
 /// - `selected` 指向的可见对象绘制每个锚点的手柄（半径 4.5px）；未锁定时取
 ///   调色板主色，锁定时用 `theme.axis_text` 次要色。画笔没有逐点手柄，选中也不绘制。
 /// - 不可见对象不绘制；`Overlay::validate()` 失败的不可见/非法对象跳过，非有限

@@ -3,12 +3,13 @@
 use klinegp_core::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, Bar, ClipId, Color, Dash, DataPoint,
     DisplayOptions, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, Layer, OVERLAY_FILL_ALPHA,
-    OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE, OVERLAY_LABEL_FONT_SIZE, Overlay, OverlayError,
-    OverlayHit, OverlayId, OverlayKind, OverlayLineStyle, OverlayPart, OverlayRenderContext,
-    OverlayStyle, Period, Point, PriceScale, PriceScaleMode, Prim, Rect, Scene, SceneBuilder,
-    Series, SnapOptions, TOOLTIP_FONT_SIZE, Theme, Tick, TickOutcome, Viewport, build_overlays,
-    build_overlays_with_context, fib_levels, hit_test_overlay, index_to_x, next_overlay_id,
-    overlay_screen_points, price_to_y, snap_point, validate_overlays,
+    OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE, OVERLAY_LABEL_FONT_SIZE, OVERLAY_TEXT_FONT_SIZE,
+    OVERLAY_TEXT_MAX_CHARS, Overlay, OverlayError, OverlayHit, OverlayId, OverlayKind,
+    OverlayLineStyle, OverlayPart, OverlayRenderContext, OverlayStyle, Period, Point, PriceScale,
+    PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SnapOptions, TOOLTIP_FONT_SIZE, Theme,
+    Tick, TickOutcome, Viewport, build_overlays, build_overlays_with_context, fib_levels,
+    hit_test_overlay, index_to_x, next_overlay_id, overlay_screen_points, price_to_y, snap_point,
+    validate_overlays,
 };
 
 const BASE_TS: i64 = 1_700_000_000_000;
@@ -398,6 +399,8 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
             OverlayKind::ParallelChannel,
             OverlayKind::ParallelStraightLine,
             OverlayKind::Brush,
+            OverlayKind::SimpleAnnotation,
+            OverlayKind::SimpleTag,
         ]
     );
     let expected = [
@@ -417,6 +420,8 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
         (OverlayKind::ParallelChannel, 3, false),
         (OverlayKind::ParallelStraightLine, 3, false),
         (OverlayKind::Brush, 1, false),
+        (OverlayKind::SimpleAnnotation, 1, false),
+        (OverlayKind::SimpleTag, 1, false),
     ];
     for (kind, count, discrete) in expected {
         assert_eq!(kind.anchor_count(), count, "{kind:?}");
@@ -704,7 +709,7 @@ fn overlay_serde_roundtrip_is_lossless_and_has_only_data_coordinates() {
     assert_eq!(decoded, original);
     let value: serde_json::Value = serde_json::from_str(&json).expect("json value");
     assert_eq!(value.as_array().map(Vec::len), Some(OverlayKind::ALL.len()));
-    assert_eq!(value.as_array().map(Vec::len), Some(16));
+    assert_eq!(value.as_array().map(Vec::len), Some(18));
     for kind in OverlayKind::ALL {
         let name = serde_json::to_value(kind).expect("kind name");
         assert!(
@@ -3324,4 +3329,419 @@ fn brush_max_capacity_roundtrips_json_losslessly() {
         decoded.anchors.len(),
         klinegp_core::OVERLAY_BRUSH_MAX_ANCHORS
     );
+}
+
+const TEXT_CHAR_WIDTH_FACTOR: f64 = 0.62;
+
+#[test]
+fn textual_kinds_validate_text_and_roundtrip_without_changing_old_json() {
+    let frame = Frame::new();
+    let anchor = frame.point(12.0, 50.0);
+    for kind in [OverlayKind::SimpleAnnotation, OverlayKind::SimpleTag] {
+        let item = overlay(71, kind, [anchor]);
+        assert!(kind.is_textual());
+        assert!(!kind.is_freehand());
+        assert_eq!(
+            item.text.as_deref(),
+            Some("Text"),
+            "textual kinds get a placeholder"
+        );
+        assert_eq!(item.validate(), Ok(()));
+        let custom = item.clone().with_text("盘前高点 A1");
+        assert_eq!(custom.text.as_deref(), Some("盘前高点 A1"));
+        assert_eq!(custom.validate(), Ok(()));
+        let json = serde_json::to_string(&custom).expect("serialize custom text");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("json value");
+        assert_eq!(value["text"], serde_json::json!("盘前高点 A1"));
+        let decoded: Overlay = serde_json::from_str(&json).expect("deserialize custom text");
+        assert_eq!(decoded, custom);
+
+        let mut missing = custom.clone();
+        missing.text = None;
+        assert_eq!(missing.validate(), Err(OverlayError::InvalidText { kind }));
+        let mut raw_value = serde_json::to_value(&custom).expect("overlay value");
+        assert!(
+            raw_value
+                .as_object_mut()
+                .expect("object")
+                .remove("text")
+                .is_some()
+        );
+        let raw_missing: Overlay = serde_json::from_value(raw_value).expect("default None");
+        assert_eq!(raw_missing.text, None);
+        assert_eq!(
+            raw_missing.validate(),
+            Err(OverlayError::InvalidText { kind })
+        );
+
+        for bad in ["", "   ", "a\nb", "a\tb", "a\rb", "x\u{0000}y"] {
+            let mut candidate = custom.clone();
+            candidate.text = Some(bad.to_owned());
+            assert_eq!(
+                candidate.validate(),
+                Err(OverlayError::InvalidText { kind }),
+                "{kind:?} rejects {bad:?}"
+            );
+        }
+        let padded = item.clone().with_text("  support  ");
+        assert_eq!(
+            padded.text.as_deref(),
+            Some("  support  "),
+            "text is preserved verbatim"
+        );
+        assert_eq!(padded.validate(), Ok(()));
+
+        let max = item.clone().with_text("字".repeat(OVERLAY_TEXT_MAX_CHARS));
+        assert_eq!(max.validate(), Ok(()));
+        assert_eq!(
+            max.text.as_deref().map(|text| text.chars().count()),
+            Some(OVERLAY_TEXT_MAX_CHARS)
+        );
+        let too_long = item
+            .clone()
+            .with_text("字".repeat(OVERLAY_TEXT_MAX_CHARS + 1));
+        assert_eq!(
+            too_long.validate(),
+            Err(OverlayError::TextTooLong {
+                kind,
+                maximum: OVERLAY_TEXT_MAX_CHARS,
+                length: OVERLAY_TEXT_MAX_CHARS + 1,
+            })
+        );
+    }
+
+    for kind in OverlayKind::ALL
+        .into_iter()
+        .filter(|kind| !kind.is_textual())
+    {
+        let item = overlay(72, kind, valid_anchors(&frame, kind));
+        assert_eq!(item.text, None, "{kind:?} has no default text");
+        assert!(item.clone().with_text("not allowed").validate().is_err());
+        let mut candidate = item;
+        candidate.text = Some("not allowed".to_owned());
+        assert_eq!(
+            candidate.validate(),
+            Err(OverlayError::UnexpectedText { kind })
+        );
+        let serialized = serde_json::to_value(&candidate).expect("serialize invalid text kind");
+        assert_eq!(serialized["text"], serde_json::json!("not allowed"));
+    }
+    let plain = overlay(
+        73,
+        OverlayKind::TrendLine,
+        [frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+    );
+    let plain_json = serde_json::to_value(&plain).expect("plain overlay value");
+    assert!(
+        plain_json.get("text").is_none(),
+        "non-text overlays omit text when None"
+    );
+}
+
+#[test]
+fn simple_annotation_and_tag_paint_themed_text_boxes_markers_and_dashed_leaders() {
+    let frame = Frame::new();
+    let dark = Theme::dark();
+    let light = Theme::light();
+    let anchor_data = frame.point(12.0, 50.0);
+    let anchor = frame.screen(anchor_data);
+    let raw_width = 4.0 * OVERLAY_TEXT_FONT_SIZE * TEXT_CHAR_WIDTH_FACTOR; // ASCII "Text"
+    let style = OverlayStyle {
+        color_index: 5,
+        line_width: 2.5,
+        line_style: OverlayLineStyle::Dashed,
+        fill: false,
+        show_labels: false,
+    };
+
+    let mut annotation =
+        overlay(81, OverlayKind::SimpleAnnotation, [anchor_data]).with_text("Text");
+    annotation.style = style;
+    let (scene, count) = frame.build(std::slice::from_ref(&annotation), None, &dark);
+    assert_eq!(count, 3, "annotation paints leader, marker and text only");
+    assert_eq!(scene.prims.len(), count);
+    assert_overlay_layer(&scene, frame.plot);
+    let lines = overlay_lines(&scene);
+    assert_eq!(lines.len(), 1);
+    let leader = lines[0];
+    assert_point_close(leader.from, anchor, "annotation leader starts at anchor");
+    assert_point_close(
+        leader.to,
+        Point {
+            x: anchor.x + 10.0,
+            y: anchor.y,
+        },
+        "annotation leader ends at the box edge",
+    );
+    assert_close(leader.width, 2.5, "annotation leader width");
+    assert_eq!(leader.color, dark.series_palette[5]);
+    assert!(leader.dash.is_some(), "leader honors dashed style");
+    let quads = overlay_quads(&scene);
+    assert_eq!(
+        quads.len(),
+        1,
+        "annotation has a dot marker but no text background"
+    );
+    let marker = quads[0];
+    assert_close(marker.rect.width, 6.0, "annotation marker diameter");
+    assert_close(marker.rect.height, 6.0, "annotation marker diameter");
+    assert_close(marker.rect.x + 3.0, anchor.x, "marker center x");
+    assert_close(marker.rect.y + 3.0, anchor.y, "marker center y");
+    assert_close(marker.corner_radius, 3.0, "marker is a circle");
+    assert_eq!(marker.color, dark.series_palette[5]);
+    let texts = overlay_texts(&scene);
+    assert_eq!(texts.len(), 1);
+    let annotation_text = &texts[0];
+    assert_eq!(annotation_text.text, "Text");
+    assert_eq!(annotation_text.size, OVERLAY_TEXT_FONT_SIZE);
+    assert_eq!(annotation_text.color, dark.series_palette[5]);
+    assert_close(
+        annotation_text.pos.x,
+        anchor.x + 10.0 + (raw_width + 8.0) / 2.0,
+        "annotation text centered in its padded box",
+    );
+    assert_close(
+        annotation_text.pos.y,
+        anchor.y,
+        "annotation text vertical center",
+    );
+    assert!(annotation_text.pos.x > anchor.x);
+
+    let mut tag = overlay(82, OverlayKind::SimpleTag, [anchor_data]).with_text("Text");
+    tag.style = style;
+    let (scene, count) = frame.build(std::slice::from_ref(&tag), None, &dark);
+    assert_eq!(count, 4, "tag paints background, leader, marker and text");
+    assert_eq!(scene.prims.len(), count);
+    assert_overlay_layer(&scene, frame.plot);
+    let lines = overlay_lines(&scene);
+    assert_eq!(lines.len(), 1);
+    assert_point_close(lines[0].from, anchor, "tag leader start");
+    assert_point_close(
+        lines[0].to,
+        Point {
+            x: anchor.x + 10.0,
+            y: anchor.y,
+        },
+        "tag leader end",
+    );
+    assert!(lines[0].dash.is_some());
+    let quads = overlay_quads(&scene);
+    assert_eq!(quads.len(), 2);
+    let background = quads[0];
+    let marker = quads[1];
+    let expected_width = raw_width + 16.0;
+    assert_close(background.rect.x, anchor.x + 10.0, "tag background left");
+    assert_close(background.rect.y, anchor.y - 10.0, "tag background top");
+    assert_close(
+        background.rect.width,
+        expected_width,
+        "tag background width",
+    );
+    assert_close(background.rect.height, 20.0, "tag background height");
+    assert_close(background.corner_radius, 4.0, "tag corner radius");
+    assert_eq!(background.color, dark.series_palette[5]);
+    assert_close(marker.rect.width, 6.0, "tag marker diameter");
+    assert_close(marker.rect.x + 3.0, anchor.x, "tag marker x");
+    assert_close(marker.rect.y + 3.0, anchor.y, "tag marker y");
+    let texts = overlay_texts(&scene);
+    assert_eq!(texts.len(), 1);
+    let tag_text = &texts[0];
+    assert_eq!(tag_text.text, "Text");
+    assert_eq!(tag_text.size, OVERLAY_TEXT_FONT_SIZE);
+    assert_eq!(
+        tag_text.color, dark.bg,
+        "tag text uses chart background for contrast"
+    );
+    assert_close(
+        tag_text.pos.x,
+        background.rect.x + expected_width / 2.0,
+        "tag text center",
+    );
+    assert_close(tag_text.pos.y, anchor.y, "tag text center y");
+    assert!(!style.fill, "tag paints its pill even when fill=false");
+    assert!(!style.show_labels, "text kinds ignore show_labels");
+
+    let (light_scene, light_count) = frame.build(std::slice::from_ref(&tag), None, &light);
+    assert_eq!(light_count, count);
+    let light_background = overlay_quads(&light_scene)[0];
+    let light_text = overlay_texts(&light_scene)[0].clone();
+    assert_eq!(light_background.color, light.series_palette[5]);
+    assert_eq!(light_text.color, light.bg);
+    assert_close(
+        light_text.pos.x,
+        tag_text.pos.x,
+        "theme switch keeps tag geometry",
+    );
+    assert_close(
+        light_text.pos.y,
+        tag_text.pos.y,
+        "theme switch keeps tag geometry",
+    );
+}
+
+#[test]
+fn text_layout_clamps_inside_plot_and_skips_offscale_or_unfittable_boxes() {
+    let theme = Theme::dark();
+    let frame = Frame::new();
+    let edge = frame.point(28.0, 5.0);
+    let edge_screen = frame.screen(edge);
+    assert!(edge_screen.x > 360.0 && edge_screen.y > 180.0);
+    let annotation = overlay(91, OverlayKind::SimpleAnnotation, [edge]).with_text("盘前高点");
+    let (scene, count) = frame.build(std::slice::from_ref(&annotation), None, &theme);
+    let width = 4.0 * OVERLAY_TEXT_FONT_SIZE + 8.0; // four wide CJK characters
+    assert_eq!(count, 3);
+    let text = overlay_texts(&scene)[0].clone();
+    assert_close(
+        text.pos.x,
+        edge_screen.x - 10.0 - width / 2.0,
+        "near-right box flips left",
+    );
+    assert_close(
+        text.pos.y,
+        frame.plot.bottom() - 4.0 - 10.0,
+        "near-bottom box clamps up",
+    );
+    let leader = overlay_lines(&scene)[0];
+    assert_point_close(leader.from, edge_screen, "clamped leader starts at anchor");
+    assert_close(
+        leader.to.x,
+        edge_screen.x - 10.0,
+        "clamped leader ends on right box edge",
+    );
+    assert_close(leader.to.y, text.pos.y, "clamped leader meets box center");
+    assert!(text.pos.x - width / 2.0 >= frame.plot.left() + 4.0 - 1e-9);
+    assert!(text.pos.y - 10.0 >= frame.plot.top() + 4.0 - 1e-9);
+    assert!(text.pos.y + 10.0 <= frame.plot.bottom() - 4.0 + 1e-9);
+
+    let offscreen =
+        overlay(92, OverlayKind::SimpleTag, [frame.point(50.0, 50.0)]).with_text("Text");
+    let offscreen_screen = frame.screen(offscreen.anchors[0]);
+    assert!(!(offscreen_screen.x >= frame.plot.left() && offscreen_screen.x <= frame.plot.right()));
+    let (scene, count) = frame.build(std::slice::from_ref(&offscreen), None, &theme);
+    assert_eq!(count, 0, "offscreen anchor paints no label body");
+    assert!(scene.prims.is_empty());
+    assert_eq!(
+        frame.hit(
+            std::slice::from_ref(&offscreen),
+            Some(offscreen.id),
+            Point { x: 200.0, y: 100.0 }
+        ),
+        None
+    );
+
+    let long = overlay(93, OverlayKind::SimpleAnnotation, [frame.point(12.0, 50.0)])
+        .with_text("字".repeat(OVERLAY_TEXT_MAX_CHARS));
+    assert_eq!(long.validate(), Ok(()));
+    let (scene, count) = frame.build(std::slice::from_ref(&long), None, &theme);
+    assert_eq!(
+        count, 0,
+        "a valid max-length text wider than the plot is skipped safely"
+    );
+    assert!(scene.prims.is_empty());
+    let anchor = frame.screen(long.anchors[0]);
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&long), None, anchor),
+        None,
+        "no body when the label box cannot fit"
+    );
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&long), Some(long.id), anchor),
+        Some(OverlayHit {
+            id: long.id,
+            part: OverlayPart::Handle(0)
+        }),
+        "selected anchor handle still exists independently of omitted text body"
+    );
+
+    let mut hidden = annotation.clone();
+    hidden.visible = false;
+    let (scene, count) = frame.build(std::slice::from_ref(&hidden), None, &theme);
+    assert_eq!(count, 0);
+    assert!(scene.prims.is_empty());
+}
+
+#[test]
+fn textual_body_hit_covers_boxes_anchor_tolerance_handles_lock_and_visibility() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+    let anchor_data = frame.point(12.0, 50.0);
+    let anchor = frame.screen(anchor_data);
+    for kind in [OverlayKind::SimpleAnnotation, OverlayKind::SimpleTag] {
+        let mut item = overlay(95, kind, [anchor_data]).with_text("Text");
+        let (scene, _) = frame.build(std::slice::from_ref(&item), None, &theme);
+        let text_center = overlay_texts(&scene)[0].pos;
+        let body = Some(OverlayHit {
+            id: item.id,
+            part: OverlayPart::Body,
+        });
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), None, text_center),
+            body,
+            "{kind:?} text box body"
+        );
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), Some(item.id), text_center),
+            body,
+            "{kind:?} box hit outside handle radius"
+        );
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), None, anchor),
+            body,
+            "{kind:?} anchor body"
+        );
+        let edge = Point {
+            x: anchor.x + 6.0,
+            y: anchor.y,
+        };
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), None, edge),
+            body,
+            "{kind:?} 6px anchor tolerance inclusive"
+        );
+        let gap = Point {
+            x: anchor.x + 6.01,
+            y: anchor.y,
+        };
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), None, gap),
+            None,
+            "{kind:?} gap beyond tolerance is empty"
+        );
+        let outside = Point {
+            x: text_center.x + 120.0,
+            y: text_center.y,
+        };
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), None, outside),
+            None,
+            "{kind:?} outside box"
+        );
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), Some(item.id), anchor),
+            Some(OverlayHit {
+                id: item.id,
+                part: OverlayPart::Handle(0)
+            }),
+            "{kind:?} selected handle wins at anchor"
+        );
+        item.locked = true;
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), Some(item.id), anchor),
+            body,
+            "{kind:?} locked still hits body"
+        );
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), Some(item.id), text_center),
+            body
+        );
+        item.visible = false;
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), Some(item.id), text_center),
+            None
+        );
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&item), Some(item.id), anchor),
+            None
+        );
+    }
 }

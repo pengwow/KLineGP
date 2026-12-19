@@ -159,9 +159,9 @@ fn brush_tool_strokes_with_press_drag_paints_one_open_polyline_and_drags_locks_d
         .position(|button| button.action == OverlayToolbarAction::DeleteSelected)
         .expect("delete toolbar entry");
     assert_eq!(
-        brush_index + 1,
+        brush_index + 3,
         delete_index,
-        "brush sits directly before delete"
+        "brush is followed by annotation and tag, then delete"
     );
     let brush_button = toolbar_button(cx, &view, OverlayToolbarAction::Tool(OverlayKind::Brush));
     assert_eq!(brush_button.label, "画笔");
