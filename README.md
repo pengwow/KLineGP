@@ -143,7 +143,7 @@ bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.j
 
 P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工作 P95，P10 是 1M 全览真实窗口帧工作 P95；后两者要求固定机器与已登录、未锁屏的 GUI 会话，不能拿托管 runner 的数值直接与本地基线比较。回归阈值为超过对应 P95 基线 15%，门禁不会自动放宽阈值。
 
-**最近一次本地验证记录（P33，2026-12-20）**：workspace 536 项测试与 GPUI feature 113 项测试通过，fmt 与两套 clippy 通过；本地门禁 P7 FAIL 32.250 µs（+15.87%）、P8 FAIL 4114.458 µs（+88.77%，`health_pass=true`）、P10 PASS 5719.667 µs（+8.63%）。失败时未改基线、阈值或固定 workload；当前不能宣称性能门禁全绿。详见 [P33 报告](docs/superpowers/specs/2026-12-20-klinegp-p33-parallel-overlays-report.md)；更早的远端记录见 [P32 报告](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)。
+**最近一次本地验证记录（P33，2026-12-20）**：workspace 536 项测试与 GPUI feature 113 项测试通过，fmt 与两套 clippy 通过；本地门禁 P7 FAIL 32.250 µs（+15.87%）、P8 FAIL 4114.458 µs（+88.77%，`health_pass=true`）、P10 PASS 5719.667 µs（+8.63%）。失败时未改基线、阈值或固定 workload；当前不能宣称性能门禁全绿。远端 run `50513149004` 的 fmt/clippy/tests 作业通过；自托管性能作业因 runner 窗口停滞被取消，未取得远端性能数据。详见 [P33 报告](docs/superpowers/specs/2026-12-20-klinegp-p33-parallel-overlays-report.md)；更早的远端记录见 [P32 报告](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)。
 
 ## 已知边界与后续
 
