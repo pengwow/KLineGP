@@ -9,6 +9,10 @@
 //!
 //! 运行：`cargo run --release -p klinegp-gpui --example p10_fullview_bench`
 //! （脚本入口见 `scripts/fullview_gate.sh`，若该门禁已建立）。
+//! P17A 可选 present/vsync 诊断：
+//! `cargo run --release -p klinegp-gpui --features p17-present-probe --example p10_fullview_bench -- --present-probe`
+//! 仍复用相同的 420 帧 workload 与 `frame_work_us` 采样，额外输出独立 `PRESENT_PROBE_JSON`（含逐帧对齐数据）；
+//! 不传 `--present-probe` 或默认构建时，既有 `FULLVIEW_BENCH_JSON v1` 与门禁口径完全不变。
 
 use gpui::{
     Bounds, Context, Entity, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
@@ -202,16 +206,26 @@ struct FullViewHost {
     first_frame_seen: bool,
     sweep_samples: Vec<SweepSample>,
     min_visible_bars: usize,
+    #[cfg(feature = "p17-present-probe")]
+    present_probe_requested: bool,
+    #[cfg(feature = "p17-present-probe")]
+    present_probe: Option<present_probe::PresentProbe>,
 }
 
 impl FullViewHost {
-    fn new(chart: Entity<KLineChartView>) -> Self {
+    fn new(chart: Entity<KLineChartView>, present_probe_requested: bool) -> Self {
+        #[cfg(not(feature = "p17-present-probe"))]
+        let _ = present_probe_requested;
         Self {
             chart,
             sweep: None,
             first_frame_seen: false,
             sweep_samples: Vec::new(),
             min_visible_bars: usize::MAX,
+            #[cfg(feature = "p17-present-probe")]
+            present_probe_requested,
+            #[cfg(feature = "p17-present-probe")]
+            present_probe: None,
         }
     }
 
@@ -226,7 +240,15 @@ impl FullViewHost {
         core::visible_range(&view.state().viewport(), main.plot, BARS).len()
     }
 
-    fn start_pan_sweep(&mut self, cx: &mut Context<Self>) {
+    fn start_pan_sweep(&mut self, window: &Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "p17-present-probe")]
+        if self.present_probe_requested {
+            self.present_probe = Some(present_probe::PresentProbe::new(
+                window.window_handle().window_id(),
+            ));
+        }
+        #[cfg(not(feature = "p17-present-probe"))]
+        let _ = window;
         let stats = self.chart.read(cx).frame_stats();
         let plot_width = stats.width - core::DEFAULT_PRICE_AXIS_WIDTH;
         if !plot_width.is_finite() || plot_width <= 0.0 {
@@ -298,6 +320,10 @@ impl FullViewHost {
             indicator_sync_us: stats.indicator_sync_us,
             visible_bars: visible,
         });
+        #[cfg(feature = "p17-present-probe")]
+        if let Some(probe) = self.present_probe.as_mut() {
+            probe.record_sample();
+        }
     }
 
     fn finish_pan_sweep(&mut self, cx: &mut Context<Self>) {
@@ -427,6 +453,19 @@ impl FullViewHost {
             "FULLVIEW_BENCH_JSON {}",
             serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_owned())
         );
+        #[cfg(feature = "p17-present-probe")]
+        if let Some(probe) = self.present_probe.take() {
+            let report = probe.finish(
+                &self.sweep_samples,
+                stats.width,
+                stats.height,
+                stats.scale_factor as f64,
+            );
+            println!(
+                "PRESENT_PROBE_JSON {}",
+                serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_owned())
+            );
+        }
         cx.quit();
     }
 }
@@ -440,12 +479,392 @@ fn nearest_rank(sorted: &[f64], percentile: f64) -> f64 {
     sorted[rank.min(sorted.len()) - 1]
 }
 
+#[cfg(feature = "p17-present-probe")]
+mod present_probe {
+    use super::{SweepSample, frame_bench_machine, nearest_rank};
+    use gpui::WindowId;
+    use gpui::profiler::{
+        FrameEvent, FrameTiming, FrameTimingCollector, PresentTiming, set_trace_enabled,
+    };
+    use std::time::Duration;
+
+    const SCHEMA: &str = "klinegp.present_probe.v1";
+
+    /// 每次 host 采样后收集自上次采样以来同一窗口的 draw/present 事件；
+    /// 首次 Present 或启动期 dirty_at 未出现时以空值保留，不臆造时间戳。
+    /// 仅用公开 profiler API（FrameTiming/PresentTiming），不修改 GPUI。
+    pub(super) struct PresentProbe {
+        window_id: WindowId,
+        collector: FrameTimingCollector,
+        frames: Vec<CapturedFrame>,
+        enabled: bool,
+    }
+
+    #[derive(Clone, Copy, Default)]
+    struct CapturedFrame {
+        draw: Option<FrameTiming>,
+        present: Option<PresentTiming>,
+        extra_events: usize,
+    }
+
+    impl PresentProbe {
+        pub(super) fn new(window_id: WindowId) -> Self {
+            let _ = set_trace_enabled(true);
+            Self {
+                window_id,
+                collector: FrameTimingCollector::new(),
+                frames: Vec::new(),
+                enabled: true,
+            }
+        }
+
+        /// 在 host 读取完一帧 FrameStats 后立即调用，归集期间新出现且属于该窗口的事件；
+        /// 未出现的事件保持为空（实测首次 sweep 采样的 Present 事件缺失）。
+        pub(super) fn record_sample(&mut self) {
+            let mut captured = CapturedFrame::default();
+            for event in self.collector.collect_unseen() {
+                match event {
+                    FrameEvent::Draw(timing) if timing.window_id == self.window_id => {
+                        let duplicate = captured.draw.replace(timing).is_some();
+                        captured.extra_events += usize::from(duplicate);
+                    }
+                    FrameEvent::Present(timing) if timing.window_id == self.window_id => {
+                        let duplicate = captured.present.replace(timing).is_some();
+                        captured.extra_events += usize::from(duplicate);
+                    }
+                    _ => {}
+                }
+            }
+            self.frames.push(captured);
+        }
+
+        pub(super) fn finish(
+            mut self,
+            samples: &[SweepSample],
+            width: f64,
+            height: f64,
+            scale_factor: f64,
+        ) -> serde_json::Value {
+            let _ = set_trace_enabled(false);
+            self.enabled = false;
+
+            let total = samples.len();
+            let mut frame_work = Vec::with_capacity(total);
+            let mut scene_build = Vec::with_capacity(total);
+            let mut scene_shape = Vec::with_capacity(total);
+            let mut paint = Vec::with_capacity(total);
+            let mut indicator_sync = Vec::with_capacity(total);
+            let mut draw_duration = Vec::with_capacity(total);
+            let mut present_duration = Vec::with_capacity(total);
+            let mut draw_to_present_start = Vec::with_capacity(total);
+            let mut work_start_to_present_start = Vec::with_capacity(total);
+            let mut signal_to_draw_start = Vec::with_capacity(total);
+            let mut dirty_to_draw_start = Vec::with_capacity(total);
+            let mut refresh_intervals = Vec::with_capacity(total);
+            let mut frame_intervals = Vec::with_capacity(total);
+            let mut animation_intervals = Vec::with_capacity(total);
+            let mut signal_intervals = Vec::with_capacity(total);
+            let mut interval_minus_work = Vec::with_capacity(total);
+            let mut frame_rows = Vec::with_capacity(total);
+
+            let mut aligned_frames = 0usize;
+            let mut missing_draw = 0usize;
+            let mut missing_present = 0usize;
+            let mut extra_events = 0usize;
+            let mut signal_frames = 0usize;
+            let mut dirty_frames = 0usize;
+            let mut dirty_before_signal_frames = 0usize;
+            let mut signal_before_or_at_dirty_frames = 0usize;
+            let mut previous_present_end = None;
+            let mut previous_signal = None;
+            let mut eligible_refresh_frames = 0usize;
+            let mut work_missed_frames = 0usize;
+            let mut work_missed_slots = 0u64;
+            let mut interval_eligible = 0usize;
+            let mut interval_over_refresh_frames = 0usize;
+            let mut interval_missed_frames = 0usize;
+            let mut interval_missed_slots = 0u64;
+            let mut cpu_over_refresh_frames = 0usize;
+
+            for (index, sample) in samples.iter().enumerate() {
+                let previous_signal_before = previous_signal;
+                let previous_present_before = previous_present_end;
+                frame_work.push(sample.frame_work_us);
+                scene_build.push(sample.scene_build_us);
+                scene_shape.push(sample.scene_shape_us);
+                paint.push(sample.paint_us);
+                indicator_sync.push(sample.indicator_sync_us);
+
+                let capture = self.frames.get(index);
+                let draw = capture.and_then(|frame| frame.draw);
+                let present = capture.and_then(|frame| frame.present);
+                extra_events += capture.map_or(0, |frame| frame.extra_events);
+                if draw.is_none() {
+                    missing_draw += 1;
+                }
+                if present.is_none() {
+                    missing_present += 1;
+                }
+                if draw.is_some() && present.is_some() {
+                    aligned_frames += 1;
+                }
+                let refresh = draw.and_then(|frame| frame.refresh_interval);
+                let signal = draw.and_then(|frame| frame.signal_at);
+                let dirty = draw.and_then(|frame| frame.dirty_at);
+                if let Some(interval) = refresh {
+                    refresh_intervals.push(to_us(interval));
+                }
+                if let Some(at) = signal {
+                    signal_frames += 1;
+                    if let (Some(previous), Some(_)) = (previous_signal, previous_present_end) {
+                        signal_intervals.push(to_us(at.saturating_duration_since(previous)));
+                    }
+                    previous_signal = Some(at);
+                }
+                if let Some(at) = dirty {
+                    dirty_frames += 1;
+                    if let Some(signal_at) = signal {
+                        if at < signal_at {
+                            dirty_before_signal_frames += 1;
+                        } else {
+                            signal_before_or_at_dirty_frames += 1;
+                        }
+                    }
+                }
+                if let (Some(frame), Some(at)) = (draw, signal) {
+                    signal_to_draw_start
+                        .push(to_us(frame.draw_start.saturating_duration_since(at)));
+                }
+                if let (Some(frame), Some(at)) = (draw, dirty) {
+                    dirty_to_draw_start.push(to_us(frame.draw_start.saturating_duration_since(at)));
+                }
+
+                let mut present_interval_us = None;
+                if let (Some(previous), Some(frame)) = (previous_present_end, present) {
+                    let interval = frame.present_end.saturating_duration_since(previous);
+                    let value = to_us(interval);
+                    present_interval_us = Some(value);
+                    frame_intervals.push(value);
+                    interval_minus_work.push(value - sample.frame_work_us);
+                    if let (Some(_), Some(refresh)) = (draw, refresh) {
+                        interval_eligible += 1;
+                        if interval > refresh {
+                            interval_over_refresh_frames += 1;
+                        }
+                        let ratio = interval.as_secs_f64() / refresh.as_secs_f64();
+                        let missed = ((ratio.round() as i64) - 1).max(0) as u64;
+                        if missed > 0 {
+                            interval_missed_frames += 1;
+                            interval_missed_slots += missed;
+                        }
+                    }
+                }
+                if let (Some(_), Some(refresh)) = (present, refresh)
+                    && sample.frame_work_us > to_us(refresh)
+                {
+                    cpu_over_refresh_frames += 1;
+                }
+                if let Some(frame) = present {
+                    previous_present_end = Some(frame.present_end);
+                    if let Some(interval) = frame.animation_interval {
+                        animation_intervals.push(to_us(interval));
+                    }
+                }
+
+                let mut draw_us = None;
+                let mut dirty_us = None;
+                if let Some(frame) = draw {
+                    let value = to_us(frame.draw_end.saturating_duration_since(frame.draw_start));
+                    draw_us = Some(value);
+                    draw_duration.push(value);
+                    if let Some(at) = dirty {
+                        let value = to_us(frame.draw_start.saturating_duration_since(at));
+                        dirty_us = Some(value);
+                    }
+                }
+                let mut present_us = None;
+                let mut draw_to_present_us = None;
+                let mut work_to_present_us = None;
+                let mut work_missed = None;
+                if let Some(frame) = present {
+                    let value = to_us(
+                        frame
+                            .present_end
+                            .saturating_duration_since(frame.present_start),
+                    );
+                    present_us = Some(value);
+                    present_duration.push(value);
+                    if let Some(draw_frame) = draw {
+                        let value = to_us(
+                            frame
+                                .present_start
+                                .saturating_duration_since(draw_frame.draw_end),
+                        );
+                        draw_to_present_us = Some(value);
+                        draw_to_present_start.push(value);
+                        if let Some(start) = draw_frame.work_start() {
+                            let value = to_us(frame.present_start.saturating_duration_since(start));
+                            work_to_present_us = Some(value);
+                            work_start_to_present_start.push(value);
+                        }
+                        work_missed = draw_frame.missed_refreshes(frame.present_start);
+                        if let Some(missed) = work_missed {
+                            eligible_refresh_frames += 1;
+                            if missed > 0 {
+                                work_missed_frames += 1;
+                                work_missed_slots += missed;
+                            }
+                        }
+                    }
+                }
+                let interval_missed = match (refresh, present_interval_us) {
+                    (Some(refresh), Some(interval)) => {
+                        let ratio = interval / to_us(refresh);
+                        Some(((ratio.round() as i64) - 1).max(0) as u64)
+                    }
+                    _ => None,
+                };
+                let signal_to_draw_us = match (draw, signal) {
+                    (Some(frame), Some(at)) => {
+                        Some(to_us(frame.draw_start.saturating_duration_since(at)))
+                    }
+                    _ => None,
+                };
+                frame_rows.push(serde_json::json!({
+                    "index": index,
+                    "frame_work_us": sample.frame_work_us,
+                    "scene_build_us": sample.scene_build_us,
+                    "scene_shape_us": sample.scene_shape_us,
+                    "paint_us": sample.paint_us,
+                    "indicator_sync_us": sample.indicator_sync_us,
+                    "visible_bars": sample.visible_bars,
+                    "frame_interval_us": present_interval_us,
+                    "animation_interval_us": present.and_then(|frame| frame.animation_interval).map(to_us),
+                    "signal_interval_us": match (signal, previous_signal_before, previous_present_before) {
+                        (Some(at), Some(previous), Some(_)) => Some(to_us(at.saturating_duration_since(previous))),
+                        _ => None,
+                    },
+                    "draw_duration_us": draw_us,
+                    "present_duration_us": present_us,
+                    "draw_to_present_start_us": draw_to_present_us,
+                    "work_start_to_present_start_us": work_to_present_us,
+                    "signal_to_draw_start_us": signal_to_draw_us,
+                    "dirty_to_draw_start_us": dirty_us,
+                    "refresh_interval_us": refresh.map(to_us),
+                    "missed_refreshes_work": work_missed,
+                    "missed_refreshes_interval": interval_missed,
+                    "missing_draw": draw.is_none(),
+                    "missing_present": present.is_none(),
+                }));
+            }
+
+            let interval_ratio = ratio(interval_missed_frames, interval_eligible);
+            let work_ratio = ratio(work_missed_frames, eligible_refresh_frames);
+            serde_json::json!({
+                "schema": SCHEMA,
+                "metric": "frame_interval_us",
+                "unit": "us",
+                "diagnostic_only": true,
+                "gate": false,
+                "machine": frame_bench_machine(),
+                "workload": "p10_fullview_bench",
+                "profiler_feature": "gpui/profiler",
+                "width": width,
+                "height": height,
+                "scale_factor": scale_factor,
+                "frames": total,
+                "aligned_frames": aligned_frames,
+                "missing_draw_events": missing_draw,
+                "missing_present_events": missing_present,
+                "extra_events": extra_events,
+                "scheduling": {
+                    "signal_frames": signal_frames,
+                    "dirty_frames": dirty_frames,
+                    "dirty_before_signal_frames": dirty_before_signal_frames,
+                    "signal_before_or_at_dirty_frames": signal_before_or_at_dirty_frames,
+                    "missing_signal_frames": total - signal_frames,
+                    "missing_dirty_frames": total - dirty_frames,
+                    "missing_refresh_frames": total - refresh_intervals.len(),
+                    "cpu_work_over_refresh_frames": cpu_over_refresh_frames,
+                },
+                "missed": {
+                    "work_definition": "FrameTiming::missed_refreshes(present_start)",
+                    "interval_definition": "max(0, round(present_interval / refresh_interval) - 1)",
+                    "work_eligible_frames": eligible_refresh_frames,
+                    "work_missed_frames": work_missed_frames,
+                    "work_missed_slots": work_missed_slots,
+                    "work_missed_frame_ratio": work_ratio,
+                    "interval_eligible_frames": interval_eligible,
+                    "interval_over_refresh_frames": interval_over_refresh_frames,
+                    "interval_missed_frames": interval_missed_frames,
+                    "interval_missed_slots": interval_missed_slots,
+                    "interval_missed_frame_ratio": interval_ratio,
+                },
+                "distributions": {
+                    "frame_work_us": distribution(&frame_work),
+                    "scene_build_us": distribution(&scene_build),
+                    "scene_shape_us": distribution(&scene_shape),
+                    "paint_us": distribution(&paint),
+                    "indicator_sync_us": distribution(&indicator_sync),
+                    "frame_interval_us": distribution(&frame_intervals),
+                    "animation_interval_us": distribution(&animation_intervals),
+                    "signal_interval_us": distribution(&signal_intervals),
+                    "draw_duration_us": distribution(&draw_duration),
+                    "present_duration_us": distribution(&present_duration),
+                    "draw_to_present_start_us": distribution(&draw_to_present_start),
+                    "work_start_to_present_start_us": distribution(&work_start_to_present_start),
+                    "signal_to_draw_start_us": distribution(&signal_to_draw_start),
+                    "dirty_to_draw_start_us": distribution(&dirty_to_draw_start),
+                    "refresh_interval_us": distribution(&refresh_intervals),
+                    "frame_interval_minus_work_us": distribution(&interval_minus_work),
+                },
+                "frame_samples": frame_rows,
+            })
+        }
+    }
+
+    impl Drop for PresentProbe {
+        fn drop(&mut self) {
+            if self.enabled {
+                let _ = set_trace_enabled(false);
+            }
+        }
+    }
+
+    fn to_us(duration: Duration) -> f64 {
+        duration.as_secs_f64() * 1_000_000.0
+    }
+
+    fn ratio(numerator: usize, denominator: usize) -> Option<f64> {
+        (denominator > 0).then(|| numerator as f64 / denominator as f64)
+    }
+
+    fn distribution(values: &[f64]) -> serde_json::Value {
+        let mut sorted = values.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        let count = sorted.len();
+        let p50 = (count > 0).then(|| nearest_rank(&sorted, 0.50));
+        let p95 = (count > 0).then(|| nearest_rank(&sorted, 0.95));
+        let p99 = (count > 0).then(|| nearest_rank(&sorted, 0.99));
+        let max = sorted.last().copied();
+        let mean = (count > 0).then(|| sorted.iter().sum::<f64>() / count as f64);
+        serde_json::json!({
+            "count": count,
+            "p50_us": p50,
+            "p95_us": p95,
+            "p99_us": p99,
+            "max_us": max,
+            "mean_us": mean,
+        })
+    }
+}
+
 impl Render for FullViewHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.first_frame_seen {
             self.first_frame_seen = true;
-            cx.on_next_frame(window, |this, _window, cx| {
-                this.start_pan_sweep(cx);
+            cx.on_next_frame(window, |this, window, cx| {
+                this.start_pan_sweep(window, cx);
                 cx.notify();
             });
         }
@@ -471,6 +890,14 @@ impl Render for FullViewHost {
 }
 
 fn main() {
+    let present_probe_requested = std::env::args().any(|arg| arg == "--present-probe");
+    #[cfg(not(feature = "p17-present-probe"))]
+    if present_probe_requested {
+        eprintln!(
+            "[p10-fullview] --present-probe requires building with --features p17-present-probe"
+        );
+        std::process::exit(2);
+    }
     let Some(series) = build_series() else {
         std::process::exit(1);
     };
@@ -508,7 +935,7 @@ fn main() {
                         Err(error) => eprintln!("[fullview-bench] seed failed: {error}"),
                     }
                 });
-                cx.new(|_cx| FullViewHost::new(chart))
+                cx.new(|_cx| FullViewHost::new(chart, present_probe_requested))
             },
         )
         .detach_and_log_err(cx);
