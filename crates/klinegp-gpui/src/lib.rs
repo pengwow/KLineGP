@@ -16,6 +16,9 @@
 //! 时在顶部显示 GPUI 工具栏（选择/十三种画线/删除/锁定，窄宽自动换行）。全部 Overlay 状态修改
 //! 仍经 `ChartState::apply` / `replace_overlays`，场景在 `Layer::Overlay` 裁剪到主图 plot。
 //!
+//! P22 的主图形态由 core `ChartStyle` 的六种取值控制；`ChartConfig::chart_style` 设初始值，
+//! `KLineChartView::set_chart_style` 运行时只失效 Scene 缓存并请求重绘，不改数据与视口。
+//!
 //! 典型用法：在宿主 `Render` 中把 `cx.new(|cx| KLineChartView::new(series, config,
 //! theme, cx))` 得到的 `Entity<KLineChartView>` 作为 `.child(view)` 挂入布局。
 

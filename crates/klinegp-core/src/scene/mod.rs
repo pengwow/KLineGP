@@ -2,6 +2,7 @@
 
 mod builder;
 mod candle;
+mod chart_style;
 mod chrome;
 mod crosshair;
 pub mod dialog;
@@ -15,7 +16,11 @@ pub mod pane;
 mod prim;
 
 pub use builder::SceneBuilder;
-pub use candle::{BuildStats, build_candles};
+pub use candle::{
+    AREA_FILL_ALPHA, AREA_LINE_WIDTH, AREA_POINT_RADIUS, BuildStats, build_candles,
+    build_candles_with_style,
+};
+pub use chart_style::ChartStyle;
 pub use chrome::{build_background, build_grid, build_price_axis, build_time_axis};
 pub use crosshair::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, CROSSHAIR_TEXT_WIDTH_FACTOR,

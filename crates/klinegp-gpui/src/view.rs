@@ -21,18 +21,18 @@ use klinegp_core::overlay::{
     OverlayKind, OverlayStyle, hit_test_overlay, overlay_screen_points,
 };
 use klinegp_core::{
-    AXIS_LABEL_FONT_SIZE, Action, ChartLayout, ChartState, CrosshairState, DEFAULT_BAR_WIDTH,
-    DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader, DataLoaderController,
-    DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions, DividerMachine, IndicatorBinding,
-    IndicatorSet, InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit,
-    LoadApply, LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus,
-    MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputBlocks,
-    OutputDraw, OverlayRenderContext, PaneId, PaneInteractionContext, PaneKind, ParamDialog,
-    Period, Point as CorePoint, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket,
-    Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome,
-    TimeTick, Viewport, auto_follow_right, autoscale_outputs_with_blocks,
-    autoscale_price_with_blocks, build_candles, build_indicator_circles,
-    build_indicator_circles_with_blocks, build_indicator_histogram,
+    AXIS_LABEL_FONT_SIZE, Action, ChartLayout, ChartState, ChartStyle, CrosshairState,
+    DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader,
+    DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
+    DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
+    InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
+    LoadResponse, LoadStatus, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
+    MIN_TIME_LABEL_SPACING, OutputBlocks, OutputDraw, OverlayRenderContext, PaneId,
+    PaneInteractionContext, PaneKind, ParamDialog, Period, Point as CorePoint, PriceScale,
+    PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError,
+    SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport, auto_follow_right,
+    autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles_with_style,
+    build_indicator_circles, build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends, build_load_banner,
     build_overlays_with_context, build_pane_axes, build_pane_background,
@@ -52,9 +52,11 @@ use crate::text::{TextCache, TextCacheStats, TextKey};
 /// 价格轴模板的默认上下 padding 占绘图区高比例（与 core autoscale 默认一致）。
 const PRICE_PAD_RATIO: f64 = 0.08;
 
-/// KLineChartView 的构造配置（P4 多 pane 与指标）。
+/// KLineChartView 的构造配置（P4 多 pane 与指标、P22 主图形态）。
 #[derive(Clone, Debug)]
 pub struct ChartConfig {
+    /// 主图序列显示形态；默认 `ChartStyle::CandleSolid`，与旧版蜡烛逐图元一致。
+    pub chart_style: ChartStyle,
     /// 价格轴模式模板；默认 `PriceScaleMode::Linear`。
     pub price_scale_mode: PriceScaleMode,
     /// 初始 bar 间距（逻辑 px / bar）；默认 [`DEFAULT_BAR_WIDTH`]。
@@ -84,6 +86,7 @@ pub struct ChartConfig {
 impl Default for ChartConfig {
     fn default() -> Self {
         Self {
+            chart_style: ChartStyle::CandleSolid,
             price_scale_mode: PriceScaleMode::Linear,
             bar_width: DEFAULT_BAR_WIDTH,
             right_padding_ratio: DEFAULT_RIGHT_PADDING_RATIO,
@@ -293,6 +296,7 @@ struct SceneCacheKey {
     crosshair: Option<CrosshairState>,
     price_scales: Vec<PriceScale>,
     theme_revision: u64,
+    chart_style: ChartStyle,
     display: DisplayOptions,
     width_bits: u64,
     height_bits: u64,
@@ -738,6 +742,26 @@ impl KLineChartView {
     /// 当前主题引用。
     pub fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// 当前主图序列显示形态。
+    pub fn chart_style(&self) -> ChartStyle {
+        self.config.chart_style
+    }
+
+    /// 切换主图显示形态：仅失效 Scene 缓存、推进 UI 修订并请求重绘。
+    ///
+    /// 值真正变化时返回 `true`；相同形态返回 `false` 且不通知。不重建 Entity，
+    /// 不清数据、指标、Overlay、选择、视口或主题，也不改变坐标与价格范围。
+    pub fn set_chart_style(&mut self, style: ChartStyle, cx: &mut Context<Self>) -> bool {
+        if self.config.chart_style == style {
+            return false;
+        }
+        self.config.chart_style = style;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        self.scene_cache = None;
+        cx.notify();
+        true
     }
 
     /// 当前展示格式选项（价格精度、千分位、尾零折叠、固定时区与 tooltip 后缀）。
@@ -2175,6 +2199,7 @@ impl KLineChartView {
             crosshair,
             price_scales: price_scales.clone(),
             theme_revision: self.theme_revision,
+            chart_style: self.config.chart_style,
             display: self.config.display,
             width_bits: width.to_bits(),
             height_bits: height.to_bits(),
@@ -2198,6 +2223,7 @@ impl KLineChartView {
                 &self.series,
                 &viewport,
                 &self.theme,
+                self.config.chart_style,
                 &self.layout,
                 &solved,
                 &price_scales,
@@ -2495,6 +2521,7 @@ fn build_scene_data(
     series: &Series,
     viewport: &Viewport,
     theme: &Theme,
+    chart_style: ChartStyle,
     chart_layout: &ChartLayout,
     solved: &SolvedLayout,
     price_scales: &[PriceScale],
@@ -2544,13 +2571,14 @@ fn build_scene_data(
             .get(index)
             .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
         if is_main && let Some(scale) = price_scales.get(index) {
-            let _ = build_candles(
+            let _ = build_candles_with_style(
                 &mut builder,
                 series,
                 viewport,
                 scale,
                 pane_layout.plot,
                 theme,
+                chart_style,
             );
         }
     }

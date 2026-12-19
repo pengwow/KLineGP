@@ -2,8 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use smallvec::SmallVec;
+
 use super::builder::SceneBuilder;
-use super::layer::Layer;
+use super::chart_style::ChartStyle;
+use super::layer::{ClipId, Layer};
 use super::lod::{LodLevel, decide_lod};
 use super::prim::Prim;
 use crate::data::{BAR_BLOCK_SIZE, Bar, BarBlock, Series};
@@ -20,9 +23,16 @@ pub struct BuildStats {
     pub visible_bars: usize,
     /// 本次实际追加的图元数量（含 overscan 中被裁剪可见的图元）。
     pub emitted: usize,
-    /// 因 y 坐标非有限被跳过的 bar 数。
+    /// 因价格映射 y（面积还含横坐标）非有限而跳过的 bar 数。
     pub skipped_non_finite: usize,
 }
+
+/// 面积形态的收盘折线宽度（逻辑 px）。
+pub const AREA_LINE_WIDTH: f64 = 2.0;
+/// 面积形态孤立单点的圆角半径（逻辑 px），直径为其两倍。
+pub const AREA_POINT_RADIUS: f64 = 1.5;
+/// 面积填充相对折线颜色的 alpha；以主题调色板首色为基准，不引入渐变色。
+pub const AREA_FILL_ALPHA: u8 = 0x40;
 
 /// Column 模式下一个非空像素列的聚合结果（不保存完整 bar）。
 #[derive(Clone, Copy)]
@@ -179,12 +189,226 @@ fn direction_color(bar: &Bar, theme: &Theme) -> Color {
     }
 }
 
-/// 向 `builder` 的 `Layer::Series` 追加一个 pane 的蜡烛图元，返回本次统计。
+/// 按形态追加一根 Full LOD 的空心/OHLC 蜡烛；调用方负责已通过有限性检查。
+#[allow(clippy::too_many_arguments)]
+fn push_full_styled_candle(
+    builder: &mut SceneBuilder,
+    clip: ClipId,
+    bar: &Bar,
+    theme: &Theme,
+    style: ChartStyle,
+    x: f64,
+    y_high: f64,
+    y_low: f64,
+    y_open: f64,
+    y_close: f64,
+    body_w: f64,
+    stats: &mut BuildStats,
+) {
+    let color = direction_color(bar, theme);
+    if style == ChartStyle::Ohlc {
+        let tick = (body_w / 2.0).max(1.0);
+        builder.push(
+            Layer::Series,
+            Some(clip),
+            Prim::Line {
+                from: Point { x, y: y_high },
+                to: Point { x, y: y_low },
+                width: 1.0,
+                color,
+                dash: None,
+            },
+        );
+        builder.push(
+            Layer::Series,
+            Some(clip),
+            Prim::Line {
+                from: Point {
+                    x: x - tick,
+                    y: y_open,
+                },
+                to: Point { x, y: y_open },
+                width: 1.0,
+                color,
+                dash: None,
+            },
+        );
+        builder.push(
+            Layer::Series,
+            Some(clip),
+            Prim::Line {
+                from: Point { x, y: y_close },
+                to: Point {
+                    x: x + tick,
+                    y: y_close,
+                },
+                width: 1.0,
+                color,
+                dash: None,
+            },
+        );
+        stats.emitted += 3;
+        return;
+    }
+    let hollow = match style {
+        ChartStyle::CandleStroke => true,
+        ChartStyle::CandleUpStroke => bar.close > bar.open,
+        ChartStyle::CandleDownStroke => bar.close < bar.open,
+        _ => false,
+    };
+    let mut top = y_open.min(y_close);
+    let mut bottom = y_open.max(y_close);
+    if bottom - top < 1.0 {
+        let mid = (top + bottom) / 2.0;
+        top = mid - 0.5;
+        bottom = mid + 0.5;
+    }
+    if !hollow {
+        builder.push(
+            Layer::Series,
+            Some(clip),
+            Prim::Quad {
+                rect: Rect::new(x - body_w / 2.0, top, body_w, bottom - top),
+                color,
+                corner_radius: 0.0,
+            },
+        );
+        builder.push(
+            Layer::Series,
+            Some(clip),
+            Prim::Line {
+                from: Point { x, y: y_high },
+                to: Point { x, y: y_low },
+                width: 1.0,
+                color,
+                dash: None,
+            },
+        );
+        stats.emitted += 2;
+        return;
+    }
+    // 空心实体不填色：影线只在实体上方/下方出现，避免贯穿空心内部。
+    let mut push_line = |from: Point, to: Point| {
+        builder.push(
+            Layer::Series,
+            Some(clip),
+            Prim::Line {
+                from,
+                to,
+                width: 1.0,
+                color,
+                dash: None,
+            },
+        );
+        stats.emitted += 1;
+    };
+    if y_high < top {
+        push_line(Point { x, y: y_high }, Point { x, y: top });
+    }
+    if y_low > bottom {
+        push_line(Point { x, y: bottom }, Point { x, y: y_low });
+    }
+    let left = x - body_w / 2.0;
+    let right = x + body_w / 2.0;
+    push_line(Point { x: left, y: top }, Point { x: right, y: top });
+    push_line(
+        Point { x: left, y: bottom },
+        Point {
+            x: right,
+            y: bottom,
+        },
+    );
+    push_line(Point { x: left, y: top }, Point { x: left, y: bottom });
+    push_line(
+        Point { x: right, y: top },
+        Point {
+            x: right,
+            y: bottom,
+        },
+    );
+}
+
+/// 结束一个面积连续段：至少两点时先画闭合填充（透明描边）再画开放收盘线；
+/// 单点段画一个小圆点。`points` 在返回时清空。
+fn flush_area_segment(
+    builder: &mut SceneBuilder,
+    clip: ClipId,
+    plot: Rect,
+    points: &mut Vec<Point>,
+    color: Color,
+    stats: &mut BuildStats,
+) {
+    if points.is_empty() {
+        return;
+    }
+    if points.len() == 1 {
+        let point = points[0];
+        let radius = AREA_POINT_RADIUS;
+        builder.push(
+            Layer::Series,
+            Some(clip),
+            Prim::Quad {
+                rect: Rect::new(
+                    point.x - radius,
+                    point.y - radius,
+                    radius * 2.0,
+                    radius * 2.0,
+                ),
+                color,
+                corner_radius: radius,
+            },
+        );
+        stats.emitted += 1;
+        points.clear();
+        return;
+    }
+    let first_x = points[0].x;
+    let last_x = points[points.len() - 1].x;
+    let mut polygon = Vec::with_capacity(points.len() + 2);
+    polygon.push(Point {
+        x: first_x,
+        y: plot.bottom(),
+    });
+    polygon.extend(points.iter().copied());
+    polygon.push(Point {
+        x: last_x,
+        y: plot.bottom(),
+    });
+    builder.push(
+        Layer::Series,
+        Some(clip),
+        Prim::Polyline {
+            points: polygon.into_iter().collect::<SmallVec<[Point; 8]>>(),
+            width: 1.0,
+            color: Color { a: 0, ..color },
+            closed: true,
+            fill: Some(Color {
+                a: AREA_FILL_ALPHA,
+                ..color
+            }),
+        },
+    );
+    stats.emitted += 1;
+    builder.push(
+        Layer::Series,
+        Some(clip),
+        Prim::Polyline {
+            points: std::mem::take(points)
+                .into_iter()
+                .collect::<SmallVec<[Point; 8]>>(),
+            width: AREA_LINE_WIDTH,
+            color,
+            closed: false,
+            fill: None,
+        },
+    );
+    stats.emitted += 1;
+}
+
+/// 向 `builder` 的 `Layer::Series` 追加一个 pane 的默认实体蜡烛图元。
 ///
-/// `plot` 为 scene-local 逻辑 px 的绘图区；`vp.bar_width` 单位为逻辑 px / bar；`price`
-/// 提供价格到 y 的换算。若 `plot` 非法或 `bar_width` 非有限/<=0，仅返回 lod 非零的
-/// 全 0 统计且不追加图元（也不登记裁剪矩形）。否则先登记 `builder.clip(plot)`，按
-/// `vp.bar_width` 自行选择 LOD 并只遍历 `visible_range` 内的 bar。
+/// 等价于 [`build_candles_with_style`] 传入 [`ChartStyle::CandleSolid`]，输出与 P1–P21
+/// 的默认蜡烛完全一致。参数与 LOD 规则见带样式入口。
 pub fn build_candles(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -192,6 +416,37 @@ pub fn build_candles(
     price: &PriceScale,
     plot: Rect,
     theme: &Theme,
+) -> BuildStats {
+    build_candles_with_style(
+        builder,
+        series,
+        vp,
+        price,
+        plot,
+        theme,
+        ChartStyle::CandleSolid,
+    )
+}
+
+/// 按显式 [`ChartStyle`] 向 `Layer::Series` 追加一个 pane 的主图序列，返回本次统计。
+///
+/// `plot` 为 scene-local 逻辑 px 的绘图区；`vp.bar_width` 单位为逻辑 px / bar；`price`
+/// 提供价格到 y 的换算。若 `plot` 非法或 `bar_width` 非有限/<=0，仅返回 lod 非零的
+/// 全 0 统计且不追加图元（也不登记裁剪矩形）。否则先登记 `builder.clip(plot)`，按
+/// `vp.bar_width` 自行选择 LOD 并只遍历 `visible_range` 内的 bar。
+///
+/// `CandleSolid` 的 Full/Thin 路径与旧入口逐图元一致；其余蜡烛形态只在 Full 绘制，
+/// Thin 回退为旧的 1px 实体与影线；面积在 Full/Thin 绘制，Line/Column 时全部形态
+/// 回退为旧的竖线/像素列聚合。`emitted` 是本调用实际 push 的图元数（面积每个连续段
+/// 通常为填充+折线两条，孤立单点为一条圆点）。
+pub fn build_candles_with_style(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    vp: &Viewport,
+    price: &PriceScale,
+    plot: Rect,
+    theme: &Theme,
+    style: ChartStyle,
 ) -> BuildStats {
     let lod = decide_lod(vp.bar_width);
     let mut stats = BuildStats {
@@ -211,58 +466,86 @@ pub fn build_candles(
 
     match lod {
         LodLevel::Full | LodLevel::Thin => {
-            let body_w = if lod == LodLevel::Thin {
-                1.0
+            if style == ChartStyle::Area {
+                // 收盘折线：只要求 close 可映射；不可映射位置断开连续段，
+                // 孤立单点仍由 flush_area_segment 画成小圆点。
+                let color = theme.series_palette[0];
+                let mut points = Vec::new();
+                for i in range {
+                    let Some(bar) = series.get(i) else {
+                        continue;
+                    };
+                    let x = index_to_x(vp, i as f64, plot);
+                    let y_close = y_of(bar.close);
+                    if !x.is_finite() || !y_close.is_finite() {
+                        stats.skipped_non_finite += 1;
+                        flush_area_segment(builder, clip, plot, &mut points, color, &mut stats);
+                        continue;
+                    }
+                    points.push(Point { x, y: y_close });
+                }
+                flush_area_segment(builder, clip, plot, &mut points, color, &mut stats);
             } else {
-                (vp.bar_width * 0.7).max(1.0)
-            };
-            for i in range {
-                let Some(bar) = series.get(i) else {
-                    continue;
+                let body_w = if lod == LodLevel::Thin {
+                    1.0
+                } else {
+                    (vp.bar_width * 0.7).max(1.0)
                 };
-                let x = index_to_x(vp, i as f64, plot);
-                let y_high = y_of(bar.high);
-                let y_low = y_of(bar.low);
-                if !y_high.is_finite() || !y_low.is_finite() {
-                    stats.skipped_non_finite += 1;
-                    continue;
+                for i in range {
+                    let Some(bar) = series.get(i) else {
+                        continue;
+                    };
+                    let x = index_to_x(vp, i as f64, plot);
+                    let y_high = y_of(bar.high);
+                    let y_low = y_of(bar.low);
+                    if !y_high.is_finite() || !y_low.is_finite() {
+                        stats.skipped_non_finite += 1;
+                        continue;
+                    }
+                    let y_open = y_of(bar.open);
+                    let y_close = y_of(bar.close);
+                    if !y_open.is_finite() || !y_close.is_finite() {
+                        stats.skipped_non_finite += 1;
+                        continue;
+                    }
+                    if lod == LodLevel::Full && style != ChartStyle::CandleSolid {
+                        push_full_styled_candle(
+                            builder, clip, &bar, theme, style, x, y_high, y_low, y_open, y_close,
+                            body_w, &mut stats,
+                        );
+                        continue;
+                    }
+                    let color = direction_color(&bar, theme);
+                    let mut top = y_open.min(y_close);
+                    let mut bottom = y_open.max(y_close);
+                    if bottom - top < 1.0 {
+                        let mid = (top + bottom) / 2.0;
+                        top = mid - 0.5;
+                        bottom = mid + 0.5;
+                    }
+                    // 先 push body Quad，再 push wick Line（finish 后同层 Quad 在前）。
+                    builder.push(
+                        Layer::Series,
+                        Some(clip),
+                        Prim::Quad {
+                            rect: Rect::new(x - body_w / 2.0, top, body_w, bottom - top),
+                            color,
+                            corner_radius: 0.0,
+                        },
+                    );
+                    builder.push(
+                        Layer::Series,
+                        Some(clip),
+                        Prim::Line {
+                            from: Point { x, y: y_high },
+                            to: Point { x, y: y_low },
+                            width: 1.0,
+                            color,
+                            dash: None,
+                        },
+                    );
+                    stats.emitted += 2;
                 }
-                let y_open = y_of(bar.open);
-                let y_close = y_of(bar.close);
-                if !y_open.is_finite() || !y_close.is_finite() {
-                    stats.skipped_non_finite += 1;
-                    continue;
-                }
-                let color = direction_color(&bar, theme);
-                let mut top = y_open.min(y_close);
-                let mut bottom = y_open.max(y_close);
-                if bottom - top < 1.0 {
-                    let mid = (top + bottom) / 2.0;
-                    top = mid - 0.5;
-                    bottom = mid + 0.5;
-                }
-                // 先 push body Quad，再 push wick Line（finish 后同层 Quad 在前）。
-                builder.push(
-                    Layer::Series,
-                    Some(clip),
-                    Prim::Quad {
-                        rect: Rect::new(x - body_w / 2.0, top, body_w, bottom - top),
-                        color,
-                        corner_radius: 0.0,
-                    },
-                );
-                builder.push(
-                    Layer::Series,
-                    Some(clip),
-                    Prim::Line {
-                        from: Point { x, y: y_high },
-                        to: Point { x, y: y_low },
-                        width: 1.0,
-                        color,
-                        dash: None,
-                    },
-                );
-                stats.emitted += 2;
             }
         }
         LodLevel::Line => {
