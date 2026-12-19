@@ -25,6 +25,7 @@
 pub mod chart_events;
 pub mod element;
 pub mod event;
+pub mod hotkeys;
 pub mod painter;
 pub mod text;
 pub mod theme;
@@ -38,6 +39,7 @@ pub use event::{
     mouse_up_core, pointer_button, pointer_modifiers, scroll_core, scroll_dy_spec,
     scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
 };
+pub use hotkeys::{HotkeyAction, HotkeyBinding, HotkeyBindings, HotkeyKey};
 pub use painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 pub use text::{
     DEFAULT_TEXT_CACHE_CAPACITY, MAX_TEXT_CACHE_CAPACITY, TextCache, TextCacheStats, TextKey,

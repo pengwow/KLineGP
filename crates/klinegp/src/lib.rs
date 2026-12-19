@@ -22,12 +22,13 @@ pub use klinegp_core::*;
 // 这里只列出无歧义的常用类型与函数。
 pub use klinegp_gpui::{
     AUTO_LOAD_OLDER_EDGE_BARS, ChartConfig, ChartCoordinate, ChartEvent, ChartEventListener,
-    DEFAULT_TEXT_CACHE_CAPACITY, FrameStats, KLineChartElement, KLineChartPrepaint, KLineChartView,
-    MAX_TEXT_CACHE_CAPACITY, OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT,
-    OverlayHandleRect, OverlayToolbarAction, OverlayToolbarButtonLayout, OverlayToolbarLayout,
-    PaintContext, PaintStats, PointerButton, PointerModifiers, ShapedTextMap, TextCache,
-    TextCacheStats, TextKey, WHEEL_ZOOM_SENSITIVITY, hsla, key_down_core, key_from_keystroke,
-    local_position, modifiers_to_core, mouse_button_to_core, mouse_down_core, mouse_move_core,
-    mouse_up_core, paint_scene, pointer_button, pointer_modifiers, rgba, scroll_core,
-    scroll_dy_spec, scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
+    DEFAULT_TEXT_CACHE_CAPACITY, FrameStats, HotkeyAction, HotkeyBinding, HotkeyBindings,
+    HotkeyKey, KLineChartElement, KLineChartPrepaint, KLineChartView, MAX_TEXT_CACHE_CAPACITY,
+    OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT, OverlayHandleRect, OverlayToolbarAction,
+    OverlayToolbarButtonLayout, OverlayToolbarLayout, PaintContext, PaintStats, PointerButton,
+    PointerModifiers, ShapedTextMap, TextCache, TextCacheStats, TextKey, WHEEL_ZOOM_SENSITIVITY,
+    hsla, key_down_core, key_from_keystroke, local_position, modifiers_to_core,
+    mouse_button_to_core, mouse_down_core, mouse_move_core, mouse_up_core, paint_scene,
+    pointer_button, pointer_modifiers, rgba, scroll_core, scroll_dy_spec, scroll_pixel_delta,
+    wheel_factor, wheel_zoom_factor,
 };

@@ -27,7 +27,7 @@ use klinegp_core::{
     DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
     LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
-    MIN_TIME_LABEL_SPACING, OutputDraw, OverlayRenderContext, PaneAxisScales, PaneId,
+    MIN_TIME_LABEL_SPACING, Modifiers, OutputDraw, OverlayRenderContext, PaneAxisScales, PaneId,
     PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
     PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene,
     SceneBuilder, Series, SeriesError, SolvedLayout, SvgExportError, SvgExportOptions, SymbolId,
@@ -47,8 +47,10 @@ use klinegp_core::{
 use crate::chart_events::{ChartEvent, ChartEventListener};
 use crate::element::{KLineChartElement, KLineChartPrepaint};
 use crate::event::{
-    key_down_core, local_position, mouse_down_core, mouse_move_core, mouse_up_core, scroll_core,
+    key_down_core, local_position, modifiers_to_core, mouse_down_core, mouse_move_core,
+    mouse_up_core, scroll_core,
 };
+use crate::hotkeys::{HotkeyAction, HotkeyBindings, HotkeyKey};
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 use crate::text::{TextCache, TextCacheStats, TextKey};
 
@@ -89,6 +91,8 @@ pub struct ChartConfig {
     pub tooltip_formatter: TooltipFormatter,
     /// 叠加在传入 `theme` 之上的局部 token 覆盖；默认空，完全沿用基主题。
     pub theme_overrides: ThemeOverrides,
+    /// 焦点内快捷键配置；默认启用原内置导航键且没有自定义绑定。
+    pub hotkeys: HotkeyBindings,
 }
 
 impl Default for ChartConfig {
@@ -110,6 +114,7 @@ impl Default for ChartConfig {
             tick_formatters: AxisTickFormatters::default(),
             tooltip_formatter: TooltipFormatter::default(),
             theme_overrides: ThemeOverrides::default(),
+            hotkeys: HotkeyBindings::default(),
         }
     }
 }
@@ -852,6 +857,23 @@ impl KLineChartView {
     /// 清除全部主题覆盖并恢复当前基主题；没有覆盖时返回 false 且不通知。
     pub fn clear_theme_overrides(&mut self, cx: &mut Context<Self>) -> bool {
         self.set_theme_overrides(ThemeOverrides::default(), cx)
+    }
+
+    /// 当前快捷键配置。
+    pub fn hotkeys(&self) -> &HotkeyBindings {
+        &self.config.hotkeys
+    }
+
+    /// 替换快捷键配置；等值返回 false。
+    ///
+    /// 仅改变后续键盘匹配，不 notify、不清缓存，也不修改数据、视口、主题、
+    /// Overlay、选择或事件监听器。
+    pub fn set_hotkeys(&mut self, hotkeys: HotkeyBindings) -> bool {
+        if self.config.hotkeys == hotkeys {
+            return false;
+        }
+        self.config.hotkeys = hotkeys;
+        true
     }
 
     /// 当前主图序列显示形态。
@@ -2704,6 +2726,17 @@ impl KLineChartView {
             }
             return true;
         }
+        if let Some(key) = HotkeyKey::from_keystroke(&event.keystroke) {
+            let modifiers = modifiers_to_core(&event.keystroke.modifiers);
+            if let Some(action) = self.config.hotkeys.action_for(key, modifiers) {
+                self.execute_hotkey_action(action, cx);
+                cx.stop_propagation();
+                return true;
+            }
+        }
+        if !self.config.hotkeys.builtin_enabled() {
+            return false;
+        }
         let had_pointer_session = self.machine.has_active_pointer_session();
         let consumed = self.handle_input_event(key_down_core(event), cx);
         if had_pointer_session && !self.machine.has_active_pointer_session() {
@@ -2714,6 +2747,42 @@ impl KLineChartView {
         }
         consumed
     }
+    fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) {
+        let navigation = match action {
+            HotkeyAction::ScrollLeft => Some(Key::ArrowLeft),
+            HotkeyAction::ScrollRight => Some(Key::ArrowRight),
+            HotkeyAction::ScrollPageUp => Some(Key::PageUp),
+            HotkeyAction::ScrollPageDown => Some(Key::PageDown),
+            HotkeyAction::ScrollToStart => Some(Key::Home),
+            HotkeyAction::ScrollToEnd => Some(Key::End),
+            HotkeyAction::ZoomIn => Some(Key::Plus),
+            HotkeyAction::ZoomOut => Some(Key::Minus),
+            HotkeyAction::Cancel => Some(Key::Escape),
+            HotkeyAction::ScrollToRealTime => {
+                let _ = self.scroll_to_real_time(cx);
+                None
+            }
+            HotkeyAction::DeleteSelectedOverlay => {
+                let _ = self.delete_selected_overlay(cx);
+                None
+            }
+            HotkeyAction::ToggleTheme => {
+                let _ = self.toggle_theme(cx);
+                None
+            }
+            HotkeyAction::Suppress => None,
+        };
+        if let Some(key) = navigation {
+            let _ = self.handle_input_event(
+                InputEvent::Key {
+                    key,
+                    modifiers: Modifiers::default(),
+                },
+                cx,
+            );
+        }
+    }
+
     pub(crate) fn prepaint_frame(
         &mut self,
         bounds: Bounds<Pixels>,
