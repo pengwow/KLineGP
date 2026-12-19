@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: fmt-clippy-tests-deps
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy gpui feature tests
+        run: cargo clippy -p klinegp-gpui --features gpui-test-support --all-targets -- -D warnings
+      - name: Workspace tests
+        run: cargo test --workspace --all-targets
+      - name: GPUI feature tests
+        run: cargo test -p klinegp-gpui --features gpui-test-support --lib --test element_events --test interaction --test p4_panes --test p5_data --test p6_overlays --test p7_polish
+      - name: Dependency guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          if cargo tree -p klinegp-core | grep -q gpui; then echo 'core must not depend on gpui' >&2; exit 1; fi
+          inverse="$(cargo tree -i gpui --depth 0)"
+          if [[ "$inverse" != "gpui v0.3.0" ]]; then echo "expected single gpui v0.3.0, got: $inverse" >&2; exit 1; fi
+          if cargo tree --duplicates --depth 0 | grep -Eq '^gpui( |$)'; then echo 'duplicate gpui detected' >&2; exit 1; fi
+
+  benchmark:
+    name: scene-build-p95-gate
+    # 固定硬件基线：托管 runner 的 CPU 不同，不可与已记录基线比较。
+    # 在基线机器上注册带这些标签的自托管 runner 后，本 job 执行 15% 回归门禁。
+    runs-on: [self-hosted, macOS, arm64, klinegp-baseline]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scene build P95 regression gate (15%)
+        run: bash scripts/bench_gate.sh --baseline docs/benchmarks/p7-baseline.json
