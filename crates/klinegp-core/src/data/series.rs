@@ -1,5 +1,7 @@
 //! K 线序列：严格递增的 closed 数组 + 可选的唯一 forming bar。
 
+use std::ops::Range;
+
 use super::bar::Bar;
 use super::blocks::{BAR_BLOCK_SIZE, BarBlock};
 use super::error::SeriesError;
@@ -15,6 +17,8 @@ pub struct Series {
     closed: Vec<Bar>,
     /// 与 `closed` 的完整 64-bar 块对齐的列聚合摘要（尾部不足一块不收录）。
     bar_blocks: Vec<BarBlock>,
+    /// 全部完整块 `min_low` / `max_high` 的增量全局极值（无完整块时为 None）。
+    block_min_max: Option<(f64, f64)>,
     forming: Option<Bar>,
     revision: u64,
     epoch: u64,
@@ -28,6 +32,7 @@ impl Series {
             period,
             closed: Vec::new(),
             bar_blocks: Vec::new(),
+            block_min_max: None,
             forming: None,
             revision: 0,
             epoch: 0,
@@ -129,10 +134,17 @@ impl Series {
         let complete = self.closed.len() / BAR_BLOCK_SIZE;
         if self.bar_blocks.len() > complete {
             self.bar_blocks.truncate(complete);
+            self.recompute_block_min_max();
         }
         for block_index in self.bar_blocks.len()..complete {
             let start = block_index * BAR_BLOCK_SIZE;
             let block = BarBlock::from_bars(&self.closed[start..start + BAR_BLOCK_SIZE]);
+            self.block_min_max = Some(match self.block_min_max {
+                Some((min_low, max_high)) => {
+                    (min_low.min(block.min_low), max_high.max(block.max_high))
+                }
+                None => (block.min_low, block.max_high),
+            });
             self.bar_blocks.push(block);
         }
     }
@@ -140,7 +152,92 @@ impl Series {
     /// 历史前插等改变早期块内容的路径：从当前 closed 重建全部摘要。
     fn rebuild_bar_blocks(&mut self) {
         self.bar_blocks.clear();
+        self.block_min_max = None;
         self.refresh_bar_blocks();
+    }
+
+    /// 从剩余完整块重建全局 low/high 极值缓存（截断或 rebuild 后的低频路径）。
+    fn recompute_block_min_max(&mut self) {
+        let mut min_low = f64::INFINITY;
+        let mut max_high = f64::NEG_INFINITY;
+        for block in &self.bar_blocks {
+            min_low = min_low.min(block.min_low);
+            max_high = max_high.max(block.max_high);
+        }
+        self.block_min_max = (!self.bar_blocks.is_empty()).then_some((min_low, max_high));
+    }
+
+    /// 返回 `[range.start, range.end)` 内所有 bar 的 `(min(low), max(high))`；无 bar 时为 None。
+    ///
+    /// `end` 截断到 `len()`（含 forming）。完整 closed 块使用 64-bar 摘要，未对齐的
+    /// 首尾块与尾部不足一块、forming 逐 bar 扫描；`start == 0` 且范围到达已摘要前缀时
+    /// 直接使用全局块极值缓存。结果与逐 bar 扫描 low/high 完全一致。
+    pub(crate) fn bar_price_bounds(&self, range: Range<usize>) -> Option<(f64, f64)> {
+        let end = range.end.min(self.len());
+        let start = range.start;
+        if start >= end {
+            return None;
+        }
+        let mut min_low = f64::INFINITY;
+        let mut max_high = f64::NEG_INFINITY;
+        let mut found = false;
+        let covered = self.bar_blocks.len() * BAR_BLOCK_SIZE;
+        if start == 0 && end >= covered {
+            if let Some((cached_min, cached_max)) = self.block_min_max {
+                min_low = cached_min;
+                max_high = cached_max;
+                found = true;
+            }
+            let closed_end = end.min(self.closed.len());
+            for bar in &self.closed[covered..closed_end] {
+                min_low = min_low.min(bar.low);
+                max_high = max_high.max(bar.high);
+                found = true;
+            }
+            if end > self.closed.len()
+                && let Some(forming) = self.forming
+            {
+                min_low = min_low.min(forming.low);
+                max_high = max_high.max(forming.high);
+                found = true;
+            }
+            return found.then_some((min_low, max_high));
+        }
+        let closed_end = end.min(self.closed.len());
+        if start < closed_end {
+            // 未对齐起始块：逐 bar 扫描到下一个块边界。
+            let mut i = start;
+            let next_boundary = i.div_ceil(BAR_BLOCK_SIZE) * BAR_BLOCK_SIZE;
+            let head_end = next_boundary.min(closed_end);
+            for bar in &self.closed[i..head_end] {
+                min_low = min_low.min(bar.low);
+                max_high = max_high.max(bar.high);
+                found = true;
+            }
+            i = head_end;
+            // 完全落在区间内的完整块直接合并摘要。
+            while i + BAR_BLOCK_SIZE <= closed_end {
+                let block = &self.bar_blocks[i / BAR_BLOCK_SIZE];
+                min_low = min_low.min(block.min_low);
+                max_high = max_high.max(block.max_high);
+                found = true;
+                i += BAR_BLOCK_SIZE;
+            }
+            for bar in &self.closed[i..closed_end] {
+                min_low = min_low.min(bar.low);
+                max_high = max_high.max(bar.high);
+                found = true;
+            }
+        }
+        if end > self.closed.len()
+            && start <= self.closed.len()
+            && let Some(forming) = self.forming
+        {
+            min_low = min_low.min(forming.low);
+            max_high = max_high.max(forming.high);
+            found = true;
+        }
+        found.then_some((min_low, max_high))
     }
 
     /// 把连续索引映射为连续时间（UTC 毫秒，`f64`）。
@@ -418,6 +515,31 @@ mod bar_block_tests {
             assert_eq!(block.first_open, chunk[0].open);
             assert_eq!(block.last_close, chunk[chunk.len() - 1].close);
         }
+        let cache = blocks.iter().fold(None, |acc, block| {
+            Some(match acc {
+                Some((min_low, max_high)) => (
+                    f64::min(min_low, block.min_low),
+                    f64::max(max_high, block.max_high),
+                ),
+                None => (block.min_low, block.max_high),
+            })
+        });
+        assert_eq!(series.block_min_max, cache, "global block extrema cache");
+    }
+
+    fn naive_bounds(series: &Series, start: usize, end: usize) -> Option<(f64, f64)> {
+        let end = end.min(series.len());
+        if start >= end {
+            return None;
+        }
+        let mut min_low = f64::INFINITY;
+        let mut max_high = f64::NEG_INFINITY;
+        for index in start..end {
+            let bar = series.get(index).expect("index below clamped end");
+            min_low = min_low.min(bar.low);
+            max_high = max_high.max(bar.high);
+        }
+        Some((min_low, max_high))
     }
 
     #[test]
@@ -497,5 +619,76 @@ mod bar_block_tests {
         let cloned = series.clone();
         assert_eq!(cloned.bar_blocks(), series.bar_blocks());
         assert_eq!(cloned, series);
+    }
+
+    #[test]
+    fn bar_price_bounds_matches_naive_across_partial_blocks_tail_and_forming() {
+        let empty = Series::new("EMPTY", Period::Min1);
+        assert!(empty.bar_price_bounds(0..0).is_none());
+        assert!(empty.bar_price_bounds(0..1).is_none());
+        assert!(empty.bar_price_bounds(5..10).is_none());
+        assert!(empty.block_min_max.is_none());
+
+        let mut series =
+            Series::from_closed("BOUNDS", Period::Min1, (0..205).map(bar)).expect("valid bars");
+        assert_blocks_match(&series);
+        assert_eq!(series.len_closed(), 205);
+        assert_eq!(series.bar_blocks().len(), 3);
+        // 形成中的 bar 价格高于所有 closed high，用来确认它只按需并入。
+        let last_ts = BASE + 204 * 60_000;
+        series
+            .apply_tick(Tick {
+                ts: last_ts + 60_000,
+                price: 250.0,
+                volume_delta: 3.0,
+            })
+            .expect("valid forming tick");
+        assert_eq!(series.len(), 206);
+        assert_eq!(series.bar_blocks().len(), 3);
+
+        for start in 0..=series.len() + 1 {
+            for end in start..=series.len() + 3 {
+                assert_eq!(
+                    series.bar_price_bounds(start..end),
+                    naive_bounds(&series, start, end),
+                    "range {start}..{end}"
+                );
+            }
+        }
+        // 不包含 forming 的完整前缀只返回 closed 块的极值。
+        assert_eq!(
+            series.bar_price_bounds(0..205),
+            series.block_min_max,
+            "full closed prefix equals cached block extrema"
+        );
+    }
+
+    #[test]
+    fn block_extrema_cache_rebuilds_after_truncation_and_append() {
+        let mut series =
+            Series::from_closed("TRUNCATE", Period::Min1, (0..200).map(bar)).expect("valid bars");
+        assert_eq!(series.bar_blocks().len(), 3);
+        assert_blocks_match(&series);
+        // 仅测试内部截断路径（正常公开操作不会缩短 closed）：截掉一个完整块与尾部。
+        series.closed.truncate(135);
+        series.forming = None;
+        series.refresh_bar_blocks();
+        assert_eq!(series.bar_blocks().len(), 2);
+        assert_blocks_match(&series);
+        assert_eq!(
+            series.bar_price_bounds(0..135),
+            naive_bounds(&series, 0, 135)
+        );
+        for i in 135..200 {
+            series
+                .append_closed(bar(i))
+                .expect("valid append after truncate");
+        }
+        assert_eq!(series.bar_blocks().len(), 3);
+        assert_blocks_match(&series);
+        assert_eq!(
+            series.bar_price_bounds(0..series.len()),
+            naive_bounds(&series, 0, series.len())
+        );
     }
 }

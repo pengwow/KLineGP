@@ -200,21 +200,20 @@ pub fn autoscale_price(
     let mut found = false;
 
     if start < end {
-        for i in start..end {
-            if let Some(bar) = series.get(i)
-                && bar.low.is_finite()
-                && bar.high.is_finite()
-            {
-                min = min.min(bar.low);
-                max = max.max(bar.high);
-                found = true;
+        if let Some((bar_min, bar_max)) = series.bar_price_bounds(start..end) {
+            min = min.min(bar_min);
+            max = max.max(bar_max);
+            found = true;
+        }
+        for extra in extra_series {
+            let stop = end.min(extra.len());
+            if start >= stop {
+                continue;
             }
-            for extra in extra_series {
-                if let Some(value) = extra.get(i)
-                    && value.is_finite()
-                {
-                    min = min.min(*value);
-                    max = max.max(*value);
+            for &value in &extra[start..stop] {
+                if value.is_finite() {
+                    min = min.min(value);
+                    max = max.max(value);
                     found = true;
                 }
             }
@@ -225,9 +224,7 @@ pub fn autoscale_price(
         return autoscale_without_values(template);
     }
     let first_close = if start < end {
-        (start..end)
-            .find_map(|i| series.get(i))
-            .map(|bar| bar.close)
+        series.get(start).map(|bar| bar.close)
     } else {
         None
     };
@@ -273,8 +270,9 @@ pub fn autoscale_outputs(
     autoscale_with_bounds(min, max, template, None)
 }
 
-/// 与 [`autoscale_price`] 相同，但启用指标输出（`extra_blocks`）的 min/max 来自
-/// [`OutputBlocks`] 分块摘要；bar 的 high/low 仍直接扫描可见范围。
+/// 与 [`autoscale_price`] 相同，但 bar 的 high/low 来自 `Series` 的 64-bar 完整块
+/// 摘要（完整前缀直接用全局块极值缓存，未对齐/尾部/forming 逐值回退），启用指标
+/// 输出（`extra_blocks`）的 min/max 来自 [`OutputBlocks`] 分块摘要。
 ///
 /// `extra_blocks` 每项必须与同名 `extra_series` 切片按下标对齐；摘要未覆盖的
 /// 尾部（forming / 未满块）由 `OutputBlocks` 查询自动回退扫描原始切片，因此结果与
@@ -292,15 +290,10 @@ pub fn autoscale_price_with_blocks(
     let mut found = false;
 
     if start < end {
-        for i in start..end {
-            if let Some(bar) = series.get(i)
-                && bar.low.is_finite()
-                && bar.high.is_finite()
-            {
-                min = min.min(bar.low);
-                max = max.max(bar.high);
-                found = true;
-            }
+        if let Some((bar_min, bar_max)) = series.bar_price_bounds(start..end) {
+            min = min.min(bar_min);
+            max = max.max(bar_max);
+            found = true;
         }
         for &(output, blocks) in extra_blocks {
             if let Some((extra_min, extra_max)) = blocks.min_max(output, start..end) {
@@ -315,9 +308,7 @@ pub fn autoscale_price_with_blocks(
         return autoscale_without_values(template);
     }
     let first_close = if start < end {
-        (start..end)
-            .find_map(|i| series.get(i))
-            .map(|bar| bar.close)
+        series.get(start).map(|bar| bar.close)
     } else {
         None
     };
@@ -352,4 +343,157 @@ pub fn autoscale_outputs_with_blocks(
         return autoscale_without_values(template);
     }
     autoscale_with_bounds(min, max, template, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::{Bar, Period, Tick};
+    use crate::scale::PriceScaleMode;
+
+    fn bar(i: usize) -> Bar {
+        let open = 100.0 + (i % 23) as f64 * 0.07;
+        let close = open + ((i % 7) as f64 - 3.0) * 0.11;
+        Bar {
+            ts: 1_700_000_000_000 + i as i64 * 60_000,
+            open,
+            high: open.max(close) + 0.5 + (i % 5) as f64 * 0.03,
+            low: open.min(close) - 0.5 - (i % 3) as f64 * 0.02,
+            close,
+            volume: 10.0 + i as f64,
+        }
+    }
+
+    fn template(mode: PriceScaleMode) -> PriceScale {
+        PriceScale {
+            mode,
+            min: 0.0,
+            max: 1.0,
+            top_pad_ratio: 0.08,
+            bottom_pad_ratio: 0.08,
+            reference_price: None,
+        }
+    }
+
+    /// P13 之前的逐 bar 实现，作为 P14 块摘要路径的独立参照。
+    fn naive_autoscale_price(
+        series: &Series,
+        visible: Range<usize>,
+        template: &PriceScale,
+        extra_series: &[&[f64]],
+    ) -> AutoScale {
+        let start = visible.start;
+        let end = visible.end.min(series.len());
+        let mut min = f64::INFINITY;
+        let mut max = f64::NEG_INFINITY;
+        let mut found = false;
+        if start < end {
+            for i in start..end {
+                if let Some(bar) = series.get(i)
+                    && bar.low.is_finite()
+                    && bar.high.is_finite()
+                {
+                    min = min.min(bar.low);
+                    max = max.max(bar.high);
+                    found = true;
+                }
+                for extra in extra_series {
+                    if let Some(value) = extra.get(i)
+                        && value.is_finite()
+                    {
+                        min = min.min(*value);
+                        max = max.max(*value);
+                        found = true;
+                    }
+                }
+            }
+        }
+        if !found {
+            return autoscale_without_values(template);
+        }
+        let first_close = if start < end {
+            (start..end)
+                .find_map(|i| series.get(i))
+                .map(|bar| bar.close)
+        } else {
+            None
+        };
+        autoscale_with_bounds(min, max, template, first_close)
+    }
+
+    #[test]
+    fn block_backed_price_autoscale_matches_naive_across_ranges_modes_and_extras() {
+        let mut series =
+            Series::from_closed("AUTO", Period::Min1, (0..205).map(bar)).expect("valid bars");
+        let last_ts = 1_700_000_000_000 + 204 * 60_000;
+        series
+            .apply_tick(Tick {
+                ts: last_ts + 60_000,
+                price: 250.0,
+                volume_delta: 2.0,
+            })
+            .expect("valid forming tick");
+        assert_eq!(series.len(), 206);
+        let extra: Vec<f64> = (0..220)
+            .map(|i| {
+                if i % 7 == 3 {
+                    f64::NAN
+                } else if i == 150 {
+                    500.0
+                } else {
+                    90.0 + (i % 13) as f64 * 0.4
+                }
+            })
+            .collect();
+        let extra = &extra[..];
+        let ranges = [
+            0..1usize,
+            0..63,
+            0..64,
+            0..65,
+            0..128,
+            0..135,
+            0..192,
+            0..205,
+            0..206,
+            0..999,
+            1..64,
+            17..333,
+            63..65,
+            64..128,
+            128..129,
+            130..200,
+            190..206,
+            205..206,
+            206..206,
+            300..400,
+        ];
+        for range in ranges {
+            for mode in [
+                PriceScaleMode::Linear,
+                PriceScaleMode::Log,
+                PriceScaleMode::Percent,
+            ] {
+                let template = template(mode);
+                let naive = naive_autoscale_price(&series, range.clone(), &template, &[]);
+                assert_eq!(
+                    autoscale_price(&series, range.clone(), &template, &[]),
+                    naive,
+                    "autoscale_price mode={mode:?} range={range:?}"
+                );
+                assert_eq!(
+                    autoscale_price_with_blocks(&series, range.clone(), &template, &[]),
+                    naive,
+                    "autoscale_price_with_blocks mode={mode:?} range={range:?}"
+                );
+                let naive_extra =
+                    naive_autoscale_price(&series, range.clone(), &template, &[extra]);
+                assert_eq!(
+                    autoscale_price(&series, range.clone(), &template, &[extra]),
+                    naive_extra,
+                    "autoscale_price with extra mode={mode:?} range={range:?}"
+                );
+            }
+        }
+    }
 }
