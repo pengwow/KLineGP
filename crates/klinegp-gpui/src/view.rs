@@ -151,7 +151,7 @@ pub enum OverlayToolbarAction {
     DeleteSelected,
     /// 切换当前选中 Overlay 的锁定状态。
     ToggleSelectedLocked,
-    /// 切换深色/浅色主题（仅当 `theme_toggle` 开启时作为第 17 个工具栏按钮出现）。
+    /// 切换深色/浅色主题（仅当 `theme_toggle` 开启时追加在工具栏末尾）。
     ToggleTheme,
 }
 
@@ -179,6 +179,8 @@ impl OverlayToolbarAction {
                 Self::Tool(OverlayKind::VerticalSegment) => "Vertical Segment",
                 Self::Tool(OverlayKind::StraightLine) => "Straight Line",
                 Self::Tool(OverlayKind::PriceLine) => "Price Line",
+                Self::Tool(OverlayKind::ParallelChannel) => "Parallel Channel",
+                Self::Tool(OverlayKind::ParallelStraightLine) => "Parallel Lines",
                 Self::DeleteSelected => "Delete",
                 Self::ToggleSelectedLocked => "Lock",
                 Self::ToggleTheme => "Theme",
@@ -199,6 +201,8 @@ impl OverlayToolbarAction {
             Self::Tool(OverlayKind::VerticalSegment) => "垂直线段",
             Self::Tool(OverlayKind::StraightLine) => "直线",
             Self::Tool(OverlayKind::PriceLine) => "价格线",
+            Self::Tool(OverlayKind::ParallelChannel) => "平行通道",
+            Self::Tool(OverlayKind::ParallelStraightLine) => "平行直线",
             Self::DeleteSelected => "删除",
             Self::ToggleSelectedLocked => "锁定",
             Self::ToggleTheme => "主题",
@@ -206,7 +210,7 @@ impl OverlayToolbarAction {
     }
 }
 
-const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 16] = [
+const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 18] = [
     OverlayToolbarAction::Select,
     OverlayToolbarAction::Tool(OverlayKind::TrendLine),
     OverlayToolbarAction::Tool(OverlayKind::Ray),
@@ -221,6 +225,8 @@ const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 16] = [
     OverlayToolbarAction::Tool(OverlayKind::VerticalSegment),
     OverlayToolbarAction::Tool(OverlayKind::StraightLine),
     OverlayToolbarAction::Tool(OverlayKind::PriceLine),
+    OverlayToolbarAction::Tool(OverlayKind::ParallelChannel),
+    OverlayToolbarAction::Tool(OverlayKind::ParallelStraightLine),
     OverlayToolbarAction::DeleteSelected,
     OverlayToolbarAction::ToggleSelectedLocked,
 ];
@@ -245,8 +251,8 @@ pub struct OverlayToolbarButtonLayout {
 pub struct OverlayToolbarLayout {
     /// 整个工具栏矩形：宽为可用宽度，高为 `行数 × OVERLAY_TOOLBAR_HEIGHT`（窄窗口自动换行）。
     pub rect: Rect,
-    /// 按绘制/键盘顺序排列的按钮布局（先填满一行再换行）；默认 16 个，
-    /// `theme_toggle = true` 时第 17 个是「主题」。每个按钮的 rect 给出所在行/列。
+    /// 按绘制/键盘顺序排列的按钮布局（先填满一行再换行）；默认 18 个，
+    /// `theme_toggle = true` 时追加第 19 个「主题」。每个按钮的 rect 给出所在行/列。
     pub buttons: Vec<OverlayToolbarButtonLayout>,
 }
 
@@ -3101,8 +3107,8 @@ impl Render for KLineChartView {
 }
 
 impl KLineChartView {
-    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；默认 16 个按钮，
-    /// theme_toggle=true 时追加第 17 个「主题」；每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、
+    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；默认 18 个按钮，
+    /// theme_toggle=true 时追加第 19 个「主题」；每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、
     /// 高 30 逻辑 px、无间距，超出可用宽度时按 `flex_wrap` 换行（总高度随行数增长）。
     fn render_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);

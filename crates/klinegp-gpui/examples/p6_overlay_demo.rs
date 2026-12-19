@@ -1,9 +1,10 @@
 //! P6/P7 真实窗口演示：`basic_candles --p6-demo [--seed-overlays]`（`--p7-demo` 为别名）。
+//! `--showcase` 预置适合产品展示的精简组合（含 P33 平行通道与平行直线），窗口标题也会使用展示文案。
 //!
 //! 空白工具栏模式用于真实 OS 手测：点击顶部工具栏选工具，在主图两段式画线、
 //! 拖动手柄/整体、锁定、删除；宿主在每次 Overlay/选择/工具/主题变化时打印完整数据坐标与
 //! JSON（仅用于验收日志）。`--seed-overlays` 额外预置七种工具并验证一次序列化往返。
-//! P7 起演示开启「主题」按钮（dark↔light，现为第 17 个按钮）与 `DisplayOptions`：symbol 精度 2、
+//! P7 起演示开启「主题」按钮（dark↔light，追加在工具栏末尾）与 `DisplayOptions`：symbol 精度 2、
 //! 千分位、折叠尾零、UTC+8 tooltip 后缀。
 
 use std::io::Write;
@@ -194,6 +195,65 @@ fn seed_overlays(series: &core::Series) -> Vec<core::Overlay> {
     overlays
 }
 
+/// README/产品展示用组合：上升平行通道（填充）+ 回调段平行直线对 + 蓝色趋势线。
+/// 与历史 `--seed-overlays` 的七工具夹具分离，不影响已有验收证据。
+fn showcase_overlays(series: &core::Series) -> Vec<core::Overlay> {
+    let bar = |index: usize| series.get(index);
+    let mut overlays = Vec::new();
+    if let (Some(first), Some(second)) = (bar(385), bar(440))
+        && let Some(high) = bar(414)
+        && let Some(overlay) = make_overlay(
+            series,
+            1,
+            core::OverlayKind::ParallelChannel,
+            vec![
+                anchor(series, 385, first.low * 0.998),
+                anchor(series, 440, second.low * 0.998),
+                anchor(series, 414, high.high * 1.002),
+            ],
+            4,
+            false,
+        )
+    {
+        overlays.push(overlay);
+    }
+    if let (Some(first), Some(second)) = (bar(414), bar(430))
+        && let Some(low) = bar(440)
+        && let Some(overlay) = make_overlay(
+            series,
+            2,
+            core::OverlayKind::ParallelStraightLine,
+            vec![
+                anchor(series, 414, first.high * 1.001),
+                anchor(series, 430, second.high * 1.001),
+                anchor(series, 440, low.low * 0.998),
+            ],
+            2,
+            true,
+        )
+    {
+        let mut overlay = overlay;
+        overlay.style.line_width = 1.2;
+        overlays.push(overlay);
+    }
+    if let (Some(low), Some(high)) = (bar(388), bar(479))
+        && let Some(overlay) = make_overlay(
+            series,
+            3,
+            core::OverlayKind::TrendLine,
+            vec![
+                anchor(series, 388, low.low * 0.999),
+                anchor(series, 479, high.high * 0.998),
+            ],
+            0,
+            false,
+        )
+    {
+        overlays.push(overlay);
+    }
+    overlays
+}
+
 fn describe_overlay(view: &KLineChartView) -> String {
     let mut out = format!(
         "selected={:?} tool={:?} count={} overlays=[",
@@ -264,10 +324,13 @@ impl Render for P6OverlayHost {
 pub fn main() {
     let args: Vec<String> = std::env::args().collect();
     let seeded = args.iter().any(|arg| arg == "--seed-overlays");
+    let showcase = args.iter().any(|arg| arg == "--showcase");
     let Some(series) = build_series() else {
         std::process::exit(1);
     };
-    let overlays = if seeded {
+    let overlays = if showcase {
+        showcase_overlays(&series)
+    } else if seeded {
         seed_overlays(&series)
     } else {
         Vec::new()
@@ -280,7 +343,7 @@ pub fn main() {
         show_timezone_suffix: true,
     };
     println!(
-        "[p6-demo] starting seeded={seeded} overlays={} window={WINDOW_WIDTH}x{WINDOW_HEIGHT} theme=dark theme_toggle=true display={display:?}",
+        "[p6-demo] starting seeded={seeded} showcase={showcase} overlays={} window={WINDOW_WIDTH}x{WINDOW_HEIGHT} theme=dark theme_toggle=true display={display:?}",
         overlays.len()
     );
     application().run(move |cx| {
@@ -292,11 +355,16 @@ pub fn main() {
         let series_for_window = series.clone();
         let overlays_for_window = overlays.clone();
         let display_for_window = display;
+        let title = if showcase {
+            "KLineGP · 画线工作台"
+        } else {
+            "KLineGP · p7_polish_demo"
+        };
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(window_bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("KLineGP · p7_polish_demo".into()),
+                    title: Some(title.into()),
                     ..Default::default()
                 }),
                 ..Default::default()

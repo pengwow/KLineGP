@@ -162,7 +162,7 @@ pub enum Interaction {
         /// 吸附后的 bar 下标（usize as i64，数据长度在现实范围可表示）。
         snapped_index: i64,
     },
-    /// P6 overlay 两段式绘制中；`step` 为已放置的锚点数（1 表示等待第二锚点）。
+    /// P6 overlay 多段式绘制中；`step` 为已放置的锚点数（1..anchor_count）。
     DrawingOverlay {
         /// overlay id。
         id: OverlayId,
@@ -220,7 +220,7 @@ pub struct InteractionMachine {
     pan_bar_width: f64,
     /// 多 pane `handle_layout` 手势起点的 pane plot（P3 `handle` 不使用）。
     pub(super) layout_gesture_plot: Option<Rect>,
-    /// P6 两段式绘制会话（已放置首锚点，等待第二锚点）。
+    /// P6 多段式绘制会话（已放置首锚点，顺序等待其余锚点）。
     pub(super) overlay_draw: Option<super::overlay::OverlayDrawState>,
     /// P6 overlay 拖动会话（手柄或整体）。
     pub(super) overlay_drag: Option<super::overlay::OverlayDragState>,

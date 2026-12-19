@@ -8,9 +8,9 @@ use crate::data::Series;
 use crate::format::DisplayOptions;
 use crate::geometry::{Point, Rect};
 use crate::overlay::geometry::{
-    clip_horizontal_ray_to_rect, clip_infinite_line_to_rect, clip_ray_to_rect,
-    clip_segment_to_rect, clip_vertical_ray_to_rect, frame_is_valid, normalized_rect,
-    project_anchors, rect_edges,
+    clip_horizontal_ray_to_rect, clip_infinite_line_to_rect, clip_parallel_line_to_rect,
+    clip_ray_to_rect, clip_segment_to_rect, clip_vertical_ray_to_rect,
+    clipped_parallel_band_polygon, frame_is_valid, normalized_rect, project_anchors, rect_edges,
 };
 use crate::overlay::{
     OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_RADIUS, OVERLAY_LABEL_FONT_SIZE, Overlay, OverlayId,
@@ -224,7 +224,56 @@ impl Painter<'_> {
                     0
                 }
             }
+            OverlayKind::ParallelChannel | OverlayKind::ParallelStraightLine => {
+                let [first, second, through] = points else {
+                    return 0;
+                };
+                self.draw_parallel(
+                    overlay.kind == OverlayKind::ParallelChannel,
+                    *first,
+                    *second,
+                    *through,
+                )
+            }
         }
+    }
+
+    /// 平行族：前两锚点确定基线，第三锚点确定同方向的另一条无限线。
+    /// 平行通道按 `style.fill` 额外填充两线之间裁剪到 plot 的区域；边框与填充均裁剪。
+    fn draw_parallel(
+        &mut self,
+        channel: bool,
+        first: Point,
+        second: Point,
+        through: Point,
+    ) -> usize {
+        let mut count = 0_usize;
+        if channel
+            && self.fill
+            && let Some(polygon) = clipped_parallel_band_polygon(first, second, through, self.plot)
+        {
+            self.builder.push(
+                Layer::Overlay,
+                Some(self.clip),
+                Prim::Polyline {
+                    points: polygon.into_iter().collect(),
+                    width: self.width,
+                    color: Color { a: 0, ..self.color },
+                    closed: true,
+                    fill: Some(fill_color(self.color)),
+                },
+            );
+            count += 1;
+        }
+        if let Some((from, to)) = clip_infinite_line_to_rect(first, second, self.plot) {
+            self.line(from, to);
+            count += 1;
+        }
+        if let Some((from, to)) = clip_parallel_line_to_rect(first, second, through, self.plot) {
+            self.line(from, to);
+            count += 1;
+        }
+        count
     }
 
     /// 在右侧价格轴内绘制价格标签气泡；宽度/高度不足或价格轴非法时跳过（不溢出）。
@@ -428,6 +477,8 @@ fn draw_handles(
 ///   以首锚点价格/时间为准；StraightLine 双向无限延长后裁剪；PriceLine 横跨 plot。
 ///   Rect 绘制（`fill` 时）半透明填充 + 四边边框；Fibonacci/FibRetracement 按
 ///   固定水平位绘制水平线与（`show_labels` 时）百分比标签，`fill` 时填充带内。
+///   ParallelChannel/ParallelStraightLine 将两条等方向无限直线裁剪到 plot；
+///   ParallelChannel 在 `fill` 时额外填充两线夹角（裁剪后的凸多边形），无虚线描边。
 /// - `selected` 指向的可见对象绘制每个锚点的手柄（半径 4.5px）；未锁定时取
 ///   调色板主色，锁定时用 `theme.axis_text` 次要色。
 /// - 不可见对象不绘制；`Overlay::validate()` 失败的不可见/非法对象跳过，非有限

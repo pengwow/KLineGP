@@ -192,7 +192,7 @@ fn batch1_toolbar_wraps_at_600px_without_overlap_and_keyboard_reaches_price_line
     draw(cx);
 
     let layout = layout(cx, &view);
-    assert_eq!(layout.buttons.len(), 17);
+    assert_eq!(layout.buttons.len(), 19);
     assert_eq!(layout.rect.width, 600.0);
     assert_eq!(layout.rect.height, OVERLAY_TOOLBAR_HEIGHT * 2.0);
     assert_eq!(layout.row_count(), 2, "600px holds 10 buttons per row");
@@ -212,6 +212,8 @@ fn batch1_toolbar_wraps_at_600px_without_overlap_and_keyboard_reaches_price_line
         "垂直线段",
         "直线",
         "价格线",
+        "平行通道",
+        "平行直线",
         "删除",
         "锁定",
         "主题",
@@ -255,6 +257,7 @@ fn batch1_toolbar_wraps_at_600px_without_overlap_and_keyboard_reaches_price_line
         (9usize, "overlay-toolbar-9"),
         (10usize, "overlay-toolbar-10"),
         (16usize, "overlay-toolbar-16"),
+        (18usize, "overlay-toolbar-18"),
     ] {
         let bounds = cx
             .debug_bounds(selector)

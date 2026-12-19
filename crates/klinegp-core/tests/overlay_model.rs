@@ -190,10 +190,14 @@ fn arbitrary_anchors(count: usize) -> Vec<DataPoint> {
 }
 
 fn valid_anchors(frame: &Frame, kind: OverlayKind) -> Vec<DataPoint> {
-    if kind.anchor_count() == 1 {
-        vec![frame.point(12.0, 50.0)]
-    } else {
-        vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)]
+    match kind.anchor_count() {
+        1 => vec![frame.point(12.0, 50.0)],
+        2 => vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
+        _ => vec![
+            frame.point(10.0, 40.0),
+            frame.point(20.0, 60.0),
+            frame.point(15.0, 80.0),
+        ],
     }
 }
 
@@ -377,6 +381,8 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
             OverlayKind::VerticalSegment,
             OverlayKind::StraightLine,
             OverlayKind::PriceLine,
+            OverlayKind::ParallelChannel,
+            OverlayKind::ParallelStraightLine,
         ]
     );
     let expected = [
@@ -393,6 +399,8 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
         (OverlayKind::VerticalSegment, 2, true),
         (OverlayKind::StraightLine, 2, false),
         (OverlayKind::PriceLine, 1, true),
+        (OverlayKind::ParallelChannel, 3, false),
+        (OverlayKind::ParallelStraightLine, 3, false),
     ];
     for (kind, count, discrete) in expected {
         assert_eq!(kind.anchor_count(), count, "{kind:?}");
@@ -426,6 +434,8 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
         OverlayKind::HorizontalLine,
         OverlayKind::VerticalLine,
         OverlayKind::Rect,
+        OverlayKind::ParallelChannel,
+        OverlayKind::ParallelStraightLine,
     ] {
         assert!(fib_levels(kind).is_empty());
     }
@@ -658,7 +668,7 @@ fn overlay_serde_roundtrip_is_lossless_and_has_only_data_coordinates() {
     assert_eq!(decoded, original);
     let value: serde_json::Value = serde_json::from_str(&json).expect("json value");
     assert_eq!(value.as_array().map(Vec::len), Some(OverlayKind::ALL.len()));
-    assert_eq!(value.as_array().map(Vec::len), Some(13));
+    assert_eq!(value.as_array().map(Vec::len), Some(15));
     for kind in OverlayKind::ALL {
         let name = serde_json::to_value(kind).expect("kind name");
         assert!(
@@ -2789,5 +2799,306 @@ fn batch1_snap_for_kind_uses_discrete_or_continuous_time() {
             );
         }
         assert_close(snapped.price, 50.0, &format!("{kind:?} step price"));
+    }
+}
+
+// ---------------------------------------------------------------- batch 2: parallel tools
+
+fn parallel_anchors(frame: &Frame, kind: OverlayKind) -> Vec<DataPoint> {
+    match kind {
+        OverlayKind::ParallelChannel | OverlayKind::ParallelStraightLine => vec![
+            frame.point(10.0, 40.0),
+            frame.point(20.0, 60.0),
+            frame.point(15.0, 80.0),
+        ],
+        other => panic!("not a batch 2 kind: {other:?}"),
+    }
+}
+
+#[test]
+fn batch2_parallel_lines_clip_fill_and_obey_style() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+    let channel = overlay(
+        1,
+        OverlayKind::ParallelChannel,
+        parallel_anchors(&frame, OverlayKind::ParallelChannel),
+    );
+    let (scene, count) = frame.build(std::slice::from_ref(&channel), None, &theme);
+    assert_eq!(count, 3, "channel pushes one band fill and two borders");
+    let lines = overlay_lines(&scene);
+    assert_eq!(lines.len(), 2, "both parallel lines are visible: {lines:?}");
+    assert!(has_segment(
+        &lines,
+        Point { x: 0.0, y: 200.0 },
+        Point { x: 400.0, y: 40.0 }
+    ));
+    assert!(has_segment(
+        &lines,
+        Point { x: 0.0, y: 140.0 },
+        Point { x: 350.0, y: 0.0 }
+    ));
+    let mut polygons = scene.prims.iter().filter_map(|item| match &item.prim {
+        Prim::Polyline {
+            points,
+            width,
+            color,
+            closed,
+            fill,
+        } => Some((points.clone(), *width, *color, *closed, *fill)),
+        _ => None,
+    });
+    let (points, width, color, closed, fill) = polygons.next().expect("channel band polygon");
+    assert!(
+        polygons.next().is_none(),
+        "only one fill polygon is emitted"
+    );
+    assert!(closed, "channel band is a closed polygon");
+    let fill = fill.expect("channel fill is present when fill=true");
+    assert_eq!(fill.a, OVERLAY_FILL_ALPHA);
+    assert_eq!(
+        color.a, 0,
+        "the polygon stroke is transparent; borders are separate lines"
+    );
+    assert_eq!(width, channel.style.line_width);
+    assert!(
+        points.iter().all(|point| point.x >= -1e-9
+            && point.x <= 400.0 + 1e-9
+            && point.y >= -1e-9
+            && point.y <= 200.0 + 1e-9),
+        "fill clipped to plot: {points:?}"
+    );
+    let area = points
+        .iter()
+        .zip(points.iter().cycle().skip(1))
+        .take(points.len())
+        .map(|(p, q)| p.x * q.y - q.x * p.y)
+        .sum::<f64>()
+        .abs()
+        / 2.0;
+    assert_close(area, 23_500.0, "area of the clipped parallel band");
+    assert_overlay_layer(&scene, frame.plot);
+
+    let straight = overlay(
+        2,
+        OverlayKind::ParallelStraightLine,
+        parallel_anchors(&frame, OverlayKind::ParallelStraightLine),
+    );
+    let (scene, count) = frame.build(std::slice::from_ref(&straight), None, &theme);
+    assert_eq!(count, 2, "straight parallel pair draws only its two lines");
+    assert_eq!(overlay_lines(&scene).len(), 2);
+    assert!(
+        !scene
+            .prims
+            .iter()
+            .any(|item| matches!(item.prim, Prim::Polyline { .. }))
+    );
+
+    let mut unfilled = channel.clone();
+    unfilled.style.fill = false;
+    let (scene, count) = frame.build(&[unfilled], None, &theme);
+    assert_eq!(count, 2, "fill=false omits the channel band");
+    assert!(
+        !scene
+            .prims
+            .iter()
+            .any(|item| matches!(item.prim, Prim::Polyline { .. }))
+    );
+
+    let mut styled = channel.clone();
+    styled.style = OverlayStyle {
+        color_index: 3,
+        line_width: 2.5,
+        line_style: OverlayLineStyle::Dashed,
+        fill: true,
+        show_labels: false,
+    };
+    let (scene, _) = frame.build(&[styled], None, &theme);
+    let lines = overlay_lines(&scene);
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        assert_eq!(line.color, theme.series_palette[3]);
+        assert_eq!(line.width, 2.5);
+        assert_eq!(line.dash, Some(Dash { on: 6.0, off: 4.0 }));
+    }
+    let polygon = scene
+        .prims
+        .iter()
+        .find_map(|item| match &item.prim {
+            Prim::Polyline { fill, .. } => *fill,
+            _ => None,
+        })
+        .expect("styled channel still fills");
+    assert_eq!(polygon.r, theme.series_palette[3].r);
+    assert_eq!(polygon.a, OVERLAY_FILL_ALPHA);
+}
+
+#[test]
+fn batch2_parallel_clipping_is_independent_and_degenerate_directions_safe() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+    // Base line lies entirely above the plot; the parallel line through anchor 2 still crosses it.
+    let anchors = vec![
+        frame.point(10.0, 130.0),
+        frame.point(20.0, 140.0),
+        frame.point(15.0, 60.0),
+    ];
+    let straight = overlay(1, OverlayKind::ParallelStraightLine, anchors.clone());
+    let (scene, count) = frame.build(std::slice::from_ref(&straight), None, &theme);
+    assert_eq!(count, 1, "only the on-screen parallel line is drawn");
+    let lines = overlay_lines(&scene);
+    assert_eq!(lines.len(), 1);
+    assert!(
+        has_segment(
+            &lines,
+            Point { x: 0.0, y: 130.0 },
+            Point { x: 400.0, y: 50.0 }
+        ),
+        "got {:?}",
+        lines[0]
+    );
+
+    let channel = overlay(2, OverlayKind::ParallelChannel, anchors);
+    let (scene, count) = frame.build(std::slice::from_ref(&channel), None, &theme);
+    assert_eq!(
+        count, 2,
+        "visible border + clipped band remain even when the base line is off-plot"
+    );
+    assert_eq!(overlay_lines(&scene).len(), 1);
+    assert!(scene.prims.iter().any(|item| matches!(
+        item.prim,
+        Prim::Polyline {
+            closed: true,
+            fill: Some(_),
+            ..
+        }
+    )));
+    assert_overlay_layer(&scene, frame.plot);
+
+    let degenerate = overlay(
+        3,
+        OverlayKind::ParallelChannel,
+        vec![
+            frame.point(10.0, 50.0),
+            frame.point(10.0, 50.0),
+            frame.point(15.0, 60.0),
+        ],
+    );
+    let (scene, count) = frame.build(&[degenerate], None, &theme);
+    assert_eq!(count, 0, "coincident base anchors have no direction");
+    assert!(scene.prims.is_empty());
+
+    let zero_width = overlay(
+        4,
+        OverlayKind::ParallelChannel,
+        vec![
+            frame.point(10.0, 40.0),
+            frame.point(20.0, 60.0),
+            frame.point(15.0, 50.0),
+        ],
+    );
+    let (scene, count) = frame.build(&[zero_width], None, &theme);
+    assert_eq!(
+        count, 2,
+        "zero-width band still draws the two coincident borders but no fill"
+    );
+    assert_eq!(overlay_lines(&scene).len(), 2);
+    assert!(
+        !scene
+            .prims
+            .iter()
+            .any(|item| matches!(item.prim, Prim::Polyline { .. }))
+    );
+}
+
+#[test]
+fn batch2_parallel_hit_testing_covers_band_borders_handles_and_visibility() {
+    let frame = Frame::new();
+    let anchors = parallel_anchors(&frame, OverlayKind::ParallelChannel);
+    let channel = overlay(1, OverlayKind::ParallelChannel, anchors.clone());
+    let straight = overlay(2, OverlayKind::ParallelStraightLine, anchors);
+    let hit_body = |item: &Overlay, pos: Point| frame.hit(std::slice::from_ref(item), None, pos);
+    let body = Some(OverlayHit {
+        id: channel.id,
+        part: OverlayPart::Body,
+    });
+    assert_eq!(
+        hit_body(&channel, Point { x: 250.0, y: 80.0 }),
+        body,
+        "channel band interior is hit"
+    );
+    assert_eq!(
+        hit_body(&straight, Point { x: 250.0, y: 80.0 }),
+        None,
+        "parallel lines do not hit the interior"
+    );
+    assert_eq!(
+        hit_body(&straight, Point { x: 100.0, y: 165.5 }),
+        Some(OverlayHit {
+            id: straight.id,
+            part: OverlayPart::Body
+        }),
+        "baseline tolerance"
+    );
+    assert_eq!(
+        hit_body(&straight, Point { x: 100.0, y: 105.5 }),
+        Some(OverlayHit {
+            id: straight.id,
+            part: OverlayPart::Body
+        }),
+        "parallel line tolerance"
+    );
+    assert_eq!(
+        hit_body(&straight, Point { x: 100.0, y: 166.6 }),
+        None,
+        "beyond baseline tolerance"
+    );
+    assert_eq!(
+        hit_body(&straight, Point { x: 100.0, y: 93.4 }),
+        None,
+        "beyond parallel tolerance"
+    );
+    assert_eq!(
+        hit_body(&channel, Point { x: 100.0, y: 93.4 }),
+        None,
+        "channel band is bounded by the parallel line"
+    );
+
+    for (item, id) in [(&channel, OverlayId(1)), (&straight, OverlayId(2))] {
+        let points = overlay_screen_points(
+            &frame.series,
+            &frame.viewport,
+            frame.plot,
+            &frame.price_scale,
+            item,
+        )
+        .expect("three screen anchors");
+        assert_eq!(points.len(), 3);
+        for (index, point) in points.iter().enumerate() {
+            assert_eq!(
+                frame.hit(std::slice::from_ref(item), Some(id), *point),
+                Some(OverlayHit {
+                    id,
+                    part: OverlayPart::Handle(index)
+                }),
+                "third-anchor handles use the selected handle radius"
+            );
+        }
+        let mut locked = item.clone();
+        locked.locked = true;
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&locked), Some(id), points[2]),
+            Some(OverlayHit {
+                id,
+                part: OverlayPart::Body
+            }),
+            "locked parallel object still hits border but not handle"
+        );
+        let mut hidden = item.clone();
+        hidden.visible = false;
+        assert_eq!(
+            frame.hit(std::slice::from_ref(&hidden), Some(id), points[2]),
+            None
+        );
     }
 }

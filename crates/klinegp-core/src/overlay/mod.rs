@@ -62,7 +62,8 @@ impl DataPoint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct OverlayId(pub u32);
 
-/// 内置 Overlay 工具：旧七种 + 首批固定锚点图形（水平/垂直射线与线段、直线、价格线）。
+/// 内置 Overlay 工具：旧七种 + 首批固定锚点图形（水平/垂直射线与线段、直线、价格线）
+/// + 第二批三锚点平行族（平行通道、平行直线）。
 ///
 /// 水平/垂直族的方向与锚点语义（与通用画线工具惯例一致）：
 /// - `HorizontalRay` / `VerticalRay`：两锚点；首锚点为起点，第二锚点只决定方向
@@ -100,11 +101,16 @@ pub enum OverlayKind {
     StraightLine,
     /// 单锚点价格线：横跨主图并在价格轴显示数值标签。
     PriceLine,
+    /// 三锚点平行通道：前两锚点确定基线，第三锚点确定同方向的平行线；
+    /// 两线之间的带状区域可在 `fill = true` 时填充。
+    ParallelChannel,
+    /// 三锚点平行直线：前两锚点确定第一条无限直线，第三锚点确定同方向的第二条无限直线。
+    ParallelStraightLine,
 }
 
 impl OverlayKind {
-    /// 全部工具：旧七种在前（顺序与 P6 一致），随后是首批固定锚点六种。
-    pub const ALL: [Self; 13] = [
+    /// 全部工具：旧七种在前（顺序与 P6 一致），随后是首批固定锚点六种与第二批平行族两种。
+    pub const ALL: [Self; 15] = [
         Self::TrendLine,
         Self::Ray,
         Self::HorizontalLine,
@@ -118,12 +124,15 @@ impl OverlayKind {
         Self::VerticalSegment,
         Self::StraightLine,
         Self::PriceLine,
+        Self::ParallelChannel,
+        Self::ParallelStraightLine,
     ];
 
-    /// 该工具所需的锚点数量：水平线、垂直线、价格线为 1，其余为 2。
+    /// 该工具所需的锚点数量：水平线、垂直线、价格线为 1，平行族为 3，其余为 2。
     pub fn anchor_count(self) -> usize {
         match self {
             Self::HorizontalLine | Self::VerticalLine | Self::PriceLine => 1,
+            Self::ParallelChannel | Self::ParallelStraightLine => 3,
             _ => 2,
         }
     }

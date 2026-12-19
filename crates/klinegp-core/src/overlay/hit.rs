@@ -1,9 +1,10 @@
 //! Overlay 命中测试：选中手柄优先，再按绘制顺序逆序命中最上层可见对象本体。
 
 use super::geometry::{
-    clip_horizontal_ray_to_rect, clip_infinite_line_to_rect, clip_ray_to_rect,
-    clip_segment_to_rect, clip_vertical_ray_to_rect, distance_to_segment, frame_is_valid,
-    normalized_rect, point_distance, point_in_rect, project_anchors, rect_edges,
+    clip_horizontal_ray_to_rect, clip_infinite_line_to_rect, clip_parallel_line_to_rect,
+    clip_ray_to_rect, clip_segment_to_rect, clip_vertical_ray_to_rect, distance_to_segment,
+    frame_is_valid, normalized_rect, parallel_direction, point_distance, point_in_rect,
+    project_anchors, rect_edges,
 };
 use super::{
     OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HIT_TOLERANCE, Overlay, OverlayId, OverlayKind, fib_levels,
@@ -52,7 +53,8 @@ impl OverlayHit {
 /// 仅可见对象参与。先当前 `selected` 对象的手柄（仅未锁定；半径 9px），再按
 /// `overlays` 数组绘制顺序逆序测对象本体（容差 6px）：线/射线使用裁剪到 plot 的
 /// 可见段，水平/垂直线横跨 plot，Rect 命中边或内部，Fib 命中水平位或带内；
-/// 水平/垂直射线与线段、直线使用与绘制相同的裁剪几何；价格线为横跨 plot 的水平线。
+/// 水平/垂直射线与线段、直线使用与绘制相同的裁剪几何；价格线为横跨 plot 的水平线；
+/// 平行族命中任一条裁剪后的线（容差 6px），平行通道还命中两线之间的带状区域。
 /// 隐藏对象不命中；锁定对象可命中本体但不能命中手柄。`pos` 在 plot 外或输入
 /// 非法返回 None。
 pub fn hit_test_overlay(
@@ -177,7 +179,35 @@ fn overlay_body_hit(
             }),
             _ => false,
         },
+        OverlayKind::ParallelChannel | OverlayKind::ParallelStraightLine => {
+            parallel_body_hit(overlay, &points, plot, pos)
+        }
     }
+}
+
+fn parallel_body_hit(overlay: &Overlay, points: &[Point], plot: Rect, pos: Point) -> bool {
+    let [first, second, through] = points else {
+        return false;
+    };
+    if clip_infinite_line_to_rect(*first, *second, plot)
+        .is_some_and(|(start, end)| distance_to_segment(pos, start, end) <= OVERLAY_HIT_TOLERANCE)
+    {
+        return true;
+    }
+    if clip_parallel_line_to_rect(*first, *second, *through, plot)
+        .is_some_and(|(start, end)| distance_to_segment(pos, start, end) <= OVERLAY_HIT_TOLERANCE)
+    {
+        return true;
+    }
+    if overlay.kind != OverlayKind::ParallelChannel {
+        return false;
+    }
+    let Some((dx, dy)) = parallel_direction(*first, *second) else {
+        return false;
+    };
+    let signed = dx * (pos.y - first.y) - dy * (pos.x - first.x);
+    let shift = dx * (through.y - first.y) - dy * (through.x - first.x);
+    signed.is_finite() && shift.is_finite() && signed >= shift.min(0.0) && signed <= shift.max(0.0)
 }
 
 fn rect_body_hit(a: Point, b: Point, plot: Rect, pos: Point) -> bool {

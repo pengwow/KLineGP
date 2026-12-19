@@ -6,6 +6,20 @@ KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 
 
 当前 workspace 版本为 `0.1.0`，许可证为 Apache-2.0。
 
+## 界面预览
+
+以下截图均来自仓库内真实运行的 GPUI 示例窗口（macOS 2x，深/浅主题使用同一组确定性合成演示数据，不包含真实行情）：
+
+![KLineGP 四窗格分析视图：深色主题、主图蜡烛与均线、成交量、MACD、RSI，以及悬停在右侧的十字光标和 OHLC tooltip](docs/images/analysis-dark.webp)
+
+<p align="center"><sub>四窗格分析视图：主图 + 成交量 + MACD + RSI，十字光标与 OHLC tooltip</sub></p>
+
+| 画线工作台 · 深色 | 画线工作台 · 浅色 |
+|:---:|:---:|
+| ![KLineGP 画线工作台深色主题：15 种画线工具栏与绿色填充的平行通道、紫色虚线平行直线和蓝色趋势线](docs/images/overlays-dark.webp) | ![KLineGP 画线工作台浅色主题：同样的平行通道、平行直线和趋势线，展示可切换主题与工具栏](docs/images/overlays-light.webp) |
+
+<p align="center"><sub>画线工作台：新加入的平行通道（3 锚点、可填充）与平行直线，以及深/浅主题切换</sub></p>
+
 ## 主要能力
 
 ### 数据与加载
@@ -20,8 +34,8 @@ KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 
 - 六种主图形态：`CandleSolid`、`CandleStroke`、`CandleUpStroke`、`CandleDownStroke`、`Ohlc`、`Area`；`KLineChartView::set_chart_style` 可在运行时切换。
 - 27 个内置指标：`Ma`、`Ema`、`Vol`、`Macd`、`Boll`、`Kdj`、`Rsi`、`Sma`、`Bbi`、`Bias`、`Brar`、`Cci`、`Dmi`、`Cr`、`Psy`、`Dma`、`Trix`、`Obv`、`Vr`、`Wr`、`Mtm`、`Sar`、`Ao`、`Roc`、`Pvt`、`Emv`、`Avp`；输出图元为折线、柱状与圆点。
 - core 提供 `Indicator` trait、`IndicatorRuntime` 与 `IndicatorSet` 扩展原语；View 的运行时增删接口当前管理内置指标实例。
-- 13 个内置 Overlay：`TrendLine`、`Ray`、`HorizontalLine`、`VerticalLine`、`Rect`、`Fibonacci`、`FibRetracement`、`HorizontalRay`、`HorizontalSegment`、`VerticalRay`、`VerticalSegment`、`StraightLine`、`PriceLine`。
-- Overlay 使用数据坐标锚点，支持创建、命中、选择、整体拖动、锚点编辑、吸附、锁定、显隐、运行时样式修改与可配置工具栏；`klinegp::overlay_store` 提供带格式版本号的 JSON 序列化/反序列化、未知版本拒绝与重复 id 校验。
+- 15 个内置 Overlay：`TrendLine`、`Ray`、`HorizontalLine`、`VerticalLine`、`Rect`、`Fibonacci`、`FibRetracement`、`HorizontalRay`、`HorizontalSegment`、`VerticalRay`、`VerticalSegment`、`StraightLine`、`PriceLine`、`ParallelChannel`、`ParallelStraightLine`。
+- Overlay 使用数据坐标锚点，支持创建、命中、选择、整体拖动、锚点编辑、吸附、锁定、显隐、运行时样式修改与可配置工具栏。`ParallelChannel`/`ParallelStraightLine` 需要依次放置 3 个锚点：前两个确定方向，第三个确定同方向的另一条线；通道在 `style.fill = true` 时以半透明带填充裁剪到主图，`fill = false` 时只画两条边界。`klinegp::overlay_store` 提供带格式版本号的 JSON 序列化/反序列化、未知版本拒绝与重复 id 校验。
 
 ### 坐标轴、显示与宿主集成
 
@@ -75,7 +89,7 @@ cargo test -p klinegp-gpui --features gpui-test-support --tests
 cargo run --release -p klinegp-gpui --example basic_candles
 ```
 
-更多可运行入口位于 `crates/klinegp-gpui/examples/`：`loader_demo`（历史加载与自动翻页）、`realtime_feed`（实时 tick）、`p6_overlay_demo`（Overlay 画线与编辑），以及 `p7_bench`/`p8_scale_bench`/`p10_fullview_bench` 等基准示例。`basic_candles` 还提供 `--zoom-check`、`--crosshair-demo`、`--frame-bench` 等命令行入口，具体以示例源码和阶段报告为准。
+更多可运行入口位于 `crates/klinegp-gpui/examples/`：`loader_demo`（历史加载与自动翻页）、`realtime_feed`（实时 tick）、`p6_overlay_demo`（Overlay 画线与编辑），以及 `p7_bench`/`p8_scale_bench`/`p10_fullview_bench` 等基准示例。`basic_candles` 提供 `--crosshair-demo`、`--p6-demo --showcase`（README 画线展示组合）、`--zoom-check`、`--frame-bench` 等命令行入口，具体以示例源码和阶段报告为准。
 
 ### 嵌入 GPUI 宿主
 
@@ -129,12 +143,12 @@ bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.j
 
 P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工作 P95，P10 是 1M 全览真实窗口帧工作 P95；后两者要求固定机器与已登录、未锁屏的 GUI 会话，不能拿托管 runner 的数值直接与本地基线比较。回归阈值为超过对应 P95 基线 15%，门禁不会自动放宽阈值。
 
-**最近一次完整记录（P32，2026-12-20）**：workspace 529 项测试与 GPUI feature 111 项测试通过，fmt 与两套 clippy 通过；本地门禁 P7/P8 失败、P10 通过，远端 CI run `50511082552` 的三套性能 job 均失败。失败时未改基线、阈值或固定 workload；当前不能宣称性能门禁全绿。详见 [P32 报告](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)。
+**最近一次本地验证记录（P33，2026-12-20）**：workspace 536 项测试与 GPUI feature 113 项测试通过，fmt 与两套 clippy 通过；本地门禁 P7 FAIL 32.250 µs（+15.87%）、P8 FAIL 4114.458 µs（+88.77%，`health_pass=true`）、P10 PASS 5719.667 µs（+8.63%）。失败时未改基线、阈值或固定 workload；当前不能宣称性能门禁全绿。详见 [P33 报告](docs/superpowers/specs/2026-12-20-klinegp-p33-parallel-overlays-report.md)；更早的远端记录见 [P32 报告](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)。
 
 ## 已知边界与后续
 
 - 性能：P7/P8/P10 最近记录未全绿，需要在空闲固定机/运行器上复验并定位资源噪声与真实退化；人工逐像素截图验收也不是现有自动测试的替代品。
-- Overlay：目前 13 个内置种类；路线图中剩余的平行通道、平行直线、画笔、文本标注、标签等工具，以及自定义 Overlay 注册、颜色/线型编辑 UI、完整工具栏分组尚未实现。
+- Overlay：目前 15 个内置种类；路线图中剩余的画笔、文本标注、标签等工具，以及自定义 Overlay 注册、颜色/线型编辑 UI、完整工具栏分组尚未实现。
 - 扩展面：core 具备指标 trait 扩展原语，但还没有 View 级自定义指标工厂/注册表、自定义 Overlay/图元注册或稳定的第三方序列化协议；快捷键目前映射预定义动作，不提供任意回调注册或全局快捷键。
 - 导出：目前仅有场景级 SVG 字符串导出，未提供 PNG/JPEG/BMP 位图导出、剪贴板复制或设备倍率控制。
 - 集成：`ChartEventListener` 为单一回调，覆盖五类状态事件，尚未提供更细的交互/主题/指标事件域与多订阅者队列；时区仅支持固定 UTC 偏移，不解析 IANA 时区或夏令时。
@@ -145,11 +159,12 @@ P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工�
 ## 文档索引
 
 - [ADR 索引](docs/adr/README.md)：关键设计取舍与状态。
-- [性能基线说明](docs/benchmark.md)：P7–P17 口径、环境、历史基线与复跑命令；P19–P32 的门禁结果见各阶段报告。
+- [性能基线说明](docs/benchmark.md)：P7–P17 口径、环境、历史基线与复跑命令；P19–P33 的门禁结果见各阶段报告。
 - [功能差距与补齐路线（P18C 快照）](docs/research/2026-12-19-klinegp-feature-gap-roadmap.md)：仍待补齐的 P2/P3 事项与优先级依据。
 - [P30 主题覆盖报告](docs/superpowers/specs/2026-12-20-klinegp-p30-theme-overrides-report.md)
 - [P31 事件订阅报告](docs/superpowers/specs/2026-12-20-klinegp-p31-chart-events-report.md)
-- [P32 快捷键与最新验证报告](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)
+- [P32 快捷键与历史验证报告](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)
+- [P33 平行通道与平行直线报告](docs/superpowers/specs/2026-12-20-klinegp-p33-parallel-overlays-report.md)（最新验证摘要见下文）
 - 阶段报告与证据目录：`docs/superpowers/specs/`；早期设计规格与历史记录也位于 `docs/superpowers/`。
 
 ## 许可证

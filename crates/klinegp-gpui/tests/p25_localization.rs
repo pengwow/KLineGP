@@ -60,7 +60,7 @@ impl DataLoader for PendingLoader {
     }
 }
 
-const EN_TOOLBAR: [&str; 17] = [
+const EN_TOOLBAR: [&str; 19] = [
     "Select",
     "Trend Line",
     "Ray",
@@ -75,12 +75,14 @@ const EN_TOOLBAR: [&str; 17] = [
     "Vertical Segment",
     "Straight Line",
     "Price Line",
+    "Parallel Channel",
+    "Parallel Lines",
     "Delete",
     "Lock",
     "Theme",
 ];
 
-const ZH_TOOLBAR: [&str; 17] = [
+const ZH_TOOLBAR: [&str; 19] = [
     "选择",
     "趋势线",
     "射线",
@@ -95,6 +97,8 @@ const ZH_TOOLBAR: [&str; 17] = [
     "垂直线段",
     "直线",
     "价格线",
+    "平行通道",
+    "平行直线",
     "删除",
     "锁定",
     "主题",

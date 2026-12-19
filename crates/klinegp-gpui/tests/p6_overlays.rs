@@ -290,6 +290,8 @@ fn overlay_toolbar_layout_matches_gpui_bounds_and_buttons_drive_tools_lock_delet
         "垂直线段",
         "直线",
         "价格线",
+        "平行通道",
+        "平行直线",
         "删除",
         "锁定",
     ];

@@ -1,4 +1,4 @@
-//! P6 overlay 交互：两段式绘制、手柄/整体拖动、取消、删除与吸附。
+//! P6 overlay 交互：顺序放置锚点的多段式绘制、手柄/整体拖动、取消、删除与吸附。
 //!
 //! 只在主图 plot 内命中；`overlay_ctx = None` 时入口完全委托旧 `handle_layout`。
 
@@ -25,15 +25,17 @@ pub struct OverlayInteractionContext<'a> {
     pub price_scale: &'a PriceScale,
 }
 
-/// 进行中的两段式绘制会话：首锚点已写入 `ChartState`，等待第二锚点。
+/// 进行中的多段式绘制会话：首锚点已写入 `ChartState`，等待下一锚点。
 #[derive(Clone, Copy, Debug)]
 pub(super) struct OverlayDrawState {
     /// 草稿对象 id。
     pub(super) id: OverlayId,
     /// 工具类型（决定锚点数与离散时间吸附）。
     pub(super) kind: OverlayKind,
-    /// 首击时的指针位置（scene-local 逻辑 px），用于区分点击与拖动。
+    /// 最近一次按下时的指针位置（scene-local 逻辑 px），用于区分点击与拖动。
     pub(super) press_origin: Point,
+    /// 下一个要放置的锚点下标（首锚点由 `BeginOverlay` 写入后为 1）。
+    pub(super) next_index: u8,
 }
 
 /// 进行中的 overlay 拖动会话。
@@ -186,13 +188,25 @@ impl InteractionMachine {
         }
 
         if let Some(draw) = self.overlay_draw {
-            // 两段式绘制的第二段：左键再次点击完成；右键取消草稿。
+            // 绘制会话的后续锚点：左键放置下一锚点，全部放完后结束；右键取消草稿。
             if button == MouseButton::Left {
+                let index = usize::from(draw.next_index);
                 if let Some(point) =
                     snap_for_kind(octx, &state.viewport(), main_plot, pos, draw.kind)
                 {
-                    push_anchor_update(state, &mut out, draw.id, 1, point);
+                    push_anchor_update(state, &mut out, draw.id, index, point);
+                }
+                if index + 1 >= draw.kind.anchor_count() {
                     self.finish_overlay_draw();
+                } else {
+                    let mut draw = draw;
+                    draw.next_index = draw.next_index.saturating_add(1);
+                    draw.press_origin = pos;
+                    self.overlay_draw = Some(draw);
+                    self.interaction = Interaction::DrawingOverlay {
+                        id: draw.id,
+                        step: draw.next_index,
+                    };
                 }
                 out.consumed = true;
                 return Some(out);
@@ -234,6 +248,7 @@ impl InteractionMachine {
                     id,
                     kind,
                     press_origin: pos,
+                    next_index: 1,
                 });
                 self.interaction = Interaction::DrawingOverlay { id, step: 1 };
             }
@@ -276,7 +291,7 @@ impl InteractionMachine {
         Some(out)
     }
 
-    /// overlay 鼠标移动：拖动会话更新手柄/整体；绘制会话更新第二锚点（含 hover）。
+    /// overlay 鼠标移动：拖动会话更新手柄/整体；绘制会话更新下一锚点（含 hover）。
     fn overlay_mouse_move(
         &mut self,
         state: &ChartState,
@@ -301,7 +316,13 @@ impl InteractionMachine {
                 && let Some(point) =
                     snap_for_kind(octx, &state.viewport(), main_plot, pos, draw.kind)
             {
-                push_anchor_update(state, &mut out, draw.id, 1, point);
+                push_anchor_update(
+                    state,
+                    &mut out,
+                    draw.id,
+                    usize::from(draw.next_index),
+                    point,
+                );
             }
             out.consumed = true;
             return Some(out);
@@ -309,7 +330,7 @@ impl InteractionMachine {
         None
     }
 
-    /// overlay 鼠标松开：结束拖动；两段式的首次拖动松手完成绘制。
+    /// overlay 鼠标松开：结束拖动；绘制会话的拖动松手放置当前锚点。
     fn overlay_mouse_up(
         &mut self,
         state: &ChartState,
@@ -335,12 +356,24 @@ impl InteractionMachine {
                 && (pos.x - draw.press_origin.x).hypot(pos.y - draw.press_origin.y)
                     > DRAG_START_THRESHOLD_PX;
             if dragged {
+                let index = usize::from(draw.next_index);
                 if let Some(point) =
                     snap_for_kind(octx, &state.viewport(), main_plot, pos, draw.kind)
                 {
-                    push_anchor_update(state, &mut out, draw.id, 1, point);
+                    push_anchor_update(state, &mut out, draw.id, index, point);
                 }
-                self.finish_overlay_draw();
+                if index + 1 >= draw.kind.anchor_count() {
+                    self.finish_overlay_draw();
+                } else {
+                    let mut draw = draw;
+                    draw.next_index = draw.next_index.saturating_add(1);
+                    draw.press_origin = pos;
+                    self.overlay_draw = Some(draw);
+                    self.interaction = Interaction::DrawingOverlay {
+                        id: draw.id,
+                        step: draw.next_index,
+                    };
+                }
             }
             out.consumed = true;
             return Some(out);
@@ -561,7 +594,7 @@ impl InteractionMachine {
         }
     }
 
-    /// 结束两段式绘制会话（已置入第二锚点或已取消）。
+    /// 结束绘制会话（已放置最后一个锚点或已取消）。
     fn finish_overlay_draw(&mut self) {
         self.overlay_draw = None;
         if matches!(self.interaction, Interaction::DrawingOverlay { .. }) {

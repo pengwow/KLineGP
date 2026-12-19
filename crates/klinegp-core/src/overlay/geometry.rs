@@ -410,3 +410,139 @@ pub(crate) fn clip_infinite_line_to_rect(
     (start.x.is_finite() && start.y.is_finite() && end.x.is_finite() && end.y.is_finite())
         .then_some((start, end))
 }
+
+/// 前两锚点给出的非退化屏幕方向；用于构造与基线同方向的平行线。
+pub(crate) fn parallel_direction(first: Point, second: Point) -> Option<(f64, f64)> {
+    if !first.x.is_finite()
+        || !first.y.is_finite()
+        || !second.x.is_finite()
+        || !second.y.is_finite()
+    {
+        return None;
+    }
+    let dx = second.x - first.x;
+    let dy = second.y - first.y;
+    (dx.is_finite() && dy.is_finite() && (dx != 0.0 || dy != 0.0)).then_some((dx, dy))
+}
+
+/// 过 `through`、方向与 `first -> second` 相同的无限直线裁剪到矩形。
+///
+/// 方向由屏幕投影点给出，因此第二锚点随价格/时间变化后两条线始终在视觉上平行；
+/// 退化方向、非有限坐标或不相交时返回 None。
+pub(crate) fn clip_parallel_line_to_rect(
+    first: Point,
+    second: Point,
+    through: Point,
+    rect: Rect,
+) -> Option<(Point, Point)> {
+    let (dx, dy) = parallel_direction(first, second)?;
+    if !through.x.is_finite() || !through.y.is_finite() {
+        return None;
+    }
+    let toward = Point {
+        x: through.x + dx,
+        y: through.y + dy,
+    };
+    clip_infinite_line_to_rect(through, toward, rect)
+}
+
+/// 把矩形裁剪到两条平行线之间的闭带，返回凸多边形顶点（场景顺序）。
+///
+/// 第一条线经过 `first`/`second`，第二条线经过 `through` 且方向相同。两线重合、
+/// 方向退化、非有限坐标、无效矩形或面积为零时返回 None；两线都在矩形外但仍夹住
+/// 整个矩形时仍可返回裁剪后的矩形多边形。
+pub(crate) fn clipped_parallel_band_polygon(
+    first: Point,
+    second: Point,
+    through: Point,
+    rect: Rect,
+) -> Option<Vec<Point>> {
+    let (dx, dy) = parallel_direction(first, second)?;
+    if !rect.is_valid()
+        || !rect.x.is_finite()
+        || !rect.y.is_finite()
+        || !rect.width.is_finite()
+        || !rect.height.is_finite()
+        || !through.x.is_finite()
+        || !through.y.is_finite()
+    {
+        return None;
+    }
+    // f(P) = cross(direction, P - first) = a*x + b*y + c。
+    let a = -dy;
+    let b = dx;
+    let c = dy * first.x - dx * first.y;
+    let shift = dx * (through.y - first.y) - dy * (through.x - first.x);
+    if !a.is_finite() || !b.is_finite() || !c.is_finite() || !shift.is_finite() || shift == 0.0 {
+        return None;
+    }
+    let low = shift.min(0.0);
+    let high = shift.max(0.0);
+    let mut polygon = vec![
+        Point {
+            x: rect.left(),
+            y: rect.top(),
+        },
+        Point {
+            x: rect.right(),
+            y: rect.top(),
+        },
+        Point {
+            x: rect.right(),
+            y: rect.bottom(),
+        },
+        Point {
+            x: rect.left(),
+            y: rect.bottom(),
+        },
+    ];
+    // f(P) - low >= 0。
+    polygon = clip_polygon_half_plane(&polygon, a, b, c - low);
+    // high - f(P) >= 0。
+    polygon = clip_polygon_half_plane(&polygon, -a, -b, high - c);
+    if polygon.len() < 3 {
+        return None;
+    }
+    let area2: f64 = (0..polygon.len())
+        .map(|index| {
+            let p = polygon[index];
+            let q = polygon[(index + 1) % polygon.len()];
+            p.x * q.y - q.x * p.y
+        })
+        .sum();
+    (area2.is_finite() && area2.abs() > 1e-9).then_some(polygon)
+}
+
+/// 用 `a*x + b*y + c >= 0` 的半平面裁剪凸多边形（Sutherland–Hodgman）。
+fn clip_polygon_half_plane(input: &[Point], a: f64, b: f64, c: f64) -> Vec<Point> {
+    let Some(&last) = input.last() else {
+        return Vec::new();
+    };
+    let mut output = Vec::with_capacity(input.len() + 1);
+    let mut previous = last;
+    let mut previous_value = a * previous.x + b * previous.y + c;
+    for &current in input {
+        let current_value = a * current.x + b * current.y + c;
+        let previous_inside = previous_value >= 0.0;
+        let current_inside = current_value >= 0.0;
+        if previous_inside != current_inside {
+            let denominator = previous_value - current_value;
+            if denominator != 0.0 && denominator.is_finite() {
+                let t = (previous_value / denominator).clamp(0.0, 1.0);
+                let intersection = Point {
+                    x: previous.x + t * (current.x - previous.x),
+                    y: previous.y + t * (current.y - previous.y),
+                };
+                if intersection.x.is_finite() && intersection.y.is_finite() {
+                    output.push(intersection);
+                }
+            }
+        }
+        if current_inside {
+            output.push(current);
+        }
+        previous = current;
+        previous_value = current_value;
+    }
+    output
+}
