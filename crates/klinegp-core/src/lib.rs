@@ -9,6 +9,7 @@ pub mod axis_scale;
 pub mod data;
 pub mod format;
 pub mod geometry;
+pub mod i18n;
 pub mod indicator;
 pub mod input;
 pub mod layout;
@@ -34,6 +35,7 @@ pub use format::{
     format_tooltip_time_in_zone, format_volume_with_options,
 };
 pub use geometry::{Point, Rect};
+pub use i18n::Locale;
 pub use indicator::{
     DialogKeyOutcome, Indicator, IndicatorBinding, IndicatorEntry, IndicatorId, IndicatorKey,
     IndicatorKind, IndicatorParamError, IndicatorParams, IndicatorRuntime, IndicatorSet,
@@ -85,10 +87,10 @@ pub use scene::{
     build_candles_with_style, build_crosshair, build_crosshair_with_options, build_grid,
     build_indicator_circles, build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks, build_legends, build_load_banner, build_overlays,
-    build_overlays_with_context, build_pane_axes, build_pane_axes_with_y_axis_ticks,
-    build_pane_background, build_pane_crosshair, build_pane_crosshair_with_options,
-    build_pane_grid, build_param_dialog, build_price_axis, build_time_axis, decide_lod,
-    layout_param_dialog, legend_hit,
+    build_indicator_lines_with_blocks, build_legends, build_legends_with_locale, build_load_banner,
+    build_load_banner_with_locale, build_overlays, build_overlays_with_context, build_pane_axes,
+    build_pane_axes_with_y_axis_ticks, build_pane_background, build_pane_crosshair,
+    build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, build_price_axis,
+    build_time_axis, decide_lod, layout_param_dialog, legend_hit,
 };
 pub use theme::{Color, Theme};

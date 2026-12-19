@@ -4,6 +4,7 @@ use super::builder::SceneBuilder;
 use super::layer::Layer;
 use super::prim::{Prim, TextAlign, TextBaseline};
 use crate::geometry::{Point, Rect};
+use crate::i18n::Locale;
 use crate::indicator::{IndicatorId, IndicatorSet, OutputColor};
 use crate::layout::{ChartLayout, SolvedLayout};
 use crate::theme::{Color, Theme};
@@ -87,6 +88,18 @@ pub fn build_legends(
     indicators: &IndicatorSet,
     theme: &Theme,
 ) -> Vec<LegendHit> {
+    build_legends_with_locale(builder, solved, chart, indicators, theme, Locale::ZhCn)
+}
+
+/// 按界面语言构建图例；仅参数入口文案随语言变化，其余几何与命中区语义不变。
+pub fn build_legends_with_locale(
+    builder: &mut SceneBuilder,
+    solved: &SolvedLayout,
+    chart: &ChartLayout,
+    indicators: &IndicatorSet,
+    theme: &Theme,
+    locale: Locale,
+) -> Vec<LegendHit> {
     let mut hits: Vec<LegendHit> = Vec::new();
 
     for (pane_index, pane_layout) in solved.panes.iter().enumerate() {
@@ -153,7 +166,7 @@ pub fn build_legends(
             }
             if !key.params.is_empty() {
                 elements.push(LegendElement {
-                    label: "参数".to_owned(),
+                    label: locale.params_label().to_owned(),
                     color: theme.axis_text,
                     action: Some(LegendAction::EditParams {
                         indicator: *indicator_id,

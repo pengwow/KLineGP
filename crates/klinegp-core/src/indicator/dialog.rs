@@ -2,6 +2,7 @@
 
 use super::IndicatorId;
 use super::key::{IndicatorKey, IndicatorKind, format_param_value};
+use crate::i18n::Locale;
 use crate::input::Key;
 
 /// `ParamDialog::key_input` 的处理结果。
@@ -24,13 +25,19 @@ pub struct ParamDialog {
     original: IndicatorKey,
     fields: Vec<String>,
     labels: &'static [&'static str],
+    locale: Locale,
     active: Option<usize>,
     error: Option<String>,
 }
 
 impl ParamDialog {
-    /// 以原 key 的参数文本打开弹窗；0 参数时 fields 为空、active 为 None。
+    /// 以原 key 的参数文本打开简体中文弹窗；0 参数时 fields 为空、active 为 None。
     pub fn new(indicator: IndicatorId, key: IndicatorKey) -> Self {
+        Self::new_with_locale(indicator, key, Locale::ZhCn)
+    }
+
+    /// 按指定界面语言打开弹窗；字段文本、焦点与参数校验语义与旧版一致。
+    pub fn new_with_locale(indicator: IndicatorId, key: IndicatorKey, locale: Locale) -> Self {
         let fields = key
             .params
             .as_slice()
@@ -38,24 +45,51 @@ impl ParamDialog {
             .map(|value| format_param_value(*value))
             .collect::<Vec<_>>();
         let active = if fields.is_empty() { None } else { Some(0) };
-        let labels = key.kind.param_labels();
+        let labels = key.kind.param_labels_for(locale);
         Self {
             indicator,
             original: key,
             fields,
             labels,
+            locale,
             active,
             error: None,
         }
     }
 
-    /// 供 view 打开弹窗：key 无参数（如 VOL）返回 `None`。
+    /// 供 view 打开简体中文弹窗：key 无参数（如 VOL）返回 `None`。
     pub fn try_new(indicator: IndicatorId, key: IndicatorKey) -> Option<Self> {
+        Self::try_new_with_locale(indicator, key, Locale::ZhCn)
+    }
+
+    /// 按指定界面语言打开弹窗；无参数指标返回 `None`。
+    pub fn try_new_with_locale(
+        indicator: IndicatorId,
+        key: IndicatorKey,
+        locale: Locale,
+    ) -> Option<Self> {
         if key.params.is_empty() {
             None
         } else {
-            Some(Self::new(indicator, key))
+            Some(Self::new_with_locale(indicator, key, locale))
         }
+    }
+
+    /// 当前界面语言。
+    pub fn locale(&self) -> Locale {
+        self.locale
+    }
+
+    /// 切换弹窗语言：更新标题与字段标签并清除旧语言错误，保留字段、焦点与原 key。
+    /// 相同语言返回 false 且不修改状态。
+    pub fn set_locale(&mut self, locale: Locale) -> bool {
+        if self.locale == locale {
+            return false;
+        }
+        self.locale = locale;
+        self.labels = self.original.kind.param_labels_for(locale);
+        self.error = None;
+        true
     }
 
     /// 该弹窗对应的指标实例 id。
@@ -73,9 +107,13 @@ impl ParamDialog {
         self.original.kind
     }
 
-    /// 弹窗标题：`指标参数 · MACD`。
+    /// 弹窗标题：中文为 `指标参数 · MACD`，英文为 `Indicator Settings · MACD`。
     pub fn title(&self) -> String {
-        format!("指标参数 · {}", self.original.kind.name())
+        format!(
+            "{} · {}",
+            self.locale.dialog_title_prefix(),
+            self.original.kind.name()
+        )
     }
 
     /// 参数字段标签（与 fields 对齐）。
@@ -146,8 +184,11 @@ impl ParamDialog {
             match field.parse::<f64>() {
                 Ok(value) => values.push(value),
                 Err(_) => {
-                    self.error = Some(format!("第 {} 个参数不是有效数字", index + 1));
-                    return Err(self.error.as_deref().unwrap_or("参数无效"));
+                    self.error = Some(self.locale.invalid_number_message(index + 1));
+                    return Err(self
+                        .error
+                        .as_deref()
+                        .unwrap_or(self.locale.invalid_param_fallback()));
                 }
             }
         }
@@ -158,8 +199,11 @@ impl ParamDialog {
                 Ok(key)
             }
             Err(error) => {
-                self.error = Some(error.to_string());
-                Err(self.error.as_deref().unwrap_or("参数无效"))
+                self.error = Some(error.localized_message(self.locale));
+                Err(self
+                    .error
+                    .as_deref()
+                    .unwrap_or(self.locale.invalid_param_fallback()))
             }
         }
     }

@@ -5,6 +5,8 @@ use std::hash::{Hash, Hasher};
 use smallvec::SmallVec;
 use thiserror::Error;
 
+use crate::i18n::Locale;
+
 /// 内置指标种类：既有 7 个、P20 新增 18 个与 P21 新增 2 个，共 27 个。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum IndicatorKind {
@@ -153,8 +155,18 @@ impl IndicatorKind {
         }
     }
 
-    /// 参数标签（与参数顺序一一对应）。
+    /// 参数标签（简体中文，与参数顺序一一对应）。
+    ///
+    /// 等价于 `self.param_labels_for(Locale::ZhCn)`，保留旧调用兼容。
     pub fn param_labels(self) -> &'static [&'static str] {
+        self.param_labels_for(Locale::ZhCn)
+    }
+
+    /// 按界面语言返回参数标签（与参数顺序一一对应）。
+    pub fn param_labels_for(self, locale: Locale) -> &'static [&'static str] {
+        if locale == Locale::EnUs {
+            return self.param_labels_en();
+        }
         match self {
             Self::Ma | Self::Ema => &["周期"],
             Self::Vol => &[],
@@ -182,6 +194,38 @@ impl IndicatorKind {
             Self::Pvt => &[],
             Self::Emv => &["周期", "MA 周期"],
             Self::Avp => &[],
+        }
+    }
+
+    fn param_labels_en(self) -> &'static [&'static str] {
+        match self {
+            Self::Ma | Self::Ema => &["Period"],
+            Self::Vol => &[],
+            Self::Macd => &["Fast", "Slow", "Signal"],
+            Self::Boll => &["Period", "Multiplier"],
+            Self::Kdj => &["Period", "K Smoothing", "D Smoothing"],
+            Self::Rsi => &["Period 1", "Period 2", "Period 3"],
+            Self::Sma => &["Period", "Weight"],
+            Self::Bbi => &["Period 1", "Period 2", "Period 3", "Period 4"],
+            Self::Bias => &["Period 1", "Period 2", "Period 3"],
+            Self::Brar | Self::Cci => &["Period"],
+            Self::Dmi => &["Period", "ADX Period"],
+            Self::Cr => &[
+                "Period",
+                "MA1 Period",
+                "MA2 Period",
+                "MA3 Period",
+                "MA4 Period",
+            ],
+            Self::Psy | Self::Trix | Self::Vr | Self::Mtm | Self::Roc | Self::Emv => {
+                &["Period", "MA Period"]
+            }
+            Self::Obv => &["MA Period"],
+            Self::Dma => &["Period 1", "Period 2", "MA Period"],
+            Self::Wr => &["Period 1", "Period 2", "Period 3"],
+            Self::Sar => &["Start Factor", "Acceleration Step", "Max Factor"],
+            Self::Ao => &["Short Period", "Long Period"],
+            Self::Pvt | Self::Avp => &[],
         }
     }
 
@@ -646,4 +690,32 @@ pub enum IndicatorParamError {
     /// 参数之间的关系不满足（例如 MACD 的 fast < slow）。
     #[error("invalid indicator parameter relation: {0}")]
     InvalidRelation(&'static str),
+}
+
+impl IndicatorParamError {
+    /// 按界面语言返回错误文案；英文直接沿用既有 `Display`。
+    pub fn localized_message(&self, locale: Locale) -> String {
+        if locale == Locale::EnUs {
+            return self.to_string();
+        }
+        match self {
+            Self::WrongCount { expected, got } => {
+                format!("参数个数不符：期望 {expected} 个，实际 {got} 个")
+            }
+            Self::NonFinite => "指标参数不是有限数".to_owned(),
+            Self::NotInteger { index } => format!("指标参数下标 {index} 必须是整数"),
+            Self::OutOfRange { index } => format!("指标参数下标 {index} 超出允许范围"),
+            Self::InvalidRelation(relation) => match *relation {
+                "MACD fast must be less than slow" => "MACD 快线周期必须小于慢线周期".to_owned(),
+                "SMA weight must not exceed period" => "SMA 权重不能超过周期".to_owned(),
+                "AO short period must be less than long period" => {
+                    "AO 短周期必须小于长周期".to_owned()
+                }
+                "SAR start factor must not exceed max factor" => {
+                    "SAR 起始加速因子不能超过加速上限".to_owned()
+                }
+                other => format!("指标参数关系无效：{other}"),
+            },
+        }
+    }
 }

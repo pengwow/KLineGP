@@ -39,11 +39,11 @@ pub use layer::{ClipId, Layer};
 pub use legend::{
     LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT, LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT,
     LEGEND_PAD_LEFT, LEGEND_PAD_RIGHT, LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LegendAction,
-    LegendHit, build_legends, legend_hit,
+    LegendHit, build_legends, build_legends_with_locale, legend_hit,
 };
 pub use load_status::{
     LOAD_BANNER_FONT_SIZE, LOAD_BANNER_HEIGHT, LOAD_BANNER_MARGIN, LoadBannerLayout,
-    build_load_banner,
+    build_load_banner, build_load_banner_with_locale,
 };
 pub use lod::{LodLevel, decide_lod};
 pub use overlay::{OverlayRenderContext, build_overlays, build_overlays_with_context};

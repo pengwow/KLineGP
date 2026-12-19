@@ -336,7 +336,7 @@ pub fn build_param_dialog(
         None,
         Prim::Text {
             pos: cancel_center,
-            text: "取消".into(),
+            text: dialog.locale().cancel_label().into(),
             size: FIELD_FONT_SIZE,
             color: theme.axis_text,
             align: TextAlign::Center,
@@ -348,7 +348,7 @@ pub fn build_param_dialog(
         None,
         Prim::Text {
             pos: ok_center,
-            text: "确定".into(),
+            text: dialog.locale().ok_label().into(),
             size: FIELD_FONT_SIZE,
             color: theme.tooltip_text,
             align: TextAlign::Center,

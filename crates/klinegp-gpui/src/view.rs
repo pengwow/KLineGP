@@ -26,7 +26,7 @@ use klinegp_core::{
     DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
     DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
-    LoadResponse, LoadStatus, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
+    LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
     MIN_TIME_LABEL_SPACING, OutputDraw, OverlayRenderContext, PaneAxisScales, PaneId,
     PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
     PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series,
@@ -34,7 +34,7 @@ use klinegp_core::{
     YAxisId, auto_follow_right, build_candles_with_style, build_indicator_circles,
     build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks, build_legends, build_load_banner,
+    build_indicator_lines_with_blocks, build_legends_with_locale, build_load_banner_with_locale,
     build_overlays_with_context, build_pane_axes_with_y_axis_ticks, build_pane_background,
     build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, clamp_viewport,
     compute_axis_scales, default_analysis_indicators, divider_at, index_to_x, is_auto_follow,
@@ -78,6 +78,8 @@ pub struct ChartConfig {
     /// 为 true 且 `overlay_toolbar = true` 时在工具栏末尾追加「主题」按钮；
     /// 默认 false，不追加主题按钮。
     pub theme_toggle: bool,
+    /// 界面语言；默认 `Locale::ZhCn`，与历史中文文案一致。
+    pub locale: Locale,
 }
 
 impl Default for ChartConfig {
@@ -95,6 +97,7 @@ impl Default for ChartConfig {
             overlay_toolbar: false,
             display: DisplayOptions::default(),
             theme_toggle: false,
+            locale: Locale::ZhCn,
         }
     }
 }
@@ -136,8 +139,34 @@ pub enum OverlayToolbarAction {
 }
 
 impl OverlayToolbarAction {
-    /// 工具按钮上的中文标签。
+    /// 工具按钮上的简体中文标签（旧版默认语言）。
     pub fn label(self) -> &'static str {
+        self.label_for(Locale::ZhCn)
+    }
+
+    /// 按界面语言返回工具按钮标签。
+    pub fn label_for(self, locale: Locale) -> &'static str {
+        if locale == Locale::EnUs {
+            return match self {
+                Self::Select => "Select",
+                Self::Tool(OverlayKind::TrendLine) => "Trend Line",
+                Self::Tool(OverlayKind::Ray) => "Ray",
+                Self::Tool(OverlayKind::HorizontalLine) => "Horizontal Line",
+                Self::Tool(OverlayKind::VerticalLine) => "Vertical Line",
+                Self::Tool(OverlayKind::Rect) => "Rectangle",
+                Self::Tool(OverlayKind::Fibonacci) => "Fibonacci",
+                Self::Tool(OverlayKind::FibRetracement) => "Retracement",
+                Self::Tool(OverlayKind::HorizontalRay) => "Horizontal Ray",
+                Self::Tool(OverlayKind::HorizontalSegment) => "Horizontal Segment",
+                Self::Tool(OverlayKind::VerticalRay) => "Vertical Ray",
+                Self::Tool(OverlayKind::VerticalSegment) => "Vertical Segment",
+                Self::Tool(OverlayKind::StraightLine) => "Straight Line",
+                Self::Tool(OverlayKind::PriceLine) => "Price Line",
+                Self::DeleteSelected => "Delete",
+                Self::ToggleSelectedLocked => "Lock",
+                Self::ToggleTheme => "Theme",
+            };
+        }
         match self {
             Self::Select => "选择",
             Self::Tool(OverlayKind::TrendLine) => "趋势线",
@@ -300,6 +329,7 @@ struct SceneCacheKey {
     scale_factor_bits: u32,
     font_family: Option<SharedString>,
     price_scale_mode: PriceScaleMode,
+    locale: Locale,
     ui_revision: u64,
     indicator_revision: u64,
     x_axis_height_bits: u64,
@@ -782,6 +812,31 @@ impl KLineChartView {
         true
     }
 
+    /// 当前界面语言。
+    pub fn locale(&self) -> Locale {
+        self.config.locale
+    }
+
+    /// 切换界面语言；值真正变化时清文本缓存、失效 Scene 并请求重绘。
+    ///
+    /// 已打开的参数弹窗同步翻译并保留字段、焦点与原 key；不清数据、指标参数、
+    /// Overlay、选择、视口或工具。相同语言返回 false 且不通知。
+    pub fn set_locale(&mut self, locale: Locale, cx: &mut Context<Self>) -> bool {
+        if self.config.locale == locale {
+            return false;
+        }
+        self.config.locale = locale;
+        if let Some(dialog) = self.param_dialog.as_mut() {
+            dialog.set_locale(locale);
+        }
+        self.text_cache.clear();
+        self.scene_cache = None;
+        self.toolbar_layout = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
     /// 当前主题是否为 core 预设的浅色主题（`Theme::light()`）。
     pub fn is_light_theme(&self) -> bool {
         self.theme == Theme::light()
@@ -804,36 +859,64 @@ impl KLineChartView {
         true
     }
 
-    /// 图表可访问性摘要（中文）：标的、周期、bar 数、画线数、选中/工具与主题。
+    /// 图表可访问性摘要：标的、周期、bar 数、画线数、选中/工具与主题。
     ///
-    /// 供无障碍 wrapper 的 `aria_label` 与宿主状态播报使用；内容随当前状态更新。
+    /// 文案随当前 `locale` 变化；中文保持历史输出不变。供无障碍 wrapper 的
+    /// `aria_label` 与宿主状态播报使用；内容随当前状态更新。
     pub fn accessibility_summary(&self) -> SharedString {
+        let locale = self.locale();
         let symbol = self.series.symbol().0.as_str();
-        let period = period_summary_label(self.series.period());
-        let mut summary = format!(
-            "K 线图 {symbol}，周期 {period}，共 {} 根 K 线，{} 个画线",
-            self.series.len(),
-            self.state.overlays().len()
-        );
-        if let Some(id) = self.state.selected_overlay()
-            && let Some(overlay) = self.state.overlay(id)
-        {
-            summary.push_str(&format!(
-                "，已选中{}",
-                OverlayToolbarAction::Tool(overlay.kind).label()
-            ));
-        }
-        if let Some(tool) = self.state.active_overlay_tool() {
-            summary.push_str(&format!(
-                "，当前工具{}",
-                OverlayToolbarAction::Tool(tool).label()
-            ));
-        }
-        summary.push_str(if self.is_light_theme() {
-            "，浅色主题"
-        } else {
-            "，深色主题"
-        });
+        let period = period_summary_label(self.series.period(), locale);
+        let selected = self
+            .state
+            .selected_overlay()
+            .and_then(|id| self.state.overlay(id))
+            .map(|overlay| OverlayToolbarAction::Tool(overlay.kind).label_for(locale));
+        let tool = self
+            .state
+            .active_overlay_tool()
+            .map(|tool| OverlayToolbarAction::Tool(tool).label_for(locale));
+        let light = self.is_light_theme();
+        let summary = match locale {
+            Locale::ZhCn => {
+                let mut summary = format!(
+                    "K 线图 {symbol}，周期 {period}，共 {} 根 K 线，{} 个画线",
+                    self.series.len(),
+                    self.state.overlays().len()
+                );
+                if let Some(label) = selected {
+                    summary.push_str(&format!("，已选中{label}"));
+                }
+                if let Some(label) = tool {
+                    summary.push_str(&format!("，当前工具{label}"));
+                }
+                summary.push_str(if light {
+                    "，浅色主题"
+                } else {
+                    "，深色主题"
+                });
+                summary
+            }
+            Locale::EnUs => {
+                let mut summary = format!(
+                    "K-line chart {symbol}, period {period}, {} bars, {} overlays",
+                    self.series.len(),
+                    self.state.overlays().len()
+                );
+                if let Some(label) = selected {
+                    summary.push_str(&format!(", selected {label}"));
+                }
+                if let Some(label) = tool {
+                    summary.push_str(&format!(", active tool {label}"));
+                }
+                summary.push_str(if light {
+                    ", light theme"
+                } else {
+                    ", dark theme"
+                });
+                summary
+            }
+        };
         summary.into()
     }
 
@@ -1246,7 +1329,7 @@ impl KLineChartView {
                 let column = index % per_row;
                 OverlayToolbarButtonLayout {
                     action,
-                    label: action.label(),
+                    label: action.label_for(self.config.locale),
                     rect: Rect::new(
                         rect.left() + column as f64 * OVERLAY_TOOLBAR_BUTTON_WIDTH,
                         rect.top() + row as f64 * OVERLAY_TOOLBAR_HEIGHT,
@@ -1541,7 +1624,7 @@ impl KLineChartView {
         let Some(key) = self.indicators.key(id) else {
             return false;
         };
-        let Some(dialog) = ParamDialog::try_new(id, key) else {
+        let Some(dialog) = ParamDialog::try_new_with_locale(id, key, self.config.locale) else {
             return false;
         };
         self.param_dialog = Some(dialog);
@@ -2405,6 +2488,7 @@ impl KLineChartView {
             scale_factor_bits: scale_factor.to_bits(),
             font_family: self.config.font_family.clone(),
             price_scale_mode: self.config.price_scale_mode,
+            locale: self.config.locale,
             ui_revision: self.ui_revision,
             indicator_revision: self.indicators.revision(),
             x_axis_height_bits: self.layout.x_axis_height.to_bits(),
@@ -2433,6 +2517,7 @@ impl KLineChartView {
                 self.param_dialog.as_ref(),
                 &load_status,
                 &self.config.display,
+                self.config.locale,
             );
             self.scene_cache = Some(SceneCache {
                 key,
@@ -2681,14 +2766,14 @@ impl KLineChartView {
                 .tab_index(0)
                 .focusable()
                 .role(Role::Button)
-                .aria_label(action.label())
+                .aria_label(action.label_for(self.config.locale))
                 .focus_visible(move |style| style.border_1().border_color(focus_color));
             if !enabled {
                 button = button.opacity(0.4);
             }
             buttons.push(
                 button
-                    .child(action.label())
+                    .child(action.label_for(self.config.locale))
                     .on_click(cx.listener(move |view, _event, _window, cx| {
                         cx.stop_propagation();
                         let _ = view.apply_overlay_toolbar_action(action, cx);
@@ -2737,6 +2822,7 @@ fn build_scene_data(
     dialog: Option<&ParamDialog>,
     load_status: &LoadStatus,
     display_options: &DisplayOptions,
+    locale: Locale,
 ) -> BuiltSceneData {
     let pane_axes = solve_y_axes(chart_layout, solved);
     let price_ticks_by_pane = solved
@@ -2922,7 +3008,14 @@ fn build_scene_data(
         &time_tick_vec,
         theme,
     );
-    let legend_hits = build_legends(&mut builder, solved, chart_layout, indicators, theme);
+    let legend_hits = build_legends_with_locale(
+        &mut builder,
+        solved,
+        chart_layout,
+        indicators,
+        theme,
+        locale,
+    );
     if let (Some(plot), Some(price_scale)) = (
         solved.panes.first().map(|pane| pane.plot),
         axis_scales
@@ -2963,7 +3056,8 @@ fn build_scene_data(
     );
     let dialog_layout =
         dialog.map(|dialog| build_param_dialog(&mut builder, solved.available, dialog, theme));
-    let load_banner = build_load_banner(&mut builder, solved.available, load_status, theme);
+    let load_banner =
+        build_load_banner_with_locale(&mut builder, solved.available, load_status, theme, locale);
     BuiltSceneData {
         scene: Arc::new(builder.finish()),
         price_ticks: price_ticks_by_pane,
@@ -3064,7 +3158,20 @@ fn dialog_key_from_event(event: &KeyDownEvent) -> (Key, Option<char>) {
     (key, key_char)
 }
 
-fn period_summary_label(period: Period) -> &'static str {
+fn period_summary_label(period: Period, locale: Locale) -> &'static str {
+    if locale == Locale::EnUs {
+        return match period {
+            Period::Min1 => "1 minute",
+            Period::Min5 => "5 minutes",
+            Period::Min15 => "15 minutes",
+            Period::Min30 => "30 minutes",
+            Period::Hour1 => "1 hour",
+            Period::Hour4 => "4 hours",
+            Period::Day1 => "1 day",
+            Period::Week1 => "1 week",
+            Period::Month1 => "1 month",
+        };
+    }
     match period {
         Period::Min1 => "1 分钟",
         Period::Min5 => "5 分钟",

@@ -4,6 +4,7 @@ use super::builder::SceneBuilder;
 use super::layer::Layer;
 use super::prim::{Prim, TextAlign, TextBaseline};
 use crate::geometry::{Point, Rect};
+use crate::i18n::Locale;
 use crate::loader::LoadStatus;
 use crate::theme::Theme;
 
@@ -17,9 +18,6 @@ pub const LOAD_BANNER_FONT_SIZE: f64 = 12.0;
 const LOAD_BANNER_PAD_X: f64 = 8.0;
 const LOAD_BANNER_CORNER_RADIUS: f64 = 4.0;
 const LOAD_BANNER_TEXT_WIDTH_FACTOR: f64 = 0.62;
-const LOADING_TEXT: &str = "加载中…";
-const ERROR_PREFIX: &str = "加载失败：";
-const RETRY_SUFFIX: &str = " · 点击重试";
 
 /// 加载状态胶囊的布局结果（scene-local 逻辑 px）。
 #[derive(Clone, Debug, PartialEq)]
@@ -88,6 +86,17 @@ pub fn build_load_banner(
     status: &LoadStatus,
     theme: &Theme,
 ) -> Option<LoadBannerLayout> {
+    build_load_banner_with_locale(builder, available, status, theme, Locale::ZhCn)
+}
+
+/// 按界面语言构建加载状态胶囊；截断、宽度估算与命中区规则同默认中文入口。
+pub fn build_load_banner_with_locale(
+    builder: &mut SceneBuilder,
+    available: Rect,
+    status: &LoadStatus,
+    theme: &Theme,
+    locale: Locale,
+) -> Option<LoadBannerLayout> {
     if !available.is_valid() {
         return None;
     }
@@ -108,12 +117,15 @@ pub fn build_load_banner(
         return None;
     }
 
+    let loading_text = locale.loading_text();
+    let error_prefix = locale.error_prefix();
+    let retry_suffix = locale.retry_suffix();
     let full_text = match status {
         LoadStatus::Idle | LoadStatus::Loaded => return None,
-        LoadStatus::Loading => LOADING_TEXT.to_owned(),
+        LoadStatus::Loading => loading_text.to_owned(),
         LoadStatus::Error { message, retryable } => format!(
-            "{ERROR_PREFIX}{message}{}",
-            if *retryable { RETRY_SUFFIX } else { "" }
+            "{error_prefix}{message}{}",
+            if *retryable { retry_suffix } else { "" }
         ),
     };
     let retryable = matches!(
@@ -128,7 +140,7 @@ pub fn build_load_banner(
         full_text
     } else if retryable {
         let reserved =
-            estimate_text_width(ERROR_PREFIX) + estimate_text_width(RETRY_SUFFIX) + char_width('…');
+            estimate_text_width(error_prefix) + estimate_text_width(retry_suffix) + char_width('…');
         let message_budget = max_text_width - reserved;
         if message_budget > 0.0 {
             let message_text = match status {
@@ -146,7 +158,7 @@ pub fn build_load_banner(
                 used += width;
             }
             if !kept.is_empty() || message_text.is_empty() {
-                format!("{ERROR_PREFIX}{kept}…{RETRY_SUFFIX}")
+                format!("{error_prefix}{kept}…{retry_suffix}")
             } else {
                 truncate_to_width(&full_text, max_text_width)
             }
