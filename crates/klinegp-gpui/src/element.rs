@@ -51,12 +51,12 @@ impl KLineChartElement {
         origin: Point<Pixels>,
     ) {
         let key_view = self.view.clone();
-        window.on_key_event(move |event: &KeyDownEvent, phase, _window, cx| {
+        window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;
             }
             key_view.update(cx, |view, cx| {
-                view.on_key_down(event, cx);
+                view.on_key_down(event, window, cx);
             });
         });
 
@@ -111,11 +111,11 @@ impl KLineChartElement {
         });
 
         let exit_view = self.view.clone();
-        window.on_mouse_event(move |_event: &MouseExitEvent, phase, window, cx| {
+        window.on_mouse_event(move |event: &MouseExitEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;
             }
-            exit_view.update(cx, |view, cx| view.on_mouse_exit(window, cx));
+            exit_view.update(cx, |view, cx| view.on_mouse_exit(event, window, cx));
         });
     }
 }

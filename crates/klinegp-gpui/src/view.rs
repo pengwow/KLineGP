@@ -8,11 +8,18 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{
-    App, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId, IntoElement,
-    KeyDownEvent, MouseButton as GpuiMouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, Render, ScrollEvent, SharedString, Styled, Subscription, Task, Window,
+    AnyElement, App, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton as GpuiMouseButton, MouseDownEvent,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
+    ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
+    px,
 };
 use klinegp_core::indicator::IndicatorId;
+use klinegp_core::input::OverlayInteractionContext;
+use klinegp_core::overlay::{
+    OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayError, OverlayHit, OverlayId, OverlayKind,
+    hit_test_overlay,
+};
 use klinegp_core::{
     AXIS_LABEL_FONT_SIZE, Action, ChartLayout, ChartState, CrosshairState, DEFAULT_BAR_WIDTH,
     DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader, DataLoaderController,
@@ -24,9 +31,9 @@ use klinegp_core::{
     Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome,
     TimeTick, Viewport, autoscale_outputs, autoscale_price, build_candles,
     build_indicator_histogram, build_indicator_lines, build_legends, build_load_banner,
-    build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid,
-    build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at, is_auto_follow,
-    legend_hit, price_ticks, solve_layout, time_ticks, visible_range,
+    build_overlays, build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid,
+    build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at, index_to_x,
+    is_auto_follow, legend_hit, price_ticks, price_to_y, solve_layout, time_ticks, visible_range,
 };
 
 use crate::element::{KLineChartElement, KLineChartPrepaint};
@@ -58,6 +65,9 @@ pub struct ChartConfig {
     pub indicators: Vec<IndicatorBinding>,
     /// 每次 `load_latest` / 向前翻页请求的 bar 数量；默认 [`DEFAULT_LOAD_LIMIT`]。
     pub load_page_size: usize,
+    /// 为 true 时在图表上方渲染 30 逻辑 px 高的 Overlay 工具栏；默认 false，
+    /// 此时不改变既有布局、场景 bounds 与输入语义。
+    pub overlay_toolbar: bool,
 }
 
 impl Default for ChartConfig {
@@ -71,6 +81,7 @@ impl Default for ChartConfig {
             layout: ChartLayout::analysis_default(),
             indicators: default_analysis_indicators(),
             load_page_size: DEFAULT_LOAD_LIMIT,
+            overlay_toolbar: false,
         }
     }
 }
@@ -84,6 +95,92 @@ impl ChartConfig {
             ..Self::default()
         }
     }
+}
+
+/// Overlay 工具栏高度，逻辑 px。工具栏位于图表 Element 上方；`overlay_toolbar = false`
+/// 时不占用高度、不改变既有布局。
+pub const OVERLAY_TOOLBAR_HEIGHT: f64 = 30.0;
+/// 工具栏每个按钮的固定宽度（逻辑 px）；按钮从左到右紧密排列。
+pub const OVERLAY_TOOLBAR_BUTTON_WIDTH: f64 = 60.0;
+
+/// 工具栏按钮动作（不包含样式细节；点击后统一调用 View 的公开 overlay API）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverlayToolbarAction {
+    /// 回到选择模式（`active_overlay_tool == None`，保留当前选择）。
+    Select,
+    /// 激活一种一次性 Overlay 绘制工具。
+    Tool(OverlayKind),
+    /// 删除当前选中的未锁定 Overlay。
+    DeleteSelected,
+    /// 切换当前选中 Overlay 的锁定状态。
+    ToggleSelectedLocked,
+}
+
+impl OverlayToolbarAction {
+    /// 工具按钮上的中文标签。
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Select => "选择",
+            Self::Tool(OverlayKind::TrendLine) => "趋势线",
+            Self::Tool(OverlayKind::Ray) => "射线",
+            Self::Tool(OverlayKind::HorizontalLine) => "水平线",
+            Self::Tool(OverlayKind::VerticalLine) => "垂直线",
+            Self::Tool(OverlayKind::Rect) => "矩形",
+            Self::Tool(OverlayKind::Fibonacci) => "斐波那契",
+            Self::Tool(OverlayKind::FibRetracement) => "回撤",
+            Self::DeleteSelected => "删除",
+            Self::ToggleSelectedLocked => "锁定",
+        }
+    }
+}
+
+const OVERLAY_TOOLBAR_ACTIONS: [OverlayToolbarAction; 10] = [
+    OverlayToolbarAction::Select,
+    OverlayToolbarAction::Tool(OverlayKind::TrendLine),
+    OverlayToolbarAction::Tool(OverlayKind::Ray),
+    OverlayToolbarAction::Tool(OverlayKind::HorizontalLine),
+    OverlayToolbarAction::Tool(OverlayKind::VerticalLine),
+    OverlayToolbarAction::Tool(OverlayKind::Rect),
+    OverlayToolbarAction::Tool(OverlayKind::Fibonacci),
+    OverlayToolbarAction::Tool(OverlayKind::FibRetracement),
+    OverlayToolbarAction::DeleteSelected,
+    OverlayToolbarAction::ToggleSelectedLocked,
+];
+
+/// 一个工具栏按钮的只读布局：动作、标签、窗口局部逻辑 px 矩形与可用/激活状态。
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverlayToolbarButtonLayout {
+    /// 点击该按钮对应的动作。
+    pub action: OverlayToolbarAction,
+    /// 中文标签。
+    pub label: &'static str,
+    /// 窗口局部逻辑 px 矩形（与 GPUI `Bounds` 同一坐标系，不是 scene-local）。
+    pub rect: Rect,
+    /// 该动作是否当前激活（例如对应工具已选中，或选中对象已锁定）。
+    pub active: bool,
+    /// 该动作当前是否可用（删除要求有选中的未锁定对象，锁定要求有选中对象）。
+    pub enabled: bool,
+}
+
+/// 工具栏只读布局，供 headless/真实窗口测试定位按钮；坐标为窗口局部逻辑 px。
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverlayToolbarLayout {
+    /// 整个 30 逻辑 px 高的工具栏矩形。
+    pub rect: Rect,
+    /// 从左到右的按钮布局，共 10 个。
+    pub buttons: Vec<OverlayToolbarButtonLayout>,
+}
+
+/// 选中 Overlay 的锚点手柄命中矩形：场景局部逻辑 px 的方形区域（半径
+/// [`OVERLAY_HANDLE_HIT_RADIUS`]），中心为锚点投影。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlayHandleRect {
+    /// 所属 Overlay。
+    pub overlay_id: OverlayId,
+    /// 锚点 0 基下标。
+    pub anchor: usize,
+    /// 场景局部逻辑 px 的 18×18 命中矩形。
+    pub rect: Rect,
 }
 
 /// 最近一帧的渲染统计快照；供宿主读取与诊断日志等价的数据。
@@ -206,6 +303,9 @@ pub struct KLineChartView {
     /// prepaint 消费的 tick 脏信息，供同帧 paint 写入 [`FrameStats`]。
     frame_dirty_consumed: bool,
     frame_realtime_updates: usize,
+    /// 最近一帧 prepaint 记录的 Overlay 工具栏布局（窗口局部逻辑 px）；
+    /// `overlay_toolbar == false` 或尚未绘制时为 None。
+    toolbar_layout: Option<OverlayToolbarLayout>,
 }
 
 impl KLineChartView {
@@ -261,6 +361,7 @@ impl KLineChartView {
             pending_realtime_updates: 0,
             frame_dirty_consumed: false,
             frame_realtime_updates: 0,
+            toolbar_layout: None,
         }
     }
 
@@ -602,6 +703,296 @@ impl KLineChartView {
         self.divider.divider()
     }
 
+    /// 当前全部 Overlay（按绘制顺序）。
+    pub fn overlays(&self) -> &[Overlay] {
+        self.state.overlays()
+    }
+
+    /// 按 id 查找 Overlay；不存在时返回 None。
+    pub fn overlay(&self, id: OverlayId) -> Option<&Overlay> {
+        self.state.overlay(id)
+    }
+
+    /// 当前选中的 Overlay id；未选中时为 None。
+    pub fn selected_overlay(&self) -> Option<OverlayId> {
+        self.state.selected_overlay()
+    }
+
+    /// 当前活动画线工具；None 表示选择模式。
+    pub fn active_overlay_tool(&self) -> Option<OverlayKind> {
+        self.state.active_overlay_tool()
+    }
+
+    /// 设置或取消活动画线工具；实际变化时重置交互暂态、清十字光标并请求重绘。
+    pub fn set_overlay_tool(&mut self, tool: Option<OverlayKind>, cx: &mut Context<Self>) -> bool {
+        let cancels_session = tool.is_none()
+            && matches!(
+                self.machine.interaction(),
+                Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
+            );
+        let changed = self.state.apply(Action::SetOverlayTool(tool));
+        if changed || cancels_session {
+            self.after_overlay_change(cx);
+            return true;
+        }
+        changed
+    }
+
+    /// 选中指定 id 的可见 Overlay；成功时返回 true 并请求重绘。
+    pub fn select_overlay(&mut self, id: OverlayId, cx: &mut Context<Self>) -> bool {
+        let changed = self.state.apply(Action::SelectOverlay(Some(id)));
+        if changed {
+            self.after_overlay_change(cx);
+        }
+        changed
+    }
+
+    /// 删除当前选中的未锁定 Overlay；无选择或锁定/无变化时返回 false。
+    pub fn delete_selected_overlay(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.state.selected_overlay() else {
+            return false;
+        };
+        let changed = self.state.apply(Action::DeleteOverlay(id));
+        if changed {
+            self.after_overlay_change(cx);
+        }
+        changed
+    }
+
+    /// 设置指定 Overlay 的锁定状态；成功时返回 true 并请求重绘。
+    pub fn set_overlay_locked(
+        &mut self,
+        id: OverlayId,
+        locked: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let changed = self.state.apply(Action::SetOverlayLocked { id, locked });
+        if changed {
+            self.after_overlay_change(cx);
+        }
+        changed
+    }
+
+    /// 设置指定 Overlay 的可见性；隐藏选中对象会同时清空选择。
+    pub fn set_overlay_visible(
+        &mut self,
+        id: OverlayId,
+        visible: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let changed = self.state.apply(Action::SetOverlayVisible { id, visible });
+        if changed {
+            self.after_overlay_change(cx);
+        }
+        changed
+    }
+
+    /// 清空全部 Overlay（含锁定对象），同时清空选择与活动工具；无变化时返回 false。
+    pub fn clear_overlays(&mut self, cx: &mut Context<Self>) -> bool {
+        let revision_before = self.state.revision();
+        if self.state.replace_overlays(Vec::new()).is_err() {
+            return false;
+        }
+        if self.state.revision() == revision_before {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 用给定列表原子替换全部 Overlay（宿主导入持久化数据）；成功后请求重绘。
+    ///
+    /// 校验、去重与 revision 变化由 core `ChartState::replace_overlays` 完成；
+    /// 失败不改变当前状态。
+    pub fn replace_overlays(
+        &mut self,
+        overlays: Vec<Overlay>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), OverlayError> {
+        self.state.replace_overlays(overlays)?;
+        self.after_overlay_change(cx);
+        Ok(())
+    }
+
+    /// 用当前主图 plot、viewport 与 price scale 对场景局部逻辑 px 点做 Overlay 命中。
+    ///
+    /// 未绘制（无 scene cache）或没有主图时返回 None。命中顺序与绘制一致：先当前选中
+    /// 对象的手柄，再逆序对象本体；不可见对象不参与。
+    pub fn overlay_hit_at(&self, position: CorePoint) -> Option<OverlayHit> {
+        let cache = self.scene_cache.as_ref()?;
+        let plot = cache.solved.panes.first()?.plot;
+        let price_scale = cache.price_scales.first()?;
+        hit_test_overlay(
+            self.state.overlays(),
+            self.state.selected_overlay(),
+            &self.series,
+            &self.state.viewport(),
+            plot,
+            price_scale,
+            position,
+        )
+    }
+
+    /// 当前选中且可见 Overlay 的手柄矩形（场景局部逻辑 px，顺序同 anchors）。
+    ///
+    /// 每个矩形以锚点投影为中心、半径 9 逻辑 px；锁定对象的手柄仍由场景绘制并在此
+    /// 返回（次要颜色），但 core 不会把手柄命中用于拖拽。尚未绘制时为空。
+    pub fn overlay_handle_rects(&self) -> Vec<OverlayHandleRect> {
+        let Some(overlay_id) = self.state.selected_overlay() else {
+            return Vec::new();
+        };
+        let Some(overlay) = self.state.overlay(overlay_id) else {
+            return Vec::new();
+        };
+        if !overlay.visible {
+            return Vec::new();
+        }
+        let Some(cache) = self.scene_cache.as_ref() else {
+            return Vec::new();
+        };
+        let Some(plot) = cache.solved.panes.first().map(|pane| pane.plot) else {
+            return Vec::new();
+        };
+        let Some(price_scale) = cache.price_scales.first() else {
+            return Vec::new();
+        };
+        let viewport = self.state.viewport();
+        overlay
+            .anchors
+            .iter()
+            .enumerate()
+            .filter_map(|(anchor, point)| {
+                let index = self.series.time_to_float_index(point.time_ms)?;
+                let x = index_to_x(&viewport, index, plot);
+                let y = price_to_y(price_scale, point.price, plot);
+                if !x.is_finite() || !y.is_finite() {
+                    return None;
+                }
+                Some(OverlayHandleRect {
+                    overlay_id,
+                    anchor,
+                    rect: Rect::new(
+                        x - OVERLAY_HANDLE_HIT_RADIUS,
+                        y - OVERLAY_HANDLE_HIT_RADIUS,
+                        OVERLAY_HANDLE_HIT_RADIUS * 2.0,
+                        OVERLAY_HANDLE_HIT_RADIUS * 2.0,
+                    ),
+                })
+            })
+            .collect()
+    }
+
+    /// 最近一帧 prepaint 记录的 Overlay 工具栏布局（窗口局部逻辑 px）。
+    ///
+    /// `overlay_toolbar == false` 或尚未绘制时返回 None；active/enabled 始终按当前
+    /// state 实时计算，rect 与该帧真实 GPUI 布局一致。
+    pub fn overlay_toolbar_layout(&self) -> Option<OverlayToolbarLayout> {
+        let mut layout = self.toolbar_layout.clone()?;
+        for button in &mut layout.buttons {
+            button.active = self.overlay_toolbar_action_active(button.action);
+            button.enabled = self.overlay_toolbar_action_enabled(button.action);
+        }
+        Some(layout)
+    }
+
+    /// 指定动作按钮在最近一帧布局中的窗口局部矩形；尚未绘制或未启用工具栏时为 None。
+    pub fn overlay_toolbar_button_rect(&self, action: OverlayToolbarAction) -> Option<Rect> {
+        self.overlay_toolbar_layout()?
+            .buttons
+            .into_iter()
+            .find(|button| button.action == action)
+            .map(|button| button.rect)
+    }
+
+    /// 执行一个工具栏动作：统一走本 View 的公开 overlay API（不直接改 Overlay 字段）。
+    pub fn apply_overlay_toolbar_action(
+        &mut self,
+        action: OverlayToolbarAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match action {
+            OverlayToolbarAction::Select => self.set_overlay_tool(None, cx),
+            OverlayToolbarAction::Tool(tool) => self.set_overlay_tool(Some(tool), cx),
+            OverlayToolbarAction::DeleteSelected => self.delete_selected_overlay(cx),
+            OverlayToolbarAction::ToggleSelectedLocked => {
+                let Some(id) = self.state.selected_overlay() else {
+                    return false;
+                };
+                let Some(locked) = self.state.overlay(id).map(|overlay| overlay.locked) else {
+                    return false;
+                };
+                self.set_overlay_locked(id, !locked, cx)
+            }
+        }
+    }
+
+    fn compute_overlay_toolbar_layout(&self, chart_bounds: Bounds<Pixels>) -> OverlayToolbarLayout {
+        let rect = Rect::new(
+            chart_bounds.origin.x.to_f64(),
+            chart_bounds.origin.y.to_f64() - OVERLAY_TOOLBAR_HEIGHT,
+            chart_bounds.size.width.to_f64(),
+            OVERLAY_TOOLBAR_HEIGHT,
+        );
+        let buttons = OVERLAY_TOOLBAR_ACTIONS
+            .iter()
+            .enumerate()
+            .map(|(index, action)| OverlayToolbarButtonLayout {
+                action: *action,
+                label: action.label(),
+                rect: Rect::new(
+                    rect.left() + index as f64 * OVERLAY_TOOLBAR_BUTTON_WIDTH,
+                    rect.top(),
+                    OVERLAY_TOOLBAR_BUTTON_WIDTH,
+                    OVERLAY_TOOLBAR_HEIGHT,
+                ),
+                active: self.overlay_toolbar_action_active(*action),
+                enabled: self.overlay_toolbar_action_enabled(*action),
+            })
+            .collect();
+        OverlayToolbarLayout { rect, buttons }
+    }
+
+    fn overlay_toolbar_action_active(&self, action: OverlayToolbarAction) -> bool {
+        match action {
+            OverlayToolbarAction::Select => self.state.active_overlay_tool().is_none(),
+            OverlayToolbarAction::Tool(tool) => self.state.active_overlay_tool() == Some(tool),
+            OverlayToolbarAction::DeleteSelected => false,
+            OverlayToolbarAction::ToggleSelectedLocked => self
+                .state
+                .selected_overlay()
+                .and_then(|id| self.state.overlay(id))
+                .is_some_and(|overlay| overlay.locked),
+        }
+    }
+
+    fn overlay_toolbar_action_enabled(&self, action: OverlayToolbarAction) -> bool {
+        match action {
+            OverlayToolbarAction::Select | OverlayToolbarAction::Tool(_) => true,
+            OverlayToolbarAction::DeleteSelected => self
+                .state
+                .selected_overlay()
+                .and_then(|id| self.state.overlay(id))
+                .is_some_and(|overlay| !overlay.locked),
+            OverlayToolbarAction::ToggleSelectedLocked => self.state.selected_overlay().is_some(),
+        }
+    }
+
+    fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
+        // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
+        // 工具栏操作后留下一个未完成的 anchor 占位对象。
+        let draft_id = match self.machine.interaction() {
+            Interaction::DrawingOverlay { id, .. } => Some(id),
+            _ => None,
+        };
+        self.machine.reset();
+        if let Some(id) = draft_id {
+            let _ = self.state.apply(Action::DeleteOverlay(id));
+        }
+        let _ = self.state.apply(Action::SetCrosshair(None));
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+    }
+
     /// 切换指标单输出的可见性；实际变化时递增 ui_revision 并请求重绘。
     pub fn toggle_indicator_output(
         &mut self,
@@ -678,7 +1069,28 @@ impl KLineChartView {
             solved: &solved,
             series_len: self.series.len(),
         };
-        let outcome = self.machine.handle_layout(&self.state, &context, event);
+        let overlay_price_scale = self
+            .scene_cache
+            .as_ref()
+            .and_then(|cache| cache.price_scales.first())
+            .copied();
+        let outcome = match overlay_price_scale {
+            Some(price_scale) => {
+                let overlay_context = OverlayInteractionContext {
+                    series: &self.series,
+                    price_scale: &price_scale,
+                };
+                self.machine.handle_layout_with_overlays(
+                    &self.state,
+                    &context,
+                    Some(&overlay_context),
+                    event,
+                )
+            }
+            None => self
+                .machine
+                .handle_layout_with_overlays(&self.state, &context, None, event),
+        };
         let changed = self.state.apply_actions(outcome.actions);
         if changed {
             cx.notify();
@@ -796,6 +1208,27 @@ impl KLineChartView {
             }
             return;
         }
+        let overlay_session = matches!(
+            self.machine.interaction(),
+            Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
+        );
+        if self.state.active_overlay_tool().is_some()
+            || overlay_session
+            || self.overlay_hit_at(position).is_some()
+        {
+            let had_pointer_session = self.machine.has_active_pointer_session();
+            let consumed = self.handle_input_event(mouse_down_core(event, origin), cx);
+            if consumed && event.button == GpuiMouseButton::Left {
+                window.focus(&self.focus_handle, cx);
+                if self.machine.has_active_pointer_session() {
+                    window.capture_pointer(hitbox_id);
+                }
+            }
+            if had_pointer_session && !self.machine.has_active_pointer_session() {
+                window.release_pointer();
+            }
+            return;
+        }
         let retry_rect = self.load_retry_rect();
         if event.button == GpuiMouseButton::Left
             && retry_rect.is_some_and(|rect| rect_contains(rect, position))
@@ -837,7 +1270,9 @@ impl KLineChartView {
         let consumed = self.handle_input_event(mouse_down_core(event, origin), cx);
         if consumed && event.button == GpuiMouseButton::Left {
             window.focus(&self.focus_handle, cx);
-            window.capture_pointer(hitbox_id);
+            if self.machine.has_active_pointer_session() {
+                window.capture_pointer(hitbox_id);
+            }
         }
     }
 
@@ -892,7 +1327,8 @@ impl KLineChartView {
         }
         let had_pointer_session = self.machine.has_active_pointer_session();
         let _ = self.handle_input_event(mouse_up_core(event, origin), cx);
-        if had_pointer_session && !self.machine.has_active_pointer_session() {
+        let has_pointer_session = self.machine.has_active_pointer_session();
+        if !has_pointer_session && (had_pointer_session || event.button == GpuiMouseButton::Left) {
             window.release_pointer();
         }
     }
@@ -915,11 +1351,23 @@ impl KLineChartView {
         }
     }
 
-    pub(crate) fn on_mouse_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn on_mouse_exit(
+        &mut self,
+        event: &MouseExitEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.divider.is_dragging() {
             let _ = self.divider.end();
             window.release_pointer();
             cx.notify();
+            return;
+        }
+        // 左键拖出元素时保持 overlay 绘制/拖动会话：不把这次 exit 当作 core Leave，
+        // 后续 move/up 仍通过指针捕获送达。无按键退出仍正常清理。
+        if event.pressed_button == Some(GpuiMouseButton::Left)
+            && self.machine.has_active_pointer_session()
+        {
             return;
         }
         let had_pointer_session = self.machine.has_active_pointer_session();
@@ -929,7 +1377,12 @@ impl KLineChartView {
         }
     }
 
-    pub(crate) fn on_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn on_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.param_dialog.is_some() {
             cx.stop_propagation();
             let (key, key_char) = dialog_key_from_event(event);
@@ -962,7 +1415,11 @@ impl KLineChartView {
             }
             return true;
         }
+        let had_pointer_session = self.machine.has_active_pointer_session();
         let consumed = self.handle_input_event(key_down_core(event), cx);
+        if had_pointer_session && !self.machine.has_active_pointer_session() {
+            window.release_pointer();
+        }
         if consumed {
             cx.stop_propagation();
         }
@@ -982,6 +1439,12 @@ impl KLineChartView {
         let width = bounds.size.width.to_f64();
         let height = bounds.size.height.to_f64();
         let scale_factor = window.scale_factor();
+        let toolbar_layout = if self.config.overlay_toolbar {
+            Some(self.compute_overlay_toolbar_layout(bounds))
+        } else {
+            None
+        };
+        self.toolbar_layout = toolbar_layout;
 
         let solved = solve_layout(&self.layout, Rect::new(0.0, 0.0, width, height));
         if let Some(plot) = solved.panes.first().map(|pane| pane.plot)
@@ -1047,6 +1510,8 @@ impl KLineChartView {
                 &solved,
                 &price_scales,
                 &self.indicators,
+                self.state.overlays(),
+                self.state.selected_overlay(),
                 crosshair,
                 self.param_dialog.as_ref(),
                 &load_status,
@@ -1219,7 +1684,67 @@ impl Render for KLineChartView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_blur_subscription(window, cx);
         self.frame_started_at = Some(Instant::now());
-        KLineChartElement::new(cx.entity()).size_full()
+        if !self.config.overlay_toolbar {
+            return KLineChartElement::new(cx.entity())
+                .size_full()
+                .into_any_element();
+        }
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.render_overlay_toolbar(cx))
+            .child(KLineChartElement::new(cx.entity()).flex_1().w_full())
+            .into_any_element()
+    }
+}
+
+impl KLineChartView {
+    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；按钮顺序固定为 10 个，
+    /// 每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、高满 30 逻辑 px，无间距。
+    fn render_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);
+        let toolbar_text = crate::theme::rgba(self.theme.tooltip_text);
+        let active_bg = crate::theme::rgba(self.theme.series_palette[0]);
+        let mut buttons: Vec<AnyElement> = Vec::with_capacity(OVERLAY_TOOLBAR_ACTIONS.len());
+        for (index, action) in OVERLAY_TOOLBAR_ACTIONS.iter().enumerate() {
+            let action = *action;
+            let active = self.overlay_toolbar_action_active(action);
+            let enabled = self.overlay_toolbar_action_enabled(action);
+            let mut button = div()
+                .id(("overlay-toolbar-button", index))
+                .debug_selector(move || format!("overlay-toolbar-{index}"))
+                .h_full()
+                .w(px(OVERLAY_TOOLBAR_BUTTON_WIDTH as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(if active { active_bg } else { toolbar_bg })
+                .text_color(toolbar_text)
+                .text_size(px(12.0));
+            if !enabled {
+                button = button.opacity(0.4);
+            }
+            buttons.push(
+                button
+                    .child(action.label())
+                    .on_click(cx.listener(move |view, _event, _window, cx| {
+                        cx.stop_propagation();
+                        let _ = view.apply_overlay_toolbar_action(action, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .w_full()
+            .h(px(OVERLAY_TOOLBAR_HEIGHT as f32))
+            .flex_none()
+            .flex()
+            .flex_row()
+            .bg(toolbar_bg)
+            .children(buttons)
+            .into_any_element()
     }
 }
 
@@ -1244,6 +1769,8 @@ fn build_scene_data(
     solved: &SolvedLayout,
     price_scales: &[PriceScale],
     indicators: &IndicatorSet,
+    overlays: &[Overlay],
+    selected_overlay: Option<OverlayId>,
     crosshair: Option<CrosshairState>,
     dialog: Option<&ParamDialog>,
     load_status: &LoadStatus,
@@ -1331,6 +1858,21 @@ fn build_scene_data(
         theme,
     );
     let legend_hits = build_legends(&mut builder, solved, chart_layout, indicators, theme);
+    if let (Some(plot), Some(price_scale)) = (
+        solved.panes.first().map(|pane| pane.plot),
+        price_scales.first(),
+    ) {
+        let _ = build_overlays(
+            &mut builder,
+            overlays,
+            selected_overlay,
+            series,
+            viewport,
+            plot,
+            price_scale,
+            theme,
+        );
+    }
     let _ = build_pane_crosshair(
         &mut builder,
         series,

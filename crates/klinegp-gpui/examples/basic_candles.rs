@@ -26,6 +26,10 @@ use klinegp_gpui::{ChartConfig, KLineChartView};
 #[path = "loader_demo.rs"]
 mod loader_demo;
 
+// P6 真实 OS 验收入口：复用同一已授权 `basic_candles` 应用演示 Overlay 画线。
+#[path = "p6_overlay_demo.rs"]
+mod p6_overlay_demo;
+
 const SEED: u64 = 0x4B4C_494E_4547_5000;
 const N_BARS: usize = 100_000;
 const DEMO_SYMBOL: &str = "KLINE-DEMO";
@@ -710,6 +714,10 @@ fn run_indicator_bench() -> bool {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--p6-demo") {
+        p6_overlay_demo::main();
+        return;
+    }
     if args.iter().any(|arg| arg == "--loader-demo") {
         loader_demo::main();
         return;
