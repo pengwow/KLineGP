@@ -32,21 +32,45 @@ pub struct LoadBannerLayout {
     pub retry_rect: Option<Rect>,
 }
 
-/// 文本宽度估算：字符数 * 字号 * 0.62。
-fn estimate_text_width(text: &str) -> f64 {
-    text.chars().count() as f64 * LOAD_BANNER_FONT_SIZE * LOAD_BANNER_TEXT_WIDTH_FACTOR
+/// 单字符宽度估算：ASCII 按 0.62em，CJK/全角等非 ASCII 字符按 1em（避免中文文案越出胶囊被裁切）。
+fn char_width(ch: char) -> f64 {
+    if ch.is_ascii() {
+        LOAD_BANNER_FONT_SIZE * LOAD_BANNER_TEXT_WIDTH_FACTOR
+    } else {
+        LOAD_BANNER_FONT_SIZE
+    }
 }
 
-/// 将文本截断到不超过 `max_chars` 个字符；发生截断时末尾替换为 `…`。
-fn truncate_to_chars(text: &str, max_chars: usize) -> String {
-    if max_chars == 0 {
-        return String::new();
-    }
-    if text.chars().count() <= max_chars {
+/// 文本宽度估算：逐字符 ASCII 0.62em、非 ASCII 1em 求和。
+fn estimate_text_width(text: &str) -> f64 {
+    text.chars().map(char_width).sum()
+}
+
+/// 将文本截断到估算宽度不超过 `max_width`，发生截断时末尾替换为 `…`。
+fn truncate_to_width(text: &str, max_width: f64) -> String {
+    if estimate_text_width(text) <= max_width + 1e-9 {
         return text.to_owned();
     }
-    let mut truncated: String = text.chars().take(max_chars - 1).collect();
-    truncated.push('…');
+    let ellipsis = '…';
+    let ellipsis_width = char_width(ellipsis);
+    if ellipsis_width > max_width + 1e-9 {
+        return String::new();
+    }
+    let budget = max_width - ellipsis_width;
+    let mut truncated = String::new();
+    let mut used = 0.0;
+    for ch in text.chars() {
+        let width = char_width(ch);
+        if used + width > budget + 1e-9 {
+            break;
+        }
+        truncated.push(ch);
+        used += width;
+    }
+    if truncated.is_empty() {
+        return String::new();
+    }
+    truncated.push(ellipsis);
     truncated
 }
 
@@ -55,7 +79,7 @@ fn truncate_to_chars(text: &str, max_chars: usize) -> String {
 /// Loading 显示 `加载中…`；Error 显示 `加载失败：{message}`，可重试时追加
 /// ` · 点击重试` 且 `retry_rect = Some(rect)`；Idle / Loaded 不登记任何图元并返回
 /// `None`。背景使用 `theme.tooltip_bg`、文本使用 `theme.tooltip_text`、圆角 4；
-/// 文本宽度估算为 `chars * 12 * 0.62 + 左右各 8 padding`，矩形右上角内缩
+/// 文本宽度估算为逐字符 ASCII `12 * 0.62`、非 ASCII `12` 求和再加左右各 8 padding，矩形右上角内缩
 /// [`LOAD_BANNER_MARGIN`]。可用区域非法或放不下时返回 `None`；过长消息截断并追加
 /// `…`，保证矩形位于 `available` 内。
 pub fn build_load_banner(
@@ -80,12 +104,7 @@ pub fn build_load_banner(
         return None;
     }
     let max_text_width = max_width - 2.0 * LOAD_BANNER_PAD_X;
-    let char_width = LOAD_BANNER_FONT_SIZE * LOAD_BANNER_TEXT_WIDTH_FACTOR;
-    if max_text_width < char_width {
-        return None;
-    }
-    let max_chars = (max_text_width / char_width).floor() as usize;
-    if max_chars == 0 {
+    if max_text_width < char_width('…') {
         return None;
     }
 
@@ -105,24 +124,37 @@ pub fn build_load_banner(
         }
     );
 
-    let text = if full_text.chars().count() <= max_chars {
+    let text = if estimate_text_width(&full_text) <= max_text_width + 1e-9 {
         full_text
     } else if retryable {
-        let prefix_chars = ERROR_PREFIX.chars().count();
-        let suffix_chars = RETRY_SUFFIX.chars().count();
-        if max_chars >= prefix_chars + suffix_chars + 2 {
-            let keep = max_chars - prefix_chars - suffix_chars - 1;
+        let reserved =
+            estimate_text_width(ERROR_PREFIX) + estimate_text_width(RETRY_SUFFIX) + char_width('…');
+        let message_budget = max_text_width - reserved;
+        if message_budget > 0.0 {
             let message_text = match status {
                 LoadStatus::Error { message, .. } => message.as_str(),
                 _ => "",
             };
-            let truncated: String = message_text.chars().take(keep).collect();
-            format!("{ERROR_PREFIX}{truncated}…{RETRY_SUFFIX}")
+            let mut kept = String::new();
+            let mut used = 0.0;
+            for ch in message_text.chars() {
+                let width = char_width(ch);
+                if used + width > message_budget + 1e-9 {
+                    break;
+                }
+                kept.push(ch);
+                used += width;
+            }
+            if !kept.is_empty() || message_text.is_empty() {
+                format!("{ERROR_PREFIX}{kept}…{RETRY_SUFFIX}")
+            } else {
+                truncate_to_width(&full_text, max_text_width)
+            }
         } else {
-            truncate_to_chars(&full_text, max_chars)
+            truncate_to_width(&full_text, max_text_width)
         }
     } else {
-        truncate_to_chars(&full_text, max_chars)
+        truncate_to_width(&full_text, max_text_width)
     };
     if text.is_empty() {
         return None;

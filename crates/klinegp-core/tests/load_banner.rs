@@ -99,7 +99,17 @@ fn texts(scene: &Scene) -> Vec<TextInfo> {
 }
 
 fn estimate_width(text: &str) -> f64 {
-    text.chars().count() as f64 * LOAD_BANNER_FONT_SIZE * 0.62 + 2.0 * PAD_X
+    let text_width: f64 = text
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii() {
+                LOAD_BANNER_FONT_SIZE * 0.62
+            } else {
+                LOAD_BANNER_FONT_SIZE
+            }
+        })
+        .sum();
+    text_width + 2.0 * PAD_X
 }
 
 #[test]
@@ -210,6 +220,33 @@ fn error_banner_retryable_appends_hint_and_sets_retry_rect_to_banner() {
         estimate_width(&layout.text),
         "estimated width",
     );
+}
+
+#[test]
+fn chinese_error_message_width_keeps_full_retry_hint_inside_available() {
+    let theme = Theme::dark();
+    let available = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    let status = LoadStatus::Error {
+        message: "模拟网络超时".to_owned(),
+        retryable: true,
+    };
+    let (scene, layout) = build(available, &status, &theme);
+    let layout = layout.expect("Chinese retryable error layout");
+    assert_eq!(layout.text, "加载失败：模拟网络超时 · 点击重试");
+    assert_eq!(layout.retry_rect, Some(layout.rect));
+    assert_inside(layout.rect, available);
+    assert_close(
+        layout.rect.right(),
+        available.right() - LOAD_BANNER_MARGIN,
+        "right inset",
+    );
+    assert_close(
+        layout.rect.width,
+        estimate_width(&layout.text),
+        "CJK glyph widths must be part of the banner width",
+    );
+    assert!(estimate_width(&layout.text) >= 12.0 * 15.0 + 2.0 * PAD_X - 1e-9);
+    assert_eq!(texts(&scene)[0].text, layout.text);
 }
 
 #[test]
@@ -348,12 +385,7 @@ fn long_error_message_is_truncated_with_ellipsis_and_stays_inside_available() {
     };
     let (scene, layout) = build(available, &status, &theme);
     let layout = layout.expect("truncated banner layout");
-    let max_chars = ((available.width - 2.0 * LOAD_BANNER_MARGIN - 2.0 * PAD_X)
-        / (LOAD_BANNER_FONT_SIZE * 0.62))
-        .floor() as usize;
-    assert_eq!(layout.text.chars().count(), max_chars);
-    assert!(layout.text.starts_with("加载失败："));
-    assert!(layout.text.ends_with('…'));
+    assert_eq!(layout.text, format!("加载失败：{}…", "错".repeat(7)));
     assert!(!layout.text.contains(&message));
     assert_eq!(layout.retry_rect, None);
     assert_inside(layout.rect, available);
@@ -374,10 +406,12 @@ fn long_retryable_message_keeps_retry_hint_and_retry_rect() {
     };
     let (scene, layout) = build(available, &status, &theme);
     let layout = layout.expect("truncated retryable layout");
-    let max_chars = ((available.width - 2.0 * LOAD_BANNER_MARGIN - 2.0 * PAD_X)
-        / (LOAD_BANNER_FONT_SIZE * 0.62))
-        .floor() as usize;
-    assert!(layout.text.chars().count() <= max_chars);
+    assert_eq!(
+        layout.text,
+        format!("加载失败：{}… · 点击重试", "错".repeat(4))
+    );
+    assert!(estimate_width(&layout.text) <= layout.rect.width + 1e-9);
+    assert!(layout.rect.width <= available.width - 2.0 * LOAD_BANNER_MARGIN + 1e-9);
     assert!(layout.text.starts_with("加载失败："));
     assert!(layout.text.ends_with(" · 点击重试"));
     assert!(layout.text.contains('…'));
@@ -393,7 +427,7 @@ fn narrow_loading_banner_truncates_with_ellipsis_and_stays_inside() {
     let available = Rect::new(0.0, 0.0, 60.0, 60.0);
     let (scene, layout) = build(available, &LoadStatus::Loading, &theme);
     let layout = layout.expect("narrow loading banner");
-    assert_eq!(layout.text, "加载…");
+    assert_eq!(layout.text, "加…");
     assert_eq!(layout.retry_rect, None);
     assert_inside(layout.rect, available);
     assert_eq!(quads(&scene)[0].rect, layout.rect);
