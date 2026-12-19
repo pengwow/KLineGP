@@ -6,7 +6,7 @@ use super::builder::SceneBuilder;
 use super::layer::Layer;
 use super::lod::{LodLevel, decide_lod};
 use super::prim::Prim;
-use crate::data::{Bar, Series};
+use crate::data::{BAR_BLOCK_SIZE, Bar, BarBlock, Series};
 use crate::geometry::{Point, Rect};
 use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, visible_range};
 use crate::theme::{Color, Theme};
@@ -55,6 +55,23 @@ impl Bucket {
         self.last_close = bar.close;
         self.count += 1;
     }
+
+    fn from_block(block: &BarBlock) -> Self {
+        Self {
+            min_low: block.min_low,
+            max_high: block.max_high,
+            first_open: block.first_open,
+            last_close: block.last_close,
+            count: block.count,
+        }
+    }
+
+    fn add_block(&mut self, block: &BarBlock) {
+        self.min_low = self.min_low.min(block.min_low);
+        self.max_high = self.max_high.max(block.max_high);
+        self.last_close = block.last_close;
+        self.count += block.count;
+    }
 }
 
 /// Dense 像素列桶的容量上限：常规窗口（含 Retina 8K 逻辑宽）远小于该值；
@@ -96,6 +113,25 @@ impl ColumnBuckets {
         }
     }
 
+    fn add_block(&mut self, col: usize, block: &BarBlock) {
+        match self {
+            Self::Dense(slots) => {
+                if let Some(slot) = slots.get_mut(col) {
+                    match slot {
+                        Some(bucket) => bucket.add_block(block),
+                        None => *slot = Some(Bucket::from_block(block)),
+                    }
+                }
+            }
+            Self::Sparse(buckets) => {
+                buckets
+                    .entry(col)
+                    .and_modify(|bucket| bucket.add_block(block))
+                    .or_insert_with(|| Bucket::from_block(block));
+            }
+        }
+    }
+
     /// 转为按列下标升序的 `(col, bucket)` 序列；所有输出都走这一条稳定路径。
     fn into_sorted(self) -> Vec<(usize, Bucket)> {
         match self {
@@ -107,6 +143,31 @@ impl ColumnBuckets {
             Self::Sparse(buckets) => buckets.into_iter().collect(),
         }
     }
+}
+
+/// 若一个完整 64-bar 块的**全部** bar 都落在同一像素列且 x 在 plot 内，返回该列；
+/// 否则返回 None（调用者回退逐 bar，覆盖跨列、plot 外与边界舍入）。
+fn whole_block_column(
+    viewport: &Viewport,
+    plot: Rect,
+    cols: usize,
+    block_start: usize,
+) -> Option<usize> {
+    let first_x = index_to_x(viewport, block_start as f64, plot);
+    let last_x = index_to_x(viewport, (block_start + BAR_BLOCK_SIZE - 1) as f64, plot);
+    if !first_x.is_finite() || !last_x.is_finite() {
+        return None;
+    }
+    if first_x < plot.left() || last_x >= plot.right() {
+        return None;
+    }
+    let first_col = (first_x - plot.left()).floor();
+    let last_col = (last_x - plot.left()).floor();
+    if !first_col.is_finite() || first_col != last_col || first_col < 0.0 {
+        return None;
+    }
+    let col = first_col as usize;
+    (col < cols).then_some(col)
 }
 
 /// 柱体颜色：收盘 >= 开盘用 `theme.up`（平盘归 up），否则用 `theme.down`。
@@ -234,8 +295,28 @@ pub fn build_candles(
                 return stats;
             }
             let mut buckets = ColumnBuckets::new(cols, range.len());
-            for i in range {
+            let closed_len = series.len_closed();
+            let blocks = series.bar_blocks();
+            let mut i = range.start;
+            while i < range.end {
+                let block_index = i / BAR_BLOCK_SIZE;
+                let block_start = block_index * BAR_BLOCK_SIZE;
+                let block_end = block_start + BAR_BLOCK_SIZE;
+                // 只有从块边界开始、完整覆盖在 range/closed 内、极值可绘且整块落在同一
+                // 像素列的块才使用摘要；其余情形逐 bar 回退，保持 skipped/颜色/边界语义。
+                if i == block_start
+                    && block_end <= range.end.min(closed_len)
+                    && let Some(block) = blocks.get(block_index)
+                    && price_to_y(price, block.min_low, plot).is_finite()
+                    && price_to_y(price, block.max_high, plot).is_finite()
+                    && let Some(col) = whole_block_column(vp, plot, cols, block_start)
+                {
+                    buckets.add_block(col, block);
+                    i = block_end;
+                    continue;
+                }
                 let Some(bar) = series.get(i) else {
+                    i += 1;
                     continue;
                 };
                 // 规格步骤 4：先按 price_to_y 检查该 bar 的 high/low 是否可绘。
@@ -243,14 +324,17 @@ pub fn build_candles(
                 let y_low = price_to_y(price, bar.low, plot);
                 if !y_high.is_finite() || !y_low.is_finite() {
                     stats.skipped_non_finite += 1;
+                    i += 1;
                     continue;
                 }
                 let x = index_to_x(vp, i as f64, plot);
                 if x < plot.left() || x >= plot.right() {
+                    i += 1;
                     continue;
                 }
                 let col = ((x - plot.left()).floor() as usize).min(cols - 1);
                 buckets.add(col, &bar);
+                i += 1;
             }
             // 输出始终按 col 升序（Dense/Sparse 两条路径统一为 Vec）。
             for (col, bucket) in buckets.into_sorted() {

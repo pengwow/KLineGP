@@ -1,6 +1,7 @@
 //! 数据层：`Bar` / `Tick` / `Period` / `SymbolId` / `Series` 与校验。
 
 mod bar;
+mod blocks;
 mod error;
 mod period;
 mod series;
@@ -8,6 +9,7 @@ mod symbol;
 mod tick;
 
 pub use bar::{Bar, BarError};
+pub(crate) use blocks::{BAR_BLOCK_SIZE, BarBlock};
 pub use error::SeriesError;
 pub use period::Period;
 pub use series::Series;

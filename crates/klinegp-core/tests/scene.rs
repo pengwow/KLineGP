@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use klinegp_core::data::{Bar, Period, Series};
+use klinegp_core::data::{Bar, Period, Series, Tick};
 use klinegp_core::geometry::{Point, Rect};
 use klinegp_core::scale::{
-    PriceScale, PriceScaleMode, Viewport, clamp_viewport, index_to_x, price_to_y,
+    PriceScale, PriceScaleMode, Viewport, auto_follow_right, clamp_viewport, index_to_x,
+    price_to_y, visible_range,
 };
 use klinegp_core::scene::{
     BuildStats, ClipId, Dash, Layer, LodLevel, Prim, Scene, SceneBuilder, ScenePrim, TextAlign,
@@ -1024,4 +1025,193 @@ fn candles_column_sparse_fallback_on_ultrawide_plot() {
             other => panic!("unexpected primitive: {other:?}"),
         }
     }
+}
+
+fn dense_bars(n: usize) -> Vec<Bar> {
+    (0..n)
+        .map(|i| {
+            let open = 100.0 + ((i * 7) % 23) as f64 * 0.05;
+            let close = open + (((i * 5) % 11) as f64 - 5.0) * 0.03;
+            Bar {
+                ts: 1_700_000_000_000 + i as i64 * 60_000,
+                open,
+                high: open.max(close) + 0.3 + (i % 5) as f64 * 0.02,
+                low: open.min(close) - 0.3 - (i % 3) as f64 * 0.02,
+                close,
+                volume: 1000.0 + (i % 97) as f64,
+            }
+        })
+        .collect()
+}
+
+fn dense_series(n: usize, with_forming: bool) -> Series {
+    let bars = dense_bars(n);
+    let last = bars.last().copied().expect("non-empty fixture");
+    let mut series = Series::from_closed("DENSE", Period::Min1, bars).expect("valid series");
+    if with_forming {
+        let outcome = series
+            .apply_tick(Tick {
+                ts: last.ts + 60_000,
+                price: last.close + 0.1,
+                volume_delta: 5.0,
+            })
+            .expect("valid forming tick");
+        assert!(matches!(
+            outcome,
+            klinegp_core::data::TickOutcome::StartedForming
+        ));
+    }
+    series
+}
+
+type ColumnLine = (f64, f64, f64, Color);
+
+/// 独立逐 bar reference：与 P9 Column 分支相同语义（无块摘要）。
+fn column_reference(
+    series: &Series,
+    vp: &Viewport,
+    price: &PriceScale,
+    plot: Rect,
+    theme: &Theme,
+) -> (usize, usize, usize, Vec<ColumnLine>) {
+    let range = visible_range(vp, plot, series.len());
+    let cols = plot.width.ceil().max(0.0) as usize;
+    let mut buckets: BTreeMap<usize, (f64, f64, f64, f64, usize)> = BTreeMap::new();
+    let mut skipped = 0usize;
+    if cols > 0 {
+        for i in range.clone() {
+            let Some(bar) = series.get(i) else {
+                continue;
+            };
+            let y_high = price_to_y(price, bar.high, plot);
+            let y_low = price_to_y(price, bar.low, plot);
+            if !y_high.is_finite() || !y_low.is_finite() {
+                skipped += 1;
+                continue;
+            }
+            let x = index_to_x(vp, i as f64, plot);
+            if x < plot.left() || x >= plot.right() {
+                continue;
+            }
+            let col = ((x - plot.left()).floor() as usize).min(cols - 1);
+            buckets
+                .entry(col)
+                .and_modify(|(min_low, max_high, _first_open, last_close, count)| {
+                    *min_low = min_low.min(bar.low);
+                    *max_high = max_high.max(bar.high);
+                    *last_close = bar.close;
+                    *count += 1;
+                })
+                .or_insert((bar.low, bar.high, bar.open, bar.close, 1));
+        }
+    }
+    let mut lines = Vec::new();
+    for (col, (min_low, max_high, first_open, last_close, count)) in buckets {
+        let x_col = plot.left() + col as f64 + 0.5;
+        let y_hi = price_to_y(price, max_high, plot);
+        let y_lo = price_to_y(price, min_low, plot);
+        if !y_hi.is_finite() || !y_lo.is_finite() {
+            skipped += count;
+            continue;
+        }
+        let color = if last_close >= first_open {
+            theme.up
+        } else {
+            theme.down
+        };
+        lines.push((x_col, y_hi, y_lo, color));
+    }
+    (range.len(), lines.len(), skipped, lines)
+}
+
+fn actual_column_lines(scene: &Scene) -> Vec<ColumnLine> {
+    scene
+        .prims
+        .iter()
+        .map(|sp| match &sp.prim {
+            Prim::Line {
+                from, to, color, ..
+            } => {
+                assert_eq!(from.x, to.x);
+                (from.x, from.y, to.y, *color)
+            }
+            other => panic!("unexpected Column primitive: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn candles_column_block_summary_matches_naive_exactly() {
+    let plot = Rect::new(0.0, 0.0, 100.0, 200.0);
+    let price = PriceScale {
+        mode: PriceScaleMode::Linear,
+        min: 90.0,
+        max: 125.0,
+        top_pad_ratio: 0.08,
+        bottom_pad_ratio: 0.08,
+        reference_price: None,
+    };
+    let theme = Theme::dark();
+    let n = 65_536usize;
+    let full_vp = Viewport {
+        right: auto_follow_right(n, 0.001, plot.width, 0.08),
+        bar_width: 0.001,
+        right_padding_ratio: 0.08,
+    };
+    // range 结束于非块边界，且包含 forming/尾部不足 64 的块。
+    let partial_vp = Viewport {
+        right: 40_001.0,
+        bar_width: 0.001,
+        right_padding_ratio: 0.08,
+    };
+    for (with_forming, vp) in [(false, full_vp), (true, full_vp), (false, partial_vp)] {
+        let series = dense_series(n, with_forming);
+        let (expected_visible, expected_emitted, expected_skipped, expected_lines) =
+            column_reference(&series, &vp, &price, plot, &theme);
+        let mut builder = SceneBuilder::new();
+        let stats = build_candles(&mut builder, &series, &vp, &price, plot, &theme);
+        let scene = builder.finish();
+        assert_eq!(stats.lod, LodLevel::Column);
+        assert_eq!(
+            stats.visible_bars, expected_visible,
+            "forming={with_forming}"
+        );
+        assert_eq!(stats.emitted, expected_emitted, "forming={with_forming}");
+        assert_eq!(
+            stats.skipped_non_finite, expected_skipped,
+            "forming={with_forming}"
+        );
+        assert_eq!(scene.prims.len(), stats.emitted);
+        assert_eq!(
+            actual_column_lines(&scene),
+            expected_lines,
+            "block summary vs naive (forming={with_forming}, right={})",
+            vp.right
+        );
+    }
+
+    // 非法 scale：块极值不可绘时必须回退逐 bar，并保持 skipped 计数精确。
+    let bad_scale = PriceScale {
+        mode: PriceScaleMode::Linear,
+        min: 100.0,
+        max: 100.0,
+        top_pad_ratio: 0.08,
+        bottom_pad_ratio: 0.08,
+        reference_price: None,
+    };
+    let series = dense_series(n, false);
+    let (expected_visible, expected_emitted, expected_skipped, expected_lines) =
+        column_reference(&series, &full_vp, &bad_scale, plot, &theme);
+    assert_eq!(expected_visible, n);
+    assert_eq!(expected_emitted, 0);
+    assert_eq!(expected_skipped, n);
+    let mut builder = SceneBuilder::new();
+    let stats = build_candles(&mut builder, &series, &full_vp, &bad_scale, plot, &theme);
+    let scene = builder.finish();
+    assert_eq!(stats.lod, LodLevel::Column);
+    assert_eq!(stats.visible_bars, expected_visible);
+    assert_eq!(stats.emitted, expected_emitted);
+    assert_eq!(stats.skipped_non_finite, expected_skipped);
+    assert!(scene.prims.is_empty());
+    assert!(expected_lines.is_empty());
 }
