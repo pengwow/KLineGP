@@ -366,8 +366,8 @@ P18B 在固定 M4 机注册自托管 GitHub Actions runner `self-hosted-macos-ar
 | `fullview-benchmark` (`real-window-fullview-1m-p95-gate`) | `self-hosted-macos-arm64` | **failure** | 6,125.29 µs (P10) | **7,961.88 µs** | 7,044.09 µs | **+29.98%** | true | **3** |
 
 - **尝试历史**：attempt 1 因自托管 checkout 未完成取消；attempt 2 注入 Git HTTP/1.1 后 hosted test 成功（506 passed / 0 failed），但后台调度的 P7 当前 P95 70.12 µs（+109.85%）FAIL，随后取消；attempt 3 改为 `ProcessType=Interactive`、复用同一代码的预热 release 构建缓存后，`rerun-failed-jobs` 得到上表结果，run `completed/failure`。两次 P7 失败日志与 attempt 3 的 P8/P10 日志均保存在证据目录。
-- **阻塞证据**：宿主期间 `vm.swapusage` 已用约 14.18–14.58 GB / 15.36 GB、load avg 约 5–15，多个用户态应用占内存；普通 shell 中同一 `p7_bench` 的 9 个样本 P95 为 41.92–71.00 µs，全部 exit 3（> limit 38.43）。交互调度把 CI P7 从 70.12 降到 43.75 µs，仍高于门限；P10 health=true 但当前值超 limit，均为真实门禁失败。按验收记录阻塞、不伪装绿灯、不通过刷新基线/放宽门限制造通过。
-- **证据**：[P18B 报告](superpowers/specs/2026-12-19-klinegp-p18b-report.md)、[ADR 0014](adr/0014-p18b-self-hosted-runner.md)、[summary.json](superpowers/evidence/2026-12-19-p18b/summary.json)（17 项证据检查 true、`all_required_jobs_green=false`）、[证据目录](superpowers/evidence/2026-12-19-p18b/)、[runner 注册信息](superpowers/evidence/2026-12-19-p18b/runner-registration.txt)、[资源压力记录](superpowers/evidence/2026-12-19-p18b/resource-pressure.txt)。资源恢复后可直接重跑失败 job，不应改基线。
+- **阻塞证据**：宿主期间 `vm.swapusage` 已用约 14.18–14.58 GB / 15.36 GB、load avg 约 5–15，多个用户态应用占内存；普通 shell 中同一 `p7_bench` 的 13 个样本（含 16:25–16:27 复查）P95 为 41.92–71.00 µs，全部 exit 3（> limit 38.43）；`taskpolicy -t/-l/-a` 变体也全失败（42.62–64.79 µs）。交互调度把 CI P7 从 70.12 降到 43.75 µs，仍高于门限；P10 health=true 但当前值超 limit，均为真实门禁失败。按验收记录阻塞、不伪装绿灯、不通过刷新基线/放宽门限制造通过。
+- **证据**：[P18B 报告](superpowers/specs/2026-12-19-klinegp-p18b-report.md)、[ADR 0014](adr/0014-p18b-self-hosted-runner.md)、[summary.json](superpowers/evidence/2026-12-19-p18b/summary.json)（18 项证据检查 true、`all_required_jobs_green=false`）、[证据目录](superpowers/evidence/2026-12-19-p18b/)、[runner 注册信息](superpowers/evidence/2026-12-19-p18b/runner-registration.txt)、[资源压力记录](superpowers/evidence/2026-12-19-p18b/resource-pressure.txt)。资源恢复后可直接重跑失败 job，不应改基线。
 
 ## 7. 与其他性能数据的口径区别（历史/互补）
 
