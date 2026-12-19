@@ -450,6 +450,9 @@ pub struct KLineChartView {
     toolbar_layout: Option<OverlayToolbarLayout>,
     /// 当前展开的 Overlay 工具栏分组菜单；属于 GPUI 过渡状态，不进入 ChartState/ChartEvent。
     open_overlay_toolbar_group: Option<OverlayToolGroup>,
+    /// 当前展开菜单是否由悬停切换到另一分组打开（而非点击/公开 API）。
+    /// 为 true 时首次点击该分组按钮把菜单固定为正常展开，而不是立刻切换关闭。
+    open_overlay_toolbar_group_from_hover: bool,
     /// 展开菜单中由键盘导航高亮的菜单项下标；打开/切换/收起/动作后清空。
     open_overlay_toolbar_menu_index: Option<usize>,
     /// 最近一帧图表 Element 的窗口局部矩形（不含 GPUI 工具栏）；用于样式面板与分组菜单定位。
@@ -535,6 +538,7 @@ impl KLineChartView {
             frame_realtime_updates: 0,
             toolbar_layout: None,
             open_overlay_toolbar_group: None,
+            open_overlay_toolbar_group_from_hover: false,
             open_overlay_toolbar_menu_index: None,
             last_chart_bounds: None,
             auto_load_older_armed: true,
@@ -1672,6 +1676,7 @@ impl KLineChartView {
             Some(group)
         };
         self.open_overlay_toolbar_group = next;
+        self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
@@ -1680,6 +1685,7 @@ impl KLineChartView {
 
     /// 收起当前分组菜单；原本已关闭时返回 false。
     pub fn close_overlay_tool_group(&mut self, cx: &mut Context<Self>) -> bool {
+        self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
         if self.open_overlay_toolbar_group.take().is_some() {
             self.ui_revision = self.ui_revision.wrapping_add(1);
@@ -1688,6 +1694,56 @@ impl KLineChartView {
         } else {
             false
         }
+    }
+
+    /// 菜单已展开时，指针悬停到另一分组按钮会直接切换到该组并清除待确认高亮。
+    /// 菜单未展开、悬停同一组、未启用分组模式或参数弹窗占用时返回 false 且无状态变化。
+    /// 只改 GPUI 过渡状态并请求重绘，不抢焦点、不改核心状态/选择/工具/视口、不发事件。
+    fn hover_overlay_tool_group(
+        &mut self,
+        group: OverlayToolGroup,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.config.overlay_toolbar
+            || !self.config.overlay_toolbar_groups
+            || self.param_dialog.is_some()
+        {
+            return false;
+        }
+        let Some(open_group) = self.open_overlay_toolbar_group else {
+            return false;
+        };
+        if open_group == group {
+            return false;
+        }
+        self.open_overlay_toolbar_group = Some(group);
+        self.open_overlay_toolbar_group_from_hover = true;
+        self.open_overlay_toolbar_menu_index = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
+    /// 鼠标点击分组按钮：若菜单刚由悬停切换而来，首次点击将其固定为正常展开，
+    /// 清空待确认高亮；否则沿用公开 toggle 语义（同组再点收起、不同组打开、参数弹窗/禁用时 false）。
+    fn click_overlay_tool_group(
+        &mut self,
+        group: OverlayToolGroup,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.config.overlay_toolbar
+            && self.config.overlay_toolbar_groups
+            && self.param_dialog.is_none()
+            && self.open_overlay_toolbar_group == Some(group)
+            && self.open_overlay_toolbar_group_from_hover
+        {
+            self.open_overlay_toolbar_group_from_hover = false;
+            self.open_overlay_toolbar_menu_index = None;
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+            cx.notify();
+            return true;
+        }
+        self.toggle_overlay_tool_group(group, cx)
     }
 
     /// 分组 Overlay 工具栏的只读布局（窗口局部逻辑 px）；仅工具栏与分组模式均开启且已有
@@ -1800,6 +1856,7 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) -> bool {
         let closed_menu = self.open_overlay_toolbar_group.take().is_some();
+        self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
         let changed = match action {
             OverlayToolbarAction::Select => self.set_overlay_tool(None, cx),
@@ -1896,6 +1953,7 @@ impl KLineChartView {
 
     fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
         self.open_overlay_toolbar_group = None;
+        self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 工具栏操作后留下一个未完成的 anchor 占位对象。
@@ -2661,6 +2719,7 @@ impl KLineChartView {
             }
             let had_dialog = this.param_dialog.take().is_some();
             let had_menu = this.open_overlay_toolbar_group.take().is_some();
+            this.open_overlay_toolbar_group_from_hover = false;
             this.open_overlay_toolbar_menu_index = None;
             if was_dividing || had_dialog || had_menu {
                 this.ui_revision = this.ui_revision.wrapping_add(1);
@@ -2760,6 +2819,8 @@ impl KLineChartView {
                 return;
             }
             self.open_overlay_toolbar_group = None;
+            self.open_overlay_toolbar_group_from_hover = false;
+            self.open_overlay_toolbar_menu_index = None;
             self.ui_revision = self.ui_revision.wrapping_add(1);
             cx.notify();
             return;
@@ -3002,6 +3063,7 @@ impl KLineChartView {
             match key {
                 Some(HotkeyKey::Escape) if plain_modifiers => {
                     self.open_overlay_toolbar_group = None;
+                    self.open_overlay_toolbar_group_from_hover = false;
                     self.open_overlay_toolbar_menu_index = None;
                     self.ui_revision = self.ui_revision.wrapping_add(1);
                     cx.notify();
@@ -3553,6 +3615,8 @@ impl KLineChartView {
     /// 动作复用统一 `apply_overlay_toolbar_action`。打开分组后焦点回到图表包装层，
     /// 便于 Escape 收起菜单。鼠标按下不把焦点从图表包装层移给按钮，避免已展开菜单
     /// 被失焦回调提前收起；任意顶层按钮的点击在提交后都把焦点还给图表包装层。
+    /// 菜单已展开时悬停其他分组按钮切换菜单并清除高亮；菜单未展开时悬停不打开。
+    /// 悬停切换后首次点击该分组按钮会固定菜单（不会因悬停已开而立刻收起），再点才收起。
     fn render_grouped_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);
         let toolbar_text = crate::theme::rgba(self.theme.tooltip_text);
@@ -3612,6 +3676,11 @@ impl KLineChartView {
                             window.prevent_default();
                         }),
                     )
+                    .on_mouse_move(cx.listener(move |view, _event, _window, cx| {
+                        if let OverlayGroupedToolbarEntry::Group(group) = entry {
+                            let _ = view.hover_overlay_tool_group(group, cx);
+                        }
+                    }))
                     .on_click(cx.listener(move |view, _event, window, cx| {
                         cx.stop_propagation();
                         match entry {
@@ -3619,7 +3688,7 @@ impl KLineChartView {
                                 let _ = view.apply_overlay_toolbar_action(action, cx);
                             }
                             OverlayGroupedToolbarEntry::Group(group) => {
-                                let _ = view.toggle_overlay_tool_group(group, cx);
+                                let _ = view.click_overlay_tool_group(group, cx);
                             }
                         }
                         // 所有鼠标点击后的分组工具栏都把焦点还给图表包装层，
