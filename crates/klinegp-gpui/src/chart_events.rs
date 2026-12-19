@@ -2,8 +2,13 @@
 //!
 //! 事件在 View 的统一状态/数据变更之后同步派发；未注册监听器时不做快照或比较。
 //! 回调应快速返回，不应在回调内同步修改当前 View 或触发同 Entity 的重入更新。
+//! P41：一个监听器可持有多个共享回调，按注册顺序同步广播；动态增删优先使用 View 的订阅 API。
 
-use std::{fmt, ops::Range, sync::Arc};
+use std::{
+    fmt,
+    ops::Range,
+    sync::{Arc, Mutex, MutexGuard},
+};
 
 use klinegp_core::{CrosshairState, Overlay, OverlayId, OverlayKind, Viewport};
 
@@ -53,15 +58,40 @@ pub enum ChartEvent {
     },
 }
 
+/// 动态事件订阅的稳定 ID；由对应 `ChartEventListener` 单调分配，移除后不复用。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ChartEventSubscriptionId(u64);
+
 type EventHandlerFn = Arc<dyn Fn(&ChartEvent) + Send + Sync>;
+
+#[derive(Default)]
+struct EventListenerState {
+    next_id: u64,
+    handlers: Vec<(ChartEventSubscriptionId, EventHandlerFn)>,
+}
+
+#[derive(Clone, Default)]
+struct SharedListener {
+    state: Arc<Mutex<EventListenerState>>,
+}
+
+impl SharedListener {
+    fn lock(&self) -> MutexGuard<'_, EventListenerState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
 
 /// 可克隆的图表事件监听器。
 ///
-/// 未设置回调时为空，派发不做任何事；闭包通过 `Arc` 共享，相等性按指针身份比较。
-/// `Debug` 只输出是否已设置回调，不泄露闭包内部状态。
+/// 未注册回调时为空，派发不做任何事；同一监听器的克隆共享回调表，因此在克隆上
+/// 增删回调会影响已安装到 View 的副本。`with_handler` 仍创建只含一个回调的新监听器，
+/// 不修改原监听器或其克隆。回调按注册顺序同步执行，相等性按共享表身份比较（两个空监听器也相等）。
+/// `Debug` 只输出回调数量，不泄露闭包内部状态。
 #[derive(Clone, Default)]
 pub struct ChartEventListener {
-    handler: Option<EventHandlerFn>,
+    shared: SharedListener,
 }
 
 impl ChartEventListener {
@@ -70,23 +100,77 @@ impl ChartEventListener {
         Self::default()
     }
 
-    /// 链式设置事件回调；回调接收只读事件引用，且必须 `Send + Sync + 'static`。
-    pub fn with_handler<F>(mut self, handler: F) -> Self
+    /// 链式创建只含这一个回调的新监听器；不修改原监听器/克隆中的已有回调。
+    pub fn with_handler<F>(self, handler: F) -> Self
     where
         F: Fn(&ChartEvent) + Send + Sync + 'static,
     {
-        self.handler = Some(Arc::new(handler));
-        self
+        let fresh = Self::new();
+        let _ = fresh.add_handler(handler);
+        fresh
     }
 
-    /// 是否设置了回调。
+    /// 追加一个回调并返回其订阅 ID；克隆共享同一回调表。
+    ///
+    /// 相同回调多次追加会得到不同 ID 并分别调用。回调内可安全调用本监听器的
+    /// 增删方法，派发使用调用开始时的快照，本轮不会看到回调自身新加/移除的项。
+    pub fn add_handler<F>(&self, handler: F) -> ChartEventSubscriptionId
+    where
+        F: Fn(&ChartEvent) + Send + Sync + 'static,
+    {
+        let mut state = self.shared.lock();
+        state.next_id = state.next_id.wrapping_add(1);
+        if state.next_id == 0 {
+            state.next_id = 1;
+        }
+        let id = ChartEventSubscriptionId(state.next_id);
+        state.handlers.push((id, Arc::new(handler)));
+        id
+    }
+
+    /// 按 ID 移除回调；ID 未知或已移除返回 false。
+    pub fn remove_handler(&self, id: ChartEventSubscriptionId) -> bool {
+        let mut state = self.shared.lock();
+        let Some(index) = state
+            .handlers
+            .iter()
+            .position(|(candidate, _)| *candidate == id)
+        else {
+            return false;
+        };
+        state.handlers.remove(index);
+        true
+    }
+
+    /// 移除全部回调并返回移除数量；下一步订阅 ID 仍单调递增、不复用。
+    pub fn clear_handlers(&self) -> usize {
+        let mut state = self.shared.lock();
+        let count = state.handlers.len();
+        state.handlers.clear();
+        count
+    }
+
+    /// 当前已注册回调数量。
+    pub fn handler_count(&self) -> usize {
+        self.shared.lock().handlers.len()
+    }
+
+    /// 是否至少注册了一个回调。
     pub fn has_handler(&self) -> bool {
-        self.handler.is_some()
+        !self.shared.lock().handlers.is_empty()
     }
 
-    /// 同步派发一个事件；空监听器为空操作。
+    /// 同步派发一个事件；空监听器为空操作，否则按注册顺序调用快照中的每个回调。
     pub fn dispatch(&self, event: &ChartEvent) {
-        if let Some(handler) = self.handler.as_ref() {
+        let handlers: Vec<EventHandlerFn> = {
+            let state = self.shared.lock();
+            state
+                .handlers
+                .iter()
+                .map(|(_, handler)| Arc::clone(handler))
+                .collect()
+        };
+        for handler in handlers {
             handler(event);
         }
     }
@@ -95,18 +179,18 @@ impl ChartEventListener {
 impl fmt::Debug for ChartEventListener {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ChartEventListener")
-            .field("handler", &self.handler.is_some())
+            .field("handler", &self.has_handler())
+            .field("handler_count", &self.handler_count())
             .finish()
     }
 }
 
 impl PartialEq for ChartEventListener {
     fn eq(&self, other: &Self) -> bool {
-        match (&self.handler, &other.handler) {
-            (None, None) => true,
-            (Some(left), Some(right)) => Arc::ptr_eq(left, right),
-            _ => false,
+        if Arc::ptr_eq(&self.shared.state, &other.shared.state) {
+            return true;
         }
+        !self.has_handler() && !other.has_handler()
     }
 }
 

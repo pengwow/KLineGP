@@ -44,7 +44,7 @@ use klinegp_core::{
     x_to_index, y_to_price, zoom_at,
 };
 
-use crate::chart_events::{ChartEvent, ChartEventListener};
+use crate::chart_events::{ChartEvent, ChartEventListener, ChartEventSubscriptionId};
 use crate::element::{KLineChartElement, KLineChartPrepaint};
 use crate::event::{
     key_down_core, local_position, modifiers_to_core, mouse_down_core, mouse_move_core,
@@ -1212,6 +1212,42 @@ impl KLineChartView {
             None
         };
         true
+    }
+
+    /// 追加一个事件回调并返回订阅 ID；监听器在视图内共享，可用 [`Self::unsubscribe_chart_events`]
+    /// 撤销。首个回调安装时以当前状态为基线，不追溯历史；重复回调各占一个 ID。
+    /// 动态增删应使用本方法或既有 `set_event_listener`，不要通过 `event_listener()` 返回的共享引用
+    /// 绕过快照重设；回调同步执行且不得重入修改当前 View。
+    pub fn subscribe_chart_events<F>(&mut self, handler: F) -> ChartEventSubscriptionId
+    where
+        F: Fn(&ChartEvent) + Send + Sync + 'static,
+    {
+        if !self.event_listener.has_handler() {
+            self.last_event_snapshot = Some(self.event_snapshot());
+        }
+        self.event_listener.add_handler(handler)
+    }
+
+    /// 移除指定订阅；ID 不存在返回 false。移除最后一个回调时丢弃事件基线，
+    /// 下一次订阅重新以当时状态为基线，不补发空窗期间的变化。
+    pub fn unsubscribe_chart_events(&mut self, id: ChartEventSubscriptionId) -> bool {
+        let removed = self.event_listener.remove_handler(id);
+        if removed && !self.event_listener.has_handler() {
+            self.last_event_snapshot = None;
+        }
+        removed
+    }
+
+    /// 清空视图上的全部事件回调并返回移除数量；丢弃基线，下一订阅重新开始。
+    pub fn clear_chart_event_subscriptions(&mut self) -> usize {
+        let count = self.event_listener.clear_handlers();
+        self.last_event_snapshot = None;
+        count
+    }
+
+    /// 当前视图监听器上的回调数量。
+    pub fn chart_event_subscription_count(&self) -> usize {
+        self.event_listener.handler_count()
     }
 
     fn event_snapshot(&self) -> EventSnapshot {
