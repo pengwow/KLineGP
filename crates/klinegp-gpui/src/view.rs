@@ -30,16 +30,18 @@ use klinegp_core::{
     MIN_TIME_LABEL_SPACING, OutputDraw, OverlayRenderContext, PaneAxisScales, PaneId,
     PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
     PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene,
-    SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome,
-    TimeLabelContext, TimeTick, Viewport, YAxis, YAxisId, auto_follow_right,
-    build_candles_with_style, build_indicator_circles, build_indicator_circles_with_blocks,
-    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
+    SceneBuilder, Series, SeriesError, SolvedLayout, SvgExportError, SvgExportOptions, SymbolId,
+    Theme, Tick, TickOutcome, TimeLabelContext, TimeTick, Viewport, YAxis, YAxisId,
+    auto_follow_right, build_candles_with_style, build_indicator_circles,
+    build_indicator_circles_with_blocks, build_indicator_histogram,
+    build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends_with_locale, build_load_banner_with_locale,
     build_overlays_with_context, build_pane_axes_with_y_axis_ticks, build_pane_background,
     build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, clamp_viewport,
-    compute_axis_scales, default_analysis_indicators, divider_at, index_to_x, is_auto_follow,
-    legend_hit, price_ticks_with_options, price_to_y, resolve_indicator_axis_id, solve_layout,
-    solve_y_axes, time_ticks_with_options, visible_range, x_to_index, y_to_price, zoom_at,
+    compute_axis_scales, default_analysis_indicators, divider_at, export_scene_svg, index_to_x,
+    is_auto_follow, legend_hit, price_ticks_with_options, price_to_y, resolve_indicator_axis_id,
+    solve_layout, solve_y_axes, time_ticks_with_options, visible_range, x_to_index, y_to_price,
+    zoom_at,
 };
 
 use crate::element::{KLineChartElement, KLineChartPrepaint};
@@ -981,6 +983,30 @@ impl KLineChartView {
     /// 当前文本缓存累计统计；`entries` 为当前条目数，`hit_rate` 为 `hits/(hits+misses)`。
     pub fn text_cache_stats(&self) -> TextCacheStats {
         self.text_cache.stats()
+    }
+
+    /// 把最近一次已构建的 Scene 导出为独立 SVG 字符串。
+    ///
+    /// 逻辑尺寸取自该 Scene 缓存的绘制宽高；`options.font_family` 为空时使用 View 配置的
+    /// 字体族（仍为空则由 core 回退 `sans-serif`）。尚无已绘制场景，或状态变化刚失效缓存
+    /// 而尚未重绘时返回 [`SvgExportError::NotRendered`]。导出不修改 View 状态、不触发重绘。
+    /// 场景内所有图元（背景、指标、Overlay、当前十字光标/弹窗/加载横幅等）会按顺序输出；
+    /// 图表上方由 GPUI 单独绘制的 Overlay 工具栏不属于 Scene，不包含在导出中。
+    pub fn export_svg(&self, options: &SvgExportOptions) -> Result<String, SvgExportError> {
+        let Some(cache) = self.scene_cache.as_ref() else {
+            return Err(SvgExportError::NotRendered);
+        };
+        let width = f64::from_bits(cache.key.width_bits);
+        let height = f64::from_bits(cache.key.height_bits);
+        let mut effective = options.clone();
+        if effective.font_family.is_none() {
+            effective.font_family = self
+                .config
+                .font_family
+                .as_ref()
+                .map(|family| family.to_string());
+        }
+        export_scene_svg(&cache.scene, width, height, &effective)
     }
 
     /// 最近一次完成 paint 的统计快照；尚未绘制时返回默认值。

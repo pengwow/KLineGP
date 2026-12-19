@@ -19,6 +19,7 @@ pub mod overlay;
 pub mod realtime;
 pub mod scale;
 pub mod scene;
+pub mod svg_export;
 pub mod theme;
 
 pub use axis::{
@@ -95,4 +96,5 @@ pub use scene::{
     build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, build_price_axis,
     build_time_axis, decide_lod, layout_param_dialog, legend_hit,
 };
+pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme};
