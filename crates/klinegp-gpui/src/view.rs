@@ -10,7 +10,7 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton as GpuiMouseButton, MouseDownEvent,
-    MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Role,
     ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     px,
 };
@@ -23,17 +23,18 @@ use klinegp_core::overlay::{
 use klinegp_core::{
     AXIS_LABEL_FONT_SIZE, Action, ChartLayout, ChartState, CrosshairState, DEFAULT_BAR_WIDTH,
     DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader, DataLoaderController,
-    DialogKeyOutcome, DialogLayout, DirtyFlag, DividerMachine, IndicatorBinding, IndicatorSet,
-    InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
-    LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus, MIN_PRICE_LABEL_SPACING,
-    MIN_TIME_LABEL_SPACING, OutputDraw, PaneId, PaneInteractionContext, PaneKind, ParamDialog,
-    Period, Point as CorePoint, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket,
-    Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome,
-    TimeTick, Viewport, autoscale_outputs, autoscale_price, build_candles,
+    DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions, DividerMachine, IndicatorBinding,
+    IndicatorSet, InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit,
+    LoadApply, LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus,
+    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputDraw, PaneId, PaneInteractionContext,
+    PaneKind, ParamDialog, Period, Point as CorePoint, PriceScale, PriceScaleMode, PriceTick, Prim,
+    Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SymbolId, Theme,
+    Tick, TickOutcome, TimeTick, Viewport, autoscale_outputs, autoscale_price, build_candles,
     build_indicator_histogram, build_indicator_lines, build_legends, build_load_banner,
-    build_overlays, build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid,
-    build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at, index_to_x,
-    is_auto_follow, legend_hit, price_ticks, price_to_y, solve_layout, time_ticks, visible_range,
+    build_overlays, build_pane_axes, build_pane_background, build_pane_crosshair_with_options,
+    build_pane_grid, build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at,
+    index_to_x, is_auto_follow, legend_hit, price_ticks_with_options, price_to_y, solve_layout,
+    time_ticks_with_options, visible_range,
 };
 
 use crate::element::{KLineChartElement, KLineChartPrepaint};
@@ -68,6 +69,11 @@ pub struct ChartConfig {
     /// 为 true 时在图表上方渲染 30 逻辑 px 高的 Overlay 工具栏；默认 false，
     /// 此时不改变既有布局、场景 bounds 与输入语义。
     pub overlay_toolbar: bool,
+    /// 数字/时间展示格式；默认 `DisplayOptions::default()`（P7：千分位 + 折叠尾零）。
+    pub display: DisplayOptions,
+    /// 为 true 且 `overlay_toolbar = true` 时在工具栏末尾追加「主题」按钮；
+    /// 默认 false，保持 P6 的 10 按钮布局与坐标。
+    pub theme_toggle: bool,
 }
 
 impl Default for ChartConfig {
@@ -82,6 +88,8 @@ impl Default for ChartConfig {
             indicators: default_analysis_indicators(),
             load_page_size: DEFAULT_LOAD_LIMIT,
             overlay_toolbar: false,
+            display: DisplayOptions::default(),
+            theme_toggle: false,
         }
     }
 }
@@ -114,6 +122,8 @@ pub enum OverlayToolbarAction {
     DeleteSelected,
     /// 切换当前选中 Overlay 的锁定状态。
     ToggleSelectedLocked,
+    /// 切换深色/浅色主题（仅当 `theme_toggle` 开启时作为第 11 个工具栏按钮出现）。
+    ToggleTheme,
 }
 
 impl OverlayToolbarAction {
@@ -130,6 +140,7 @@ impl OverlayToolbarAction {
             Self::Tool(OverlayKind::FibRetracement) => "回撤",
             Self::DeleteSelected => "删除",
             Self::ToggleSelectedLocked => "锁定",
+            Self::ToggleTheme => "主题",
         }
     }
 }
@@ -165,9 +176,9 @@ pub struct OverlayToolbarButtonLayout {
 /// 工具栏只读布局，供 headless/真实窗口测试定位按钮；坐标为窗口局部逻辑 px。
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayToolbarLayout {
-    /// 整个 30 逻辑 px 高的工具栏矩形。
+    /// 整个 30 逻辑 px 高的工具栏矩形。`buttons` 默认 10 个；`theme_toggle = true` 时第 11 个是「主题」。
     pub rect: Rect,
-    /// 从左到右的按钮布局，共 10 个。
+    /// 从左到右的按钮布局；默认 10 个，`theme_toggle = true` 时第 11 个是「主题」。
     pub buttons: Vec<OverlayToolbarButtonLayout>,
 }
 
@@ -237,6 +248,7 @@ struct SceneCacheKey {
     crosshair: Option<CrosshairState>,
     price_scales: Vec<PriceScale>,
     theme_revision: u64,
+    display: DisplayOptions,
     width_bits: u64,
     height_bits: u64,
     scale_factor_bits: u32,
@@ -315,7 +327,9 @@ impl KLineChartView {
     /// 价格轴模式、字体族与诊断开关；`theme` 为 bring-your-own 主题。
     /// 本函数不创建窗口或 Root。
     pub fn new(series: Series, config: ChartConfig, theme: Theme, cx: &mut Context<Self>) -> Self {
-        let focus_handle = cx.focus_handle();
+        // `track_focus` 使用显式 FocusHandle；`tab_index`/`focusable` 不会改写已跟踪
+        // handle 的 tab 属性，所以这里直接把它注册为第 0 号 Tab 停靠点。
+        let focus_handle = cx.focus_handle().tab_index(0).tab_stop(true);
         let layout = config.layout.clone();
         let indicators = IndicatorSet::from_bindings(&config.indicators);
         let loader_controller = DataLoaderController::new(
@@ -653,6 +667,101 @@ impl KLineChartView {
         &self.theme
     }
 
+    /// 当前展示格式选项（价格精度、千分位、尾零折叠、固定时区与 tooltip 后缀）。
+    pub fn display_options(&self) -> &DisplayOptions {
+        &self.config.display
+    }
+
+    /// 更新展示格式选项；值真正变化时失效 Scene 缓存、递增 UI revision 并请求重绘。
+    ///
+    /// 仅格式化输出与依赖格式的轴/tooltip 场景重建；不重建 Entity，不清 Overlay/选择，
+    /// 也不改变 viewport、指标与交互状态。相同选项返回 false 且不请求重绘。
+    pub fn set_display_options(&mut self, options: DisplayOptions, cx: &mut Context<Self>) -> bool {
+        if self.config.display == options {
+            return false;
+        }
+        self.config.display = options;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        self.scene_cache = None;
+        cx.notify();
+        true
+    }
+
+    /// 当前主题是否为 core 预设的浅色主题（`Theme::light()`）。
+    pub fn is_light_theme(&self) -> bool {
+        self.theme == Theme::light()
+    }
+
+    /// 切换主题：深色到浅色，其余主题到深色；通过 `set_theme` 仅重绘，不重建 Entity。
+    ///
+    /// 返回是否实际改变了主题（深色/浅色间切换总为 true）。不清 Overlay、选择、视口
+    /// 或工具，仅清文本缓存并失效 Scene 缓存。
+    pub fn toggle_theme(&mut self, cx: &mut Context<Self>) -> bool {
+        let next = if self.theme == Theme::dark() {
+            Theme::light()
+        } else {
+            Theme::dark()
+        };
+        if self.theme == next {
+            return false;
+        }
+        self.set_theme(next, cx);
+        true
+    }
+
+    /// 图表可访问性摘要（中文）：标的、周期、bar 数、画线数、选中/工具与主题。
+    ///
+    /// 供无障碍 wrapper 的 `aria_label` 与宿主状态播报使用；内容随当前状态更新。
+    pub fn accessibility_summary(&self) -> SharedString {
+        let symbol = self.series.symbol().0.as_str();
+        let period = period_summary_label(self.series.period());
+        let mut summary = format!(
+            "K 线图 {symbol}，周期 {period}，共 {} 根 K 线，{} 个画线",
+            self.series.len(),
+            self.state.overlays().len()
+        );
+        if let Some(id) = self.state.selected_overlay()
+            && let Some(overlay) = self.state.overlay(id)
+        {
+            summary.push_str(&format!(
+                "，已选中{}",
+                OverlayToolbarAction::Tool(overlay.kind).label()
+            ));
+        }
+        if let Some(tool) = self.state.active_overlay_tool() {
+            summary.push_str(&format!(
+                "，当前工具{}",
+                OverlayToolbarAction::Tool(tool).label()
+            ));
+        }
+        summary.push_str(if self.is_light_theme() {
+            "，浅色主题"
+        } else {
+            "，深色主题"
+        });
+        summary.into()
+    }
+
+    /// 最近一帧 core Scene 中按顺序存放的全部 Text 字符串（测试/诊断辅助）。
+    ///
+    /// 仅在 `gpui-test-support` feature 下提供；尚未绘制时返回空 Vec。用于验证
+    /// DisplayOptions 对轴/tooltip 文本的真实场景输出。
+    #[cfg(feature = "gpui-test-support")]
+    pub fn scene_texts_for_tests(&self) -> Vec<String> {
+        let Some(cache) = self.scene_cache.as_ref() else {
+            return Vec::new();
+        };
+        cache
+            .scene
+            .prims
+            .iter()
+            .filter_map(|scene_prim| match &scene_prim.prim {
+                Prim::Text { text, .. } => Some(text.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// 当前文本缓存累计统计；`entries` 为当前条目数，`hit_rate` 为 `hits/(hits+misses)`。
     pub fn text_cache_stats(&self) -> TextCacheStats {
         self.text_cache.stats()
@@ -923,6 +1032,7 @@ impl KLineChartView {
                 };
                 self.set_overlay_locked(id, !locked, cx)
             }
+            OverlayToolbarAction::ToggleTheme => self.toggle_theme(cx),
         }
     }
 
@@ -933,11 +1043,15 @@ impl KLineChartView {
             chart_bounds.size.width.to_f64(),
             OVERLAY_TOOLBAR_HEIGHT,
         );
-        let buttons = OVERLAY_TOOLBAR_ACTIONS
-            .iter()
+        let mut actions = OVERLAY_TOOLBAR_ACTIONS.to_vec();
+        if self.config.theme_toggle {
+            actions.push(OverlayToolbarAction::ToggleTheme);
+        }
+        let buttons = actions
+            .into_iter()
             .enumerate()
             .map(|(index, action)| OverlayToolbarButtonLayout {
-                action: *action,
+                action,
                 label: action.label(),
                 rect: Rect::new(
                     rect.left() + index as f64 * OVERLAY_TOOLBAR_BUTTON_WIDTH,
@@ -945,8 +1059,8 @@ impl KLineChartView {
                     OVERLAY_TOOLBAR_BUTTON_WIDTH,
                     OVERLAY_TOOLBAR_HEIGHT,
                 ),
-                active: self.overlay_toolbar_action_active(*action),
-                enabled: self.overlay_toolbar_action_enabled(*action),
+                active: self.overlay_toolbar_action_active(action),
+                enabled: self.overlay_toolbar_action_enabled(action),
             })
             .collect();
         OverlayToolbarLayout { rect, buttons }
@@ -962,6 +1076,7 @@ impl KLineChartView {
                 .selected_overlay()
                 .and_then(|id| self.state.overlay(id))
                 .is_some_and(|overlay| overlay.locked),
+            OverlayToolbarAction::ToggleTheme => self.is_light_theme(),
         }
     }
 
@@ -974,6 +1089,7 @@ impl KLineChartView {
                 .and_then(|id| self.state.overlay(id))
                 .is_some_and(|overlay| !overlay.locked),
             OverlayToolbarAction::ToggleSelectedLocked => self.state.selected_overlay().is_some(),
+            OverlayToolbarAction::ToggleTheme => true,
         }
     }
 
@@ -1383,6 +1499,11 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // 键盘导航只在图表 wrapper 自身持有焦点时消费；工具栏按钮等子控件持有
+        // 焦点时不抢键、不 stop_propagation，把 Enter/Space 留给按钮的激活逻辑。
+        if !self.focus_handle.is_focused(window) {
+            return false;
+        }
         if self.param_dialog.is_some() {
             cx.stop_propagation();
             let (key, key_char) = dialog_key_from_event(event);
@@ -1484,6 +1605,7 @@ impl KLineChartView {
             crosshair,
             price_scales: price_scales.clone(),
             theme_revision: self.theme_revision,
+            display: self.config.display,
             width_bits: width.to_bits(),
             height_bits: height.to_bits(),
             scale_factor_bits: scale_factor.to_bits(),
@@ -1515,6 +1637,7 @@ impl KLineChartView {
                 crosshair,
                 self.param_dialog.as_ref(),
                 &load_status,
+                &self.config.display,
             );
             self.scene_cache = Some(SceneCache {
                 key,
@@ -1684,31 +1807,63 @@ impl Render for KLineChartView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_blur_subscription(window, cx);
         self.frame_started_at = Some(Instant::now());
-        if !self.config.overlay_toolbar {
-            return KLineChartElement::new(cx.entity())
-                .size_full()
-                .into_any_element();
-        }
-        div()
+        let summary = self.accessibility_summary();
+        let focus_color = crate::theme::hsla(self.theme.series_palette[0]);
+        let mut root = div()
+            .id("klinegp-chart")
+            .debug_selector(|| "klinegp-chart".into())
+            .accessibility_id("klinegp-chart")
+            .relative()
             .size_full()
-            .flex()
-            .flex_col()
-            .child(self.render_overlay_toolbar(cx))
-            .child(KLineChartElement::new(cx.entity()).flex_1().w_full())
-            .into_any_element()
+            .track_focus(&self.focus_handle)
+            .tab_index(0)
+            .focusable()
+            .role(Role::Group)
+            .aria_label(summary);
+        if self.config.overlay_toolbar {
+            root = root
+                .flex()
+                .flex_col()
+                .child(self.render_overlay_toolbar(cx))
+                .child(KLineChartElement::new(cx.entity()).flex_1().w_full());
+        } else {
+            root = root.child(KLineChartElement::new(cx.entity()).size_full());
+        }
+        if self.focus_handle.is_focused(window) {
+            // 绝对定位的 1px 焦点环不参与布局：不改变 chart Element 的 scene bounds，
+            // 也不进入 core Scene / 绘制统计。
+            root = root.child(
+                div()
+                    .id("klinegp-chart-focus-ring")
+                    .debug_selector(|| "klinegp-chart-focus-ring".into())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .border_1()
+                    .border_color(focus_color),
+            );
+        }
+        root
     }
 }
 
 impl KLineChartView {
-    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；按钮顺序固定为 10 个，
-    /// 每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、高满 30 逻辑 px，无间距。
+    /// 工具栏使用 GPUI div/flex 绘制（不使用 canvas）；默认 10 个按钮，
+    /// theme_toggle=true 时追加第 11 个「主题」；每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、
+    /// 高满 30 逻辑 px，无间距。
     fn render_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);
         let toolbar_text = crate::theme::rgba(self.theme.tooltip_text);
         let active_bg = crate::theme::rgba(self.theme.series_palette[0]);
-        let mut buttons: Vec<AnyElement> = Vec::with_capacity(OVERLAY_TOOLBAR_ACTIONS.len());
-        for (index, action) in OVERLAY_TOOLBAR_ACTIONS.iter().enumerate() {
-            let action = *action;
+        let focus_color = crate::theme::hsla(self.theme.series_palette[0]);
+        let mut actions = OVERLAY_TOOLBAR_ACTIONS.to_vec();
+        if self.config.theme_toggle {
+            actions.push(OverlayToolbarAction::ToggleTheme);
+        }
+        let mut buttons: Vec<AnyElement> = Vec::with_capacity(actions.len());
+        for (index, action) in actions.into_iter().enumerate() {
             let active = self.overlay_toolbar_action_active(action);
             let enabled = self.overlay_toolbar_action_enabled(action);
             let mut button = div()
@@ -1722,7 +1877,12 @@ impl KLineChartView {
                 .justify_center()
                 .bg(if active { active_bg } else { toolbar_bg })
                 .text_color(toolbar_text)
-                .text_size(px(12.0));
+                .text_size(px(12.0))
+                .tab_index(0)
+                .focusable()
+                .role(Role::Button)
+                .aria_label(action.label())
+                .focus_visible(move |style| style.border_1().border_color(focus_color));
             if !enabled {
                 button = button.opacity(0.4);
             }
@@ -1774,17 +1934,28 @@ fn build_scene_data(
     crosshair: Option<CrosshairState>,
     dialog: Option<&ParamDialog>,
     load_status: &LoadStatus,
+    display_options: &DisplayOptions,
 ) -> BuiltSceneData {
     let price_ticks_by_pane = solved
         .panes
         .iter()
         .zip(price_scales.iter())
-        .map(|(pane, scale)| price_ticks(scale, pane.plot, MIN_PRICE_LABEL_SPACING))
+        .map(|(pane, scale)| {
+            price_ticks_with_options(scale, pane.plot, MIN_PRICE_LABEL_SPACING, display_options)
+        })
         .collect::<Vec<_>>();
     let time_tick_vec = solved
         .panes
         .first()
-        .map(|pane| time_ticks(series, viewport, pane.plot, MIN_TIME_LABEL_SPACING))
+        .map(|pane| {
+            time_ticks_with_options(
+                series,
+                viewport,
+                pane.plot,
+                MIN_TIME_LABEL_SPACING,
+                display_options,
+            )
+        })
         .unwrap_or_default();
     let (axis_overlaps, axis_overflows) = axis_checks(solved, &price_ticks_by_pane, &time_tick_vec);
 
@@ -1873,7 +2044,7 @@ fn build_scene_data(
             theme,
         );
     }
-    let _ = build_pane_crosshair(
+    let _ = build_pane_crosshair_with_options(
         &mut builder,
         series,
         viewport,
@@ -1881,6 +2052,7 @@ fn build_scene_data(
         price_scales,
         theme,
         crosshair,
+        display_options,
     );
     let dialog_layout =
         dialog.map(|dialog| build_param_dialog(&mut builder, solved.available, dialog, theme));
@@ -2039,6 +2211,20 @@ fn dialog_key_from_event(event: &KeyDownEvent) -> (Key, Option<char>) {
         _ => None,
     };
     (key, key_char)
+}
+
+fn period_summary_label(period: Period) -> &'static str {
+    match period {
+        Period::Min1 => "1 分钟",
+        Period::Min5 => "5 分钟",
+        Period::Min15 => "15 分钟",
+        Period::Min30 => "30 分钟",
+        Period::Hour1 => "1 小时",
+        Period::Hour4 => "4 小时",
+        Period::Day1 => "日线",
+        Period::Week1 => "周线",
+        Period::Month1 => "月线",
+    }
 }
 
 fn duration_us(started: Instant) -> f64 {
