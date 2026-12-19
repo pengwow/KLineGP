@@ -26,8 +26,24 @@ pub struct LoadRequest {
 pub struct LoadResponse {
     /// 一页 bar（已收盘），按时间严格递增。
     pub bars: Vec<Bar>,
+    /// 可选成交额列，必须与 `bars` 等长、每项有限非负；`None` 表示本页没有该列。
+    ///
+    /// 最新页提供该列时替换序列的成交额；按时间取子集的前插页会同步过滤此列。
+    /// 若序列已有成交额而某页未提供，新前插的位置记为未知；不会把未知伪造成零。
+    pub turnover: Option<Vec<f64>>,
     /// 是否还存在更早的历史数据可供继续向前翻页。
     pub has_more_older: bool,
+}
+
+impl LoadResponse {
+    /// 构造不带成交额列的响应。
+    pub fn new(bars: Vec<Bar>, has_more_older: bool) -> Self {
+        Self {
+            bars,
+            turnover: None,
+            has_more_older,
+        }
+    }
 }
 
 /// 加载失败的描述与是否可重试。

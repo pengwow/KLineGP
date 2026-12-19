@@ -123,8 +123,13 @@ impl IndicatorRuntime {
         let output_count = self.outputs.len();
         let mut buffer = vec![f64::NAN; output_count];
         if closed_len > self.committed_closed {
-            for bar in &closed[self.committed_closed..closed_len] {
-                self.committed_state.step(bar, &mut buffer);
+            for (offset, bar) in closed[self.committed_closed..closed_len].iter().enumerate() {
+                let index = self.committed_closed + offset;
+                self.committed_state.step_with_turnover(
+                    bar,
+                    series.turnover_at(index),
+                    &mut buffer,
+                );
                 for (output, value) in self.outputs.iter_mut().zip(buffer.iter()) {
                     output.push(*value);
                 }
@@ -137,7 +142,7 @@ impl IndicatorRuntime {
 
         if let Some(forming) = series.forming() {
             let mut working = self.committed_state.snapshot();
-            working.step(forming, &mut buffer);
+            working.step_with_turnover(forming, series.turnover_at(closed_len), &mut buffer);
             for (output, value) in self.outputs.iter_mut().zip(buffer.iter()) {
                 output.push(*value);
             }
@@ -163,8 +168,8 @@ impl IndicatorRuntime {
         let mut buffer = vec![f64::NAN; output_count];
         let mut state = self.indicator.create_state();
         let closed = series.closed();
-        for bar in closed {
-            state.step(bar, &mut buffer);
+        for (index, bar) in closed.iter().enumerate() {
+            state.step_with_turnover(bar, series.turnover_at(index), &mut buffer);
             for (output, value) in self.outputs.iter_mut().zip(buffer.iter()) {
                 output.push(*value);
             }
@@ -176,7 +181,7 @@ impl IndicatorRuntime {
 
         if let Some(forming) = series.forming() {
             let mut working = self.committed_state.snapshot();
-            working.step(forming, &mut buffer);
+            working.step_with_turnover(forming, series.turnover_at(closed.len()), &mut buffer);
             for (output, value) in self.outputs.iter_mut().zip(buffer.iter()) {
                 output.push(*value);
             }

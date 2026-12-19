@@ -30,4 +30,18 @@ pub enum SeriesError {
     /// tick 未通过 `Tick::validate`。
     #[error(transparent)]
     InvalidTick(#[from] TickError),
+    /// 成交额 sidecar 长度必须等于当前全部 bar（含 forming）的数量。
+    #[error("turnover length mismatch: expected {expected}, got {got}")]
+    TurnoverLength {
+        /// 期望的成交额项数。
+        expected: usize,
+        /// 实际提供的成交额项数。
+        got: usize,
+    },
+    /// 成交额必须有限且非负。
+    #[error("invalid turnover at index {index}: must be finite and non-negative")]
+    InvalidTurnover {
+        /// 非法值的 0 基下标。
+        index: usize,
+    },
 }

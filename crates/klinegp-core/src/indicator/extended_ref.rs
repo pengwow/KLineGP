@@ -588,8 +588,64 @@ fn ref_pvt(bars: &[Bar]) -> Vec<Vec<f64>> {
     vec![out]
 }
 
+fn ref_emv(bars: &[Bar], n: usize) -> Vec<Vec<f64>> {
+    let len = bars.len();
+    let mut emv_out = nan_vec(len);
+    let mut ma_out = nan_vec(len);
+    let mut sum = 0.0;
+    let mut history: Vec<f64> = Vec::new();
+    for i in 0..len {
+        if i == 0 {
+            continue;
+        }
+        let high = bars[i].high;
+        let low = bars[i].low;
+        let previous = &bars[i - 1];
+        let distance = (high + low) / 2.0 - (previous.high + previous.low) / 2.0;
+        let emv = if bars[i].volume == 0.0 || high - low == 0.0 {
+            0.0
+        } else {
+            let ratio = bars[i].volume / 100_000_000.0 / (high - low);
+            let value = distance / ratio;
+            if value.is_finite() { value } else { f64::NAN }
+        };
+        emv_out[i] = emv;
+        sum += emv;
+        history.push(emv);
+        if i >= n {
+            ma_out[i] = sum / n as f64;
+            sum -= history[i - n];
+        }
+    }
+    vec![emv_out, ma_out]
+}
+
+fn ref_avp(bars: &[Bar], turnover: Option<&[f64]>) -> Vec<Vec<f64>> {
+    let len = bars.len();
+    let mut out = nan_vec(len);
+    let mut total_turnover = 0.0;
+    let mut total_volume = 0.0;
+    for (i, bar) in bars.iter().enumerate() {
+        total_turnover += turnover
+            .and_then(|values| values.get(i))
+            .copied()
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .unwrap_or(0.0);
+        total_volume += bar.volume;
+        if total_volume != 0.0 {
+            out[i] = total_turnover / total_volume;
+        }
+    }
+    vec![out]
+}
+
 /// 按参数切片计算新增指标的全量参考；对既有 7 个指标返回空结果（调用方只对新增分支调用）。
-pub(super) fn recompute(kind: IndicatorKind, params: &[f64], bars: &[Bar]) -> Vec<Vec<f64>> {
+pub(super) fn recompute(
+    kind: IndicatorKind,
+    params: &[f64],
+    bars: &[Bar],
+    turnover: Option<&[f64]>,
+) -> Vec<Vec<f64>> {
     use IndicatorKind as K;
     let p = |index: usize| -> f64 { params.get(index).copied().unwrap_or(1.0) };
     let u = |index: usize| -> usize { p(index).max(0.0) as usize };
@@ -612,6 +668,8 @@ pub(super) fn recompute(kind: IndicatorKind, params: &[f64], bars: &[Bar]) -> Ve
         K::Ao => ref_ao(bars, u(0), u(1)),
         K::Roc => ref_roc(bars, u(0), u(1)),
         K::Pvt => ref_pvt(bars),
+        K::Emv => ref_emv(bars, u(0)),
+        K::Avp => ref_avp(bars, turnover),
         _ => Vec::new(),
     }
 }

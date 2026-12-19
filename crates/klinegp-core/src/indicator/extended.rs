@@ -190,6 +190,17 @@ pub(super) fn metadata(kind: IndicatorKind, params: &[f64]) -> (Vec<OutputSpec>,
             )
         }
         K::Pvt => (vec![spec(0, "PVT", Line, Palette(0))], 0),
+        K::Emv => {
+            let _ = param_usize(params, 0);
+            (
+                vec![
+                    spec(0, "EMV", Line, Palette(0)),
+                    spec(1, "MAEMV", Line, Palette(1)),
+                ],
+                1,
+            )
+        }
+        K::Avp => (vec![spec(0, "AVP", Line, Palette(0))], 0),
         _ => (Vec::new(), 0),
     }
 }
@@ -1320,6 +1331,110 @@ impl IndicatorState for PvtState {
     }
 }
 
+#[derive(Clone)]
+struct EmvState {
+    n: usize,
+    seen: usize,
+    prev_mid: Option<f64>,
+    window: VecDeque<f64>,
+    sum: f64,
+}
+
+impl EmvState {
+    fn new(n: usize) -> Self {
+        Self {
+            n: n.max(1),
+            seen: 0,
+            prev_mid: None,
+            window: VecDeque::new(),
+            sum: 0.0,
+        }
+    }
+}
+
+impl IndicatorState for EmvState {
+    fn step(&mut self, bar: &Bar, out: &mut [f64]) {
+        fill_nan(out);
+        let mid = (bar.high + bar.low) / 2.0;
+        let index = self.seen;
+        self.seen = index + 1;
+        let Some(previous_mid) = self.prev_mid.replace(mid) else {
+            return;
+        };
+        let range = bar.high - bar.low;
+        let emv = if bar.volume == 0.0 || range == 0.0 {
+            0.0
+        } else {
+            let distance = mid - previous_mid;
+            let ratio = bar.volume / 100_000_000.0 / range;
+            let value = distance / ratio;
+            if value.is_finite() { value } else { f64::NAN }
+        };
+        if let Some(slot) = out.first_mut() {
+            *slot = emv;
+        }
+        self.sum += emv;
+        self.window.push_back(emv);
+        if self.window.len() > self.n
+            && let Some(old) = self.window.pop_front()
+        {
+            self.sum -= old;
+        }
+        if index >= self.n
+            && self.window.len() == self.n
+            && let Some(slot) = out.get_mut(1)
+        {
+            *slot = self.sum / self.n as f64;
+        }
+    }
+
+    fn snapshot(&self) -> Box<dyn IndicatorState> {
+        Box::new(self.clone())
+    }
+}
+
+#[derive(Clone)]
+struct AvpState {
+    total_turnover: f64,
+    total_volume: f64,
+}
+
+impl AvpState {
+    fn new() -> Self {
+        Self {
+            total_turnover: 0.0,
+            total_volume: 0.0,
+        }
+    }
+
+    fn advance(&mut self, bar: &Bar, turnover: Option<f64>, out: &mut [f64]) {
+        fill_nan(out);
+        self.total_turnover += turnover
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .unwrap_or(0.0);
+        self.total_volume += bar.volume;
+        if self.total_volume != 0.0
+            && let Some(slot) = out.first_mut()
+        {
+            *slot = self.total_turnover / self.total_volume;
+        }
+    }
+}
+
+impl IndicatorState for AvpState {
+    fn step(&mut self, bar: &Bar, out: &mut [f64]) {
+        self.advance(bar, None, out);
+    }
+
+    fn step_with_turnover(&mut self, bar: &Bar, turnover: Option<f64>, out: &mut [f64]) {
+        self.advance(bar, turnover, out);
+    }
+
+    fn snapshot(&self) -> Box<dyn IndicatorState> {
+        Box::new(self.clone())
+    }
+}
+
 struct NullState;
 
 impl IndicatorState for NullState {
@@ -1398,6 +1513,8 @@ pub(super) fn create_state(kind: IndicatorKind, params: &[f64]) -> Box<dyn Indic
             param_usize(params, 1),
         )),
         K::Pvt => Box::new(PvtState::new()),
+        K::Emv => Box::new(EmvState::new(param_usize(params, 0))),
+        K::Avp => Box::new(AvpState::new()),
         _ => Box::new(NullState),
     }
 }

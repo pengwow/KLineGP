@@ -92,6 +92,7 @@ fn demo_response(req: &LoadRequest) -> Result<LoadResponse, LoadError> {
         let start_ts = before_ts.saturating_sub(step.saturating_mul(count as i64));
         let bars = generate_bars(start_ts, count, step, seed ^ 0x0F0F_0F0F);
         Ok(LoadResponse {
+            turnover: None,
             bars,
             has_more_older: false,
         })
@@ -106,6 +107,7 @@ fn demo_response(req: &LoadRequest) -> Result<LoadResponse, LoadError> {
         let start_ts = last_ts.saturating_sub(step.saturating_mul(count as i64 - 1));
         let bars = generate_bars(start_ts, count, step, seed);
         Ok(LoadResponse {
+            turnover: None,
             bars,
             has_more_older: true,
         })
@@ -562,6 +564,7 @@ mod tests {
         let Ok(LoadResponse {
             bars,
             has_more_older,
+            ..
         }) = demo_response(&latest_req)
         else {
             panic!("valid latest demo response");

@@ -7,7 +7,7 @@
 //!
 //! 用法：
 //! `p7_bench [--json]` 输出结果；
-//! `p7_bench --all-indicators` 使用全部 25 个内置指标的默认键作为补充信息负载
+//! `p7_bench --all-indicators` 使用全部 27 个内置指标的默认键作为补充信息负载
 //! （只用于观察成本，不能与默认 5 指标基线比较）；
 //! `p7_bench --write-baseline docs/benchmarks/p7-baseline.json` 写本机基线；
 //! `p7_bench --baseline docs/benchmarks/p7-baseline.json [--max-regression 0.15]` 回归门禁
@@ -343,7 +343,7 @@ fn usage() {
     );
 }
 
-/// 默认基线与补充全指标负载的绑定。全指标负载覆盖全部 25 个默认键，
+/// 默认基线与补充全指标负载的绑定。全指标负载覆盖全部 27 个默认键，
 /// 并把副图按量能/振荡类分为三组，避免所有输出堆在主图。
 fn benchmark_bindings(all_indicators: bool) -> Vec<IndicatorBinding> {
     if !all_indicators {
@@ -373,7 +373,9 @@ fn benchmark_bindings(all_indicators: bool) -> Vec<IndicatorBinding> {
                 | IndicatorKind::Wr
                 | IndicatorKind::Mtm
                 | IndicatorKind::Ao
-                | IndicatorKind::Roc => 2,
+                | IndicatorKind::Roc
+                | IndicatorKind::Emv
+                | IndicatorKind::Avp => 2,
                 IndicatorKind::Rsi => 3,
                 _ => 0,
             };

@@ -468,6 +468,28 @@ impl KLineChartView {
         cx.notify();
     }
 
+    /// 设置或清除当前序列的成交额列，并同步重建依赖它的指标。
+    ///
+    /// `Some(values)` 必须与当前全部 bar（含 forming）对齐且每项有限非负；`None` 清除。
+    /// 值实际变化会重建指标、失效场景缓存并请求重绘；相同内容是无副作用的成功操作。
+    /// 首次接入已有序列的成交额时，也不需要换 `Series` 实例或重新 `set_data`。
+    pub fn set_turnover(
+        &mut self,
+        turnover: Option<Vec<f64>>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), SeriesError> {
+        let revision = self.series.revision();
+        self.series.set_turnover(turnover)?;
+        if self.series.revision() == revision {
+            return Ok(());
+        }
+        self.indicators.rebuild_all(&self.series);
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        Ok(())
+    }
+
     /// 提供数据加载器；之后可通过加载 API 驱动异步加载。
     pub fn set_loader(&mut self, loader: Arc<dyn DataLoader>) {
         self.loader = Some(loader);

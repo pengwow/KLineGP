@@ -1,6 +1,6 @@
 #![cfg(feature = "gpui-test-support")]
-//! 2a 无头 GPUI 集成测试：18 个新增指标键通过运行时 API 创建、参数弹窗可达、
-//! 图例命中与 SAR 圆点渲染/切换。
+//! 无头 GPUI 集成测试：P20 的指标键及 P21 的 EMV/AVP 通过运行时 API 创建、参数弹窗可达、
+//! 图例命中、SAR 圆点渲染/切换与成交额更新触发重建。
 
 use gpui::{
     Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
@@ -101,7 +101,7 @@ fn circle_colors(
     })
 }
 
-const EXTENDED_KINDS: [IndicatorKind; 18] = [
+const EXTENDED_KINDS: [IndicatorKind; 20] = [
     IndicatorKind::Sma,
     IndicatorKind::Bbi,
     IndicatorKind::Bias,
@@ -120,6 +120,8 @@ const EXTENDED_KINDS: [IndicatorKind; 18] = [
     IndicatorKind::Ao,
     IndicatorKind::Roc,
     IndicatorKind::Pvt,
+    IndicatorKind::Emv,
+    IndicatorKind::Avp,
 ];
 
 #[gpui::test]
@@ -328,5 +330,72 @@ fn sar_circle_output_renders_and_legend_click_toggles_it(cx: &mut TestAppContext
     assert!(
         circle_colors(cx, &view).len() > 50,
         "showing SAR restores dots"
+    );
+}
+
+#[gpui::test]
+fn view_turnover_update_rebuilds_avp_and_rejects_invalid_updates(cx: &mut TestAppContext) {
+    let base = make_series(120);
+    let bars = base.closed().to_vec();
+    let count = bars.len();
+    let initial_turnover: Vec<f64> = (0..count).map(|i| 1000.0 + i as f64 * 50.0).collect();
+    let series = Series::from_closed_with_turnover(
+        "P21-GPUI",
+        Period::Min1,
+        bars.clone(),
+        initial_turnover.clone(),
+    )
+    .expect("series with turnover");
+    let volume_total: f64 = bars.iter().map(|bar| bar.volume).sum();
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(series, ChartConfig::default(), Theme::dark(), cx)
+    });
+    draw(cx);
+    let avp_id = view
+        .update(cx, |view, cx| {
+            view.create_indicator(PaneId(0), IndicatorKey::avp(), cx)
+        })
+        .expect("AVP creates at runtime");
+    draw(cx);
+    let last = |cx: &mut VisualTestContext| -> Option<f64> {
+        cx.update(|_, cx| {
+            view.read_with(cx, |view, _| {
+                view.indicators()
+                    .entry(avp_id)
+                    .and_then(|entry| entry.values(0))
+                    .and_then(|values| values.get(count - 1))
+                    .copied()
+            })
+        })
+    };
+    let initial = last(cx).expect("AVP finite from first nonzero volume");
+    let expected_initial: f64 = initial_turnover.iter().sum::<f64>() / volume_total;
+    assert!((initial - expected_initial).abs() < 1e-9);
+
+    // 通过 View 的公开入口替换成交额，不换 Series 实例；AVP 必须全量重建。
+    view.update(cx, |view, cx| view.set_turnover(Some(vec![2.0; count]), cx))
+        .expect("valid view turnover update");
+    draw(cx);
+    let doubled = last(cx).expect("rebuilt AVP finite");
+    assert!((doubled - (2.0 * count as f64 / volume_total)).abs() < 1e-9);
+    assert_ne!(initial, doubled);
+
+    let error = view
+        .update(cx, |view, cx| {
+            view.set_turnover(Some(vec![-1.0; count]), cx)
+        })
+        .expect_err("negative turnover must fail");
+    assert!(error.to_string().contains("invalid turnover"));
+    draw(cx);
+    let after_error = last(cx).expect("failed update leaves values");
+    assert_eq!(after_error, doubled);
+
+    view.update(cx, |view, cx| view.set_turnover(None, cx))
+        .expect("clear turnover");
+    draw(cx);
+    assert_eq!(
+        last(cx),
+        Some(0.0),
+        "missing turnover contributes zero cumulatively"
     );
 }

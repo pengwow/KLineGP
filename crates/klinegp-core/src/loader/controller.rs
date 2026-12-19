@@ -209,7 +209,8 @@ impl DataLoaderController {
     ///
     /// generation 不匹配时返回 `Stale` 且完全不改状态/标记/序列；匹配但没有 latest
     /// in-flight 时返回 `Ignored`。成功响应会校验并用当前 symbol/period 构造新序列
-    /// 整体替换 `*series`；失败或非法响应进入 `Error` 且不修改 `*series`。
+    /// 整体替换 `*series`；`LoadResponse::turnover` 为 `Some` 时同时校验并替换成交额列，
+    /// 为 `None` 时新序列没有成交额。失败或非法响应进入 `Error` 且不修改 `*series`。
     pub fn apply_latest(
         &mut self,
         generation: u64,
@@ -227,9 +228,19 @@ impl DataLoaderController {
             Ok(response) => {
                 let LoadResponse {
                     bars,
+                    turnover,
                     has_more_older,
                 } = response;
-                match Series::from_closed(self.symbol.clone(), self.period, bars) {
+                let replacement = match turnover {
+                    Some(turnover) => Series::from_closed_with_turnover(
+                        self.symbol.clone(),
+                        self.period,
+                        bars,
+                        turnover,
+                    ),
+                    None => Series::from_closed(self.symbol.clone(), self.period, bars),
+                };
+                match replacement {
                     Ok(replacement) => {
                         *series = replacement;
                         self.status = LoadStatus::Loaded;
@@ -265,8 +276,10 @@ impl DataLoaderController {
     ///
     /// generation 不匹配时返回 `Stale` 且无任何副作用；匹配但没有 older in-flight
     /// 时返回 `Ignored`。成功响应只保留 `ts < 最老 bar.ts` 的 bars 并校验其合法性与
-    /// 严格递增；`k > 0` 时调用 `Series::prepend_closed` 前插，`k == 0` 时不前插且
-    /// `has_more_older = false`。失败或非法响应进入 `Error` 且不修改序列。
+    /// 严格递增；若响应带成交额，先要求其与整页 bars 等长并与 bars 同步过滤，再校验
+    /// 保留前缀的值。`k > 0` 时把 bars 与可用成交额原子前插（响应不带列但序列已有列时
+    /// 新前缀记为未知），`k == 0` 时不前插且 `has_more_older = false`。失败或非法响应
+    /// 进入 `Error` 且不修改序列。
     pub fn apply_older(
         &mut self,
         generation: u64,
@@ -289,8 +302,22 @@ impl DataLoaderController {
             Ok(response) => {
                 let LoadResponse {
                     bars,
+                    turnover,
                     has_more_older,
                 } = response;
+                if let Some(turnover) = &turnover
+                    && turnover.len() != bars.len()
+                {
+                    self.fail_older(
+                        format!(
+                            "invalid older response: turnover length mismatch: expected {}, got {}",
+                            bars.len(),
+                            turnover.len()
+                        ),
+                        true,
+                    );
+                    return LoadApply::Failed { retryable: true };
+                }
                 let Some(oldest) = series.get(0).map(|bar| bar.ts) else {
                     self.fail_older(
                         "invalid older response: series has no bars".to_owned(),
@@ -298,7 +325,16 @@ impl DataLoaderController {
                     );
                     return LoadApply::Failed { retryable: true };
                 };
-                let accepted: Vec<Bar> = bars.into_iter().filter(|bar| bar.ts < oldest).collect();
+                let mut accepted = Vec::new();
+                let mut accepted_turnover = Vec::new();
+                for (index, bar) in bars.into_iter().enumerate() {
+                    if bar.ts < oldest {
+                        if let Some(turnover) = &turnover {
+                            accepted_turnover.push(turnover[index]);
+                        }
+                        accepted.push(bar);
+                    }
+                }
                 if let Err(message) = validate_older_bars(&accepted) {
                     self.fail_older(message, true);
                     return LoadApply::Failed { retryable: true };
@@ -313,7 +349,12 @@ impl DataLoaderController {
                         has_more_older: false,
                     };
                 }
-                match series.prepend_closed(accepted) {
+                let prepend_result = if turnover.is_some() {
+                    series.prepend_closed_with_turnover(accepted, accepted_turnover)
+                } else {
+                    series.prepend_closed(accepted)
+                };
+                match prepend_result {
                     Ok(count) => {
                         self.status = LoadStatus::Loaded;
                         self.has_more_older = has_more_older;

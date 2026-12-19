@@ -5,7 +5,7 @@ use std::hash::{Hash, Hasher};
 use smallvec::SmallVec;
 use thiserror::Error;
 
-/// 内置指标种类：既有 7 个与新增 18 个，共 25 个。
+/// 内置指标种类：既有 7 个、P20 新增 18 个与 P21 新增 2 个，共 27 个。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum IndicatorKind {
     /// 简单移动平均。
@@ -58,11 +58,15 @@ pub enum IndicatorKind {
     Roc,
     /// 价量趋势。
     Pvt,
+    /// 简易波动指标（使用中价变动与成交量）。
+    Emv,
+    /// 平均价格（累计成交额 / 累计成交量）。
+    Avp,
 }
 
 impl IndicatorKind {
-    /// 全部内置指标：既有 7 个在前，其后依次为新增 18 个。
-    pub const ALL: [IndicatorKind; 25] = [
+    /// 全部内置指标：既有 7 个在前，P20 的 18 个居中，EMV/AVP 追加在后。
+    pub const ALL: [IndicatorKind; 27] = [
         Self::Ma,
         Self::Ema,
         Self::Vol,
@@ -88,6 +92,8 @@ impl IndicatorKind {
         Self::Ao,
         Self::Roc,
         Self::Pvt,
+        Self::Emv,
+        Self::Avp,
     ];
 
     /// 指标显示名（大写短名，如 `MA` / `BOLL` / `SMA` / `DMI`）。
@@ -118,6 +124,8 @@ impl IndicatorKind {
             Self::Ao => "AO",
             Self::Roc => "ROC",
             Self::Pvt => "PVT",
+            Self::Emv => "EMV",
+            Self::Avp => "AVP",
         }
     }
 
@@ -135,12 +143,13 @@ impl IndicatorKind {
             | Self::Vr
             | Self::Mtm
             | Self::Ao
-            | Self::Roc => 2,
+            | Self::Roc
+            | Self::Emv => 2,
             Self::Bbi => 4,
             Self::Bias | Self::Dma | Self::Wr | Self::Sar => 3,
             Self::Brar | Self::Cci | Self::Obv => 1,
             Self::Cr => 5,
-            Self::Pvt => 0,
+            Self::Pvt | Self::Avp => 0,
         }
     }
 
@@ -171,6 +180,8 @@ impl IndicatorKind {
             Self::Ao => &["短周期", "长周期"],
             Self::Roc => &["周期", "MA 周期"],
             Self::Pvt => &[],
+            Self::Emv => &["周期", "MA 周期"],
+            Self::Avp => &[],
         }
     }
 
@@ -201,6 +212,8 @@ impl IndicatorKind {
             Self::Ao => IndicatorParams::new([5.0, 34.0]),
             Self::Roc => IndicatorParams::new([12.0, 6.0]),
             Self::Pvt => IndicatorParams::new([]),
+            Self::Emv => IndicatorParams::new([14.0, 9.0]),
+            Self::Avp => IndicatorParams::new([]),
         }
     }
 }
@@ -430,13 +443,23 @@ impl IndicatorKey {
         Self::new(IndicatorKind::Pvt, [])
     }
 
+    /// `EMV(period, ma_period)` 键（参数不预先校验）。
+    pub fn emv(period: u32, ma_period: u32) -> Self {
+        Self::new(IndicatorKind::Emv, [period as f64, ma_period as f64])
+    }
+
+    /// 无参数 `AVP` 键。
+    pub fn avp() -> Self {
+        Self::new(IndicatorKind::Avp, [])
+    }
+
     /// 校验参数个数、有限性、整数位与范围以及 MACD 的 `fast < slow` 关系。
     ///
     /// 规则：MA/EMA 的 period 为整数 1..=1000；VOL 无参数；MACD 三个参数均为整数
     /// 1..=1000 且 fast < slow；BOLL 的 period 为整数 2..=1000，k 为有限小数
     /// 0.1..=10.0；KDJ 与 RSI 的三个参数均为整数 1..=1000。
     ///
-    /// 新增指标除 PVT 无参数外，周期类参数均为整数 1..=1000；SMA 的权重不超过
+    /// 新增指标除 PVT/AVP 无参数外，周期类参数均为整数 1..=1000；SMA 的权重不超过
     /// 周期，AO 的短周期小于长周期；SAR 的三个百分比参数为有限小数
     /// 0.01..=100.0 且起始因子不超过上限。
     pub fn validate(&self) -> Result<(), IndicatorParamError> {
@@ -542,7 +565,7 @@ impl IndicatorKey {
                     ));
                 }
             }
-            IndicatorKind::Pvt => {}
+            IndicatorKind::Pvt | IndicatorKind::Avp => {}
             IndicatorKind::Bbi
             | IndicatorKind::Bias
             | IndicatorKind::Brar
@@ -556,18 +579,22 @@ impl IndicatorKey {
             | IndicatorKind::Vr
             | IndicatorKind::Wr
             | IndicatorKind::Mtm
-            | IndicatorKind::Roc => ensure_periods(values)?,
+            | IndicatorKind::Roc
+            | IndicatorKind::Emv => ensure_periods(values)?,
         }
         Ok(())
     }
 
     /// 显示名：`MA(20)` / `EMA(20)` / `VOL` / `MACD(12,26,9)` /
     /// `BOLL(20,2)` / `KDJ(9,3,3)` / `RSI(6,12,24)` / `SMA(12,2)` 等；
-    /// 无参数指标 `VOL` 与 `PVT` 只显示名称。
+    /// 无参数指标 `VOL`、`PVT` 与 `AVP` 只显示名称。
     ///
     /// 整数参数不带 `.0`，非整数用 f64 最短表示。
     pub fn display_name(&self) -> String {
-        if matches!(self.kind, IndicatorKind::Vol | IndicatorKind::Pvt) {
+        if matches!(
+            self.kind,
+            IndicatorKind::Vol | IndicatorKind::Pvt | IndicatorKind::Avp
+        ) {
             return self.kind.name().to_owned();
         }
         let args = self

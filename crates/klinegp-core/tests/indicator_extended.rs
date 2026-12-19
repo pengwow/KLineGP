@@ -796,7 +796,7 @@ type ExpectedSpec = (
 #[test]
 fn extended_kind_metadata_outputs_and_warmup_match_spec() {
     use IndicatorKind as K;
-    assert_eq!(IndicatorKind::ALL.len(), 25);
+    assert_eq!(IndicatorKind::ALL.len(), 27);
     let label = |kind: IndicatorKind| kind.param_labels().len();
     let expected: Vec<ExpectedSpec> = vec![
         (

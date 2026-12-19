@@ -431,7 +431,7 @@ fn kind_defaults_labels_and_display_names() {
         IndicatorKind::ALL,
         [
             Ma, Ema, Vol, Macd, Boll, Kdj, Rsi, Sma, Bbi, Bias, Brar, Cci, Dmi, Cr, Psy, Dma, Trix,
-            Obv, Vr, Wr, Mtm, Sar, Ao, Roc, Pvt
+            Obv, Vr, Wr, Mtm, Sar, Ao, Roc, Pvt, Emv, Avp
         ]
     );
     let expected = [

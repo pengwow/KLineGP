@@ -77,6 +77,15 @@ pub trait IndicatorState: Send {
     /// 推进一根 bar；`out.len() == outputs().len()`，缺失写 `f64::NAN`。
     fn step(&mut self, bar: &Bar, out: &mut [f64]);
 
+    /// 带成交额上下文推进一根 bar。
+    ///
+    /// `turnover` 是该 bar 已知的成交额（有限、非负）；`None` 表示宿主未提供或该位置
+    /// 未知。默认实现忽略上下文并调用 [`Self::step`]，既有自定义/内置状态无需改动。
+    /// 依赖成交额的指标（如 AVP）覆盖本方法；`step` 本身仍必须以无上下文方式可调用。
+    fn step_with_turnover(&mut self, bar: &Bar, _turnover: Option<f64>, out: &mut [f64]) {
+        self.step(bar, out);
+    }
+
     /// 常量大小状态快照（用于 forming 重算），不得复制历史输出。
     fn snapshot(&self) -> Box<dyn IndicatorState>;
 }

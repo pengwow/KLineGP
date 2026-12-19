@@ -267,6 +267,7 @@ fn stale_response_after_switch_period_is_discarded_then_new_response_replaces(
         view.apply_load_result(
             &old_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS, 40),
                 has_more_older: true,
             }),
@@ -308,6 +309,7 @@ fn stale_response_after_switch_period_is_discarded_then_new_response_replaces(
         view.apply_load_result(
             &new_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS + 500 * STEP, 15),
                 has_more_older: false,
             }),
@@ -389,6 +391,7 @@ fn older_pages_prepend_keep_history_geometry_crosshair_and_indicators(cx: &mut T
         view.apply_load_result(
             &latest_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS, 100),
                 has_more_older: true,
             }),
@@ -488,6 +491,7 @@ fn older_pages_prepend_keep_history_geometry_crosshair_and_indicators(cx: &mut T
         view.apply_load_result(
             &older_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS - 25 * STEP, 30),
                 has_more_older: true,
             }),
@@ -578,6 +582,7 @@ fn older_pages_prepend_keep_history_geometry_crosshair_and_indicators(cx: &mut T
         view.apply_load_result(
             &overlap_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS - 25 * STEP, 25),
                 has_more_older: true,
             }),
@@ -682,6 +687,7 @@ fn retryable_error_draws_retry_rect_and_a_real_click_restarts_loading(cx: &mut T
         view.apply_load_result(
             &retry_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS + 500 * STEP, 40),
                 has_more_older: false,
             }),
@@ -1149,6 +1155,7 @@ fn set_data_bumps_generation_monotonically_clears_dirty_and_keeps_the_loader(
         view.apply_load_result(
             &old_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS, 40),
                 has_more_older: true,
             }),
@@ -1173,6 +1180,7 @@ fn set_data_bumps_generation_monotonically_clears_dirty_and_keeps_the_loader(
         view.apply_load_result(
             &old_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS, 40),
                 has_more_older: true,
             }),
@@ -1199,6 +1207,7 @@ fn set_data_bumps_generation_monotonically_clears_dirty_and_keeps_the_loader(
         view.apply_load_result(
             &new_ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS + 1_000 * STEP, 20),
                 has_more_older: false,
             }),
@@ -1222,19 +1231,23 @@ fn immediate_loader_async_paths_load_latest_older_switch_and_retry(cx: &mut Test
     config.load_page_size = 50;
     let loader = Arc::new(QueueLoader::new([
         Ok(LoadResponse {
+            turnover: None,
             bars: bars_from(BASE_TS, 50),
             has_more_older: true,
         }),
         Ok(LoadResponse {
+            turnover: None,
             bars: bars_from(BASE_TS - 25 * STEP, 30),
             has_more_older: false,
         }),
         Ok(LoadResponse {
+            turnover: None,
             bars: bars_from(BASE_TS + 1_000 * STEP, 20),
             has_more_older: false,
         }),
         Err(LoadError::new("transient upstream", true)),
         Ok(LoadResponse {
+            turnover: None,
             bars: bars_from(BASE_TS + 2_000 * STEP, 25),
             has_more_older: false,
         }),

@@ -317,6 +317,7 @@ fn auto_paging_loads_once_at_left_edge_rearms_after_leaving_and_keeps_manual_ret
         view.apply_load_result(
             &latest_ticket(generation, 50),
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS, 300),
                 has_more_older: true,
             }),
@@ -398,6 +399,7 @@ fn auto_paging_loads_once_at_left_edge_rearms_after_leaving_and_keeps_manual_ret
         view.apply_load_result(
             &older_ticket(generation, oldest, 50),
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_from(BASE_TS - 50 * STEP, 50),
                 has_more_older: true,
             }),

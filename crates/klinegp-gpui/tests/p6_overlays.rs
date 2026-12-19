@@ -247,6 +247,7 @@ fn load_latest_with_pending(
             Ok(LoadResponse {
                 bars,
                 has_more_older,
+                turnover: None,
             }),
             cx,
         )
@@ -1604,6 +1605,7 @@ fn older_page_prepend_keeps_overlay_time_anchors_and_screen_x(cx: &mut TestAppCo
         view.apply_load_result(
             &ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_stepped(BASE_TS - 25 * STEP, 30, STEP),
                 has_more_older: true,
             }),
@@ -1714,6 +1716,7 @@ fn switch_period_projects_anchors_by_time_not_stored_index(cx: &mut TestAppConte
         view.apply_load_result(
             &ticket,
             Ok(LoadResponse {
+                turnover: None,
                 bars: bars_stepped(BASE_TS, 80, 5 * STEP),
                 has_more_older: false,
             }),

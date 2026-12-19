@@ -37,6 +37,7 @@ fn response(start_ts: i64, count: usize, has_more_older: bool) -> LoadResponse {
     LoadResponse {
         bars: bars_from(start_ts, count),
         has_more_older,
+        turnover: None,
     }
 }
 
@@ -193,6 +194,7 @@ fn apply_latest_accepts_empty_bars_as_loaded_empty_series() {
     let applied = controller.apply_latest(
         ticket.generation,
         Ok(LoadResponse {
+            turnover: None,
             bars: Vec::new(),
             has_more_older: true,
         }),
@@ -357,6 +359,7 @@ fn invalid_latest_ohlc_is_retryable_error_with_message_prefix() {
     let applied = controller.apply_latest(
         ticket.generation,
         Ok(LoadResponse {
+            turnover: None,
             bars,
             has_more_older: true,
         }),
@@ -380,6 +383,7 @@ fn invalid_latest_timestamp_order_is_retryable_error() {
     let applied = controller.apply_latest(
         ticket.generation,
         Ok(LoadResponse {
+            turnover: None,
             bars,
             has_more_older: false,
         }),
@@ -419,6 +423,7 @@ fn invalid_latest_rejects_nonfinite_and_negative_volume_bars() {
         let applied = controller.apply_latest(
             ticket.generation,
             Ok(LoadResponse {
+                turnover: None,
                 bars: vec![bad_bar],
                 has_more_older: false,
             }),
@@ -555,6 +560,7 @@ fn request_older_requires_loaded_more_and_nonempty_series() {
         empty.apply_latest(
             ticket.generation,
             Ok(LoadResponse {
+                turnover: None,
                 bars: Vec::new(),
                 has_more_older: true,
             }),
@@ -605,6 +611,7 @@ fn older_success_filters_overlap_and_prepends_with_epoch_and_revision_bumps() {
     let applied = controller.apply_older(
         ticket.generation,
         Ok(LoadResponse {
+            turnover: None,
             bars: page,
             has_more_older: true,
         }),
@@ -681,6 +688,7 @@ fn older_page_with_no_earlier_bars_prepends_zero_and_clears_has_more() {
         let applied = controller.apply_older(
             ticket.generation,
             Ok(LoadResponse {
+                turnover: None,
                 bars: page,
                 has_more_older: true,
             }),
@@ -797,6 +805,7 @@ fn older_invalid_ohlc_fails_without_writing_and_can_retry() {
     let applied = controller.apply_older(
         ticket.generation,
         Ok(LoadResponse {
+            turnover: None,
             bars: bad,
             has_more_older: false,
         }),
@@ -841,6 +850,7 @@ fn older_out_of_order_or_duplicate_retained_bars_fail_without_writing() {
         let applied = controller.apply_older(
             ticket.generation,
             Ok(LoadResponse {
+                turnover: None,
                 bars,
                 has_more_older: true,
             }),
@@ -1031,6 +1041,7 @@ impl DataLoader for ReadyLoader {
         Box::pin(async move {
             let ts = req.before_ts.unwrap_or(BASE);
             Ok(LoadResponse {
+                turnover: None,
                 bars: vec![bar(ts)],
                 has_more_older: false,
             })

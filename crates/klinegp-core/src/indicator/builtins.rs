@@ -826,7 +826,9 @@ impl Indicator for BuiltinIndicator {
                 self.param_u32(2),
             ),
             IndicatorKind::Rsi => recompute_rsi(&bars, self.rsi_periods()),
-            other => extended_ref::recompute(other, self.key.params.as_slice(), &bars),
+            other => {
+                extended_ref::recompute(other, self.key.params.as_slice(), &bars, series.turnover())
+            }
         }
     }
 }

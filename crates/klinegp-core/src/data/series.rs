@@ -10,7 +10,7 @@ use super::symbol::SymbolId;
 use super::tick::{DropReason, Tick, TickOutcome};
 
 /// 按时间严格递增的 bar 序列，含唯一可变的 forming bar、变更计数 `revision` 与历史原点 `epoch`。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Series {
     symbol: SymbolId,
     period: Period,
@@ -20,8 +20,40 @@ pub struct Series {
     /// 全部完整块 `min_low` / `max_high` 的增量全局极值（无完整块时为 None）。
     block_min_max: Option<(f64, f64)>,
     forming: Option<Bar>,
+    /// 可选成交额列（金额单位），与全部 bar（closed + forming）一一对齐。
+    /// `Some` 时长度恒等于 `len()`；没有数值的位置用 `NaN` 哨兵，公开读取请用
+    /// `turnover_at` 或显式处理 NaN。仅在宿主提供成交额时才付每 bar 8 字节。
+    turnover: Option<Vec<f64>>,
     revision: u64,
     epoch: u64,
+}
+
+impl PartialEq for Series {
+    fn eq(&self, other: &Self) -> bool {
+        self.symbol == other.symbol
+            && self.period == other.period
+            && self.closed == other.closed
+            && self.bar_blocks == other.bar_blocks
+            && self.block_min_max == other.block_min_max
+            && self.forming == other.forming
+            && turnover_eq(&self.turnover, &other.turnover)
+            && self.revision == other.revision
+            && self.epoch == other.epoch
+    }
+}
+
+/// sidecar 中 NaN 代表“该 bar 成交额未知”；PartialEq 把同位置 NaN 视为相等。
+fn turnover_eq(a: &Option<Vec<f64>>, b: &Option<Vec<f64>>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(x, y)| {
+                    (x.is_nan() && y.is_nan()) || x.to_bits() == y.to_bits() || x == y
+                })
+        }
+        _ => false,
+    }
 }
 
 impl Series {
@@ -34,6 +66,7 @@ impl Series {
             bar_blocks: Vec::new(),
             block_min_max: None,
             forming: None,
+            turnover: None,
             revision: 0,
             epoch: 0,
         }
@@ -49,6 +82,24 @@ impl Series {
         for bar in bars {
             series.append_closed(bar)?;
         }
+        Ok(series)
+    }
+
+    /// 用已收盘 bar 及其一一对应的成交额构造序列。
+    ///
+    /// 成交额单位为由宿主约定的金额，每个值必须有限且 `>= 0`；长度不符或任一值非法
+    /// 时整个构造失败、不返回部分序列。成交额保存在可选 sidecar，不改变 [`Bar`] 的
+    /// 48 字节布局。空输入配空成交额合法。
+    pub fn from_closed_with_turnover(
+        symbol: impl Into<SymbolId>,
+        period: Period,
+        bars: impl IntoIterator<Item = Bar>,
+        turnover: impl IntoIterator<Item = f64>,
+    ) -> Result<Self, SeriesError> {
+        let mut series = Self::from_closed(symbol, period, bars)?;
+        let values: Vec<f64> = turnover.into_iter().collect();
+        validate_turnover(&values, series.len())?;
+        series.turnover = Some(values);
         Ok(series)
     }
 
@@ -95,6 +146,38 @@ impl Series {
         self.forming.as_ref()
     }
 
+    /// 可选成交额列切片（与 closed + forming 对齐）；未提供时为 `None`。
+    ///
+    /// 该列通过旧 `append_closed` / `apply_tick` 追加但宿主未提供成交额时，相应位置
+    /// 以 `NaN` 表示未知；需要区分“缺失”和数值时请用 [`Self::turnover_at`]。
+    pub fn turnover(&self) -> Option<&[f64]> {
+        self.turnover.as_deref()
+    }
+
+    /// 某下标的已知成交额；越界、没有 sidecar 或该位置未知时返回 `None`。
+    pub fn turnover_at(&self, index: usize) -> Option<f64> {
+        let value = *self.turnover.as_ref()?.get(index)?;
+        (value.is_finite() && value >= 0.0).then_some(value)
+    }
+
+    /// 设置或清除成交额 sidecar。
+    ///
+    /// `Some(values)` 必须与当前全部 bar（含 forming）一一对应且每项有限非负；`None`
+    /// 清除整个列。值发生变化会使 `revision` 与 `epoch` 各加 1，保证指标全量重建并
+    /// 刷新场景；相同内容是无副作用的成功空操作。
+    pub fn set_turnover(&mut self, turnover: Option<Vec<f64>>) -> Result<(), SeriesError> {
+        if let Some(values) = &turnover {
+            validate_turnover(values, self.len())?;
+        }
+        if turnover_eq(&self.turnover, &turnover) {
+            return Ok(());
+        }
+        self.turnover = turnover;
+        self.revision = self.revision.wrapping_add(1);
+        self.epoch = self.epoch.wrapping_add(1);
+        Ok(())
+    }
+
     /// 按 bar 下标取拷贝：先索引 closed，再索引 forming；越界返回 `None`。
     pub fn get(&self, index: usize) -> Option<Bar> {
         if index < self.closed.len() {
@@ -116,10 +199,11 @@ impl Series {
         self.revision
     }
 
-    /// 序列历史原点 epoch：初始 0，每次成功前插历史后 `wrapping_add(1)`。
+    /// 序列历史原点 epoch：初始 0；成功前插历史、改变成交额列，或通过
+    /// `append_closed_with_turnover` 首次建立成交额列时 `wrapping_add(1)`。
     ///
-    /// 仅用于检测“历史被前插”以触发指标全量重建；实时 `append_closed` /
-    /// `apply_tick` 与 `from_closed` 均不改变 epoch。
+    /// 用于检测会改变已提交指标输入的历史/上下文变化并触发全量重建；仅追加 bar 的
+    /// `from_closed`、旧 `append_closed`/`apply_tick` 不改变 epoch，成交额仍未知。
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
@@ -368,9 +452,65 @@ impl Series {
         merged.extend(old_closed);
         self.closed = merged;
         self.rebuild_bar_blocks();
+        if let Some(existing) = self.turnover.as_mut() {
+            let mut merged = Vec::with_capacity(existing.len() + inserted);
+            merged.extend(std::iter::repeat_n(f64::NAN, inserted));
+            merged.append(existing);
+            *existing = merged;
+        }
         self.revision = self.revision.wrapping_add(1);
         self.epoch = self.epoch.wrapping_add(1);
         Ok(inserted)
+    }
+
+    /// 前插一批已收盘 bar 及其一一对应的成交额。
+    ///
+    /// bar 的校验/时间顺序/空输入语义与 [`Self::prepend_closed`] 相同；成交额必须与
+    /// 输入 bar 等长、每项有限非负，任一失败都不改变序列或 sidecar。成功时同时维护
+    /// 成交量/成交额对齐：已有列保留原值，本次提供的成交额替换新增前缀；若旧序列
+    /// 没有成交额列而有更晚 bar，则这些更晚位置记为未知（NaN）而不是伪造零。
+    pub fn prepend_closed_with_turnover<I, J>(
+        &mut self,
+        bars: I,
+        turnover: J,
+    ) -> Result<usize, SeriesError>
+    where
+        I: IntoIterator<Item = Bar>,
+        J: IntoIterator<Item = f64>,
+    {
+        let incoming: Vec<Bar> = bars.into_iter().collect();
+        let incoming_turnover: Vec<f64> = turnover.into_iter().collect();
+        validate_turnover(&incoming_turnover, incoming.len())?;
+        let old_len = self.len();
+        let old_turnover = self.turnover.take();
+        match self.prepend_closed(incoming) {
+            Ok(0) => {
+                self.turnover = old_turnover;
+                Ok(0)
+            }
+            Ok(inserted) => {
+                let mut merged = incoming_turnover;
+                if let Some(old) = old_turnover {
+                    merged.extend(old);
+                } else {
+                    merged.extend(std::iter::repeat_n(f64::NAN, old_len));
+                }
+                debug_assert_eq!(merged.len(), self.len());
+                self.turnover = Some(merged);
+                Ok(inserted)
+            }
+            Err(error) => {
+                self.turnover = old_turnover;
+                Err(error)
+            }
+        }
+    }
+
+    /// 把一个未提供成交额的 bar 追加到现有列。
+    fn push_missing_turnover(&mut self, count: usize) {
+        if let Some(column) = self.turnover.as_mut() {
+            column.extend(std::iter::repeat_n(f64::NAN, count));
+        }
     }
 
     /// 追加一根已收盘 bar。
@@ -392,6 +532,7 @@ impl Series {
             self.closed.push(bar);
             self.forming = None;
             self.refresh_bar_blocks();
+            self.push_missing_turnover(1);
             self.revision = self.revision.wrapping_add(1);
             return Ok(());
         }
@@ -405,7 +546,38 @@ impl Series {
         }
         self.closed.push(bar);
         self.refresh_bar_blocks();
+        self.push_missing_turnover(1);
         self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    /// 追加一根已收盘 bar，并可选地同时提供该 bar 的成交额。
+    ///
+    /// `turnover=None` 等价于 [`Self::append_closed`]（已有 sidecar 时新位置为未知）。
+    /// `Some(value)` 必须有限非负；若序列此前没有成交额列，会为历史位置建立未知
+    /// 哨兵并令 `epoch += 1` 以触发指标全量重建，否则只写新位置。
+    pub fn append_closed_with_turnover(
+        &mut self,
+        bar: Bar,
+        turnover: Option<f64>,
+    ) -> Result<(), SeriesError> {
+        if let Some(value) = turnover {
+            validate_turnover(&[value], 1)?;
+        }
+        let had_turnover = self.turnover.is_some();
+        self.append_closed(bar)?;
+        if let Some(value) = turnover {
+            if let Some(column) = self.turnover.as_mut() {
+                *column.last_mut().expect("sidecar stays aligned with bar") = value;
+            } else {
+                let mut column = vec![f64::NAN; self.len()];
+                *column.last_mut().expect("appended bar exists") = value;
+                self.turnover = Some(column);
+            }
+            if !had_turnover {
+                self.epoch = self.epoch.wrapping_add(1);
+            }
+        }
         Ok(())
     }
 
@@ -440,6 +612,7 @@ impl Series {
             self.closed.push(forming);
             self.refresh_bar_blocks();
             self.forming = Some(new_forming(&tick));
+            self.push_missing_turnover(1);
             self.revision = self.revision.wrapping_add(1);
             return Ok(TickOutcome::RolledForming);
         }
@@ -453,9 +626,26 @@ impl Series {
             }));
         }
         self.forming = Some(new_forming(&tick));
+        self.push_missing_turnover(1);
         self.revision = self.revision.wrapping_add(1);
         Ok(TickOutcome::StartedForming)
     }
+}
+
+/// 校验显式提供的成交额列：长度与 bar 数一致，每项有限且非负。
+fn validate_turnover(values: &[f64], expected: usize) -> Result<(), SeriesError> {
+    if values.len() != expected {
+        return Err(SeriesError::TurnoverLength {
+            expected,
+            got: values.len(),
+        });
+    }
+    for (index, value) in values.iter().enumerate() {
+        if !value.is_finite() || *value < 0.0 {
+            return Err(SeriesError::InvalidTurnover { index });
+        }
+    }
+    Ok(())
 }
 
 /// 由 tick 构造一根初始 forming（open=high=low=close=price，volume=volume_delta）。
