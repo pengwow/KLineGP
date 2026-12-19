@@ -250,6 +250,7 @@ fn run_zoom_check(series: &core::Series) -> bool {
     let plot = layout.plot;
     let anchor_x = plot.left() + plot.width * 0.55;
     let template = core::PriceScale {
+        reverse: false,
         mode: core::PriceScaleMode::Linear,
         min: 0.0,
         max: 1.0,

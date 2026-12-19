@@ -14,6 +14,7 @@ use klinegp_core::theme::Theme;
 
 fn linear(min: f64, max: f64) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min,
         max,
@@ -25,6 +26,7 @@ fn linear(min: f64, max: f64) -> PriceScale {
 
 fn log_scale(min: f64, max: f64) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Log,
         min,
         max,

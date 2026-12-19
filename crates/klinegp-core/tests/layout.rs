@@ -21,6 +21,8 @@ fn assert_close(actual: f64, expected: f64, tolerance: f64, what: &str) {
 
 fn right_linear() -> YAxis {
     YAxis {
+        reverse: false,
+        range: klinegp_core::AxisRange::Auto,
         id: YAxisId::PRIMARY,
         side: YAxisSide::Right,
         inside: false,
@@ -271,12 +273,16 @@ fn solve_layout_respects_gap_and_both_axis_sides() {
                 height_ratio: 1.0,
                 y_axes: vec![
                     YAxis {
+                        reverse: false,
+                        range: klinegp_core::AxisRange::Auto,
                         id: YAxisId::PRIMARY,
                         side: YAxisSide::Left,
                         inside: false,
                         mode: PriceScaleMode::Log,
                     },
                     YAxis {
+                        reverse: false,
+                        range: klinegp_core::AxisRange::Auto,
                         id: YAxisId(1),
                         side: YAxisSide::Right,
                         inside: false,

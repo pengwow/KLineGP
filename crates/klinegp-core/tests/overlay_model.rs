@@ -56,6 +56,7 @@ impl Frame {
             right_padding_ratio: 0.0,
         };
         let price_scale = PriceScale {
+            reverse: false,
             mode: PriceScaleMode::Linear,
             min: 0.0,
             max: 100.0,

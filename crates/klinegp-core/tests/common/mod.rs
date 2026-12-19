@@ -94,6 +94,7 @@ pub fn viewport(bar_width: f64) -> Viewport {
 /// 固定价格轴：由全部 64 根 bar 经 autoscale_price（Linear、默认 pads）确定性求得。
 pub fn price_scale(series: &Series) -> PriceScale {
     let template = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 0.0,
         max: 1.0,

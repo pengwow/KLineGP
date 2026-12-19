@@ -1942,6 +1942,75 @@ impl KLineChartView {
         (index.is_finite() && price.is_finite()).then_some(ChartCoordinate { index, price })
     }
 
+    /// 将连续数据索引与价格按指定 Y 轴换算为 scene-local 逻辑像素坐标。
+    ///
+    /// `axis_id` 必须匹配该 pane 当前配置的轴 id；空 `y_axes` 的隐式主轴 id 为
+    /// `YAxisId::PRIMARY`。与主入口不同，这里**不做未知 id 回退**：未知轴、尚未绘制、
+    /// 场景已失效而尚未重绘、非有限输入或 pane 不存在时返回 None。映射使用该轴最近
+    /// 一次已构建场景的范围，`reverse` 与固定范围会自动反映在 y 坐标中。
+    pub fn convert_to_pixel_on_axis(
+        &self,
+        pane: PaneId,
+        axis_id: YAxisId,
+        data_index: f64,
+        price: f64,
+    ) -> Option<CorePoint> {
+        if !data_index.is_finite() || !price.is_finite() {
+            return None;
+        }
+        let cache = self.scene_cache.as_ref()?;
+        let pane_index = cache
+            .solved
+            .panes
+            .iter()
+            .position(|layout| layout.pane_id == pane)?;
+        let plot = cache.solved.panes[pane_index].plot;
+        let scale = cache.axis_scales.get(pane_index)?.scale_for(axis_id)?;
+        let x = index_to_x(&self.state.viewport(), data_index, plot);
+        let y = price_to_y(&scale, price, plot);
+        (x.is_finite() && y.is_finite()).then_some(CorePoint { x, y })
+    }
+
+    /// 将指定 UTC 毫秒时间戳与价格按指定 Y 轴换算为逻辑像素坐标。
+    ///
+    /// 时间索引来自当前 Series；找不到有限索引或轴不存在时返回 None，其它规则同
+    /// [`Self::convert_to_pixel_on_axis`]。
+    pub fn convert_timestamp_to_pixel_on_axis(
+        &self,
+        pane: PaneId,
+        axis_id: YAxisId,
+        timestamp_ms: f64,
+        price: f64,
+    ) -> Option<CorePoint> {
+        let index = self.series.time_to_float_index(timestamp_ms)?;
+        self.convert_to_pixel_on_axis(pane, axis_id, index, price)
+    }
+
+    /// 将 scene-local 像素坐标按指定 Y 轴逆换算为连续数据索引与价格。
+    ///
+    /// 与 [`Self::convert_to_pixel_on_axis`] 共用最近一次已构建场景的布局和该轴范围；
+    /// 未知轴、非有限输入、尚未绘制/刚失效而尚未重绘、pane 不存在时返回 None。
+    pub fn convert_from_pixel_on_axis(
+        &self,
+        pane: PaneId,
+        axis_id: YAxisId,
+        position: CorePoint,
+    ) -> Option<ChartCoordinate> {
+        if !position.x.is_finite() || !position.y.is_finite() {
+            return None;
+        }
+        let cache = self.scene_cache.as_ref()?;
+        let pane_index = cache
+            .solved
+            .panes
+            .iter()
+            .position(|layout| layout.pane_id == pane)?;
+        let plot = cache.solved.panes[pane_index].plot;
+        let scale = cache.axis_scales.get(pane_index)?.scale_for(axis_id)?;
+        let index = x_to_index(&self.state.viewport(), position.x, plot);
+        let price = y_to_price(&scale, position.y, plot);
+        (index.is_finite() && price.is_finite()).then_some(ChartCoordinate { index, price })
+    }
     /// 当前 `pane` 使用的可视数据范围（含 core 渲染的每侧 1 根 overscan）。
     ///
     /// 尚未布局或无此 pane 时返回 None；空序列返回 `Some(0..0)`。

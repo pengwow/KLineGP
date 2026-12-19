@@ -67,6 +67,7 @@ fn small_series() -> Series {
 
 fn price_scale() -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 75.0,
         max: 135.0,
@@ -748,6 +749,7 @@ fn build_candles_skips_non_finite() {
 
     // 非法 scale（min == max）：price_to_y 返回 NaN，所有可见 bar 都被跳过并计数。
     let bad_scale = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 100.0,
         max: 100.0,
@@ -785,6 +787,7 @@ fn build_candles_skips_non_finite() {
             ..bad_scale
         },
         PriceScale {
+            reverse: false,
             mode: PriceScaleMode::Percent,
             min: 75.0,
             max: 135.0,
@@ -793,6 +796,7 @@ fn build_candles_skips_non_finite() {
             reference_price: None,
         },
         PriceScale {
+            reverse: false,
             mode: PriceScaleMode::Log,
             min: -10.0,
             max: 135.0,
@@ -940,6 +944,7 @@ fn candles_100k_column_prim_budget() {
         right_padding_ratio: 0.08,
     };
     let scale = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 99.0,
         max: 102.0,
@@ -994,6 +999,7 @@ fn candles_column_sparse_fallback_on_ultrawide_plot() {
         right_padding_ratio: 0.08,
     };
     let scale = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 90.0,
         max: 125.0,
@@ -1144,6 +1150,7 @@ fn actual_column_lines(scene: &Scene) -> Vec<ColumnLine> {
 fn candles_column_block_summary_matches_naive_exactly() {
     let plot = Rect::new(0.0, 0.0, 100.0, 200.0);
     let price = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 90.0,
         max: 125.0,
@@ -1192,6 +1199,7 @@ fn candles_column_block_summary_matches_naive_exactly() {
 
     // 非法 scale：块极值不可绘时必须回退逐 bar，并保持 skipped 计数精确。
     let bad_scale = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 100.0,
         max: 100.0,
@@ -1235,6 +1243,7 @@ fn candles_column_noninteger_plot_and_varied_widths_match_naive() {
     let theme = Theme::dark();
     let scales = [
         PriceScale {
+            reverse: false,
             mode: PriceScaleMode::Linear,
             min: 90.0,
             max: 125.0,
@@ -1243,6 +1252,7 @@ fn candles_column_noninteger_plot_and_varied_widths_match_naive() {
             reference_price: None,
         },
         PriceScale {
+            reverse: false,
             mode: PriceScaleMode::Log,
             min: 90.0,
             max: 125.0,

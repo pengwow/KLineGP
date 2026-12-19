@@ -26,6 +26,7 @@ fn viewport() -> Viewport {
 
 fn price_scale() -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 95.0,
         max: 210.0,
@@ -762,6 +763,7 @@ fn tooltip_change_is_na_for_index_zero_and_for_zero_previous_close() {
     let zero_series =
         Series::from_closed("ZERO", Period::Min1, bars).expect("zero previous close is valid");
     let zero_scale = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: -1.0,
         max: 3.0,
@@ -870,6 +872,7 @@ fn sub_one_prices_get_more_decimals_and_never_show_as_zero() {
     ];
     let tiny = Series::from_closed("TINY", Period::Min1, bars).expect("valid tiny series");
     let scale = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 0.0001,
         max: 0.001,
@@ -1196,6 +1199,7 @@ fn negative_timestamp_series_uses_utc_tooltip_time_and_time_bubble() {
         right_padding_ratio: 0.08,
     };
     let scale = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 90.0,
         max: 120.0,

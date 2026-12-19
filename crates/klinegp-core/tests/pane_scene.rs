@@ -87,6 +87,7 @@ fn viewport() -> Viewport {
 
 fn linear_scale(min: f64, max: f64) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min,
         max,
@@ -475,12 +476,16 @@ fn pane_axes_support_left_axis_right_aligned_text_and_gap_dividers() {
                 height_ratio: 1.0,
                 y_axes: vec![
                     YAxis {
+                        reverse: false,
+                        range: klinegp_core::AxisRange::Auto,
                         id: YAxisId::PRIMARY,
                         side: YAxisSide::Left,
                         inside: false,
                         mode: PriceScaleMode::Linear,
                     },
                     YAxis {
+                        reverse: false,
+                        range: klinegp_core::AxisRange::Auto,
                         id: YAxisId(1),
                         side: YAxisSide::Right,
                         inside: false,
@@ -494,6 +499,8 @@ fn pane_axes_support_left_axis_right_aligned_text_and_gap_dividers() {
                 kind: PaneKind::Volume,
                 height_ratio: 1.0,
                 y_axes: vec![YAxis {
+                    reverse: false,
+                    range: klinegp_core::AxisRange::Auto,
                     id: YAxisId::PRIMARY,
                     side: YAxisSide::Right,
                     inside: false,

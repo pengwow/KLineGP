@@ -12,6 +12,7 @@ fn plot() -> Rect {
 
 fn linear(min: f64, max: f64) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min,
         max,
@@ -23,6 +24,7 @@ fn linear(min: f64, max: f64) -> PriceScale {
 
 fn logscale(min: f64, max: f64) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Log,
         min,
         max,
@@ -34,6 +36,7 @@ fn logscale(min: f64, max: f64) -> PriceScale {
 
 fn percent(min: f64, max: f64, reference: Option<f64>) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Percent,
         min,
         max,

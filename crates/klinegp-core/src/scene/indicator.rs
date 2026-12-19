@@ -856,6 +856,7 @@ mod block_lod_tests {
 
     fn linear(min: f64, max: f64) -> PriceScale {
         PriceScale {
+            reverse: false,
             mode: crate::scale::PriceScaleMode::Linear,
             min,
             max,
@@ -867,6 +868,7 @@ mod block_lod_tests {
 
     fn log_scale(min: f64, max: f64) -> PriceScale {
         PriceScale {
+            reverse: false,
             mode: crate::scale::PriceScaleMode::Log,
             min,
             max,

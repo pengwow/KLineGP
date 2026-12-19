@@ -31,6 +31,9 @@ pub struct PriceScale {
     pub bottom_pad_ratio: f64,
     /// 仅 Percent 使用：基期价格（首可见 bar 的 close）；其它模式为 `None`。
     pub reference_price: Option<f64>,
+    /// 是否反转价格方向（true 时高价在 plot 下方、低价在上方）；默认 false。
+    #[serde(default)]
+    pub reverse: bool,
 }
 
 /// `PriceScale::validate` 的失败原因。
@@ -99,7 +102,8 @@ fn inner_bounds(scale: &PriceScale, plot: Rect) -> Option<(f64, f64)> {
 
 /// 把价格映射到 y 坐标（scene-local 逻辑 px）；非法 scale/price/plot 返回 `f64::NAN`。
 ///
-/// Linear/Percent 对原始价格线性映射，Log 对 `ln(price)` 线性映射；价格高对应 y 小。
+/// Linear/Percent 对原始价格线性映射，Log 对 `ln(price)` 线性映射；默认价格高对应 y 小，
+/// `scale.reverse = true` 时翻转为价格高对应 y 大。
 pub fn price_to_y(scale: &PriceScale, price: f64, plot: Rect) -> f64 {
     if scale.validate().is_err() || !plot.is_valid() || !price.is_finite() {
         return f64::NAN;
@@ -118,6 +122,7 @@ pub fn price_to_y(scale: &PriceScale, price: f64, plot: Rect) -> f64 {
             (scale.max.ln() - price.ln()) / (scale.max.ln() - scale.min.ln())
         }
     };
+    let t = if scale.reverse { 1.0 - t } else { t };
     let y = inner_top + t * height;
     if y.is_finite() { y } else { f64::NAN }
 }
@@ -134,6 +139,7 @@ pub(crate) struct PriceMapper {
     ln_max: f64,
     inner_top: f64,
     height: f64,
+    reverse: bool,
 }
 
 impl PriceMapper {
@@ -159,6 +165,7 @@ impl PriceMapper {
             },
             inner_top,
             height,
+            reverse: scale.reverse,
         })
     }
 
@@ -178,6 +185,7 @@ impl PriceMapper {
                 (self.ln_max - price.ln()) / (self.ln_max - self.ln_min)
             }
         };
+        let t = if self.reverse { 1.0 - t } else { t };
         let y = self.inner_top + t * self.height;
         if y.is_finite() { y } else { f64::NAN }
     }
@@ -197,6 +205,7 @@ pub fn y_to_price(scale: &PriceScale, y: f64, plot: Rect) -> f64 {
     if !t.is_finite() {
         return f64::NAN;
     }
+    let t = if scale.reverse { 1.0 - t } else { t };
     let price = match scale.mode {
         PriceScaleMode::Linear | PriceScaleMode::Percent => scale.max - t * (scale.max - scale.min),
         PriceScaleMode::Log => {
@@ -214,12 +223,20 @@ mod tests {
 
     fn scale(mode: PriceScaleMode, min: f64, max: f64) -> PriceScale {
         PriceScale {
+            reverse: false,
             mode,
             min,
             max,
             top_pad_ratio: 0.08,
             bottom_pad_ratio: 0.12,
             reference_price: Some(100.0),
+        }
+    }
+
+    fn reversed(scale: PriceScale) -> PriceScale {
+        PriceScale {
+            reverse: !scale.reverse,
+            ..scale
         }
     }
 
@@ -236,6 +253,11 @@ mod tests {
             scale(PriceScaleMode::Percent, 80.0, 140.0),
             scale(PriceScaleMode::Log, 0.5, 200.0),
             scale(PriceScaleMode::Log, 5e-324, 1.0),
+            reversed(scale(PriceScaleMode::Linear, 10.0, 20.0)),
+            reversed(scale(PriceScaleMode::Linear, -1e308, 1e308)),
+            reversed(scale(PriceScaleMode::Percent, 80.0, 140.0)),
+            reversed(scale(PriceScaleMode::Log, 0.5, 200.0)),
+            reversed(scale(PriceScaleMode::Log, 5e-324, 1.0)),
         ];
         let prices = [
             f64::NEG_INFINITY,

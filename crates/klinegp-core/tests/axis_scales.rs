@@ -62,6 +62,7 @@ fn layout(panes: Vec<Pane>) -> ChartLayout {
 
 fn linear_template(mode: PriceScaleMode) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode,
         min: 0.0,
         max: 1.0,

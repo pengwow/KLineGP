@@ -97,6 +97,10 @@ fn outputs_for_axis<'a>(
 ///   `ChartConfig::price_scale_mode`）；其它轴一律使用各自 `YAxis.mode`。
 /// - `y_axes` 为空的 pane 获得一个隐式右侧线性主轴，使用 `YAxisId::PRIMARY`，
 ///   其绑定未知的指标全部回退到该隐式主轴，保持旧单轴行为。
+/// - 每轴 `reverse` 写入最终 `PriceScale.reverse`，使映射、绘制、刻度与十字光标一致翻转。
+/// - 每轴 `AxisRange::Fixed { min, max }` 在自动缩放后覆盖原始价格域；固定边界须有限、
+///   `min < max`，且按最终模式通过 `PriceScale::validate`（Log 还要求 `min > 0`）。非法
+///   固定范围静默回退自动结果，不产生额外 warning。固定范围不关闭 padding。
 ///
 /// 每轴使用 64-bar 精确块摘要，与逐值自动范围等价。返回顺序与 `solved.panes` 一致。
 pub fn compute_axis_scales(
@@ -128,6 +132,7 @@ pub fn compute_axis_scales(
                 axis.mode
             };
             let template = PriceScale {
+                reverse: axis.reverse,
                 mode,
                 min: 0.0,
                 max: 1.0,
@@ -136,11 +141,22 @@ pub fn compute_axis_scales(
                 reference_price: None,
             };
             let outputs = outputs_for_axis(indicators, pane_layout.pane_id, &axes, axis.id);
-            let auto = if is_main && is_primary {
+            let mut auto = if is_main && is_primary {
                 autoscale_price_with_blocks(series, visible.clone(), &template, &outputs)
             } else {
                 autoscale_outputs_with_blocks(visible.clone(), &template, &outputs)
             };
+            if let Some((min, max)) = axis.range.bounds() {
+                let candidate = PriceScale {
+                    min,
+                    max,
+                    ..auto.scale
+                };
+                if candidate.validate().is_ok() {
+                    auto.scale = candidate;
+                }
+            }
+            auto.scale.reverse = axis.reverse;
             scales.push(AxisScale {
                 pane_id: pane_layout.pane_id,
                 axis_id: axis.id,

@@ -116,11 +116,43 @@ impl Default for YAxisId {
     }
 }
 
+/// 价格轴范围策略。
+///
+/// `Auto` 按绑定可见数据自动缩放；`Fixed` 使用给定的原始价格域并关闭自动计算。
+/// 固定范围仅在 `min/max` 有限且 `min < max` 时生效；与 Log 组合还要求 `min > 0`。
+/// Percent 仍使用自动缩放得到正基期参考价，再套用固定上下界；非法固定范围回退自动。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum AxisRange {
+    /// 自动范围（默认）。
+    #[default]
+    Auto,
+    /// 固定原始价格域；padding 仍按 scale 模板保留。
+    Fixed {
+        /// 原始价格域下界。
+        min: f64,
+        /// 原始价格域上界。
+        max: f64,
+    },
+}
+
+impl AxisRange {
+    /// 返回有效的固定边界（有限且 `min < max`）；`Auto` 或非法边界返回 `None`。
+    pub fn bounds(self) -> Option<(f64, f64)> {
+        match self {
+            Self::Fixed { min, max } if min.is_finite() && max.is_finite() && min < max => {
+                Some((min, max))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// 一个 pane 的价格轴配置。
 ///
 /// 同一 pane 内的 `y_axes` 按配置顺序排列：第一个轴是主轴，`None` 绑定与未知绑定
 /// 都回退到它。`inside = true` 的轴只占用绘图区内的标签带，不缩减 plot 宽度；
-/// 外置轴按左右侧分别占用宽度。轴模式、数目与绑定变化后需重新求解布局和范围。
+/// 外置轴按左右侧分别占用宽度。`reverse` 反转价格上下方向，`range` 可选固定范围。
+/// 轴模式、数目与绑定变化后需重新求解布局和范围。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct YAxis {
     /// pane 内唯一标识。
@@ -131,6 +163,10 @@ pub struct YAxis {
     pub inside: bool,
     /// 价格轴模式（线性 / 对数 / 百分比）。
     pub mode: PriceScaleMode,
+    /// 是否反转价格方向（true 时高价在 plot 下方、低价在上方）。
+    pub reverse: bool,
+    /// 自动或固定原始价格域。
+    pub range: AxisRange,
 }
 
 impl Default for YAxis {
@@ -147,6 +183,8 @@ impl YAxis {
             side: YAxisSide::Right,
             inside: false,
             mode: PriceScaleMode::Linear,
+            reverse: false,
+            range: AxisRange::Auto,
         }
     }
 
@@ -157,12 +195,32 @@ impl YAxis {
             side,
             inside: false,
             mode,
+            reverse: false,
+            range: AxisRange::Auto,
         }
     }
 
     /// 转为内置轴（不占用外部轴宽）。
     pub const fn with_inside(mut self, inside: bool) -> Self {
         self.inside = inside;
+        self
+    }
+
+    /// 设置是否反转价格方向。
+    pub const fn with_reverse(mut self, reverse: bool) -> Self {
+        self.reverse = reverse;
+        self
+    }
+
+    /// 设置固定原始价格域 `[min, max]`；非法值由范围层回退自动。
+    pub const fn with_range(mut self, min: f64, max: f64) -> Self {
+        self.range = AxisRange::Fixed { min, max };
+        self
+    }
+
+    /// 恢复自动范围。
+    pub const fn with_auto_range(mut self) -> Self {
+        self.range = AxisRange::Auto;
         self
     }
 }

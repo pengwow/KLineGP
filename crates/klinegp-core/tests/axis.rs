@@ -14,6 +14,7 @@ const BASE_TS: i64 = 1_704_067_200_000; // 2024-01-01 00:00:00 UTC
 
 fn linear(min: f64, max: f64) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min,
         max,
@@ -25,6 +26,7 @@ fn linear(min: f64, max: f64) -> PriceScale {
 
 fn logscale(min: f64, max: f64) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Log,
         min,
         max,
@@ -36,6 +38,7 @@ fn logscale(min: f64, max: f64) -> PriceScale {
 
 fn percent(min: f64, max: f64, reference: f64) -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Percent,
         min,
         max,

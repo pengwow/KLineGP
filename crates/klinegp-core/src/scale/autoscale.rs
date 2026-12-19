@@ -57,6 +57,7 @@ fn autoscale_without_values(template: &PriceScale) -> AutoScale {
     }
     let (top_pad, bottom_pad) = normalized_pads(template);
     let candidate = PriceScale {
+        reverse: template.reverse,
         mode: template.mode,
         min: 0.0,
         max: 1.0,
@@ -88,6 +89,7 @@ fn autoscale_without_values(template: &PriceScale) -> AutoScale {
         PriceScaleMode::Linear => (PriceScaleMode::Linear, None),
     };
     let scale = PriceScale {
+        reverse: template.reverse,
         mode,
         min: 0.0,
         max: 1.0,
@@ -157,6 +159,7 @@ fn autoscale_with_bounds(
     }
 
     let scale = PriceScale {
+        reverse: template.reverse,
         mode,
         min,
         max,
@@ -168,6 +171,7 @@ fn autoscale_with_bounds(
     if scale.validate().is_err() {
         return AutoScale {
             scale: PriceScale {
+                reverse: template.reverse,
                 mode: PriceScaleMode::Linear,
                 min: 0.0,
                 max: 1.0,
@@ -366,6 +370,7 @@ mod tests {
 
     fn template(mode: PriceScaleMode) -> PriceScale {
         PriceScale {
+            reverse: false,
             mode,
             min: 0.0,
             max: 1.0,

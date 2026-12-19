@@ -148,6 +148,7 @@ fn compute_price_scales(
     Vec<klinegp_core::TimeTick>,
 ) {
     let main_template = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 0.0,
         max: 1.0,

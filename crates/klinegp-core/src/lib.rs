@@ -47,7 +47,7 @@ pub use input::{
     PaneInteractionContext, WHEEL_ZOOM_SENSITIVITY,
 };
 pub use layout::{
-    ChartLayout, DEFAULT_PANE_GAP, DEFAULT_PRICE_AXIS_WIDTH, DEFAULT_TIME_AXIS_HEIGHT,
+    AxisRange, ChartLayout, DEFAULT_PANE_GAP, DEFAULT_PRICE_AXIS_WIDTH, DEFAULT_TIME_AXIS_HEIGHT,
     DIVIDER_HIT_TOLERANCE, DividerMachine, MIN_PANE_HEIGHT, MainChartLayout, Pane, PaneId,
     PaneKind, PaneLayout, PaneYAxisLayout, SolvedLayout, SolvedYAxis, YAxis, YAxisId, YAxisSide,
     divider_at, normalize_ratios, pane_heights, resize_divider, solve_layout, solve_y_axes,

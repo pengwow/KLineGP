@@ -17,6 +17,8 @@ const RATIO: f64 = 0.08;
 
 fn right_linear() -> YAxis {
     YAxis {
+        reverse: false,
+        range: klinegp_core::AxisRange::Auto,
         id: YAxisId::PRIMARY,
         side: YAxisSide::Right,
         inside: false,
@@ -80,12 +82,16 @@ fn asymmetric_solved() -> SolvedLayout {
                 height_ratio: 1.0,
                 y_axes: vec![
                     YAxis {
+                        reverse: false,
+                        range: klinegp_core::AxisRange::Auto,
                         id: YAxisId::PRIMARY,
                         side: YAxisSide::Left,
                         inside: false,
                         mode: PriceScaleMode::Linear,
                     },
                     YAxis {
+                        reverse: false,
+                        range: klinegp_core::AxisRange::Auto,
                         id: YAxisId(1),
                         side: YAxisSide::Right,
                         inside: false,

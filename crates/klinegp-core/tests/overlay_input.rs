@@ -50,6 +50,8 @@ fn one_pane_layout() -> ChartLayout {
             kind: PaneKind::Main,
             height_ratio: 1.0,
             y_axes: vec![YAxis {
+                reverse: false,
+                range: klinegp_core::AxisRange::Auto,
                 id: YAxisId::PRIMARY,
                 side: YAxisSide::Right,
                 inside: false,
@@ -65,6 +67,7 @@ fn one_pane_layout() -> ChartLayout {
 
 fn price_scale_for(series: &Series) -> PriceScale {
     let template = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 0.0,
         max: 1.0,
@@ -1474,6 +1477,7 @@ fn non_finite_positions_and_empty_series_do_not_produce_state() {
     let solved = solve_layout(&one_pane_layout(), Rect::new(0.0, 0.0, 500.0, 324.0));
     let plot = solved.panes[0].plot;
     let scale = PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 0.0,
         max: 1.0,

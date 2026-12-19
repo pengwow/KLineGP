@@ -55,6 +55,7 @@ fn series() -> Series {
 
 fn linear_scale() -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Linear,
         min: 75.0,
         max: 135.0,
@@ -66,6 +67,7 @@ fn linear_scale() -> PriceScale {
 
 fn log_scale() -> PriceScale {
     PriceScale {
+        reverse: false,
         mode: PriceScaleMode::Log,
         min: 50.0,
         max: 150.0,
