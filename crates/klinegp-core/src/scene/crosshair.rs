@@ -10,9 +10,10 @@ use crate::format::{
 };
 use crate::geometry::{Point, Rect};
 use crate::input::CrosshairState;
-use crate::layout::MainChartLayout;
+use crate::layout::{MainChartLayout, PaneId};
 use crate::scale::{PriceScale, Viewport, index_to_x, y_to_price};
 use crate::theme::Theme;
+use crate::tooltip_formatter::{TooltipContext, TooltipFormatter};
 
 /// 估算文本宽度时的字宽系数（与 P2 轴估算一致）：估算宽度 = 字符数 × 字号 × 系数。
 pub const CROSSHAIR_TEXT_WIDTH_FACTOR: f64 = 0.62;
@@ -130,7 +131,7 @@ pub fn build_crosshair(
 /// O/H/L/C 使用 [`format_price_with_options`]，Chg 用 options 的精度/trim，
 /// `Vol` 使用 [`format_volume_with_options`]，tooltip 时间含可选时区后缀，时间轴
 /// 气泡使用 [`format_time_label_in_zone`] 的带时区标签。宽度估算基于新文本；
-/// tooltip 仍固定 7 行。
+/// 未提供格式化器时 tooltip 仍固定 7 行。
 #[allow(clippy::too_many_arguments)]
 pub fn build_crosshair_with_options(
     builder: &mut SceneBuilder,
@@ -141,6 +142,62 @@ pub fn build_crosshair_with_options(
     theme: &Theme,
     crosshair: Option<CrosshairState>,
     options: &DisplayOptions,
+) -> usize {
+    build_crosshair_inner(
+        builder,
+        series,
+        viewport,
+        price_scale,
+        layout,
+        theme,
+        crosshair,
+        options,
+        &TooltipFormatter::default(),
+    )
+}
+
+/// 按展示选项与自定义 tooltip 格式化器追加十字线、双轴气泡与 OHLC tooltip。
+///
+/// 几何/前置条件/气泡文本/裁剪与 [`build_crosshair_with_options`] 相同；仅 OHLC
+/// tooltip 的行内容与行数由 `tooltip_formatter` 决定：未设置回调为内置七行，空内容
+/// 隐藏 tooltip，自定义行按实际行数计算宽高/绘制位置，放不下则跳过。返回本次 push
+/// 的图元数。
+#[allow(clippy::too_many_arguments)]
+pub fn build_crosshair_with_options_and_tooltip_formatter(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    price_scale: &PriceScale,
+    layout: &MainChartLayout,
+    theme: &Theme,
+    crosshair: Option<CrosshairState>,
+    options: &DisplayOptions,
+    tooltip_formatter: &TooltipFormatter,
+) -> usize {
+    build_crosshair_inner(
+        builder,
+        series,
+        viewport,
+        price_scale,
+        layout,
+        theme,
+        crosshair,
+        options,
+        tooltip_formatter,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_crosshair_inner(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    price_scale: &PriceScale,
+    layout: &MainChartLayout,
+    theme: &Theme,
+    crosshair: Option<CrosshairState>,
+    options: &DisplayOptions,
+    tooltip_formatter: &TooltipFormatter,
 ) -> usize {
     if !layout.is_usable() || price_scale.validate().is_err() || !viewport_is_valid(viewport) {
         return 0;
@@ -277,8 +334,8 @@ pub fn build_crosshair_with_options(
         count += 2;
     }
 
-    // 4) tooltip：7 行；整体能放入 TOOLTIP_EDGE_MARGIN 内缩矩形时才画。
-    let lines = [
+    // 4) tooltip：默认 7 行，可自定义行数；整体能放入 TOOLTIP_EDGE_MARGIN 内缩矩形时才画。
+    let fallback = vec![
         options.format_tooltip_time(bar.ts),
         format!("O {}", format_price_with_options(bar.open, options)),
         format!("H {}", format_price_with_options(bar.high, options)),
@@ -287,13 +344,24 @@ pub fn build_crosshair_with_options(
         format_change(series, crosshair.index, bar.close, options),
         format!("Vol {}", format_volume_with_options(bar.volume, options)),
     ];
-    debug_assert_eq!(lines.len(), TOOLTIP_LINES);
+    debug_assert_eq!(fallback.len(), TOOLTIP_LINES);
+    let lines = if tooltip_formatter.has_lines() {
+        let Some(context) = TooltipContext::from_series(series, PaneId(0), crosshair.index) else {
+            return count;
+        };
+        tooltip_formatter.format_lines(context, &fallback)
+    } else {
+        fallback
+    };
+    if lines.is_empty() {
+        return count;
+    }
     let mut max_line_width = 0.0_f64;
     for line in &lines {
         max_line_width = max_line_width.max(estimate_text_width(line, TOOLTIP_FONT_SIZE));
     }
     let tooltip_width = max_line_width + 2.0 * TOOLTIP_PAD_X;
-    let tooltip_height = 2.0 * TOOLTIP_PAD_Y + TOOLTIP_LINES as f64 * TOOLTIP_LINE_HEIGHT;
+    let tooltip_height = 2.0 * TOOLTIP_PAD_Y + lines.len() as f64 * TOOLTIP_LINE_HEIGHT;
     let inner_left = plot.left() + TOOLTIP_EDGE_MARGIN;
     let inner_top = plot.top() + TOOLTIP_EDGE_MARGIN;
     let inner_width = plot.width - 2.0 * TOOLTIP_EDGE_MARGIN;
@@ -344,7 +412,7 @@ pub fn build_crosshair_with_options(
                 },
             );
         }
-        count += 1 + TOOLTIP_LINES;
+        count += 1 + lines.len();
     }
 
     count

@@ -31,17 +31,17 @@ use klinegp_core::{
     PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
     PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene,
     SceneBuilder, Series, SeriesError, SolvedLayout, SvgExportError, SvgExportOptions, SymbolId,
-    Theme, Tick, TickOutcome, TimeLabelContext, TimeTick, Viewport, YAxis, YAxisId,
-    auto_follow_right, build_candles_with_style, build_indicator_circles,
+    Theme, Tick, TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis,
+    YAxisId, auto_follow_right, build_candles_with_style, build_indicator_circles,
     build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends_with_locale, build_load_banner_with_locale,
     build_overlays_with_context, build_pane_axes_with_y_axis_ticks, build_pane_background,
-    build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, clamp_viewport,
-    compute_axis_scales, default_analysis_indicators, divider_at, export_scene_svg, index_to_x,
-    is_auto_follow, legend_hit, price_ticks_with_options, price_to_y, resolve_indicator_axis_id,
-    solve_layout, solve_y_axes, time_ticks_with_options, visible_range, x_to_index, y_to_price,
-    zoom_at,
+    build_pane_crosshair_with_options_and_tooltip_formatter, build_pane_grid, build_param_dialog,
+    clamp_viewport, compute_axis_scales, default_analysis_indicators, divider_at, export_scene_svg,
+    index_to_x, is_auto_follow, legend_hit, price_ticks_with_options, price_to_y,
+    resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options, visible_range,
+    x_to_index, y_to_price, zoom_at,
 };
 
 use crate::element::{KLineChartElement, KLineChartPrepaint};
@@ -84,6 +84,8 @@ pub struct ChartConfig {
     pub locale: Locale,
     /// 可选的价格/时间轴刻度标签格式化器；默认空，沿用内置标签。
     pub tick_formatters: AxisTickFormatters,
+    /// 可选的 OHLC tooltip 行内容格式化器；默认空，沿用内置七行。
+    pub tooltip_formatter: TooltipFormatter,
 }
 
 impl Default for ChartConfig {
@@ -103,6 +105,7 @@ impl Default for ChartConfig {
             theme_toggle: false,
             locale: Locale::ZhCn,
             tick_formatters: AxisTickFormatters::default(),
+            tooltip_formatter: TooltipFormatter::default(),
         }
     }
 }
@@ -336,6 +339,7 @@ struct SceneCacheKey {
     price_scale_mode: PriceScaleMode,
     locale: Locale,
     tick_formatters: AxisTickFormatters,
+    tooltip_formatter: TooltipFormatter,
     ui_revision: u64,
     indicator_revision: u64,
     x_axis_height_bits: u64,
@@ -846,6 +850,30 @@ impl KLineChartView {
     /// 当前轴刻度标签格式化器。
     pub fn tick_formatters(&self) -> &AxisTickFormatters {
         &self.config.tick_formatters
+    }
+
+    /// 当前 OHLC tooltip 行内容格式化器。
+    pub fn tooltip_formatter(&self) -> &TooltipFormatter {
+        &self.config.tooltip_formatter
+    }
+
+    /// 替换 OHLC tooltip 行内容格式化器；值真正变化时失效 Scene 并请求重绘。
+    ///
+    /// 相同 `Arc`/空格式化器返回 false 且不通知。只重建展示场景，不清数据、指标、
+    /// Overlay、选择、十字光标、视口或主题，不重建 Entity。未设置回调时沿用内置七行。
+    pub fn set_tooltip_formatter(
+        &mut self,
+        formatter: TooltipFormatter,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.config.tooltip_formatter == formatter {
+            return false;
+        }
+        self.config.tooltip_formatter = formatter;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
     }
 
     /// 替换价格/时间轴刻度标签格式化器；值真正变化时失效 Scene 并请求重绘。
@@ -2577,6 +2605,7 @@ impl KLineChartView {
             price_scale_mode: self.config.price_scale_mode,
             locale: self.config.locale,
             tick_formatters: self.config.tick_formatters.clone(),
+            tooltip_formatter: self.config.tooltip_formatter.clone(),
             ui_revision: self.ui_revision,
             indicator_revision: self.indicators.revision(),
             x_axis_height_bits: self.layout.x_axis_height.to_bits(),
@@ -2607,6 +2636,7 @@ impl KLineChartView {
                 &self.config.display,
                 self.config.locale,
                 &self.config.tick_formatters,
+                &self.config.tooltip_formatter,
             );
             self.scene_cache = Some(SceneCache {
                 key,
@@ -2913,6 +2943,7 @@ fn build_scene_data(
     display_options: &DisplayOptions,
     locale: Locale,
     tick_formatters: &AxisTickFormatters,
+    tooltip_formatter: &TooltipFormatter,
 ) -> BuiltSceneData {
     let pane_axes = solve_y_axes(chart_layout, solved);
     let price_ticks_by_pane = solved
@@ -3161,7 +3192,7 @@ fn build_scene_data(
             Some(&overlay_context),
         );
     }
-    let _ = build_pane_crosshair_with_options(
+    let _ = build_pane_crosshair_with_options_and_tooltip_formatter(
         &mut builder,
         series,
         viewport,
@@ -3170,6 +3201,7 @@ fn build_scene_data(
         theme,
         crosshair,
         display_options,
+        tooltip_formatter,
     );
     let dialog_layout =
         dialog.map(|dialog| build_param_dialog(&mut builder, solved.available, dialog, theme));

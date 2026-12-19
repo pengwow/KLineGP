@@ -21,6 +21,7 @@ pub mod scale;
 pub mod scene;
 pub mod svg_export;
 pub mod theme;
+pub mod tooltip_formatter;
 
 pub use axis::{
     AXIS_LABEL_FONT_SIZE, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, PRICE_AXIS_LABEL_INSET,
@@ -88,14 +89,17 @@ pub use scene::{
     LodLevel, OverlayRenderContext, Prim, Scene, SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS,
     TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X,
     TOOLTIP_PAD_Y, TextAlign, TextBaseline, build_background, build_candles,
-    build_candles_with_style, build_crosshair, build_crosshair_with_options, build_grid,
-    build_indicator_circles, build_indicator_circles_with_blocks, build_indicator_histogram,
+    build_candles_with_style, build_crosshair, build_crosshair_with_options,
+    build_crosshair_with_options_and_tooltip_formatter, build_grid, build_indicator_circles,
+    build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends, build_legends_with_locale, build_load_banner,
     build_load_banner_with_locale, build_overlays, build_overlays_with_context, build_pane_axes,
     build_pane_axes_with_y_axis_ticks, build_pane_background, build_pane_crosshair,
-    build_pane_crosshair_with_options, build_pane_grid, build_param_dialog, build_price_axis,
-    build_time_axis, decide_lod, layout_param_dialog, legend_hit,
+    build_pane_crosshair_with_options, build_pane_crosshair_with_options_and_tooltip_formatter,
+    build_pane_grid, build_param_dialog, build_price_axis, build_time_axis, decide_lod,
+    layout_param_dialog, legend_hit,
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme};
+pub use tooltip_formatter::{MAX_TOOLTIP_LINES, TooltipContext, TooltipFormatter};
