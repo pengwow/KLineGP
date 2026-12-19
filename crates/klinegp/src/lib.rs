@@ -1,7 +1,15 @@
 //! KLineGP 门面 crate。
 //!
-//! 只负责重导出 `klinegp-core` 的纯计算 API 与 `klinegp-gpui` 的生产渲染适配层，
-//! 不包含任何独立业务逻辑；宿主可只依赖本 crate 获得同一套 core/gpui 类型。
+//! 负责重导出 `klinegp-core` 的纯计算 API 与 `klinegp-gpui` 的生产渲染适配层，并提供
+//! 带格式版本号的 Overlay JSON 持久化门面（`overlay_store`）；宿主可只依赖本 crate 获得
+//! 同一套 core/gpui 类型。
+
+pub mod overlay_store;
+
+pub use overlay_store::{
+    OVERLAY_FORMAT_VERSION, OverlayEnvelope, OverlayEnvelopeError, deserialize_overlays,
+    serialize_overlays,
+};
 
 /// 纯计算内核（数据模型、坐标换算、场景构建、主题 token）。
 pub use klinegp_core as core;
@@ -14,10 +22,11 @@ pub use klinegp_core::*;
 // 这里只列出无歧义的常用类型与函数。
 pub use klinegp_gpui::{
     ChartConfig, DEFAULT_TEXT_CACHE_CAPACITY, FrameStats, KLineChartElement, KLineChartPrepaint,
-    KLineChartView, MAX_TEXT_CACHE_CAPACITY, PaintContext, PaintStats, PointerButton,
-    PointerModifiers, ShapedTextMap, TextCache, TextCacheStats, TextKey, WHEEL_ZOOM_SENSITIVITY,
-    hsla, key_down_core, key_from_keystroke, local_position, modifiers_to_core,
-    mouse_button_to_core, mouse_down_core, mouse_move_core, mouse_up_core, paint_scene,
-    pointer_button, pointer_modifiers, rgba, scroll_core, scroll_dy_spec, scroll_pixel_delta,
-    wheel_factor, wheel_zoom_factor,
+    KLineChartView, MAX_TEXT_CACHE_CAPACITY, OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT,
+    OverlayHandleRect, OverlayToolbarAction, OverlayToolbarButtonLayout, OverlayToolbarLayout,
+    PaintContext, PaintStats, PointerButton, PointerModifiers, ShapedTextMap, TextCache,
+    TextCacheStats, TextKey, WHEEL_ZOOM_SENSITIVITY, hsla, key_down_core, key_from_keystroke,
+    local_position, modifiers_to_core, mouse_button_to_core, mouse_down_core, mouse_move_core,
+    mouse_up_core, paint_scene, pointer_button, pointer_modifiers, rgba, scroll_core,
+    scroll_dy_spec, scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
 };

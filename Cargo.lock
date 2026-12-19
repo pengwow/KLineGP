@@ -2902,6 +2902,8 @@ version = "0.1.0"
 dependencies = [
  "klinegp-core",
  "klinegp-gpui",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2924,6 +2926,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "klinegp-core",
+ "serde_json",
 ]
 
 [[package]]
