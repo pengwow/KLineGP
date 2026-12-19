@@ -1,8 +1,10 @@
-//! P6 Overlay 真实窗口演示：`basic_candles --p6-demo [--seed-overlays]`。
+//! P6/P7 真实窗口演示：`basic_candles --p6-demo [--seed-overlays]`（`--p7-demo` 为别名）。
 //!
 //! 空白工具栏模式用于真实 OS 手测：点击顶部工具栏选工具，在主图两段式画线、
-//! 拖动手柄/整体、锁定、删除；宿主在每次 Overlay/选择/工具变化时打印完整数据坐标与
+//! 拖动手柄/整体、锁定、删除；宿主在每次 Overlay/选择/工具/主题变化时打印完整数据坐标与
 //! JSON（仅用于验收日志）。`--seed-overlays` 额外预置七种工具并验证一次序列化往返。
+//! P7 起演示开启第 11 个「主题」按钮（dark↔light）与 `DisplayOptions`：symbol 精度 2、
+//! 千分位、折叠尾零、UTC+8 tooltip 后缀。
 
 use std::io::Write;
 
@@ -232,7 +234,13 @@ impl Render for P6OverlayHost {
         let log = {
             let view = self.chart.read(cx);
             format!(
-                "{} json={}",
+                "theme={} display={:?} {} json={}",
+                if view.is_light_theme() {
+                    "light"
+                } else {
+                    "dark"
+                },
+                view.display_options(),
                 describe_overlay(view),
                 serde_json::to_string(view.overlays())
                     .unwrap_or_else(|error| format!("\"json-error:{error}\""))
@@ -264,8 +272,15 @@ pub fn main() {
     } else {
         Vec::new()
     };
+    let display = core::DisplayOptions {
+        price_precision: Some(2),
+        group_thousands: true,
+        trim_trailing_zeros: true,
+        timezone: core::TimeZoneOffset::new(480).unwrap_or(core::TimeZoneOffset::UTC),
+        show_timezone_suffix: true,
+    };
     println!(
-        "[p6-demo] starting seeded={seeded} overlays={} window={WINDOW_WIDTH}x{WINDOW_HEIGHT}",
+        "[p6-demo] starting seeded={seeded} overlays={} window={WINDOW_WIDTH}x{WINDOW_HEIGHT} theme=dark theme_toggle=true display={display:?}",
         overlays.len()
     );
     application().run(move |cx| {
@@ -276,11 +291,12 @@ pub fn main() {
         );
         let series_for_window = series.clone();
         let overlays_for_window = overlays.clone();
+        let display_for_window = display;
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(window_bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("KLineGP · p6_overlay_demo".into()),
+                    title: Some("KLineGP · p7_polish_demo".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -288,6 +304,8 @@ pub fn main() {
             move |_window, cx| {
                 let config = ChartConfig {
                     overlay_toolbar: true,
+                    theme_toggle: true,
+                    display: display_for_window,
                     diagnostics: false,
                     ..ChartConfig::single_pane()
                 };

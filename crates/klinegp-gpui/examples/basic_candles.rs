@@ -714,7 +714,10 @@ fn run_indicator_bench() -> bool {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.iter().any(|arg| arg == "--p6-demo") {
+    if args
+        .iter()
+        .any(|arg| arg == "--p6-demo" || arg == "--p7-demo")
+    {
         p6_overlay_demo::main();
         return;
     }
