@@ -90,6 +90,126 @@ fn generate_bars() -> Vec<core::Bar> {
     bars
 }
 
+/// P8 `--frame-bench` 的 7 个 Overlay：锚点取末尾约 400 根 bar 内不同区间，覆盖
+/// 平移扫描全程中每一类工具的可见/裁剪与绘制路径。
+fn frame_bench_overlays(series: &core::Series) -> Vec<core::Overlay> {
+    let anchor = |index: usize, offset: f64| -> Option<core::DataPoint> {
+        let bar = series.get(index)?;
+        Some(core::DataPoint {
+            time_ms: bar.ts as f64,
+            price: bar.close + offset,
+        })
+    };
+    #[allow(clippy::type_complexity)]
+    let spec: [(u32, core::OverlayKind, usize, f64, usize, f64, u8, bool); 7] = [
+        (
+            1,
+            core::OverlayKind::TrendLine,
+            N_BARS - 380,
+            -0.3,
+            N_BARS - 20,
+            0.4,
+            0,
+            false,
+        ),
+        (
+            2,
+            core::OverlayKind::Ray,
+            N_BARS - 360,
+            0.1,
+            N_BARS - 220,
+            -0.2,
+            1,
+            true,
+        ),
+        (
+            3,
+            core::OverlayKind::HorizontalLine,
+            N_BARS - 300,
+            0.3,
+            0,
+            0.0,
+            2,
+            false,
+        ),
+        (
+            4,
+            core::OverlayKind::VerticalLine,
+            N_BARS - 260,
+            0.0,
+            0,
+            0.0,
+            3,
+            true,
+        ),
+        (
+            5,
+            core::OverlayKind::Rect,
+            N_BARS - 350,
+            -0.6,
+            N_BARS - 120,
+            0.6,
+            4,
+            false,
+        ),
+        (
+            6,
+            core::OverlayKind::Fibonacci,
+            N_BARS - 330,
+            -0.5,
+            N_BARS - 80,
+            0.5,
+            5,
+            false,
+        ),
+        (
+            7,
+            core::OverlayKind::FibRetracement,
+            N_BARS - 340,
+            0.5,
+            N_BARS - 90,
+            -0.5,
+            6,
+            true,
+        ),
+    ];
+    let mut overlays = Vec::with_capacity(spec.len());
+    for (id, kind, i0, off0, i1, off1, color_index, dashed) in spec {
+        let anchors: Vec<core::DataPoint> = if kind.anchor_count() == 1 {
+            anchor(i0, off0).into_iter().collect()
+        } else {
+            match (anchor(i0, off0), anchor(i1, off1)) {
+                (Some(first), Some(second)) => vec![first, second],
+                _ => continue,
+            }
+        };
+        let Ok(mut overlay) = core::Overlay::new(core::OverlayId(id), kind, anchors) else {
+            continue;
+        };
+        overlay.style = core::OverlayStyle {
+            color_index,
+            line_width: 1.5,
+            line_style: if dashed {
+                core::OverlayLineStyle::Dashed
+            } else {
+                core::OverlayLineStyle::Solid
+            },
+            fill: true,
+            show_labels: true,
+        };
+        overlays.push(overlay);
+    }
+    overlays
+}
+
+/// 真实窗口门禁的固定机器标识；由 scripts/frame_gate.sh 导出，直接运行时回退为 OS/架构。
+fn frame_bench_machine() -> String {
+    std::env::var("KLINE_GP_FRAME_BENCH_MACHINE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| format!("{} {}", std::env::consts::OS, std::env::consts::ARCH))
+}
+
 fn build_series() -> Option<core::Series> {
     let bars = generate_bars();
     match core::Series::from_closed(DEMO_SYMBOL, core::Period::Min1, bars) {
@@ -427,6 +547,14 @@ impl BasicCandlesHost {
         let p95_work = nearest_rank(&work, 0.95);
         let p95_build = nearest_rank(&build, 0.95);
         let p95_paint = nearest_rank(&paint, 0.95);
+        let p50_work = nearest_rank(&work, 0.50);
+        let p99_work = nearest_rank(&work, 0.99);
+        let max_work = work.last().copied().unwrap_or(0.0);
+        let mean_work = if samples == 0 {
+            0.0
+        } else {
+            work.iter().sum::<f64>() / samples as f64
+        };
         let pass = samples == PAN_SWEEP_FRAMES as usize
             && p95_work <= 16_700.0
             && cache.hit_rate >= 0.95
@@ -445,6 +573,42 @@ impl BasicCandlesHost {
             stats.axis_overlaps,
             stats.axis_overflows,
             stats.paint.skipped_total(),
+        );
+        // P8 机器可读结果：scripts/frame_gate.sh 解析这一行；字段/口径写入 docs/benchmark.md。
+        let machine = frame_bench_machine();
+        let report = serde_json::json!({
+            "schema": "klinegp.frame_bench.v1",
+            "metric": "frame_work_us",
+            "unit": "us",
+            "machine": machine,
+            "frames": samples,
+            "bars": N_BARS,
+            "panes": stats.pane_count,
+            "indicators": stats.indicator_count,
+            "overlays": self.chart.read(cx).overlays().len(),
+            "pan_frames": PAN_SWEEP_FRAMES,
+            "pan_dx_px": PAN_SWEEP_DX,
+            "width": stats.width,
+            "height": stats.height,
+            "scale_factor": stats.scale_factor,
+            "p50_us": p50_work,
+            "p95_us": p95_work,
+            "p99_us": p99_work,
+            "max_us": max_work,
+            "mean_us": mean_work,
+            "p95_scene_build_us": p95_build,
+            "p95_paint_us": p95_paint,
+            "text_cache_hit_rate": cache.hit_rate,
+            "text_cache_misses": cache.misses,
+            "axis_overlaps": stats.axis_overlaps,
+            "axis_overflows": stats.axis_overflows,
+            "skipped_total": stats.paint.skipped_total(),
+            "frame_work_budget_us": 16_700.0,
+            "pass": pass,
+        });
+        println!(
+            "FRAME_BENCH_JSON {}",
+            serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_owned())
         );
         if self.sweep_only {
             cx.quit();
@@ -729,10 +893,12 @@ fn main() {
         .iter()
         .any(|arg| arg == "--zoom-check" || arg == "--zoom-check-only");
     let zoom_check_only = args.iter().any(|arg| arg == "--zoom-check-only");
+    let frame_bench = args.iter().any(|arg| arg == "--frame-bench");
     let pan_sweep = args
         .iter()
-        .any(|arg| arg == "--pan-sweep" || arg == "--pan-sweep-only");
-    let pan_sweep_only = args.iter().any(|arg| arg == "--pan-sweep-only");
+        .any(|arg| arg == "--pan-sweep" || arg == "--pan-sweep-only")
+        || frame_bench;
+    let pan_sweep_only = args.iter().any(|arg| arg == "--pan-sweep-only") || frame_bench;
     let crosshair_demo = args.iter().any(|arg| arg == "--crosshair-demo");
     let input_log = args.iter().any(|arg| arg == "--input-log");
     let p4_demo = args.iter().any(|arg| arg == "--p4-demo");
@@ -771,14 +937,31 @@ fn main() {
             },
             move |_window, cx| {
                 let config = ChartConfig {
-                    diagnostics: true,
+                    // 基准模式不打印诊断行，避免控制台 I/O 干扰毫秒级帧统计。
+                    diagnostics: !frame_bench,
                     ..Default::default()
                 };
                 // 显式演示 set_data 入口：先建空图，再设置 10 万根数据；首帧计时由 View 埋点。
+                let frame_overlays = if frame_bench {
+                    frame_bench_overlays(&series_for_window)
+                } else {
+                    Vec::new()
+                };
+                let seeded_overlay_count = frame_overlays.len();
                 let empty = core::Series::new(DEMO_SYMBOL, core::Period::Min1);
                 let chart = cx.new(|cx| KLineChartView::new(empty, config, core::Theme::dark(), cx));
                 let set_data_started = Instant::now();
-                chart.update(cx, |view, cx| view.set_data(series_for_window, cx));
+                chart.update(cx, |view, cx| {
+                    view.set_data(series_for_window, cx);
+                    if !frame_overlays.is_empty() {
+                        match view.replace_overlays(frame_overlays, cx) {
+                            Ok(()) => {
+                                println!("[frame-bench] seeded {seeded_overlay_count} overlays")
+                            }
+                            Err(error) => eprintln!("[frame-bench] seed failed: {error}"),
+                        }
+                    }
+                });
                 println!(
                     "[basic_candles] set_data called at elapsed={:?}; first-frame timing is reported by the view",
                     set_data_started.elapsed()
@@ -816,6 +999,23 @@ mod tests {
         assert_eq!(first.open, 100.0);
         let last = series.get(N_BARS - 1).unwrap_or_else(|| panic!("last bar"));
         assert_eq!(last.ts, 1_710_067_140_000);
+    }
+
+    #[test]
+    fn frame_bench_overlays_cover_all_seven_tools() {
+        let Some(series) = build_series() else {
+            panic!("valid generated data");
+        };
+        let overlays = frame_bench_overlays(&series);
+        assert_eq!(overlays.len(), 7);
+        for kind in core::OverlayKind::ALL {
+            assert!(
+                overlays.iter().any(|overlay| overlay.kind == kind),
+                "missing {kind:?}"
+            );
+        }
+        assert!(overlays.iter().all(|overlay| overlay.validate().is_ok()));
+        assert!(overlays.iter().all(|overlay| overlay.visible));
     }
 
     #[test]
