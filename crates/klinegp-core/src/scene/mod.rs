@@ -10,6 +10,7 @@ mod layer;
 pub mod legend;
 pub mod load_status;
 mod lod;
+pub mod overlay;
 pub mod pane;
 mod prim;
 
@@ -34,5 +35,6 @@ pub use load_status::{
     build_load_banner,
 };
 pub use lod::{LodLevel, decide_lod};
+pub use overlay::build_overlays;
 pub use pane::{build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid};
 pub use prim::{Dash, Prim, Scene, ScenePrim, TextAlign, TextBaseline};

@@ -115,6 +115,85 @@ impl Series {
         self.epoch
     }
 
+    /// 把连续索引映射为连续时间（UTC 毫秒，`f64`）。
+    ///
+    /// 索引分母为全部 bar（含 forming）。空序列或 `index` 非有限返回 `None`；
+    /// 单根 bar 时任意有限索引都返回该 bar 的 `ts`。`[0, len-1]` 内按相邻
+    /// bar 的实际 `ts` 分段线性插值（不假设等距）；区间外按首/末段斜率外推。
+    /// 计算结果非有限时返回 `None`。
+    pub fn float_index_to_time(&self, index: f64) -> Option<f64> {
+        if !index.is_finite() {
+            return None;
+        }
+        let count = self.len();
+        if count == 0 {
+            return None;
+        }
+        if count == 1 {
+            return Some(self.get(0)?.ts as f64);
+        }
+        let last = count - 1;
+        let first_ts = self.get(0)?.ts as f64;
+        let second_ts = self.get(1)?.ts as f64;
+        let last_ts = self.get(last)?.ts as f64;
+        let previous_ts = self.get(last - 1)?.ts as f64;
+        let value = if index <= 0.0 {
+            first_ts + index * (second_ts - first_ts)
+        } else if index >= last as f64 {
+            last_ts + (index - last as f64) * (last_ts - previous_ts)
+        } else {
+            let lower = index.floor() as usize;
+            let lower_ts = self.get(lower)?.ts as f64;
+            let upper_ts = self.get(lower + 1)?.ts as f64;
+            lower_ts + (index - lower as f64) * (upper_ts - lower_ts)
+        };
+        value.is_finite().then_some(value)
+    }
+
+    /// 把连续时间（UTC 毫秒，`f64`）映射为连续索引；`float_index_to_time` 的逆。
+    ///
+    /// 空序列或 `time_ms` 非有限返回 `None`；单根 bar 时任意有限时间映射为 0。
+    /// 时间落在 bar 范围内时按相邻 `ts` 分段线性插值（非等距时间戳按真实间距），
+    /// 早于首根/晚于末根时分别按首段/末段斜率外推。计算结果非有限时返回 `None`。
+    pub fn time_to_float_index(&self, time_ms: f64) -> Option<f64> {
+        if !time_ms.is_finite() {
+            return None;
+        }
+        let count = self.len();
+        if count == 0 {
+            return None;
+        }
+        if count == 1 {
+            return Some(0.0);
+        }
+        let last = count - 1;
+        let first_ts = self.get(0)?.ts as f64;
+        let second_ts = self.get(1)?.ts as f64;
+        let last_ts = self.get(last)?.ts as f64;
+        let previous_ts = self.get(last - 1)?.ts as f64;
+        let value = if time_ms <= first_ts {
+            (time_ms - first_ts) / (second_ts - first_ts)
+        } else if time_ms >= last_ts {
+            (last - 1) as f64 + (time_ms - previous_ts) / (last_ts - previous_ts)
+        } else {
+            let mut lower = 0_usize;
+            let mut upper = last;
+            while lower + 1 < upper {
+                let middle = (lower + upper) / 2;
+                let middle_ts = self.get(middle)?.ts as f64;
+                if middle_ts <= time_ms {
+                    lower = middle;
+                } else {
+                    upper = middle;
+                }
+            }
+            let lower_ts = self.get(lower)?.ts as f64;
+            let upper_ts = self.get(upper)?.ts as f64;
+            lower as f64 + (time_ms - lower_ts) / (upper_ts - lower_ts)
+        };
+        value.is_finite().then_some(value)
+    }
+
     /// 在序列最前面插入一批已收盘 bar，成功返回插入数量 k。
     ///
     /// 全部输入先通过 `Bar::validate`，且输入内部时间戳必须严格递增；最后一根

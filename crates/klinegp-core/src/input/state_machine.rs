@@ -13,6 +13,8 @@ use super::state::{Action, ChartState, CrosshairState};
 
 /// P4 Pane 标识（定义在 `crate::layout`，此处 re-export 以保持 `input::PaneId` 路径）。
 pub use crate::layout::PaneId;
+/// P6 overlay id（定义在 `crate::overlay`，此处 re-export 以保持 `input::OverlayId` 路径）。
+pub use crate::overlay::OverlayId;
 
 /// 左键拖动进入 Panning 前的欧氏位移阈值，逻辑 px。
 pub const DRAG_START_THRESHOLD_PX: f64 = 3.0;
@@ -130,10 +132,6 @@ pub enum InputEvent {
     FocusLost,
 }
 
-/// P6 前向兼容的不透明 overlay id（P3 不使用）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct OverlayId(pub u32);
-
 /// 交互状态；P3 只会进入 `Idle` / `Panning` / `Crosshair` 及其暂态。
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Interaction {
@@ -164,18 +162,18 @@ pub enum Interaction {
         /// 吸附后的 bar 下标（usize as i64，数据长度在现实范围可表示）。
         snapped_index: i64,
     },
-    /// P6 前向兼容的 overlay 绘制（P3 不进入）。
+    /// P6 overlay 两段式绘制中；`step` 为已放置的锚点数（1 表示等待第二锚点）。
     DrawingOverlay {
         /// overlay id。
         id: OverlayId,
-        /// 绘制步骤。
+        /// 已放置的锚点数。
         step: u8,
     },
-    /// P6 前向兼容的 overlay 拖动（P3 不进入）。
+    /// P6 overlay 拖动中；`anchor` 为 `Some(index)` 表示拖手柄，`None` 表示整体拖动。
     DraggingOverlay {
         /// overlay id。
         id: OverlayId,
-        /// 起始点下标（可选）。
+        /// 手柄锚点下标；整体拖动为 `None`。
         anchor: Option<usize>,
     },
 }
@@ -217,11 +215,17 @@ struct PanAnchor {
 /// P3 交互状态机；唯一输出是 `Action`，不直接改 `ChartState`。
 #[derive(Clone, Debug, Default)]
 pub struct InteractionMachine {
-    interaction: Interaction,
+    pub(super) interaction: Interaction,
     pending_pan: Option<PendingPan>,
     pan_bar_width: f64,
     /// 多 pane `handle_layout` 手势起点的 pane plot（P3 `handle` 不使用）。
     pub(super) layout_gesture_plot: Option<Rect>,
+    /// P6 两段式绘制会话（已放置首锚点，等待第二锚点）。
+    pub(super) overlay_draw: Option<super::overlay::OverlayDrawState>,
+    /// P6 overlay 拖动会话（手柄或整体）。
+    pub(super) overlay_drag: Option<super::overlay::OverlayDragState>,
+    /// 被 `reset()` 丢弃但尚未从 `ChartState` 删除的草稿 id，下一次 overlay 事件清理。
+    pub(super) stale_draft: Option<OverlayId>,
 }
 
 /// 点坐标是否有限。
@@ -282,9 +286,12 @@ impl InteractionMachine {
         self.pending_pan.is_some()
     }
 
-    /// 是否存在活动中的左键指针会话（`Panning` 或 pending pan）。
+    /// 是否存在活动中的左键指针会话（`Panning`、pending pan 或 overlay 绘制/拖动）。
     pub fn has_active_pointer_session(&self) -> bool {
-        self.is_panning() || self.pending_pan.is_some()
+        self.is_panning()
+            || self.pending_pan.is_some()
+            || self.overlay_draw.is_some()
+            || self.overlay_drag.is_some()
     }
 
     /// 处理一个输入事件，返回要应用到 `ChartState` 的动作与 consumed 标志。
@@ -370,6 +377,14 @@ impl InteractionMachine {
     ///
     /// 需要同步清除 `ChartState` 的 crosshair 时，宿主应另产出 `SetCrosshair(None)`。
     pub fn reset(&mut self) {
+        if let Some(draw) = self.overlay_draw.take() {
+            // reset 没有 state 参数，不能产出 DeleteOverlay；记下 id，下一次 overlay
+            // 上下文事件（或 ESC）时补发删除，避免草稿残留在 ChartState。
+            if self.stale_draft.is_none() {
+                self.stale_draft = Some(draw.id);
+            }
+        }
+        self.overlay_drag = None;
         self.interaction = Interaction::Idle;
         self.pending_pan = None;
         self.pan_bar_width = 0.0;

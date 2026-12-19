@@ -1,0 +1,1596 @@
+//! P6 overlay 状态与输入交互验收测试（计划 §3、§5）。
+
+use klinegp_core::data::{Bar, Period, Series};
+use klinegp_core::geometry::{Point, Rect};
+use klinegp_core::input::{
+    Action, ChartState, CrosshairState, InputEvent, InputOutcome, Interaction, InteractionMachine,
+    Key, Modifiers, MouseButton, OverlayInteractionContext, PaneInteractionContext,
+};
+use klinegp_core::layout::{
+    ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisSide, solve_layout,
+};
+use klinegp_core::overlay::{
+    DataPoint, Overlay, OverlayId, OverlayKind, OverlayLineStyle, OverlayStyle, SnapOptions,
+    snap_point,
+};
+use klinegp_core::scale::{
+    PriceScale, PriceScaleMode, Viewport, autoscale_price, index_to_x, price_to_y, x_to_index,
+    y_to_price,
+};
+
+const COUNT: usize = 20;
+const START_TS: i64 = 1_700_000_000_000;
+
+fn bars() -> Vec<Bar> {
+    (0..COUNT)
+        .map(|i| {
+            let base = 100.0 + i as f64 * 0.5;
+            // 非均匀时间戳：每四根的间隔不同，用来验证连续时间映射。
+            let ts = START_TS + i as i64 * 60_000 + (i as i64 % 4) * 7_000;
+            Bar {
+                ts,
+                open: base,
+                high: base + 2.0,
+                low: base - 1.5,
+                close: base + 0.8,
+                volume: 100.0 + i as f64,
+            }
+        })
+        .collect()
+}
+
+fn test_series() -> Series {
+    Series::from_closed("P6", Period::Min1, bars()).expect("valid series")
+}
+
+fn one_pane_layout() -> ChartLayout {
+    ChartLayout {
+        panes: vec![Pane {
+            id: PaneId(0),
+            kind: PaneKind::Main,
+            height_ratio: 1.0,
+            y_axes: vec![YAxis {
+                side: YAxisSide::Right,
+                mode: PriceScaleMode::Linear,
+            }],
+            indicators: vec![],
+        }],
+        x_axis_height: 24.0,
+        y_axis_width: 60.0,
+        gap: 0.0,
+    }
+}
+
+fn price_scale_for(series: &Series) -> PriceScale {
+    let template = PriceScale {
+        mode: PriceScaleMode::Linear,
+        min: 0.0,
+        max: 1.0,
+        top_pad_ratio: 0.08,
+        bottom_pad_ratio: 0.08,
+        reference_price: None,
+    };
+    let auto = autoscale_price(series, 0..series.len(), &template, &[]);
+    assert_eq!(auto.scale.validate(), Ok(()));
+    auto.scale
+}
+
+struct Fx {
+    series: Series,
+    solved: SolvedLayout,
+    scale: PriceScale,
+    state: ChartState,
+}
+
+impl Fx {
+    fn new() -> Self {
+        let series = test_series();
+        let solved = solve_layout(&one_pane_layout(), Rect::new(0.0, 0.0, 500.0, 324.0));
+        let scale = price_scale_for(&series);
+        let plot = solved.panes[0].plot;
+        let viewport = Viewport {
+            right: (COUNT - 1) as f64,
+            bar_width: plot.width / COUNT as f64,
+            right_padding_ratio: 0.0,
+        };
+        let state = ChartState::new(viewport, false);
+        Self {
+            series,
+            solved,
+            scale,
+            state,
+        }
+    }
+
+    fn plot(&self) -> Rect {
+        self.solved.panes[0].plot
+    }
+
+    fn mid_price(&self) -> f64 {
+        (self.scale.min + self.scale.max) / 2.0
+    }
+
+    fn point(&self, index: f64, price: f64) -> DataPoint {
+        DataPoint {
+            time_ms: self
+                .series
+                .float_index_to_time(index)
+                .expect("index maps to time"),
+            price,
+        }
+    }
+
+    fn screen(&self, point: DataPoint) -> Point {
+        let index = self
+            .series
+            .time_to_float_index(point.time_ms)
+            .expect("time maps to index");
+        Point {
+            x: index_to_x(&self.state.viewport(), index, self.plot()),
+            y: price_to_y(&self.scale, point.price, self.plot()),
+        }
+    }
+
+    fn snap(&self, pos: Point, kind: OverlayKind) -> DataPoint {
+        snap_point(
+            &self.series,
+            &self.state.viewport(),
+            self.plot(),
+            &self.scale,
+            pos,
+            &SnapOptions::for_kind(kind),
+        )
+        .expect("snap point")
+    }
+
+    /// 通过公开 Action 加入对象（BeginOverlay + 剩余锚点 Update）；加入后该对象被选中。
+    fn add(&mut self, kind: OverlayKind, anchors: &[DataPoint]) -> OverlayId {
+        assert_eq!(anchors.len(), kind.anchor_count());
+        let id = self.state.next_overlay_id().expect("free id");
+        assert!(self.state.apply(Action::BeginOverlay {
+            id,
+            kind,
+            anchor: anchors[0],
+        }));
+        for (index, anchor) in anchors.iter().enumerate().skip(1) {
+            assert!(self.state.apply(Action::UpdateOverlayAnchor {
+                id,
+                index: index as u8,
+                point: *anchor,
+            }));
+        }
+        id
+    }
+
+    fn send(&mut self, machine: &mut InteractionMachine, event: InputEvent) -> InputOutcome {
+        let ctx = PaneInteractionContext {
+            solved: &self.solved,
+            series_len: self.series.len(),
+        };
+        let octx = OverlayInteractionContext {
+            series: &self.series,
+            price_scale: &self.scale,
+        };
+        let out = machine.handle_layout_with_overlays(&self.state, &ctx, Some(&octx), event);
+        self.state.apply_actions(out.actions.iter().copied());
+        out
+    }
+}
+
+fn mouse_down(pos: Point, button: MouseButton) -> InputEvent {
+    InputEvent::MouseDown { pos, button }
+}
+
+fn mouse_move(pos: Point, pressed: Option<MouseButton>) -> InputEvent {
+    InputEvent::MouseMove { pos, pressed }
+}
+
+fn mouse_up(pos: Point, button: MouseButton) -> InputEvent {
+    InputEvent::MouseUp { pos, button }
+}
+
+fn wheel(pos: Point, delta_y: f64) -> InputEvent {
+    InputEvent::Wheel {
+        pos,
+        delta_x: 0.0,
+        delta_y,
+    }
+}
+
+fn key(key: Key) -> InputEvent {
+    InputEvent::Key {
+        key,
+        modifiers: Modifiers::default(),
+    }
+}
+
+fn begin_action(out: &InputOutcome) -> Option<(OverlayId, OverlayKind, DataPoint)> {
+    out.actions.iter().find_map(|action| match *action {
+        Action::BeginOverlay { id, kind, anchor } => Some((id, kind, anchor)),
+        _ => None,
+    })
+}
+
+fn anchor_update(out: &InputOutcome, index: u8) -> Option<DataPoint> {
+    out.actions.iter().find_map(|action| match *action {
+        Action::UpdateOverlayAnchor {
+            index: got, point, ..
+        } if got == index => Some(point),
+        _ => None,
+    })
+}
+
+fn assert_close(actual: f64, expected: f64, what: &str) {
+    let tolerance = expected.abs().max(1.0) * 1e-9;
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "{what}: actual={actual}, expected={expected}"
+    );
+}
+
+fn assert_point_close(actual: DataPoint, expected: DataPoint, what: &str) {
+    assert_close(actual.time_ms, expected.time_ms, &format!("{what}.time_ms"));
+    assert_close(actual.price, expected.price, &format!("{what}.price"));
+}
+
+// ---------------------------------------------------------------------------
+// ChartState / Action
+// ---------------------------------------------------------------------------
+
+#[test]
+fn action_remains_copy() {
+    fn assert_copy<T: Copy>() {}
+    assert_copy::<Action>();
+}
+
+#[test]
+fn state_tool_selection_and_begin_overlay_semantics() {
+    let mut state = ChartState::new(Viewport::default(), false);
+    let rev0 = state.revision();
+    assert_eq!(state.next_overlay_id(), Some(OverlayId(1)));
+    assert!(state.overlays().is_empty());
+    assert_eq!(state.selected_overlay(), None);
+    assert_eq!(state.active_overlay_tool(), None);
+
+    assert!(state.apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine))));
+    assert_eq!(state.active_overlay_tool(), Some(OverlayKind::TrendLine));
+    assert_eq!(state.revision(), rev0 + 1);
+    // 同工具重复设置不 bump；Nothing changed。
+    assert!(!state.apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine))));
+    assert_eq!(state.revision(), rev0 + 1);
+
+    let anchor = DataPoint {
+        time_ms: 1_000.0,
+        price: 2.0,
+    };
+    assert!(state.apply(Action::BeginOverlay {
+        id: OverlayId(1),
+        kind: OverlayKind::TrendLine,
+        anchor,
+    }));
+    let overlay = state.overlay(OverlayId(1)).expect("overlay exists");
+    assert_eq!(overlay.kind, OverlayKind::TrendLine);
+    assert_eq!(overlay.anchors.len(), 2);
+    assert_eq!(overlay.anchors[0], anchor);
+    assert_eq!(overlay.anchors[1], anchor);
+    assert_eq!(overlay.style, OverlayStyle::default());
+    assert!(!overlay.locked);
+    assert!(overlay.visible);
+    assert_eq!(state.selected_overlay(), Some(OverlayId(1)));
+    assert_eq!(state.active_overlay_tool(), None);
+    assert_eq!(state.next_overlay_id(), Some(OverlayId(2)));
+
+    // 重复 id 拒绝，不改状态也不 bump。
+    let rev = state.revision();
+    assert!(!state.apply(Action::BeginOverlay {
+        id: OverlayId(1),
+        kind: OverlayKind::Rect,
+        anchor,
+    }));
+    assert_eq!(state.revision(), rev);
+    assert_eq!(state.overlays().len(), 1);
+
+    // 非有限锚点被 Overlay::new 校验拒绝。
+    let rev = state.revision();
+    assert!(!state.apply(Action::BeginOverlay {
+        id: OverlayId(2),
+        kind: OverlayKind::TrendLine,
+        anchor: DataPoint {
+            time_ms: f64::NAN,
+            price: 1.0,
+        },
+    }));
+    assert_eq!(state.revision(), rev);
+    assert_eq!(state.overlays().len(), 1);
+
+    // 激活工具清空选择；SetOverlayTool(None) 保留选择。
+    assert!(state.apply(Action::SetOverlayTool(Some(OverlayKind::Rect))));
+    assert_eq!(state.selected_overlay(), None);
+    assert!(state.apply(Action::SelectOverlay(Some(OverlayId(1)))));
+    assert!(state.apply(Action::SetOverlayTool(None)));
+    assert_eq!(state.selected_overlay(), Some(OverlayId(1)));
+    assert_eq!(state.active_overlay_tool(), None);
+
+    // 单锚点工具：BeginOverlay 立即完成，只生成一个锚点。
+    assert!(state.apply(Action::BeginOverlay {
+        id: OverlayId(2),
+        kind: OverlayKind::HorizontalLine,
+        anchor,
+    }));
+    let single = state.overlay(OverlayId(2)).expect("single anchor overlay");
+    assert_eq!(single.anchors.len(), 1);
+    assert_eq!(single.anchors[0], anchor);
+    assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+}
+
+#[test]
+fn state_update_anchor_respects_lock_and_validation() {
+    let mut state = ChartState::new(Viewport::default(), false);
+    let a0 = DataPoint {
+        time_ms: 10.0,
+        price: 20.0,
+    };
+    let a1 = DataPoint {
+        time_ms: 30.0,
+        price: 40.0,
+    };
+    assert!(state.apply(Action::BeginOverlay {
+        id: OverlayId(1),
+        kind: OverlayKind::TrendLine,
+        anchor: a0,
+    }));
+    let b0 = DataPoint {
+        time_ms: 11.0,
+        price: 21.0,
+    };
+    let rev = state.revision();
+    assert!(state.apply(Action::UpdateOverlayAnchor {
+        id: OverlayId(1),
+        index: 0,
+        point: b0,
+    }));
+    assert_eq!(state.revision(), rev + 1);
+    assert_eq!(state.overlay(OverlayId(1)).expect("o").anchors[0], b0);
+
+    // 同值不 bump、越界下标拒绝、NaN 拒绝且状态不变。
+    let rev = state.revision();
+    assert!(!state.apply(Action::UpdateOverlayAnchor {
+        id: OverlayId(1),
+        index: 0,
+        point: b0,
+    }));
+    assert!(!state.apply(Action::UpdateOverlayAnchor {
+        id: OverlayId(1),
+        index: 2,
+        point: a1,
+    }));
+    assert!(!state.apply(Action::UpdateOverlayAnchor {
+        id: OverlayId(1),
+        index: 1,
+        point: DataPoint {
+            time_ms: f64::INFINITY,
+            price: 3.0,
+        },
+    }));
+    assert!(!state.apply(Action::UpdateOverlayAnchor {
+        id: OverlayId(9),
+        index: 0,
+        point: a1,
+    }));
+    assert_eq!(state.revision(), rev);
+    assert_eq!(state.overlay(OverlayId(1)).expect("o").anchors[1], a0);
+
+    // 锁定后不可改锚点/样式/删除；解锁后恢复。
+    assert!(state.apply(Action::SetOverlayLocked {
+        id: OverlayId(1),
+        locked: true,
+    }));
+    assert_eq!(state.selected_overlay(), Some(OverlayId(1)));
+    assert!(!state.apply(Action::SetOverlayLocked {
+        id: OverlayId(1),
+        locked: true,
+    }));
+    let rev = state.revision();
+    assert!(!state.apply(Action::UpdateOverlayAnchor {
+        id: OverlayId(1),
+        index: 1,
+        point: a1,
+    }));
+    assert!(!state.apply(Action::SetOverlayStyle {
+        id: OverlayId(1),
+        style: OverlayStyle::default(),
+    }));
+    assert!(!state.apply(Action::DeleteOverlay(OverlayId(1))));
+    assert_eq!(state.revision(), rev);
+    assert_eq!(state.overlays().len(), 1);
+
+    assert!(state.apply(Action::SetOverlayLocked {
+        id: OverlayId(1),
+        locked: false,
+    }));
+    assert!(state.apply(Action::UpdateOverlayAnchor {
+        id: OverlayId(1),
+        index: 1,
+        point: a1,
+    }));
+    assert_eq!(state.overlay(OverlayId(1)).expect("o").anchors[1], a1);
+}
+
+#[test]
+fn state_visibility_selection_and_delete() {
+    let mut state = ChartState::new(Viewport::default(), false);
+    let anchor = DataPoint {
+        time_ms: 1.0,
+        price: 5.0,
+    };
+    assert!(state.apply(Action::BeginOverlay {
+        id: OverlayId(1),
+        kind: OverlayKind::Rect,
+        anchor,
+    }));
+    assert!(state.apply(Action::BeginOverlay {
+        id: OverlayId(2),
+        kind: OverlayKind::Rect,
+        anchor,
+    }));
+    assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+
+    assert!(state.apply(Action::SetOverlayVisible {
+        id: OverlayId(2),
+        visible: false,
+    }));
+    assert_eq!(state.selected_overlay(), None);
+    assert!(!state.overlay(OverlayId(2)).expect("o").visible);
+    // 隐藏对象不能被选择（视为取消选择）；不存在的 id 也一样。
+    assert!(!state.apply(Action::SelectOverlay(Some(OverlayId(2)))));
+    assert!(!state.apply(Action::SelectOverlay(Some(OverlayId(99)))));
+    assert_eq!(state.selected_overlay(), None);
+    assert!(!state.apply(Action::SetOverlayVisible {
+        id: OverlayId(2),
+        visible: false,
+    }));
+
+    assert!(state.apply(Action::SetOverlayVisible {
+        id: OverlayId(2),
+        visible: true,
+    }));
+    assert!(state.apply(Action::SelectOverlay(Some(OverlayId(2)))));
+    assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+    assert!(!state.apply(Action::SelectOverlay(Some(OverlayId(2)))));
+
+    // 删除未选中对象不动选择；删除选中对象清空选择。
+    assert!(state.apply(Action::DeleteOverlay(OverlayId(1))));
+    assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+    assert_eq!(state.overlays().len(), 1);
+    assert!(state.apply(Action::SetOverlayLocked {
+        id: OverlayId(2),
+        locked: true,
+    }));
+    assert!(!state.apply(Action::DeleteOverlay(OverlayId(2))));
+    assert_eq!(state.overlays().len(), 1);
+    assert!(!state.apply(Action::DeleteOverlay(OverlayId(77))));
+    assert!(state.apply(Action::SetOverlayLocked {
+        id: OverlayId(2),
+        locked: false,
+    }));
+    assert!(state.apply(Action::DeleteOverlay(OverlayId(2))));
+    assert_eq!(state.selected_overlay(), None);
+    assert!(state.overlays().is_empty());
+}
+
+#[test]
+fn state_style_validation_and_apply() {
+    let mut state = ChartState::new(Viewport::default(), false);
+    let anchor = DataPoint {
+        time_ms: 1.0,
+        price: 5.0,
+    };
+    assert!(state.apply(Action::BeginOverlay {
+        id: OverlayId(1),
+        kind: OverlayKind::TrendLine,
+        anchor,
+    }));
+    let rev = state.revision();
+    let bad_color = OverlayStyle {
+        color_index: 8,
+        ..OverlayStyle::default()
+    };
+    let bad_width = OverlayStyle {
+        line_width: 0.1,
+        ..OverlayStyle::default()
+    };
+    let nan_width = OverlayStyle {
+        line_width: f64::NAN,
+        ..OverlayStyle::default()
+    };
+    assert!(!state.apply(Action::SetOverlayStyle {
+        id: OverlayId(1),
+        style: bad_color,
+    }));
+    assert!(!state.apply(Action::SetOverlayStyle {
+        id: OverlayId(1),
+        style: bad_width,
+    }));
+    assert!(!state.apply(Action::SetOverlayStyle {
+        id: OverlayId(1),
+        style: nan_width,
+    }));
+    assert!(!state.apply(Action::SetOverlayStyle {
+        id: OverlayId(1),
+        style: OverlayStyle::default(),
+    }));
+    assert_eq!(state.revision(), rev);
+
+    let style = OverlayStyle {
+        color_index: 3,
+        line_width: 2.5,
+        line_style: OverlayLineStyle::Dashed,
+        fill: false,
+        show_labels: false,
+    };
+    assert!(state.apply(Action::SetOverlayStyle {
+        id: OverlayId(1),
+        style,
+    }));
+    assert_eq!(state.revision(), rev + 1);
+    assert_eq!(state.overlay(OverlayId(1)).expect("o").style, style);
+    assert!(!state.apply(Action::SetOverlayStyle {
+        id: OverlayId(1),
+        style,
+    }));
+
+    assert!(state.apply(Action::SetOverlayLocked {
+        id: OverlayId(1),
+        locked: true,
+    }));
+    let rev = state.revision();
+    assert!(!state.apply(Action::SetOverlayStyle {
+        id: OverlayId(1),
+        style: OverlayStyle::default(),
+    }));
+    assert_eq!(state.revision(), rev);
+}
+
+#[test]
+fn state_next_overlay_id_gaps_and_overflow() {
+    let mut state = ChartState::new(Viewport::default(), false);
+    let anchor = DataPoint {
+        time_ms: 1.0,
+        price: 5.0,
+    };
+    let make = |id: u32| {
+        Overlay::new(OverlayId(id), OverlayKind::TrendLine, [anchor, anchor])
+            .expect("valid overlay")
+    };
+    assert!(
+        state
+            .replace_overlays(vec![make(7), make(3), make(5)])
+            .is_ok()
+    );
+    assert_eq!(state.next_overlay_id(), Some(OverlayId(8)));
+
+    assert!(state.replace_overlays(vec![make(u32::MAX)]).is_ok());
+    assert_eq!(state.next_overlay_id(), None);
+
+    assert!(state.replace_overlays(vec![make(0)]).is_ok());
+    assert_eq!(state.next_overlay_id(), Some(OverlayId(1)));
+}
+
+#[test]
+fn state_replace_overlays_is_atomic_and_bumps_revision_once() {
+    let mut state = ChartState::new(Viewport::default(), false);
+    let anchor = DataPoint {
+        time_ms: 10.0,
+        price: 20.0,
+    };
+    let overlay = |id: u32, price: f64| {
+        Overlay::new(
+            OverlayId(id),
+            OverlayKind::TrendLine,
+            [
+                anchor,
+                DataPoint {
+                    time_ms: 30.0,
+                    price,
+                },
+            ],
+        )
+        .expect("valid overlay")
+    };
+    assert!(state.apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine))));
+    let before = state.clone();
+    let rev = state.revision();
+
+    let duplicate = vec![overlay(1, 21.0), overlay(1, 22.0)];
+    assert_eq!(
+        state.replace_overlays(duplicate),
+        Err(klinegp_core::overlay::OverlayError::DuplicateId {
+            index: 1,
+            id: OverlayId(1),
+        })
+    );
+    assert_eq!(state, before);
+
+    let mut wrong_count = overlay(2, 21.0);
+    wrong_count.anchors.pop();
+    assert!(state.replace_overlays(vec![wrong_count]).is_err());
+    assert_eq!(state, before);
+
+    let mut non_finite = overlay(2, 21.0);
+    non_finite.anchors[0].price = f64::NAN;
+    assert!(state.replace_overlays(vec![non_finite]).is_err());
+    assert_eq!(state, before);
+
+    let mut bad_style = overlay(2, 21.0);
+    bad_style.style.line_width = 99.0;
+    assert!(state.replace_overlays(vec![bad_style]).is_err());
+    assert_eq!(state, before);
+    assert_eq!(state.revision(), rev);
+
+    let valid = vec![overlay(5, 21.0), overlay(2, 22.0)];
+    assert!(state.replace_overlays(valid.clone()).is_ok());
+    assert_eq!(state.revision(), rev + 1);
+    assert_eq!(state.overlays(), valid.as_slice());
+    assert_eq!(state.selected_overlay(), None);
+    assert_eq!(state.active_overlay_tool(), None);
+
+    // 成功且相同的替换不 bump。
+    assert!(state.replace_overlays(valid.clone()).is_ok());
+    assert_eq!(state.revision(), rev + 1);
+
+    // 选择被清空也是状态变化，必须 bump revision（缓存 key 一致）。
+    assert!(state.apply(Action::SelectOverlay(Some(OverlayId(5)))));
+    let selected_rev = state.revision();
+    assert!(state.replace_overlays(valid).is_ok());
+    assert_eq!(state.selected_overlay(), None);
+    assert_eq!(state.revision(), selected_rev + 1);
+}
+
+// ---------------------------------------------------------------------------
+// 交互：两段式绘制 / 取消
+// ---------------------------------------------------------------------------
+
+#[test]
+fn click_click_trend_line_creates_with_second_anchor_on_hover() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+    );
+    let p1 = fx.screen(fx.point(4.0, fx.mid_price()));
+    let p2 = fx.screen(fx.point(12.0, fx.mid_price() + 1.0));
+
+    let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+    assert!(down.consumed);
+    assert_eq!(
+        down.actions.len(),
+        1,
+        "only BeginOverlay expected: {:?}",
+        down.actions
+    );
+    let (id, kind, a0) = begin_action(&down).expect("BeginOverlay");
+    assert_eq!((id, kind), (OverlayId(1), OverlayKind::TrendLine));
+    assert_eq!(a0, fx.snap(p1, OverlayKind::TrendLine));
+    assert_eq!(fx.state.active_overlay_tool(), None);
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+    let overlay = fx.state.overlay(id).expect("draft");
+    assert_eq!(overlay.anchors.len(), 2);
+    assert_eq!(overlay.anchors[0], a0);
+    assert_eq!(overlay.anchors[1], a0);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { id, step: 1 }
+    );
+    assert!(machine.has_active_pointer_session());
+    assert!(!machine.has_pending_pan());
+
+    // 第一次点击松手（无位移）不完成草稿，等待第二段。
+    let up = fx.send(&mut machine, mouse_up(p1, MouseButton::Left));
+    assert!(up.consumed);
+    assert!(up.actions.is_empty());
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { id, step: 1 }
+    );
+
+    // hover 预览：第二锚点随指针吸附更新。
+    let hover = fx.send(&mut machine, mouse_move(p2, None));
+    assert!(hover.consumed);
+    assert_eq!(
+        anchor_update(&hover, 1),
+        Some(fx.snap(p2, OverlayKind::TrendLine))
+    );
+    assert_eq!(
+        fx.state.overlay(id).expect("draft").anchors[1],
+        fx.snap(p2, OverlayKind::TrendLine)
+    );
+
+    // 第二次点击完成。
+    let second = fx.send(&mut machine, mouse_down(p2, MouseButton::Left));
+    assert!(second.consumed);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+    let overlay = fx.state.overlay(id).expect("completed");
+    assert_eq!(overlay.anchors.len(), 2);
+    assert_eq!(overlay.anchors[1], fx.snap(p2, OverlayKind::TrendLine));
+
+    let up2 = fx.send(&mut machine, mouse_up(p2, MouseButton::Left));
+    assert!(!up2.consumed);
+    assert!(up2.actions.is_empty());
+}
+
+#[test]
+fn press_drag_release_completes_two_anchor_drawing() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::Ray)))
+    );
+    let p1 = fx.screen(fx.point(3.0, fx.mid_price()));
+    let p2 = fx.screen(fx.point(13.0, fx.mid_price() - 1.0));
+
+    let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+    let (id, kind, _) = begin_action(&down).expect("BeginOverlay");
+    assert_eq!(kind, OverlayKind::Ray);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { id, step: 1 }
+    );
+
+    let mv = fx.send(&mut machine, mouse_move(p2, Some(MouseButton::Left)));
+    assert!(mv.consumed);
+    assert_eq!(anchor_update(&mv, 1), Some(fx.snap(p2, OverlayKind::Ray)));
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { id, step: 1 }
+    );
+    assert_eq!(
+        fx.state.overlay(id).expect("draft").anchors[1],
+        fx.snap(p2, OverlayKind::Ray)
+    );
+
+    let up = fx.send(&mut machine, mouse_up(p2, MouseButton::Left));
+    assert!(up.consumed);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+    assert_eq!(fx.state.active_overlay_tool(), None);
+    assert_eq!(fx.state.overlays().len(), 1);
+    assert_eq!(
+        fx.state.overlay(id).expect("done").anchors[1],
+        fx.snap(p2, OverlayKind::Ray)
+    );
+}
+
+#[test]
+fn single_anchor_tools_complete_on_first_click() {
+    for kind in [OverlayKind::HorizontalLine, OverlayKind::VerticalLine] {
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        assert!(fx.state.apply(Action::SetOverlayTool(Some(kind))));
+        let pos = fx.screen(fx.point(6.0, fx.mid_price()));
+        let out = fx.send(&mut machine, mouse_down(pos, MouseButton::Left));
+        assert!(out.consumed);
+        let (id, got_kind, anchor) = begin_action(&out).expect("BeginOverlay");
+        assert_eq!(got_kind, kind);
+        assert_eq!(anchor, fx.snap(pos, kind));
+        assert_eq!(fx.state.overlays().len(), 1);
+        assert_eq!(fx.state.overlay(id).expect("overlay").anchors.len(), 1);
+        assert_eq!(fx.state.active_overlay_tool(), None);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert!(!machine.has_active_pointer_session());
+
+        let up = fx.send(&mut machine, mouse_up(pos, MouseButton::Left));
+        assert!(!up.consumed);
+        assert!(up.actions.is_empty());
+        assert_eq!(fx.state.overlays().len(), 1);
+        assert_eq!(fx.state.overlay(id).expect("overlay").anchors[0], anchor);
+    }
+}
+
+#[test]
+fn escape_and_right_click_cancel_draft() {
+    // ESC 取消草稿并删除。
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+    );
+    let p1 = fx.screen(fx.point(4.0, fx.mid_price()));
+    let p2 = fx.screen(fx.point(11.0, fx.mid_price()));
+    let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+    let (id, _, _) = begin_action(&down).expect("BeginOverlay");
+    let _ = fx.send(&mut machine, mouse_up(p1, MouseButton::Left));
+    let _ = fx.send(&mut machine, mouse_move(p2, None));
+
+    let esc = fx.send(&mut machine, key(Key::Escape));
+    assert!(esc.consumed);
+    assert!(
+        esc.actions
+            .iter()
+            .any(|a| matches!(a, Action::DeleteOverlay(del) if *del == id))
+    );
+    assert!(fx.state.overlays().is_empty());
+    assert_eq!(fx.state.selected_overlay(), None);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+
+    // 右键取消草稿。
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+    );
+    let p1 = fx.screen(fx.point(4.0, fx.mid_price()));
+    let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+    let (id, _, _) = begin_action(&down).expect("BeginOverlay");
+    let right = fx.send(&mut machine, mouse_down(p2, MouseButton::Right));
+    assert!(right.consumed);
+    assert!(
+        right
+            .actions
+            .iter()
+            .any(|a| matches!(a, Action::DeleteOverlay(del) if *del == id))
+    );
+    assert!(fx.state.overlays().is_empty());
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+}
+
+#[test]
+fn leave_and_focus_lost_cancel_draft_and_clear_crosshair() {
+    for event in [InputEvent::Leave, InputEvent::FocusLost] {
+        let mut fx = Fx::new();
+        let mut machine = InteractionMachine::new();
+        assert!(
+            fx.state
+                .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+        );
+        let p1 = fx.screen(fx.point(4.0, fx.mid_price()));
+        let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+        let (id, _, _) = begin_action(&down).expect("BeginOverlay");
+        assert!(fx.state.apply(Action::SetCrosshair(Some(CrosshairState {
+            index: 2,
+            y: 12.0,
+        }))));
+
+        let out = fx.send(&mut machine, event);
+        assert!(out.consumed);
+        assert!(
+            out.actions
+                .iter()
+                .any(|a| matches!(a, Action::DeleteOverlay(del) if *del == id))
+        );
+        assert!(
+            out.actions
+                .iter()
+                .any(|a| matches!(a, Action::SetCrosshair(None)))
+        );
+        assert!(fx.state.overlays().is_empty());
+        assert_eq!(fx.state.crosshair(), None);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert!(!machine.has_active_pointer_session());
+    }
+}
+
+#[test]
+fn escape_during_drag_restores_original_anchors() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let a0 = fx.point(4.0, fx.scale.min + (fx.scale.max - fx.scale.min) * 0.3);
+    let a1 = fx.point(14.0, fx.scale.min + (fx.scale.max - fx.scale.min) * 0.7);
+    let id = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+
+    let down_pos = fx.screen(a0);
+    let down = fx.send(&mut machine, mouse_down(down_pos, MouseButton::Left));
+    assert!(down.consumed);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay {
+            id,
+            anchor: Some(0)
+        }
+    );
+    let dest = Point {
+        x: down_pos.x + 42.0,
+        y: down_pos.y + 25.0,
+    };
+    let mv = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+    assert!(mv.consumed);
+    assert!(anchor_update(&mv, 0).is_some());
+    assert_ne!(fx.state.overlay(id).expect("o").anchors[0], a0);
+
+    let esc = fx.send(&mut machine, key(Key::Escape));
+    assert!(esc.consumed);
+    assert_eq!(
+        anchor_update(&esc, 0),
+        Some(a0),
+        "ESC restores the dragged anchor"
+    );
+    let overlay = fx.state.overlay(id).expect("restored");
+    assert_eq!(overlay.anchors[0], a0);
+    assert_eq!(overlay.anchors[1], a1);
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+}
+
+#[test]
+fn right_click_during_drag_restores_original_anchors() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let a0 = fx.point(4.0, fx.scale.min + (fx.scale.max - fx.scale.min) * 0.3);
+    let a1 = fx.point(14.0, fx.scale.min + (fx.scale.max - fx.scale.min) * 0.7);
+    let id = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    let down_pos = fx.screen(a0);
+    let _ = fx.send(&mut machine, mouse_down(down_pos, MouseButton::Left));
+    assert!(matches!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { .. }
+    ));
+    let dest = Point {
+        x: down_pos.x + 42.0,
+        y: down_pos.y + 25.0,
+    };
+    let _ = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+    assert_ne!(fx.state.overlay(id).expect("o").anchors[0], a0);
+
+    let right = fx.send(&mut machine, mouse_down(dest, MouseButton::Right));
+    assert!(right.consumed);
+    assert_eq!(
+        anchor_update(&right, 0),
+        Some(a0),
+        "right click restores the dragged anchor"
+    );
+    let overlay = fx.state.overlay(id).expect("restored");
+    assert_eq!(overlay.anchors[0], a0);
+    assert_eq!(overlay.anchors[1], a1);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+
+    let up = fx.send(&mut machine, mouse_up(dest, MouseButton::Left));
+    assert!(!up.consumed);
+    assert!(up.actions.is_empty());
+    assert_eq!(fx.state.overlay(id).expect("o").anchors[0], a0);
+}
+
+#[test]
+fn leave_during_drag_restores_anchors_and_clears_crosshair() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let a0 = fx.point(5.0, fx.mid_price());
+    let a1 = fx.point(15.0, fx.mid_price() + 1.0);
+    let id = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    let pos = fx.screen(a0);
+    let down = fx.send(&mut machine, mouse_down(pos, MouseButton::Left));
+    assert!(down.consumed);
+    assert!(matches!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { .. }
+    ));
+    assert!(fx.state.apply(Action::SetCrosshair(Some(CrosshairState {
+        index: 0,
+        y: 10.0,
+    }))));
+    let dest = Point {
+        x: pos.x + 30.0,
+        y: pos.y - 18.0,
+    };
+    let _ = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+    assert_ne!(fx.state.overlay(id).expect("o").anchors[0], a0);
+
+    let out = fx.send(&mut machine, InputEvent::Leave);
+    assert!(out.consumed);
+    assert_eq!(anchor_update(&out, 0), Some(a0));
+    assert!(
+        out.actions
+            .iter()
+            .any(|a| matches!(a, Action::SetCrosshair(None)))
+    );
+    assert_eq!(fx.state.overlay(id).expect("o").anchors[0], a0);
+    assert_eq!(fx.state.overlay(id).expect("o").anchors[1], a1);
+    assert_eq!(fx.state.crosshair(), None);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+}
+
+// ---------------------------------------------------------------------------
+// 交互：拖动 / 锁定 / 删除 / 优先级
+// ---------------------------------------------------------------------------
+
+#[test]
+fn body_drag_translates_all_anchors_through_time_mapping() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let span = fx.scale.max - fx.scale.min;
+    let a0 = fx.point(4.0, fx.scale.min + span * 0.3);
+    let a1 = fx.point(14.0, fx.scale.min + span * 0.7);
+    let id = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    assert!(fx.state.apply(Action::SelectOverlay(None)));
+
+    let s0 = fx.screen(a0);
+    let s1 = fx.screen(a1);
+    let mid = Point {
+        x: (s0.x + s1.x) / 2.0,
+        y: (s0.y + s1.y) / 2.0,
+    };
+    let down = fx.send(&mut machine, mouse_down(mid, MouseButton::Left));
+    assert!(down.consumed);
+    assert!(
+        down.actions
+            .iter()
+            .any(|a| matches!(a, Action::SelectOverlay(Some(selected)) if *selected == id))
+    );
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { id, anchor: None }
+    );
+    assert!(!machine.has_pending_pan());
+
+    let dest = Point {
+        x: mid.x + 33.0,
+        y: mid.y - 27.0,
+    };
+    let vp = fx.state.viewport();
+    let start_index = x_to_index(&vp, mid.x, fx.plot());
+    let cur_index = x_to_index(&vp, dest.x, fx.plot());
+    let delta_index = cur_index - start_index;
+    let delta_price =
+        y_to_price(&fx.scale, dest.y, fx.plot()) - y_to_price(&fx.scale, mid.y, fx.plot());
+    let expected: Vec<DataPoint> = [a0, a1]
+        .iter()
+        .map(|orig| {
+            let orig_index = fx
+                .series
+                .time_to_float_index(orig.time_ms)
+                .expect("orig index");
+            DataPoint {
+                time_ms: fx
+                    .series
+                    .float_index_to_time(orig_index + delta_index)
+                    .expect("mapped time"),
+                price: orig.price + delta_price,
+            }
+        })
+        .collect();
+
+    let mv = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+    assert!(mv.consumed);
+    let overlay = fx.state.overlay(id).expect("dragging");
+    assert_point_close(overlay.anchors[0], expected[0], "anchor0");
+    assert_point_close(overlay.anchors[1], expected[1], "anchor1");
+    assert_ne!(overlay.anchors[0], a0);
+    assert_ne!(overlay.anchors[1], a1);
+
+    let up = fx.send(&mut machine, mouse_up(dest, MouseButton::Left));
+    assert!(up.consumed);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+    let overlay = fx.state.overlay(id).expect("dropped");
+    assert_point_close(overlay.anchors[0], expected[0], "anchor0 after up");
+    assert_point_close(overlay.anchors[1], expected[1], "anchor1 after up");
+}
+
+#[test]
+fn handle_drag_only_updates_that_anchor_with_snap() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let span = fx.scale.max - fx.scale.min;
+    let a0 = fx.point(4.0, fx.scale.min + span * 0.3);
+    let a1 = fx.point(14.0, fx.scale.min + span * 0.7);
+    let id = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+
+    let handle1 = fx.screen(a1);
+    let down = fx.send(&mut machine, mouse_down(handle1, MouseButton::Left));
+    assert!(down.consumed);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay {
+            id,
+            anchor: Some(1)
+        }
+    );
+
+    let dest = Point {
+        x: handle1.x - 38.0,
+        y: handle1.y + 17.0,
+    };
+    let mv = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+    assert!(mv.consumed);
+    assert!(anchor_update(&mv, 0).is_none(), "anchor 0 must not change");
+    let expected = fx.snap(dest, OverlayKind::TrendLine);
+    assert_eq!(anchor_update(&mv, 1), Some(expected));
+    let overlay = fx.state.overlay(id).expect("dragging");
+    assert_eq!(overlay.anchors[0], a0);
+    assert_eq!(overlay.anchors[1], expected);
+
+    let up = fx.send(&mut machine, mouse_up(dest, MouseButton::Left));
+    assert!(up.consumed);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert_eq!(fx.state.overlay(id).expect("o").anchors[0], a0);
+    assert_eq!(fx.state.overlay(id).expect("o").anchors[1], expected);
+}
+
+#[test]
+fn horizontal_line_body_drag_only_changes_price() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let a0 = fx.point(7.0, fx.mid_price());
+    let id = fx.add(OverlayKind::HorizontalLine, &[a0]);
+    let plot = fx.plot();
+    let start = Point {
+        x: plot.left() + 30.0,
+        y: fx.screen(a0).y,
+    };
+    let down = fx.send(&mut machine, mouse_down(start, MouseButton::Left));
+    assert!(down.consumed);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { id, anchor: None }
+    );
+
+    let dest = Point {
+        x: start.x + 70.0,
+        y: start.y - 30.0,
+    };
+    let mv = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+    assert!(mv.consumed);
+    let overlay = fx.state.overlay(id).expect("dragging");
+    assert_eq!(overlay.anchors.len(), 1);
+    assert_eq!(overlay.anchors[0].time_ms, a0.time_ms);
+    let expected_price = a0.price
+        + (y_to_price(&fx.scale, dest.y, fx.plot()) - y_to_price(&fx.scale, start.y, fx.plot()));
+    assert_close(overlay.anchors[0].price, expected_price, "horizontal price");
+    assert_ne!(overlay.anchors[0].price, a0.price);
+
+    let _ = fx.send(&mut machine, mouse_up(dest, MouseButton::Left));
+    assert_eq!(machine.interaction(), Interaction::Idle);
+}
+
+#[test]
+fn vertical_line_body_drag_only_changes_time_and_snaps_bar_center() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let a0 = fx.point(7.0, fx.mid_price());
+    let id = fx.add(OverlayKind::VerticalLine, &[a0]);
+    let plot = fx.plot();
+    let anchor_screen = fx.screen(a0);
+    let start = Point {
+        x: anchor_screen.x,
+        y: plot.top() + plot.height * 0.2,
+    };
+    let down = fx.send(&mut machine, mouse_down(start, MouseButton::Left));
+    assert!(down.consumed);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { id, anchor: None }
+    );
+
+    let vp = fx.state.viewport();
+    let dest = Point {
+        x: index_to_x(&vp, 10.4, plot),
+        y: start.y,
+    };
+    let mv = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+    assert!(mv.consumed);
+    let overlay = fx.state.overlay(id).expect("dragging");
+    let expected_time = fx
+        .series
+        .float_index_to_time(10.0)
+        .expect("time for bar 10");
+    assert_eq!(overlay.anchors[0].time_ms, expected_time);
+    assert_eq!(overlay.anchors[0].price, a0.price);
+    assert_ne!(overlay.anchors[0].time_ms, a0.time_ms);
+
+    let _ = fx.send(&mut machine, mouse_up(dest, MouseButton::Left));
+    assert_eq!(machine.interaction(), Interaction::Idle);
+}
+
+#[test]
+fn locked_overlay_can_be_selected_but_not_dragged_or_deleted() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let span = fx.scale.max - fx.scale.min;
+    let a0 = fx.point(4.0, fx.scale.min + span * 0.3);
+    let a1 = fx.point(14.0, fx.scale.min + span * 0.7);
+    let id = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayLocked { id, locked: true })
+    );
+    assert!(fx.state.apply(Action::SelectOverlay(None)));
+
+    let s0 = fx.screen(a0);
+    let s1 = fx.screen(a1);
+    let mid = Point {
+        x: (s0.x + s1.x) / 2.0,
+        y: (s0.y + s1.y) / 2.0,
+    };
+    let down = fx.send(&mut machine, mouse_down(mid, MouseButton::Left));
+    assert!(down.consumed);
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+    assert!(!machine.has_pending_pan());
+    assert_eq!(fx.state.overlay(id).expect("o").anchors[0], a0);
+
+    // 选中后再点手柄位置（锁定对象不产生手柄命中）仍不拖动。
+    let again = fx.send(&mut machine, mouse_down(s0, MouseButton::Left));
+    assert!(again.consumed);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert_eq!(fx.state.overlay(id).expect("o").anchors[0], a0);
+
+    let del = fx.send(&mut machine, key(Key::Delete));
+    assert!(del.consumed);
+    assert!(del.actions.is_empty());
+    assert_eq!(fx.state.overlays().len(), 1);
+
+    // 解锁后可拖动。
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayLocked { id, locked: false })
+    );
+    let unlocked = fx.send(&mut machine, mouse_down(s0, MouseButton::Left));
+    assert!(unlocked.consumed);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay {
+            id,
+            anchor: Some(0)
+        }
+    );
+}
+
+#[test]
+fn delete_only_removes_selected_unlocked_overlay() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let anchor = fx.point(4.0, fx.mid_price());
+    let id = fx.add(
+        OverlayKind::TrendLine,
+        &[anchor, fx.point(12.0, fx.mid_price())],
+    );
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+
+    let del = fx.send(&mut machine, key(Key::Delete));
+    assert!(del.consumed);
+    assert!(
+        del.actions
+            .iter()
+            .any(|a| matches!(a, Action::DeleteOverlay(del_id) if *del_id == id))
+    );
+    assert!(fx.state.overlays().is_empty());
+    assert_eq!(fx.state.selected_overlay(), None);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+
+    // 没有选择时 Delete 不产出动作、不消费。
+    let none = fx.send(&mut machine, key(Key::Delete));
+    assert!(!none.consumed);
+    assert!(none.actions.is_empty());
+
+    // 锁定的选中对象不删除。
+    let id2 = fx.add(
+        OverlayKind::TrendLine,
+        &[anchor, fx.point(12.0, fx.mid_price())],
+    );
+    assert!(fx.state.apply(Action::SetOverlayLocked {
+        id: id2,
+        locked: true,
+    }));
+    let locked = fx.send(&mut machine, key(Key::Delete));
+    assert!(locked.consumed);
+    assert!(locked.actions.is_empty());
+    assert_eq!(fx.state.overlays().len(), 1);
+    assert_eq!(fx.state.selected_overlay(), Some(id2));
+}
+
+#[test]
+fn click_selects_topmost_and_selected_handle_wins_body_priority() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let span = fx.scale.max - fx.scale.min;
+    let a0 = fx.point(4.0, fx.scale.min + span * 0.3);
+    let a1 = fx.point(14.0, fx.scale.min + span * 0.7);
+    let first = Overlay::new(OverlayId(1), OverlayKind::TrendLine, [a0, a1]).expect("o1");
+    let second = Overlay::new(OverlayId(2), OverlayKind::TrendLine, [a0, a1]).expect("o2");
+    assert!(fx.state.replace_overlays(vec![first, second]).is_ok());
+    assert_eq!(fx.state.selected_overlay(), None);
+
+    let s0 = fx.screen(a0);
+    let s1 = fx.screen(a1);
+    let mid = Point {
+        x: (s0.x + s1.x) / 2.0,
+        y: (s0.y + s1.y) / 2.0,
+    };
+    let down = fx.send(&mut machine, mouse_down(mid, MouseButton::Left));
+    assert!(down.consumed);
+    assert!(
+        down.actions.iter().any(
+            |a| matches!(a, Action::SelectOverlay(Some(selected)) if *selected == OverlayId(2))
+        )
+    );
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay {
+            id: OverlayId(2),
+            anchor: None
+        }
+    );
+    // 取消拖动后再验证手柄优先于本体（选中对象 id1 的手柄与 id2 的锚点重合）。
+    let _ = fx.send(&mut machine, key(Key::Escape));
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(fx.state.apply(Action::SelectOverlay(Some(OverlayId(1)))));
+    let handle = fx.send(&mut machine, mouse_down(s0, MouseButton::Left));
+    assert!(handle.consumed);
+    assert!(
+        handle
+            .actions
+            .iter()
+            .all(|a| !matches!(a, Action::SelectOverlay(_)))
+    );
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay {
+            id: OverlayId(1),
+            anchor: Some(0)
+        }
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 会话不抢占 / 旧入口回归 / 安全性
+// ---------------------------------------------------------------------------
+
+#[test]
+fn wheel_does_not_zoom_during_drawing_or_dragging() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+    );
+    let p1 = fx.screen(fx.point(4.0, fx.mid_price()));
+    let p2 = fx.screen(fx.point(12.0, fx.mid_price() + 1.0));
+    let _ = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+    let vp0 = fx.state.viewport();
+    let w = fx.send(&mut machine, wheel(p1, -120.0));
+    assert!(!w.consumed);
+    assert!(w.actions.is_empty());
+    assert_eq!(fx.state.viewport(), vp0);
+    assert!(matches!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { .. }
+    ));
+    assert!(machine.has_active_pointer_session());
+
+    // 拖动到第二锚点过程中滚轮同样不缩放、不打断绘制。
+    let _ = fx.send(&mut machine, mouse_move(p2, Some(MouseButton::Left)));
+    let w = fx.send(&mut machine, wheel(p2, 240.0));
+    assert!(!w.consumed);
+    assert!(w.actions.is_empty());
+    assert_eq!(fx.state.viewport(), vp0);
+    let _ = fx.send(&mut machine, mouse_up(p2, MouseButton::Left));
+
+    // 整体拖动期间滚轮不缩放。
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let a0 = fx.point(4.0, fx.mid_price());
+    let a1 = fx.point(14.0, fx.mid_price() + 1.0);
+    let id = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    let s0 = fx.screen(a0);
+    let s1 = fx.screen(a1);
+    let mid = Point {
+        x: (s0.x + s1.x) / 2.0,
+        y: (s0.y + s1.y) / 2.0,
+    };
+    let _ = fx.send(&mut machine, mouse_down(mid, MouseButton::Left));
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { id, anchor: None }
+    );
+    let vp0 = fx.state.viewport();
+    let w = fx.send(&mut machine, wheel(mid, -120.0));
+    assert!(!w.consumed);
+    assert!(w.actions.is_empty());
+    assert_eq!(fx.state.viewport(), vp0);
+    assert!(matches!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { .. }
+    ));
+}
+
+#[test]
+fn handle_layout_without_overlay_context_keeps_old_behavior() {
+    let mut fx = Fx::new();
+    let span = fx.scale.max - fx.scale.min;
+    let a0 = fx.point(4.0, fx.scale.min + span * 0.3);
+    let a1 = fx.point(14.0, fx.scale.min + span * 0.7);
+    let _ = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    let s0 = fx.screen(a0);
+    let s1 = fx.screen(a1);
+    let mid = Point {
+        x: (s0.x + s1.x) / 2.0,
+        y: (s0.y + s1.y) / 2.0,
+    };
+    let selected_before = fx.state.selected_overlay();
+    let revision_before = fx.state.revision();
+    assert_eq!(selected_before, Some(OverlayId(1)));
+    let ctx = PaneInteractionContext {
+        solved: &fx.solved,
+        series_len: fx.series.len(),
+    };
+    let mut machine = InteractionMachine::new();
+    let out = machine.handle_layout(&fx.state, &ctx, mouse_down(mid, MouseButton::Left));
+    assert!(out.consumed);
+    assert!(out.actions.is_empty());
+    assert!(machine.has_pending_pan());
+    assert_eq!(machine.interaction(), Interaction::Idle);
+
+    let mut machine2 = InteractionMachine::new();
+    let out2 = machine2.handle_layout_with_overlays(
+        &fx.state,
+        &ctx,
+        None,
+        mouse_down(mid, MouseButton::Left),
+    );
+    assert_eq!(out, out2);
+    assert!(machine2.has_pending_pan());
+    assert_eq!(fx.state.selected_overlay(), selected_before);
+    assert_eq!(fx.state.revision(), revision_before);
+}
+
+#[test]
+fn non_finite_positions_and_empty_series_do_not_produce_state() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+    );
+    let rev = fx.state.revision();
+    let nan = Point {
+        x: f64::NAN,
+        y: 0.0,
+    };
+    let out = fx.send(&mut machine, mouse_down(nan, MouseButton::Left));
+    assert!(!out.consumed);
+    assert!(out.actions.is_empty());
+    assert!(!machine.has_active_pointer_session());
+    assert_eq!(fx.state.revision(), rev);
+    assert!(fx.state.overlays().is_empty());
+
+    // 空序列：无吸附结果、无对象、无 panic。
+    let series = Series::new("EMPTY", Period::Min1);
+    assert!(series.is_empty());
+    let solved = solve_layout(&one_pane_layout(), Rect::new(0.0, 0.0, 500.0, 324.0));
+    let plot = solved.panes[0].plot;
+    let scale = PriceScale {
+        mode: PriceScaleMode::Linear,
+        min: 0.0,
+        max: 1.0,
+        top_pad_ratio: 0.08,
+        bottom_pad_ratio: 0.08,
+        reference_price: None,
+    };
+    let mut state = ChartState::new(
+        Viewport {
+            right: 0.0,
+            bar_width: 10.0,
+            right_padding_ratio: 0.0,
+        },
+        false,
+    );
+    assert!(state.apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine))));
+    let ctx = PaneInteractionContext {
+        solved: &solved,
+        series_len: 0,
+    };
+    let octx = OverlayInteractionContext {
+        series: &series,
+        price_scale: &scale,
+    };
+    let mut machine = InteractionMachine::new();
+    let pos = Point {
+        x: plot.left() + 50.0,
+        y: plot.top() + 50.0,
+    };
+    let out = machine.handle_layout_with_overlays(
+        &state,
+        &ctx,
+        Some(&octx),
+        mouse_down(pos, MouseButton::Left),
+    );
+    assert!(out.actions.is_empty());
+    assert!(state.overlays().is_empty());
+    assert!(!machine.has_active_pointer_session());
+
+    // 拖动过程中遇到非有限指针：不产出动作、状态与 revision 不变。
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let span = fx.scale.max - fx.scale.min;
+    let a0 = fx.point(4.0, fx.scale.min + span * 0.3);
+    let a1 = fx.point(14.0, fx.scale.min + span * 0.7);
+    let id = fx.add(OverlayKind::TrendLine, &[a0, a1]);
+    let s0 = fx.screen(a0);
+    let s1 = fx.screen(a1);
+    let mid = Point {
+        x: (s0.x + s1.x) / 2.0,
+        y: (s0.y + s1.y) / 2.0,
+    };
+    let _ = fx.send(&mut machine, mouse_down(mid, MouseButton::Left));
+    assert!(matches!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { .. }
+    ));
+    let rev = fx.state.revision();
+    let before = fx.state.overlay(id).expect("o").anchors.clone();
+    let bad = fx.send(
+        &mut machine,
+        mouse_move(
+            Point {
+                x: f64::INFINITY,
+                y: 0.0,
+            },
+            Some(MouseButton::Left),
+        ),
+    );
+    assert!(bad.consumed);
+    assert!(bad.actions.is_empty());
+    assert_eq!(fx.state.revision(), rev);
+    assert_eq!(fx.state.overlay(id).expect("o").anchors, before);
+}
+
+#[test]
+fn reset_drops_draft_session_and_next_overlay_event_cleans_it_up() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+    );
+    let p1 = fx.screen(fx.point(4.0, fx.mid_price()));
+    let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+    let (id, _, _) = begin_action(&down).expect("BeginOverlay");
+
+    // reset() 不产出 Action：草稿仍在 state，但机器会话已清空。
+    machine.reset();
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+    assert_eq!(fx.state.overlays().len(), 1);
+
+    let hover = fx.send(&mut machine, mouse_move(p1, None));
+    assert!(
+        hover
+            .actions
+            .iter()
+            .any(|a| matches!(a, Action::DeleteOverlay(del) if *del == id))
+    );
+    assert!(fx.state.overlays().is_empty());
+
+    // reset 后按 ESC 也会借下一次事件清理草稿。
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+    );
+    let p1 = fx.screen(fx.point(4.0, fx.mid_price()));
+    let down = fx.send(&mut machine, mouse_down(p1, MouseButton::Left));
+    let (id, _, _) = begin_action(&down).expect("BeginOverlay");
+    machine.reset();
+    let esc = fx.send(&mut machine, key(Key::Escape));
+    assert!(esc.consumed);
+    assert!(
+        esc.actions
+            .iter()
+            .any(|a| matches!(a, Action::DeleteOverlay(del) if *del == id))
+    );
+    assert!(fx.state.overlays().is_empty());
+}

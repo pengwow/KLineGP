@@ -11,6 +11,7 @@ pub mod indicator;
 pub mod input;
 pub mod layout;
 pub mod loader;
+pub mod overlay;
 pub mod realtime;
 pub mod scale;
 pub mod scene;
@@ -34,8 +35,8 @@ pub use indicator::{
 pub use input::{
     Action, ChartState, CrosshairState, DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome,
     Interaction, InteractionContext, InteractionMachine, KEYBOARD_PAN_FRACTION,
-    KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton, OverlayId, PaneInteractionContext,
-    WHEEL_ZOOM_SENSITIVITY,
+    KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton, OverlayInteractionContext,
+    PaneInteractionContext, WHEEL_ZOOM_SENSITIVITY,
 };
 pub use layout::{
     ChartLayout, DEFAULT_PANE_GAP, DEFAULT_PRICE_AXIS_WIDTH, DEFAULT_TIME_AXIS_HEIGHT,
@@ -46,6 +47,14 @@ pub use layout::{
 pub use loader::{
     BoxFuture, DEFAULT_LOAD_LIMIT, DataLoader, DataLoaderController, LoadApply, LoadError,
     LoadKind, LoadRequest, LoadResponse, LoadStatus, RequestTicket,
+};
+pub use overlay::{
+    DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, OVERLAY_DEFAULT_LINE_WIDTH,
+    OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE,
+    OVERLAY_LABEL_FONT_SIZE, OVERLAY_MAX_LINE_WIDTH, OVERLAY_MIN_LINE_WIDTH,
+    OVERLAY_SNAP_TOLERANCE_PX, Overlay, OverlayError, OverlayHit, OverlayId, OverlayKind,
+    OverlayLineStyle, OverlayPart, OverlayStyle, SnapOptions, fib_levels, hit_test_overlay,
+    next_overlay_id, snap_point, validate_overlays,
 };
 pub use realtime::DirtyFlag;
 pub use scale::{
@@ -63,7 +72,7 @@ pub use scene::{
     SceneBuilder, ScenePrim, TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE,
     TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, TextAlign, TextBaseline,
     build_background, build_candles, build_crosshair, build_grid, build_indicator_histogram,
-    build_indicator_lines, build_legends, build_load_banner, build_pane_axes,
+    build_indicator_lines, build_legends, build_load_banner, build_overlays, build_pane_axes,
     build_pane_background, build_pane_crosshair, build_pane_grid, build_param_dialog,
     build_price_axis, build_time_axis, decide_lod, layout_param_dialog, legend_hit,
 };
