@@ -450,6 +450,8 @@ pub struct KLineChartView {
     toolbar_layout: Option<OverlayToolbarLayout>,
     /// 当前展开的 Overlay 工具栏分组菜单；属于 GPUI 过渡状态，不进入 ChartState/ChartEvent。
     open_overlay_toolbar_group: Option<OverlayToolGroup>,
+    /// 展开菜单中由键盘方向键高亮的菜单项下标；打开/切换/收起/动作后清空。
+    open_overlay_toolbar_menu_index: Option<usize>,
     /// 最近一帧图表 Element 的窗口局部矩形（不含 GPUI 工具栏）；用于样式面板与分组菜单定位。
     last_chart_bounds: Option<Rect>,
     /// 本次到达左边界后是否已经自动请求过更早历史，避免小数据集/resize 重复请求。
@@ -533,6 +535,7 @@ impl KLineChartView {
             frame_realtime_updates: 0,
             toolbar_layout: None,
             open_overlay_toolbar_group: None,
+            open_overlay_toolbar_menu_index: None,
             last_chart_bounds: None,
             auto_load_older_armed: true,
             event_listener: ChartEventListener::new(),
@@ -1669,6 +1672,7 @@ impl KLineChartView {
             Some(group)
         };
         self.open_overlay_toolbar_group = next;
+        self.open_overlay_toolbar_menu_index = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         true
@@ -1676,6 +1680,7 @@ impl KLineChartView {
 
     /// 收起当前分组菜单；原本已关闭时返回 false。
     pub fn close_overlay_tool_group(&mut self, cx: &mut Context<Self>) -> bool {
+        self.open_overlay_toolbar_menu_index = None;
         if self.open_overlay_toolbar_group.take().is_some() {
             self.ui_revision = self.ui_revision.wrapping_add(1);
             cx.notify();
@@ -1719,6 +1724,9 @@ impl KLineChartView {
             }
         }
         if let Some(menu) = layout.menu.as_mut() {
+            menu.highlighted_index = self
+                .open_overlay_toolbar_menu_index
+                .filter(|&index| index < menu.items.len());
             for item in &mut menu.items {
                 item.active = self.state.active_overlay_tool()
                     == match item.action {
@@ -1792,6 +1800,7 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) -> bool {
         let closed_menu = self.open_overlay_toolbar_group.take().is_some();
+        self.open_overlay_toolbar_menu_index = None;
         let changed = match action {
             OverlayToolbarAction::Select => self.set_overlay_tool(None, cx),
             OverlayToolbarAction::Tool(tool) => self.set_overlay_tool(Some(tool), cx),
@@ -1887,6 +1896,7 @@ impl KLineChartView {
 
     fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
         self.open_overlay_toolbar_group = None;
+        self.open_overlay_toolbar_menu_index = None;
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 工具栏操作后留下一个未完成的 anchor 占位对象。
         let draft_id = match self.machine.interaction() {
@@ -2651,6 +2661,7 @@ impl KLineChartView {
             }
             let had_dialog = this.param_dialog.take().is_some();
             let had_menu = this.open_overlay_toolbar_group.take().is_some();
+            this.open_overlay_toolbar_menu_index = None;
             if was_dividing || had_dialog || had_menu {
                 this.ui_revision = this.ui_revision.wrapping_add(1);
                 cx.notify();
@@ -2980,13 +2991,43 @@ impl KLineChartView {
             return true;
         }
         if self.open_overlay_toolbar_group.is_some()
-            && HotkeyKey::from_keystroke(&event.keystroke) == Some(HotkeyKey::Escape)
+            && modifiers_to_core(&event.keystroke.modifiers) == Modifiers::default()
         {
-            self.open_overlay_toolbar_group = None;
-            self.ui_revision = self.ui_revision.wrapping_add(1);
-            cx.notify();
-            cx.stop_propagation();
-            return true;
+            let key = HotkeyKey::from_keystroke(&event.keystroke);
+            match key {
+                Some(HotkeyKey::Escape) => {
+                    self.open_overlay_toolbar_group = None;
+                    self.open_overlay_toolbar_menu_index = None;
+                    self.ui_revision = self.ui_revision.wrapping_add(1);
+                    cx.notify();
+                    cx.stop_propagation();
+                    return true;
+                }
+                Some(
+                    key @ (HotkeyKey::ArrowDown
+                    | HotkeyKey::ArrowUp
+                    | HotkeyKey::Home
+                    | HotkeyKey::End),
+                ) => {
+                    if self.move_overlay_menu_highlight(key) {
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                    return true;
+                }
+                Some(HotkeyKey::Enter | HotkeyKey::Space) => {
+                    if let Some(index) = self.open_overlay_toolbar_menu_index
+                        && let Some(group) = self.open_overlay_toolbar_group
+                        && let Some(tool) = group.tools().get(index).copied()
+                    {
+                        let _ =
+                            self.apply_overlay_toolbar_action(OverlayToolbarAction::Tool(tool), cx);
+                    }
+                    cx.stop_propagation();
+                    return true;
+                }
+                _ => {}
+            }
         }
         if let Some(key) = HotkeyKey::from_keystroke(&event.keystroke) {
             let modifiers = modifiers_to_core(&event.keystroke.modifiers);
@@ -3043,6 +3084,37 @@ impl KLineChartView {
                 cx,
             );
         }
+    }
+
+    /// 在展开菜单中移动键盘高亮：Down/Up 首尾循环，Home/End 跳到两端。
+    /// 仅改 GPUI 过渡下标并递增 ui_revision；不改核心状态、选择、工具或视口。
+    fn move_overlay_menu_highlight(&mut self, key: HotkeyKey) -> bool {
+        let Some(group) = self.open_overlay_toolbar_group else {
+            return false;
+        };
+        let count = group.tools().len();
+        if count == 0 {
+            return false;
+        }
+        let current = self
+            .open_overlay_toolbar_menu_index
+            .filter(|&index| index < count);
+        let next = match key {
+            HotkeyKey::ArrowDown => Some(match current {
+                Some(index) => (index + 1) % count,
+                None => 0,
+            }),
+            HotkeyKey::ArrowUp => Some(match current {
+                Some(0) | None => count - 1,
+                Some(index) => index - 1,
+            }),
+            HotkeyKey::Home => Some(0),
+            HotkeyKey::End => Some(count - 1),
+            _ => return false,
+        };
+        self.open_overlay_toolbar_menu_index = next;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        true
     }
 
     pub(crate) fn prepaint_frame(
@@ -3464,7 +3536,8 @@ impl KLineChartView {
     /// 分组模式的顶层工具栏：选择、四个分组入口、删除、锁定与可选主题，使用与平铺
     /// 模式相同的 60×30 按钮和 `flex_wrap`。点击分组只切换 GPUI 菜单状态；点击直接
     /// 动作复用统一 `apply_overlay_toolbar_action`。打开分组后焦点回到图表包装层，
-    /// 便于 Escape 收起菜单。
+    /// 便于 Escape 收起菜单。鼠标按下不把焦点从图表包装层移给按钮，避免已展开菜单
+    /// 被失焦回调提前收起；任意顶层按钮的点击在提交后都把焦点还给图表包装层。
     fn render_grouped_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);
         let toolbar_text = crate::theme::rgba(self.theme.tooltip_text);
@@ -3515,6 +3588,15 @@ impl KLineChartView {
             buttons.push(
                 button
                     .child(label)
+                    // 鼠标按下不要把焦点从图表包装层移到按钮；否则分组已在展开时，
+                    // 失焦回调先收起菜单，随后的点击又会把它重新展开。键盘 Tab 聚焦
+                    // 与激活不受影响；点击仍由 on_click 处理并恢复图表焦点。
+                    .on_mouse_down(
+                        GpuiMouseButton::Left,
+                        cx.listener(|_view, _event, window, _cx| {
+                            window.prevent_default();
+                        }),
+                    )
                     .on_click(cx.listener(move |view, _event, window, cx| {
                         cx.stop_propagation();
                         match entry {
@@ -3523,9 +3605,11 @@ impl KLineChartView {
                             }
                             OverlayGroupedToolbarEntry::Group(group) => {
                                 let _ = view.toggle_overlay_tool_group(group, cx);
-                                window.focus(&view.focus_handle, cx);
                             }
                         }
+                        // 所有鼠标点击后的分组工具栏都把焦点还给图表包装层，
+                        // 让方向键/Escape 可立即继续操作。
+                        window.focus(&view.focus_handle, cx);
                     }))
                     .into_any_element(),
             );
@@ -3545,6 +3629,8 @@ impl KLineChartView {
     /// 坐标相对工具栏原点；每项高 30、宽为工具栏宽度与 120 的较小值。菜单无外边框，
     /// 使其真实控件边界与只读布局一致。点击项仍走 `apply_overlay_toolbar_action`，
     /// 成功设置工具或选择模式并收起菜单。
+    /// 键盘高亮（`menu.highlighted_index`）与当前活动工具相互独立：前者用主色背景
+    /// 加亮色内描边表示待确认项，后者只由 `item.active` 标记已生效工具。
     fn render_overlay_tool_group_menu(
         &self,
         toolbar: &OverlayGroupedToolbarLayout,
@@ -3560,6 +3646,7 @@ impl KLineChartView {
         let mut items: Vec<AnyElement> = Vec::with_capacity(menu.items.len());
         for (index, item) in menu.items.iter().enumerate() {
             let action = item.action;
+            let keyboard_highlighted = menu.highlighted_index == Some(index);
             let mut button = div()
                 .id(("overlay-toolbar-group-item", index))
                 .debug_selector(move || format!("overlay-group-item-{index}"))
@@ -3571,9 +3658,19 @@ impl KLineChartView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(if item.active { active_bg } else { panel_bg })
+                .bg(if item.active || keyboard_highlighted {
+                    active_bg
+                } else {
+                    panel_bg
+                })
                 .text_color(panel_text)
                 .text_size(px(12.0))
+                .border_1()
+                .border_color(if keyboard_highlighted {
+                    crate::theme::hsla(self.theme.tooltip_text)
+                } else {
+                    crate::theme::hsla(self.theme.tooltip_bg)
+                })
                 .tab_index(0)
                 .focusable()
                 .role(Role::Button)
@@ -3585,9 +3682,18 @@ impl KLineChartView {
             items.push(
                 button
                     .child(item.label)
-                    .on_click(cx.listener(move |view, _event, _window, cx| {
+                    // 菜单项也是图表内的临时控件：鼠标按下不偷焦点，提交后
+                    // 回到图表包装层，避免临时控件被移除后丢失键盘上下文。
+                    .on_mouse_down(
+                        GpuiMouseButton::Left,
+                        cx.listener(|_view, _event, window, _cx| {
+                            window.prevent_default();
+                        }),
+                    )
+                    .on_click(cx.listener(move |view, _event, window, cx| {
                         cx.stop_propagation();
                         let _ = view.apply_overlay_toolbar_action(action, cx);
+                        window.focus(&view.focus_handle, cx);
                     }))
                     .into_any_element(),
             );
