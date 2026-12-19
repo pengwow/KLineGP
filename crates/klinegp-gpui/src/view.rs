@@ -21,9 +21,9 @@ use klinegp_core::overlay::{
     OverlayKind, OverlayStyle, hit_test_overlay, overlay_screen_points,
 };
 use klinegp_core::{
-    AXIS_LABEL_FONT_SIZE, Action, AxisTickFormatters, ChartLayout, ChartState, ChartStyle,
-    CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader,
-    DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
+    AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters, ChartLayout, ChartState,
+    ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO,
+    DataLoader, DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
     DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
     LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
@@ -1034,6 +1034,32 @@ impl KLineChartView {
         &self.layout
     }
 
+    /// 当前坐标轴尺寸与 pane 间距选项（逻辑 px）；初始值来自 `ChartConfig.layout`。
+    pub fn axis_layout_options(&self) -> AxisLayoutOptions {
+        self.layout.axis_layout_options()
+    }
+
+    /// 运行时替换时间轴高度、每个外置价格轴宽度与 pane 间距（逻辑 px）。
+    ///
+    /// 三个值必须均有限且非负（0 合法），且至少一项变化；否则返回 false，布局、
+    /// 场景缓存与状态保持不变，不请求重绘。成功时原子更新选项并按最近可用矩形
+    /// 重算 `solved_layout()`、清理场景缓存、递增 UI 修订并请求重绘；不重建 Entity，
+    /// 不清 Series、指标、Overlay、选择或主题，也不直接调用 `ChartState`。
+    ///
+    /// 缩窄绘图区后，视口保持原值，下一帧由既有状态机按自动跟随/边界规则协调；
+    /// 宽度过大或空间不足时沿用 [`solve_layout`] 的限幅，绘图区/轴宽可退化为 0。
+    pub fn set_axis_layout_options(
+        &mut self,
+        options: AxisLayoutOptions,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.layout.set_axis_layout_options(options) {
+            return false;
+        }
+        self.after_axis_change(cx);
+        true
+    }
+
     /// 最近一帧求解出的布局；尚未完成首次绘制时为 None。
     pub fn solved_layout(&self) -> Option<SolvedLayout> {
         self.last_solved.clone()
@@ -1509,7 +1535,14 @@ impl KLineChartView {
     fn after_axis_change(&mut self, cx: &mut Context<Self>) {
         if let Some(current) = self.last_solved.as_ref() {
             let available = current.available;
-            self.last_solved = Some(solve_layout(&self.layout, available));
+            let next = solve_layout(&self.layout, available);
+            self.last_plot_width = next
+                .panes
+                .first()
+                .map(|pane| pane.plot)
+                .filter(|plot| plot.is_valid())
+                .map(|plot| plot.width);
+            self.last_solved = Some(next);
         }
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);

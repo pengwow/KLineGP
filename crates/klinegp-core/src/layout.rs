@@ -15,6 +15,72 @@ pub const DEFAULT_PANE_GAP: f64 = 0.0;
 /// 分隔条命中半宽，逻辑 px。
 pub const DIVIDER_HIT_TOLERANCE: f64 = 4.0;
 
+/// 可运行时替换的坐标轴尺寸与 pane 间距选项（逻辑 px）。
+///
+/// 与 [`ChartLayout`] 的 `x_axis_height`、`y_axis_width` 与 `gap` 一一对应：
+/// 时间轴高度为底部共享条的高度，`y_axis_width` 是每个外置价格轴的宽度，`gap`
+/// 是相邻 pane 之间的间距。三者均允许 0（隐藏时间轴、零宽轴或紧贴 pane）；
+/// 非法值（非有限或负数）可被 [`AxisLayoutOptions::is_valid`] 识别，
+/// [`ChartLayout::set_axis_layout_options`] 会拒绝它们且不修改布局。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AxisLayoutOptions {
+    /// 底部共享时间轴高度，逻辑 px；0 时不占高度。
+    pub x_axis_height: f64,
+    /// 每个外置价格轴的宽度，逻辑 px；同一侧多个轴各占一份。
+    pub y_axis_width: f64,
+    /// 相邻 pane 之间的间距，逻辑 px；0 时 pane 紧贴。
+    pub gap: f64,
+}
+
+impl Default for AxisLayoutOptions {
+    fn default() -> Self {
+        Self {
+            x_axis_height: DEFAULT_TIME_AXIS_HEIGHT,
+            y_axis_width: DEFAULT_PRICE_AXIS_WIDTH,
+            gap: DEFAULT_PANE_GAP,
+        }
+    }
+}
+
+impl AxisLayoutOptions {
+    /// 由三个逻辑尺寸构造选项；不在此处校验，设置时由布局/视图检查。
+    pub const fn new(x_axis_height: f64, y_axis_width: f64, gap: f64) -> Self {
+        Self {
+            x_axis_height,
+            y_axis_width,
+            gap,
+        }
+    }
+
+    /// 三个值是否均为有限且非负；0 合法，NaN/无穷/负数非法。
+    pub fn is_valid(&self) -> bool {
+        self.x_axis_height.is_finite()
+            && self.x_axis_height >= 0.0
+            && self.y_axis_width.is_finite()
+            && self.y_axis_width >= 0.0
+            && self.gap.is_finite()
+            && self.gap >= 0.0
+    }
+
+    /// 链式设置时间轴高度（逻辑 px）。
+    pub const fn with_x_axis_height(mut self, x_axis_height: f64) -> Self {
+        self.x_axis_height = x_axis_height;
+        self
+    }
+
+    /// 链式设置每个外置价格轴宽度（逻辑 px）。
+    pub const fn with_y_axis_width(mut self, y_axis_width: f64) -> Self {
+        self.y_axis_width = y_axis_width;
+        self
+    }
+
+    /// 链式设置 pane 间距（逻辑 px）。
+    pub const fn with_gap(mut self, gap: f64) -> Self {
+        self.gap = gap;
+        self
+    }
+}
+
 /// P2 主图布局：外层可用矩形、绘图区、右侧价格轴与底部时间轴。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MainChartLayout {
@@ -360,6 +426,40 @@ impl Pane {
 }
 
 impl ChartLayout {
+    /// 当前布局的轴尺寸与 pane 间距选项快照。
+    pub fn axis_layout_options(&self) -> AxisLayoutOptions {
+        AxisLayoutOptions {
+            x_axis_height: self.x_axis_height,
+            y_axis_width: self.y_axis_width,
+            gap: self.gap,
+        }
+    }
+
+    /// 原子替换时间轴高度、价格轴宽度与 pane 间距；无需重新创建图表示例。
+    ///
+    /// 仅当三个值均有限非负且至少一项变化时写入并返回 true；非法值或相同值
+    /// 返回 false，布局保持逐字段不变。尺寸沿用 [`solve_layout`] 的限幅：
+    /// 时间轴不超过可用高度，左右外置轴宽度不超过可用宽度，极小空间退化为 0；
+    /// `-0.0` 写入时归一为 `0.0`。本方法只修改布局配置，几何求解与缓存失效由调用方负责。
+    pub fn set_axis_layout_options(&mut self, options: AxisLayoutOptions) -> bool {
+        if !options.is_valid() {
+            return false;
+        }
+        let x_axis_height = canonical_non_negative(options.x_axis_height);
+        let y_axis_width = canonical_non_negative(options.y_axis_width);
+        let gap = canonical_non_negative(options.gap);
+        if self.x_axis_height == x_axis_height
+            && self.y_axis_width == y_axis_width
+            && self.gap == gap
+        {
+            return false;
+        }
+        self.x_axis_height = x_axis_height;
+        self.y_axis_width = y_axis_width;
+        self.gap = gap;
+        true
+    }
+
     /// 按 id 查 pane 配置。
     pub fn pane(&self, pane_id: PaneId) -> Option<&Pane> {
         self.panes.iter().find(|pane| pane.id == pane_id)
@@ -463,6 +563,10 @@ impl ChartLayout {
     pub fn solve(&self, available: Rect) -> SolvedLayout {
         solve_layout(self, available)
     }
+}
+
+fn canonical_non_negative(value: f64) -> f64 {
+    if value == 0.0 { 0.0 } else { value }
 }
 
 /// 归一化高度权重：非有限与非正权重记 0；全 0 时等权；结果总和为 1。
