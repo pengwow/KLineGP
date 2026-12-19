@@ -21,6 +21,11 @@ use gpui_platform::application;
 use klinegp_core as core;
 use klinegp_gpui::{ChartConfig, KLineChartView};
 
+// P5 real-OS 验收入口：`--loader-demo` 复用 loader_demo 的宿主与 DataLoader 演示，
+// 这样在同一已授权 CUA 应用 `basic_candles` 内演示加载中/错误重试/恢复。
+#[path = "loader_demo.rs"]
+mod loader_demo;
+
 const SEED: u64 = 0x4B4C_494E_4547_5000;
 const N_BARS: usize = 100_000;
 const DEMO_SYMBOL: &str = "KLINE-DEMO";
@@ -705,6 +710,10 @@ fn run_indicator_bench() -> bool {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--loader-demo") {
+        loader_demo::main();
+        return;
+    }
     let zoom_check = args
         .iter()
         .any(|arg| arg == "--zoom-check" || arg == "--zoom-check-only");

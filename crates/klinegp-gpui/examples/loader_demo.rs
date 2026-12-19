@@ -491,7 +491,7 @@ fn parse_u64_arg(args: &[String], name: &str, default: u64) -> Result<u64, Strin
     }
 }
 
-fn main() {
+pub fn main() {
     let args: Vec<String> = std::env::args().collect();
     let delay_ms = match parse_u64_arg(&args, "--delay-ms", 1200) {
         Ok(value) => value.max(1),
