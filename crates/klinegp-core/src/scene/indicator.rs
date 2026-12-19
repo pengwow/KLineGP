@@ -46,55 +46,63 @@ fn visible_column_bounds(
     (first < last_exclusive).then_some((first, last_exclusive))
 }
 
-/// 返回 `range` 内中心 x 落入指定像素列的连续索引区间。
+/// 从游标 `cursor` 返回 `range` 内中心 x 落入指定像素列的连续索引区间，
+/// 并把游标推进到下一列起点。
 ///
-/// x 随 index 单调递增：由列左右边的 `x_to_index` 取 ceil 得到候选边界，
-/// 再用实际的 `floor(x-left)` 校验并修正边界，既避免逐值扫描，也不会在恰好
-/// 压在列边界的索引上多算/漏算一根 bar。空列返回空区间。
-fn column_index_range(
+/// 按列递增调用时，上一列的 end 就是下一列的候选 start；只对列右边界做一次
+/// `x_to_index`，再用实际 `floor(x-left)` 修正候选 end。这样 O(columns) 只需
+/// 一次边界换算/列，而不是每列都做左右两次二分或两次边界换算；空列/浮点
+/// 边界舍入也按实际列号精确处理。
+fn column_index_range_from(
     viewport: &Viewport,
     plot: Rect,
     range: std::ops::Range<usize>,
     column: usize,
+    cursor: &mut usize,
 ) -> std::ops::Range<usize> {
     if range.is_empty() {
-        return range.end..range.end;
-    }
-    let left_x = index_to_x(viewport, range.start as f64, plot);
-    let right_x = index_to_x(viewport, (range.end - 1) as f64, plot);
-    if !left_x.is_finite() || !right_x.is_finite() {
+        *cursor = range.end;
         return range.end..range.end;
     }
     let target = column as f64;
-    let left_index = x_to_index(viewport, plot.left() + target, plot).ceil();
+    let column_at = |index: usize| (index_to_x(viewport, index as f64, plot) - plot.left()).floor();
+    let mut start = (*cursor).clamp(range.start, range.end);
+    // 游标可能仍在 plot 左侧 overscan 或之前空列中；前移到第一个 >= target 的 index。
+    let start_column = loop {
+        if start >= range.end {
+            *cursor = range.end;
+            return range.end..range.end;
+        }
+        let at = column_at(start);
+        if !at.is_finite() {
+            *cursor = range.end;
+            return range.end..range.end;
+        }
+        if at >= target {
+            break at;
+        }
+        start += 1;
+    };
+    if start_column > target {
+        // 该列没有索引（理论上 bar_width<1 连续可见列不会出现，但保持通用精确）。
+        *cursor = start;
+        return start..start;
+    }
     let right_index = x_to_index(viewport, plot.left() + target + 1.0, plot).ceil();
-    if !left_index.is_finite() || !right_index.is_finite() {
+    if !right_index.is_finite() {
+        *cursor = range.end;
         return range.end..range.end;
     }
-    let mut start = left_index.clamp(range.start as f64, range.end as f64) as usize;
     let mut end = right_index.clamp(start as f64, range.end as f64) as usize;
-    let column_at = |index: usize| (index_to_x(viewport, index as f64, plot) - plot.left()).floor();
-    // 浮点边界舍入可能让 ceil 候选差一个下标；按实际列号向外修正。
-    while start < range.end && column_at(start) < target {
-        start += 1;
-    }
-    while start > range.start && column_at(start - 1) >= target {
-        start -= 1;
-    }
-    if end < start {
-        end = start;
-    }
+    // 浮点边界舍入可能让 ceil 候选差一个下标；按实际列号修正。
     while end > start && column_at(end - 1) > target {
         end -= 1;
     }
     while end < range.end && column_at(end) <= target {
         end += 1;
     }
-    if start < end && column_at(start) == target {
-        start..end
-    } else {
-        range.end..range.end
-    }
+    *cursor = end;
+    start..end
 }
 
 /// 按输出颜色语义解析一个与 bar 方向无关的固定颜色。
@@ -252,25 +260,22 @@ fn build_indicator_lines_impl(
             let add_point = |segment: &mut SmallVec<[Point; 8]>,
                              current_column: &mut Option<usize>,
                              index: usize,
-                             value: f64| {
+                             value: f64,
+                             column: usize| {
                 let y = price_to_y(scale, value, plot);
                 let x = index_to_x(viewport, index as f64, plot);
                 if !y.is_finite() || !x.is_finite() {
                     return;
                 }
-                let column_f = (x - plot.left()).floor();
-                if !column_f.is_finite() || column_f < 0.0 || column_f >= columns_f {
-                    return;
-                }
-                let actual = column_f as usize;
                 let point = Point { x, y };
-                if *current_column == Some(actual) {
+                // indices 来自 column_index_range_from，x 必然属于 column。
+                if *current_column == Some(column) {
                     if let Some(last) = segment.last_mut() {
                         *last = point;
                     }
                 } else {
                     segment.push(point);
-                    *current_column = Some(actual);
+                    *current_column = Some(column);
                 }
             };
             // 先求整个可见区间的非有限范围：只有与之相交的列才需要逐列再查
@@ -285,8 +290,10 @@ fn build_indicator_lines_impl(
             } else {
                 (None, None)
             };
+            let mut cursor = range.start;
             for column in first_column..last_column {
-                let indices = column_index_range(viewport, plot, range.clone(), column);
+                let indices =
+                    column_index_range_from(viewport, plot, range.clone(), column, &mut cursor);
                 if indices.is_empty() {
                     continue;
                 }
@@ -306,7 +313,7 @@ fn build_indicator_lines_impl(
                         if let Some((index, value)) =
                             blocks.last_finite(output, indices.start..first_bad)
                         {
-                            add_point(&mut segment, &mut current_column, index, value);
+                            add_point(&mut segment, &mut current_column, index, value, column);
                         }
                         flush_segment(builder, clip, &mut segment, color, &mut count);
                         current_column = None;
@@ -314,13 +321,13 @@ fn build_indicator_lines_impl(
                         if let Some((index, value)) = last_finite
                             && index > last_bad
                         {
-                            add_point(&mut segment, &mut current_column, index, value);
+                            add_point(&mut segment, &mut current_column, index, value, column);
                         }
                         continue;
                     }
                 }
                 if let Some((index, value)) = last_finite {
-                    add_point(&mut segment, &mut current_column, index, value);
+                    add_point(&mut segment, &mut current_column, index, value, column);
                 }
             }
             flush_segment(builder, clip, &mut segment, color, &mut count);
@@ -493,8 +500,10 @@ fn build_indicator_histogram_impl(
             return 0;
         };
         if price_to_y(scale, min, plot).is_finite() && price_to_y(scale, max, plot).is_finite() {
+            let mut cursor = range.start;
             for column in first_column..last_column {
-                let indices = column_index_range(viewport, plot, range.clone(), column);
+                let indices =
+                    column_index_range_from(viewport, plot, range.clone(), column, &mut cursor);
                 let Some((index, value)) = blocks.last_finite(output, indices) else {
                     continue;
                 };
@@ -997,6 +1006,53 @@ mod block_lod_tests {
                 &theme,
             );
             assert_eq!(c, expected);
+        }
+    }
+
+    #[test]
+    fn cursor_column_ranges_match_naive_floor_mapping() {
+        let plot = Rect::new(3.5, -2.0, 137.5, 120.0);
+        let columns = plot.width.ceil() as usize;
+        for (right, bar_width) in [
+            (8_000.0, 0.05),
+            (4_321.25, 0.05),
+            (8_000.0, 0.2),
+            (8_000.0, 0.999),
+            (8_000.0, 3.7),
+        ] {
+            let vp = viewport(right, bar_width);
+            for len in [8_000usize, 5_137, 1_000] {
+                let range = visible_range(&vp, plot, len);
+                if range.is_empty() {
+                    continue;
+                }
+                let Some((first_column, last_column)) =
+                    visible_column_bounds(&vp, plot, range.clone(), columns)
+                else {
+                    continue;
+                };
+                let mut cursor = range.start;
+                for column in first_column..last_column {
+                    let actual: Vec<usize> =
+                        column_index_range_from(&vp, plot, range.clone(), column, &mut cursor)
+                            .collect();
+                    let expected: Vec<usize> = range
+                        .clone()
+                        .filter(|&index| {
+                            let x = index_to_x(&vp, index as f64, plot);
+                            let at = (x - plot.left()).floor();
+                            at.is_finite()
+                                && at >= 0.0
+                                && at < columns as f64
+                                && at as usize == column
+                        })
+                        .collect();
+                    assert_eq!(
+                        actual, expected,
+                        "column {column} right={right} bw={bar_width} len={len}"
+                    );
+                }
+            }
         }
     }
 }

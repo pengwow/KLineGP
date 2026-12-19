@@ -29,6 +29,12 @@ struct Block {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OutputBlocks {
     blocks: Vec<Block>,
+    /// 已摘要完整块中第一个非有限值的绝对下标（快速全范围查询缓存）。
+    first_nonfinite_index: Option<usize>,
+    /// 已摘要完整块中最后一个非有限值的绝对下标。
+    last_nonfinite_index: Option<usize>,
+    /// 已摘要完整块中所有有限值的全局 min/max（无完整有限值时 None）。
+    finite_min_max: Option<(f64, f64)>,
 }
 
 impl OutputBlocks {
@@ -38,6 +44,7 @@ impl OutputBlocks {
     }
 
     /// 已摘要覆盖的元素数（总是 [`OUTPUT_BLOCK_SIZE`] 的整数倍）。
+    #[inline]
     pub fn covered_len(&self) -> usize {
         self.blocks.len() * OUTPUT_BLOCK_SIZE
     }
@@ -45,6 +52,9 @@ impl OutputBlocks {
     /// 清空摘要（全量 rebuild 前调用）。
     pub(crate) fn clear(&mut self) {
         self.blocks.clear();
+        self.first_nonfinite_index = None;
+        self.last_nonfinite_index = None;
+        self.finite_min_max = None;
     }
 
     /// 把摘要补齐到 `prefix_len.min(values.len())` 内的所有完整块。
@@ -56,6 +66,7 @@ impl OutputBlocks {
         let complete = covered_len / OUTPUT_BLOCK_SIZE;
         if self.blocks.len() > complete {
             self.blocks.truncate(complete);
+            self.recompute_global_summaries();
         }
         for block_index in self.blocks.len()..complete {
             let start = block_index * OUTPUT_BLOCK_SIZE;
@@ -82,7 +93,45 @@ impl OutputBlocks {
                     block.last_nonfinite_offset = Some(offset);
                 }
             }
+            if let Some(offset) = block.first_nonfinite_offset
+                && self.first_nonfinite_index.is_none()
+            {
+                self.first_nonfinite_index = Some(start + offset);
+            }
+            if let Some(offset) = block.last_nonfinite_offset {
+                self.last_nonfinite_index = Some(start + offset);
+            }
+            if block.min <= block.max {
+                self.finite_min_max = Some(match self.finite_min_max {
+                    Some((min, max)) => (min.min(block.min), max.max(block.max)),
+                    None => (block.min, block.max),
+                });
+            }
             self.blocks.push(block);
+        }
+    }
+
+    /// 摘要截断后从剩余完整块重建全局缓存（低频 O(blocks) 路径）。
+    fn recompute_global_summaries(&mut self) {
+        self.first_nonfinite_index = None;
+        self.last_nonfinite_index = None;
+        self.finite_min_max = None;
+        for (block_index, block) in self.blocks.iter().enumerate() {
+            let start = block_index * OUTPUT_BLOCK_SIZE;
+            if let Some(offset) = block.first_nonfinite_offset
+                && self.first_nonfinite_index.is_none()
+            {
+                self.first_nonfinite_index = Some(start + offset);
+            }
+            if let Some(offset) = block.last_nonfinite_offset {
+                self.last_nonfinite_index = Some(start + offset);
+            }
+            if block.min <= block.max {
+                self.finite_min_max = Some(match self.finite_min_max {
+                    Some((min, max)) => (min.min(block.min), max.max(block.max)),
+                    None => (block.min, block.max),
+                });
+            }
         }
     }
 
@@ -90,16 +139,33 @@ impl OutputBlocks {
     ///
     /// 语义与逐值 `if value.is_finite() { min = min.min(value); max = max.max(value) }`
     /// 一致（NaN/Inf 忽略）；越界区间按 `values.len()` 截断。
+    #[inline]
     pub fn min_max(&self, values: &[f64], range: Range<usize>) -> Option<(f64, f64)> {
         let range = clamp_range(values, range);
         if range.is_empty() {
+            return None;
+        }
+        let covered = self.covered_len();
+        // 完整前缀用增量维护的全局 min/max，只需再合并未覆盖尾部。
+        if range.start == 0 && range.end >= covered {
+            let mut result = self.finite_min_max;
+            for &value in &values[covered..range.end] {
+                if value.is_finite() {
+                    result = Some(match result {
+                        Some((min, max)) => (min.min(value), max.max(value)),
+                        None => (value, value),
+                    });
+                }
+            }
+            return result;
+        }
+        if self.finite_min_max.is_none() && range.end <= covered {
             return None;
         }
         let mut min = f64::INFINITY;
         let mut max = f64::NEG_INFINITY;
         let mut found = false;
         let mut index = range.start;
-        let covered = self.covered_len();
         if index < covered {
             let left_end = (index.div_ceil(OUTPUT_BLOCK_SIZE) * OUTPUT_BLOCK_SIZE)
                 .min(range.end)
@@ -138,13 +204,27 @@ impl OutputBlocks {
     }
 
     /// `range` 内是否存在任何非有限值（NaN/±Inf）。语义与逐值 `!value.is_finite()` 一致。
+    #[inline]
     pub fn any_nonfinite(&self, values: &[f64], range: Range<usize>) -> bool {
         let range = clamp_range(values, range);
         if range.is_empty() {
             return false;
         }
-        let mut index = range.start;
         let covered = self.covered_len();
+        // 完整前缀（可含未覆盖尾部）直接查全局缓存；全有限摘要的任意子区间
+        // 也无需扫描块。
+        if range.start == 0 && range.end >= covered {
+            if self.first_nonfinite_index.is_some() {
+                return true;
+            }
+            return values[covered..range.end]
+                .iter()
+                .any(|value| !value.is_finite());
+        }
+        if self.first_nonfinite_index.is_none() && range.end <= covered {
+            return false;
+        }
+        let mut index = range.start;
         if index < covered {
             let left_end = (index.div_ceil(OUTPUT_BLOCK_SIZE) * OUTPUT_BLOCK_SIZE)
                 .min(range.end)
@@ -176,6 +256,7 @@ impl OutputBlocks {
     }
 
     /// `range` 内最后一个有限值及其下标；没有有限值返回 `None`。
+    #[inline]
     pub fn last_finite(&self, values: &[f64], range: Range<usize>) -> Option<(usize, f64)> {
         let range = clamp_range(values, range);
         if range.is_empty() {
@@ -228,9 +309,23 @@ impl OutputBlocks {
     /// 语义与逐值反向查找第一个 `!value.is_finite()` 的下标一致；越界区间按
     /// `values.len()` 截断。与 [`Self::last_finite`] 配合可精确判断某像素列内
     /// 最后一个有限值之后是否还有 NaN/±Inf（决定折线是否在该列之后断线）。
+    #[inline]
     pub fn last_nonfinite(&self, values: &[f64], range: Range<usize>) -> Option<usize> {
         let range = clamp_range(values, range);
         if range.is_empty() {
+            return None;
+        }
+        let covered = self.covered_len();
+        if range.start == 0 && range.end >= covered {
+            if let Some(offset) = values[covered..range.end]
+                .iter()
+                .rposition(|value| !value.is_finite())
+            {
+                return Some(covered + offset);
+            }
+            return self.last_nonfinite_index;
+        }
+        if self.first_nonfinite_index.is_none() && range.end <= covered {
             return None;
         }
         let mut position = range.end;
@@ -273,9 +368,23 @@ impl OutputBlocks {
     /// 语义与逐值正向查找第一个 `!value.is_finite()` 的下标一致；越界区间按
     /// `values.len()` 截断。折线列聚合用它定位列内第一次断线；最后一次断线
     /// 决定列尾是否还能开启新段（见 [`Self::last_nonfinite`]）。
+    #[inline]
     pub fn first_nonfinite(&self, values: &[f64], range: Range<usize>) -> Option<usize> {
         let range = clamp_range(values, range);
         if range.is_empty() {
+            return None;
+        }
+        let covered = self.covered_len();
+        if range.start == 0 && range.end >= covered {
+            if let Some(index) = self.first_nonfinite_index {
+                return Some(index);
+            }
+            return values[covered..range.end]
+                .iter()
+                .position(|value| !value.is_finite())
+                .map(|offset| covered + offset);
+        }
+        if self.first_nonfinite_index.is_none() && range.end <= covered {
             return None;
         }
         let end = range.end;
@@ -449,5 +558,79 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn cached_nonfinite_bounds_track_refresh_truncate_clear_and_tail() {
+        let mut values = vec![0.0; 512];
+        values[5] = f64::NAN;
+        values[70] = f64::INFINITY;
+        values[129] = f64::NEG_INFINITY;
+        values[240] = f64::NAN;
+        values[300] = f64::NAN;
+        values[10] = -5.0;
+        values[20] = 42.0;
+        let mut blocks = OutputBlocks::new();
+        blocks.refresh(&values, 256);
+        assert_eq!(blocks.covered_len(), 256);
+        assert_eq!(blocks.first_nonfinite_index, Some(5));
+        assert_eq!(blocks.last_nonfinite_index, Some(240));
+        assert_eq!(blocks.finite_min_max, Some((-5.0, 42.0)));
+        assert_eq!(blocks.min_max(&values, 0..256), Some((-5.0, 42.0)));
+        assert!(blocks.any_nonfinite(&values, 0..256));
+        assert!(!blocks.any_nonfinite(&values, 6..70));
+        assert!(!blocks.any_nonfinite(&values, 71..129));
+        assert_eq!(blocks.first_nonfinite(&values, 0..256), Some(5));
+        assert_eq!(blocks.last_nonfinite(&values, 0..256), Some(240));
+
+        // 追加完整块：缓存只更新新增块中的首/末非有限值。
+        blocks.refresh(&values, 512);
+        assert_eq!(blocks.covered_len(), 512);
+        assert_eq!(blocks.first_nonfinite_index, Some(5));
+        assert_eq!(blocks.last_nonfinite_index, Some(300));
+        assert_eq!(blocks.finite_min_max, Some((-5.0, 42.0)));
+        assert_eq!(blocks.last_nonfinite(&values, 0..512), Some(300));
+
+        // 截断摘要：剩余块中的首/末缓存必须重建，不保留被截断块的陈旧下标。
+        blocks.refresh(&values, 128);
+        assert_eq!(blocks.covered_len(), 128);
+        assert_eq!(blocks.first_nonfinite_index, Some(5));
+        assert_eq!(blocks.last_nonfinite_index, Some(70));
+        assert_eq!(blocks.finite_min_max, Some((-5.0, 42.0)));
+        assert_eq!(blocks.first_nonfinite(&values, 0..128), Some(5));
+        assert_eq!(blocks.last_nonfinite(&values, 0..128), Some(70));
+        let cloned = blocks.clone();
+        assert_eq!(cloned, blocks);
+        assert_eq!(cloned.first_nonfinite_index, Some(5));
+        assert_eq!(cloned.last_nonfinite_index, Some(70));
+
+        blocks.clear();
+        assert_eq!(blocks.covered_len(), 0);
+        assert_eq!(blocks.first_nonfinite_index, None);
+        assert_eq!(blocks.last_nonfinite_index, None);
+        assert_eq!(blocks.finite_min_max, None);
+        assert_eq!(blocks.min_max(&values, 0..64), Some((-5.0, 42.0)));
+        assert!(blocks.any_nonfinite(&values, 0..64));
+        assert_eq!(blocks.first_nonfinite(&values, 0..64), Some(5));
+        assert_eq!(blocks.last_nonfinite(&values, 0..64), Some(5));
+
+        // 已摘要前缀全有限、未覆盖尾部含 NaN：fast path 必须继续扫描尾部。
+        let mut tail_values = vec![1.0; 192];
+        tail_values[130] = f64::NAN;
+        tail_values[180] = f64::INFINITY;
+        tail_values[181] = 99.0;
+        let mut blocks = OutputBlocks::new();
+        blocks.refresh(&tail_values, 128);
+        assert_eq!(blocks.first_nonfinite_index, None);
+        assert_eq!(blocks.last_nonfinite_index, None);
+        assert_eq!(blocks.finite_min_max, Some((1.0, 1.0)));
+        assert_eq!(blocks.min_max(&tail_values, 0..192), Some((1.0, 99.0)));
+        assert_eq!(blocks.min_max(&tail_values, 0..128), Some((1.0, 1.0)));
+        assert!(blocks.any_nonfinite(&tail_values, 0..192));
+        assert_eq!(blocks.first_nonfinite(&tail_values, 0..192), Some(130));
+        assert_eq!(blocks.last_nonfinite(&tail_values, 0..192), Some(180));
+        assert!(!blocks.any_nonfinite(&tail_values, 0..128));
+        assert_eq!(blocks.first_nonfinite(&tail_values, 0..128), None);
+        assert_eq!(blocks.last_nonfinite(&tail_values, 0..128), None);
     }
 }
