@@ -14,7 +14,9 @@ use super::prim::Prim;
 use crate::data::Series;
 use crate::geometry::{Point, Rect};
 use crate::indicator::{OutputBlocks, OutputColor, OutputSpec};
-use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, visible_range, x_to_index};
+use crate::scale::{
+    PriceMapper, PriceScale, Viewport, index_to_x, price_to_y, visible_range, x_to_index,
+};
 use crate::theme::{Color, Theme};
 
 /// 指标折线宽度（逻辑 px）。
@@ -233,6 +235,8 @@ fn build_indicator_lines_impl(
     if range.is_empty() {
         return 0;
     }
+    let mapper = PriceMapper::new(scale, plot);
+    let y_of = |value| mapper.as_ref().map_or(f64::NAN, |mapper| mapper.y(value));
     let clip = builder.clip(plot);
     let color = line_color(spec, theme);
     let mut count = 0usize;
@@ -251,7 +255,7 @@ fn build_indicator_lines_impl(
             // 区间全为非有限值：精确逐值路径也只会反复 flush，不会生成任何顶点。
             return 0;
         };
-        if price_to_y(scale, min, plot).is_finite() && price_to_y(scale, max, plot).is_finite() {
+        if y_of(min).is_finite() && y_of(max).is_finite() {
             // 价格映射单调，区间内所有有限值都落在 [min,max] 之间，因此 y 必有限；
             // 按列查询首次/末次非有限值，以及首次之前、末次之后各自的最后有限值，
             // 即可复现逐值精确语义：列内第一次 NaN 之前可能留下一个顶点并触发
@@ -262,7 +266,7 @@ fn build_indicator_lines_impl(
                              index: usize,
                              value: f64,
                              column: usize| {
-                let y = price_to_y(scale, value, plot);
+                let y = y_of(value);
                 let x = index_to_x(viewport, index as f64, plot);
                 if !y.is_finite() || !x.is_finite() {
                     return;
@@ -342,7 +346,7 @@ fn build_indicator_lines_impl(
                 flush_segment(builder, clip, &mut segment, color, &mut count);
                 continue;
             }
-            let y = price_to_y(scale, value, plot);
+            let y = y_of(value);
             let x = index_to_x(viewport, index as f64, plot);
             if !y.is_finite() || !x.is_finite() {
                 flush_segment(builder, clip, &mut segment, color, &mut count);
@@ -364,7 +368,7 @@ fn build_indicator_lines_impl(
             current_column = None;
             continue;
         }
-        let y = price_to_y(scale, value, plot);
+        let y = y_of(value);
         let x = index_to_x(viewport, index as f64, plot);
         if !y.is_finite() || !x.is_finite() {
             flush_segment(builder, clip, &mut segment, color, &mut count);
@@ -483,6 +487,8 @@ fn build_indicator_histogram_impl(
     if range.is_empty() {
         return 0;
     }
+    let mapper = PriceMapper::new(scale, plot);
+    let y_of = |value| mapper.as_ref().map_or(f64::NAN, |mapper| mapper.y(value));
     let clip = builder.clip(plot);
     let base_y = zero_baseline(scale, plot);
     let mut count = 0usize;
@@ -499,7 +505,7 @@ fn build_indicator_histogram_impl(
         let Some((min, max)) = blocks.min_max(output, range.clone()) else {
             return 0;
         };
-        if price_to_y(scale, min, plot).is_finite() && price_to_y(scale, max, plot).is_finite() {
+        if y_of(min).is_finite() && y_of(max).is_finite() {
             let mut cursor = range.start;
             for column in first_column..last_column {
                 let indices =
@@ -507,7 +513,7 @@ fn build_indicator_histogram_impl(
                 let Some((index, value)) = blocks.last_finite(output, indices) else {
                     continue;
                 };
-                let y = price_to_y(scale, value, plot);
+                let y = y_of(value);
                 if !y.is_finite() {
                     continue;
                 }
@@ -537,7 +543,7 @@ fn build_indicator_histogram_impl(
             if !value.is_finite() {
                 continue;
             }
-            let y = price_to_y(scale, value, plot);
+            let y = y_of(value);
             if !y.is_finite() {
                 continue;
             }
@@ -570,7 +576,7 @@ fn build_indicator_histogram_impl(
         if !value.is_finite() {
             continue;
         }
-        let y = price_to_y(scale, value, plot);
+        let y = y_of(value);
         if !y.is_finite() {
             continue;
         }
@@ -585,7 +591,7 @@ fn build_indicator_histogram_impl(
         buckets.insert(column_f as usize, (index, value));
     }
     for (column, (index, value)) in buckets {
-        let y = price_to_y(scale, value, plot);
+        let y = y_of(value);
         if !y.is_finite() {
             continue;
         }

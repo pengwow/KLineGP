@@ -122,6 +122,67 @@ pub fn price_to_y(scale: &PriceScale, price: f64, plot: Rect) -> f64 {
     if y.is_finite() { y } else { f64::NAN }
 }
 
+/// 预校验价格轴与绘图区后的价格→y 映射器。
+///
+/// 同一帧内大量价格换算共享不变量；与 [`price_to_y`] 使用完全相同的公式与运算顺序，
+/// 仅在映射前一次性完成校验和 padding 边界计算，逐点仍保持非有限结果退化为 NaN。
+pub(crate) struct PriceMapper {
+    mode: PriceScaleMode,
+    min: f64,
+    max: f64,
+    ln_min: f64,
+    ln_max: f64,
+    inner_top: f64,
+    height: f64,
+}
+
+impl PriceMapper {
+    /// 构造映射器；非法 scale/plot 返回 `None`（等价于逐点映射得到 NaN）。
+    pub(crate) fn new(scale: &PriceScale, plot: Rect) -> Option<Self> {
+        if scale.validate().is_err() || !plot.is_valid() {
+            return None;
+        }
+        let (inner_top, height) = inner_bounds(scale, plot)?;
+        Some(Self {
+            mode: scale.mode,
+            min: scale.min,
+            max: scale.max,
+            ln_min: if scale.mode == PriceScaleMode::Log {
+                scale.min.ln()
+            } else {
+                0.0
+            },
+            ln_max: if scale.mode == PriceScaleMode::Log {
+                scale.max.ln()
+            } else {
+                0.0
+            },
+            inner_top,
+            height,
+        })
+    }
+
+    /// 与 [`price_to_y`] 逐点等价的映射。
+    pub(crate) fn y(&self, price: f64) -> f64 {
+        if !price.is_finite() {
+            return f64::NAN;
+        }
+        let t = match self.mode {
+            PriceScaleMode::Linear | PriceScaleMode::Percent => {
+                (self.max - price) / (self.max - self.min)
+            }
+            PriceScaleMode::Log => {
+                if price <= 0.0 {
+                    return f64::NAN;
+                }
+                (self.ln_max - price.ln()) / (self.ln_max - self.ln_min)
+            }
+        };
+        let y = self.inner_top + t * self.height;
+        if y.is_finite() { y } else { f64::NAN }
+    }
+}
+
 /// 把 y 坐标（scene-local 逻辑 px）反解为价格；非法 scale/y/plot 返回 `f64::NAN`。
 ///
 /// 与 `price_to_y` 互逆；padding 区（y 位于 inner 之外、仍在 plot 内）线性外推。
@@ -145,4 +206,120 @@ pub fn y_to_price(scale: &PriceScale, y: f64, plot: Rect) -> f64 {
         }
     };
     if price.is_finite() { price } else { f64::NAN }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scale(mode: PriceScaleMode, min: f64, max: f64) -> PriceScale {
+        PriceScale {
+            mode,
+            min,
+            max,
+            top_pad_ratio: 0.08,
+            bottom_pad_ratio: 0.12,
+            reference_price: Some(100.0),
+        }
+    }
+
+    #[test]
+    fn price_mapper_matches_price_to_y_bit_for_bit() {
+        let plots = [
+            Rect::new(0.0, 0.0, 640.0, 360.0),
+            Rect::new(1.25, 2.5, 638.75, 355.25),
+            Rect::new(-10.0, 5.0, 400.0, 100.0),
+        ];
+        let scales = [
+            scale(PriceScaleMode::Linear, 10.0, 20.0),
+            scale(PriceScaleMode::Linear, -1e308, 1e308),
+            scale(PriceScaleMode::Percent, 80.0, 140.0),
+            scale(PriceScaleMode::Log, 0.5, 200.0),
+            scale(PriceScaleMode::Log, 5e-324, 1.0),
+        ];
+        let prices = [
+            f64::NEG_INFINITY,
+            -1e308,
+            -1.0,
+            0.0,
+            5e-324,
+            0.5,
+            10.0,
+            15.0,
+            20.0,
+            100.0,
+            1e308,
+            f64::INFINITY,
+            f64::NAN,
+        ];
+        for plot in plots {
+            for scale in scales {
+                let mapper = PriceMapper::new(&scale, plot).expect("valid scale and plot");
+                for price in prices {
+                    let expected = price_to_y(&scale, price, plot);
+                    let actual = mapper.y(price);
+                    assert_eq!(
+                        actual.to_bits(),
+                        expected.to_bits(),
+                        "scale={scale:?} plot={plot:?} price={price}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn price_mapper_rejects_invalid_scale_or_plot() {
+        let plot = Rect::new(0.0, 0.0, 640.0, 360.0);
+        let valid = scale(PriceScaleMode::Linear, 0.0, 10.0);
+        let invalid_scales = [
+            PriceScale {
+                min: f64::NAN,
+                ..valid
+            },
+            PriceScale {
+                min: 10.0,
+                max: 10.0,
+                ..valid
+            },
+            PriceScale {
+                top_pad_ratio: -0.1,
+                ..valid
+            },
+            PriceScale {
+                top_pad_ratio: 0.6,
+                bottom_pad_ratio: 0.4,
+                ..valid
+            },
+            PriceScale {
+                mode: PriceScaleMode::Log,
+                min: 0.0,
+                ..valid
+            },
+            PriceScale {
+                mode: PriceScaleMode::Percent,
+                reference_price: Some(0.0),
+                ..valid
+            },
+            PriceScale {
+                mode: PriceScaleMode::Percent,
+                reference_price: None,
+                ..valid
+            },
+        ];
+        for scale in invalid_scales {
+            assert!(PriceMapper::new(&scale, plot).is_none());
+            assert!(price_to_y(&scale, 5.0, plot).is_nan());
+        }
+        let invalid_plots = [
+            Rect::new(0.0, 0.0, 0.0, 360.0),
+            Rect::new(0.0, 0.0, 640.0, -1.0),
+            Rect::new(0.0, 0.0, f64::NAN, 360.0),
+            Rect::new(0.0, 0.0, f64::INFINITY, 360.0),
+        ];
+        for plot in invalid_plots {
+            assert!(PriceMapper::new(&valid, plot).is_none());
+            assert!(price_to_y(&valid, 5.0, plot).is_nan());
+        }
+    }
 }

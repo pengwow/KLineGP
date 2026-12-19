@@ -1215,3 +1215,76 @@ fn candles_column_block_summary_matches_naive_exactly() {
     assert!(scene.prims.is_empty());
     assert!(expected_lines.is_empty());
 }
+
+#[test]
+fn candles_column_noninteger_plot_and_varied_widths_match_naive() {
+    // 非整数 plot 原点/尺寸会改变列取整与整块列判定；宽块跨度（0.59px/bar 时
+    // 一个 64-bar 块可跨约 38 列）与 forming 尾部走逐 bar 回退。
+    let plot = Rect::new(3.25, 7.5, 101.75, 190.5);
+    let n = 65_536usize;
+    let full_vp = Viewport {
+        right: auto_follow_right(n, 0.001, plot.width, 0.08),
+        bar_width: 0.001,
+        right_padding_ratio: 0.08,
+    };
+    let wide_block_vp = Viewport {
+        right: auto_follow_right(n, 0.59, plot.width, 0.08),
+        bar_width: 0.59,
+        right_padding_ratio: 0.08,
+    };
+    let theme = Theme::dark();
+    let scales = [
+        PriceScale {
+            mode: PriceScaleMode::Linear,
+            min: 90.0,
+            max: 125.0,
+            top_pad_ratio: 0.08,
+            bottom_pad_ratio: 0.08,
+            reference_price: None,
+        },
+        PriceScale {
+            mode: PriceScaleMode::Log,
+            min: 90.0,
+            max: 125.0,
+            top_pad_ratio: 0.08,
+            bottom_pad_ratio: 0.08,
+            reference_price: None,
+        },
+    ];
+    let cases = [
+        ("full", full_vp, false),
+        ("full-forming", full_vp, true),
+        (
+            "partial",
+            Viewport {
+                right: 40_001.0,
+                ..full_vp
+            },
+            true,
+        ),
+        ("wide-block-forming", wide_block_vp, true),
+    ];
+    for price in scales {
+        for (label, vp, with_forming) in cases {
+            let series = dense_series(n, with_forming);
+            let (expected_visible, expected_emitted, expected_skipped, expected_lines) =
+                column_reference(&series, &vp, &price, plot, &theme);
+            let mut builder = SceneBuilder::new();
+            let stats = build_candles(&mut builder, &series, &vp, &price, plot, &theme);
+            let scene = builder.finish();
+            assert_eq!(stats.lod, LodLevel::Column);
+            assert_eq!(stats.visible_bars, expected_visible, "{label} {price:?}");
+            assert_eq!(stats.emitted, expected_emitted, "{label} {price:?}");
+            assert_eq!(
+                stats.skipped_non_finite, expected_skipped,
+                "{label} {price:?}"
+            );
+            assert_eq!(scene.prims.len(), stats.emitted);
+            assert_eq!(
+                actual_column_lines(&scene),
+                expected_lines,
+                "block summary vs naive ({label}, {price:?})"
+            );
+        }
+    }
+}

@@ -8,7 +8,7 @@ use super::lod::{LodLevel, decide_lod};
 use super::prim::Prim;
 use crate::data::{BAR_BLOCK_SIZE, Bar, BarBlock, Series};
 use crate::geometry::{Point, Rect};
-use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, visible_range};
+use crate::scale::{PriceMapper, PriceScale, Viewport, index_to_x, visible_range};
 use crate::theme::{Color, Theme};
 
 /// 一次 `build_candles` 调用的统计。
@@ -206,6 +206,8 @@ pub fn build_candles(
     let clip = builder.clip(plot);
     let range = visible_range(vp, plot, series.len());
     stats.visible_bars = range.len();
+    let mapper = PriceMapper::new(price, plot);
+    let y_of = |value| mapper.as_ref().map_or(f64::NAN, |mapper| mapper.y(value));
 
     match lod {
         LodLevel::Full | LodLevel::Thin => {
@@ -219,14 +221,14 @@ pub fn build_candles(
                     continue;
                 };
                 let x = index_to_x(vp, i as f64, plot);
-                let y_high = price_to_y(price, bar.high, plot);
-                let y_low = price_to_y(price, bar.low, plot);
+                let y_high = y_of(bar.high);
+                let y_low = y_of(bar.low);
                 if !y_high.is_finite() || !y_low.is_finite() {
                     stats.skipped_non_finite += 1;
                     continue;
                 }
-                let y_open = price_to_y(price, bar.open, plot);
-                let y_close = price_to_y(price, bar.close, plot);
+                let y_open = y_of(bar.open);
+                let y_close = y_of(bar.close);
                 if !y_open.is_finite() || !y_close.is_finite() {
                     stats.skipped_non_finite += 1;
                     continue;
@@ -269,8 +271,8 @@ pub fn build_candles(
                     continue;
                 };
                 let x = index_to_x(vp, i as f64, plot);
-                let y_high = price_to_y(price, bar.high, plot);
-                let y_low = price_to_y(price, bar.low, plot);
+                let y_high = y_of(bar.high);
+                let y_low = y_of(bar.low);
                 if !y_high.is_finite() || !y_low.is_finite() {
                     stats.skipped_non_finite += 1;
                     continue;
@@ -297,6 +299,9 @@ pub fn build_candles(
             let mut buckets = ColumnBuckets::new(cols, range.len());
             let closed_len = series.len_closed();
             let blocks = series.bar_blocks();
+            let closed_bars = series.closed();
+            let forming = series.forming();
+            let block_limit = range.end.min(closed_len);
             let mut i = range.start;
             while i < range.end {
                 let block_index = i / BAR_BLOCK_SIZE;
@@ -305,23 +310,26 @@ pub fn build_candles(
                 // 只有从块边界开始、完整覆盖在 range/closed 内、极值可绘且整块落在同一
                 // 像素列的块才使用摘要；其余情形逐 bar 回退，保持 skipped/颜色/边界语义。
                 if i == block_start
-                    && block_end <= range.end.min(closed_len)
+                    && block_end <= block_limit
                     && let Some(block) = blocks.get(block_index)
-                    && price_to_y(price, block.min_low, plot).is_finite()
-                    && price_to_y(price, block.max_high, plot).is_finite()
+                    && y_of(block.min_low).is_finite()
+                    && y_of(block.max_high).is_finite()
                     && let Some(col) = whole_block_column(vp, plot, cols, block_start)
                 {
                     buckets.add_block(col, block);
                     i = block_end;
                     continue;
                 }
-                let Some(bar) = series.get(i) else {
+                let Some(bar) = closed_bars
+                    .get(i)
+                    .or_else(|| (i == closed_len).then_some(forming).flatten())
+                else {
                     i += 1;
                     continue;
                 };
                 // 规格步骤 4：先按 price_to_y 检查该 bar 的 high/low 是否可绘。
-                let y_high = price_to_y(price, bar.high, plot);
-                let y_low = price_to_y(price, bar.low, plot);
+                let y_high = y_of(bar.high);
+                let y_low = y_of(bar.low);
                 if !y_high.is_finite() || !y_low.is_finite() {
                     stats.skipped_non_finite += 1;
                     i += 1;
@@ -333,14 +341,14 @@ pub fn build_candles(
                     continue;
                 }
                 let col = ((x - plot.left()).floor() as usize).min(cols - 1);
-                buckets.add(col, &bar);
+                buckets.add(col, bar);
                 i += 1;
             }
             // 输出始终按 col 升序（Dense/Sparse 两条路径统一为 Vec）。
             for (col, bucket) in buckets.into_sorted() {
                 let x_col = plot.left() + col as f64 + 0.5;
-                let y_hi = price_to_y(price, bucket.max_high, plot);
-                let y_lo = price_to_y(price, bucket.min_low, plot);
+                let y_hi = y_of(bucket.max_high);
+                let y_lo = y_of(bucket.min_low);
                 if !y_hi.is_finite() || !y_lo.is_finite() {
                     // 防御：预筛后桶内极值理论上有限；仍按该桶 bar 数计入跳过。
                     stats.skipped_non_finite += bucket.count;
