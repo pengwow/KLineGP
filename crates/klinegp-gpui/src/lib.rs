@@ -26,6 +26,7 @@ pub mod chart_events;
 pub mod element;
 pub mod event;
 pub mod hotkeys;
+pub mod overlay_style;
 pub mod painter;
 pub mod text;
 pub mod theme;
@@ -40,6 +41,11 @@ pub use event::{
     scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
 };
 pub use hotkeys::{HotkeyAction, HotkeyBinding, HotkeyBindings, HotkeyKey};
+pub use overlay_style::{
+    OVERLAY_STYLE_BUTTON_HEIGHT, OVERLAY_STYLE_EDITOR_HEIGHT, OVERLAY_STYLE_EDITOR_MARGIN,
+    OVERLAY_STYLE_EDITOR_WIDTH, OVERLAY_STYLE_LINE_WIDTH_PRESETS, OVERLAY_STYLE_SWATCH_SIZE,
+    OverlayStyleEditorAction, OverlayStyleEditorControl, OverlayStyleEditorLayout,
+};
 pub use painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 pub use text::{
     DEFAULT_TEXT_CACHE_CAPACITY, MAX_TEXT_CACHE_CAPACITY, TextCache, TextCacheStats, TextKey,

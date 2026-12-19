@@ -172,6 +172,23 @@ impl OverlayKind {
         matches!(self, Self::SimpleAnnotation | Self::SimpleTag)
     }
 
+    /// 是否使用 `OverlayStyle::fill` 绘制内部填充。
+    ///
+    /// 仅矩形、两种 Fibonacci 与平行通道使用该字段；画笔、文本类及其他线工具忽略。
+    pub const fn supports_fill(self) -> bool {
+        matches!(
+            self,
+            Self::Rect | Self::Fibonacci | Self::FibRetracement | Self::ParallelChannel
+        )
+    }
+
+    /// 是否使用 `OverlayStyle::show_labels` 绘制 Fibonacci 百分比标签。
+    ///
+    /// 仅两种 Fibonacci 使用该字段；其他工具忽略。
+    pub const fn supports_percentage_labels(self) -> bool {
+        matches!(self, Self::Fibonacci | Self::FibRetracement)
+    }
+
     /// 时间是否为离散工具：所有水平/垂直对齐的固定工具（含价格线）为 true，
     /// 时间吸附最近 bar 中心；斜向的 `StraightLine` 等为 false（连续时间映射）。
     pub fn is_discrete_time(self) -> bool {

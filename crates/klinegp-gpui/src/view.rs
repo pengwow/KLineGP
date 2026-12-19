@@ -51,6 +51,10 @@ use crate::event::{
     mouse_up_core, scroll_core,
 };
 use crate::hotkeys::{HotkeyAction, HotkeyBindings, HotkeyKey};
+use crate::overlay_style::{
+    OverlayStyleEditorAction, OverlayStyleEditorLayout, apply_style_action,
+    overlay_style_editor_layout,
+};
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 use crate::text::{TextCache, TextCacheStats, TextKey};
 
@@ -83,6 +87,10 @@ pub struct ChartConfig {
     /// 为 true 且 `overlay_toolbar = true` 时在工具栏末尾追加「主题」按钮；
     /// 默认 false，不追加主题按钮。
     pub theme_toggle: bool,
+    /// 为 true 时，选中 Overlay 后在图表区域右上角显示 GPUI 样式编辑面板
+    /// （颜色/线型/线宽/填充/百分比标签/重置）；默认 false。面板不进入 core Scene，
+    /// 参数弹窗打开或可用图表区域不足 332×148 逻辑 px 时隐藏。
+    pub overlay_style_editor: bool,
     /// 界面语言；默认 `Locale::ZhCn`，与历史中文文案一致。
     pub locale: Locale,
     /// 可选的价格/时间轴刻度标签格式化器；默认空，沿用内置标签。
@@ -110,6 +118,7 @@ impl Default for ChartConfig {
             overlay_toolbar: false,
             display: DisplayOptions::default(),
             theme_toggle: false,
+            overlay_style_editor: false,
             locale: Locale::ZhCn,
             tick_formatters: AxisTickFormatters::default(),
             tooltip_formatter: TooltipFormatter::default(),
@@ -431,6 +440,8 @@ pub struct KLineChartView {
     /// 最近一帧 prepaint 记录的 Overlay 工具栏布局（窗口局部逻辑 px）；
     /// `overlay_toolbar == false` 或尚未绘制时为 None。
     toolbar_layout: Option<OverlayToolbarLayout>,
+    /// 最近一帧图表 Element 的窗口局部矩形（不含 GPUI 工具栏）；仅用于样式编辑面板定位。
+    last_chart_bounds: Option<Rect>,
     /// 本次到达左边界后是否已经自动请求过更早历史，避免小数据集/resize 重复请求。
     auto_load_older_armed: bool,
     /// 宿主事件监听器；空监听器时派发与快照均跳过。
@@ -511,6 +522,7 @@ impl KLineChartView {
             frame_dirty_consumed: false,
             frame_realtime_updates: 0,
             toolbar_layout: None,
+            last_chart_bounds: None,
             auto_load_older_armed: true,
             event_listener: ChartEventListener::new(),
             last_event_snapshot: None,
@@ -1615,6 +1627,60 @@ impl KLineChartView {
             .map(|button| button.rect)
     }
 
+    /// 最近一帧中选中 Overlay 的样式编辑面板只读布局（窗口局部逻辑 px）。
+    ///
+    /// 仅当 `overlay_style_editor = true`、已选中 Overlay、未打开参数弹窗且图表区域足够时
+    /// 返回 Some。控件按当前样式实时给出 active；锁定对象全部 enabled=false，工具不使用的
+    /// 填充/百分比标签开关也禁用。面板是 GPUI 覆盖层，不影响 Scene 图元与图表 bounds。
+    pub fn overlay_style_editor_layout(&self) -> Option<OverlayStyleEditorLayout> {
+        if !self.config.overlay_style_editor || self.param_dialog.is_some() {
+            return None;
+        }
+        let id = self.state.selected_overlay()?;
+        let overlay = self.state.overlay(id)?;
+        overlay_style_editor_layout(self.last_chart_bounds?, Some(overlay), self.config.locale)
+    }
+
+    /// 样式编辑面板中指定动作控件的矩形；未显示或动作不在面板中时为 None。
+    pub fn overlay_style_editor_control_rect(
+        &self,
+        action: OverlayStyleEditorAction,
+    ) -> Option<Rect> {
+        self.overlay_style_editor_layout()?
+            .control(action)
+            .map(|control| control.rect)
+    }
+
+    /// 执行样式编辑面板动作，成功返回 true。
+    ///
+    /// 所有修改经 `set_overlay_style` 校验并原子提交，保留选择、活动工具和视口；
+    /// 未选中、对象锁定、无实际变化、非法颜色或非预设线宽返回 false。填充/百分比标签
+    /// 动作只对支持相应字段的工具生效，保证禁用控件与 API 行为一致。
+    pub fn apply_overlay_style_editor_action(
+        &mut self,
+        action: OverlayStyleEditorAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(id) = self.state.selected_overlay() else {
+            return false;
+        };
+        let Some(overlay) = self.state.overlay(id) else {
+            return false;
+        };
+        if overlay.locked
+            || (action == OverlayStyleEditorAction::ToggleFill && !overlay.kind.supports_fill())
+            || (action == OverlayStyleEditorAction::ToggleShowLabels
+                && !overlay.kind.supports_percentage_labels())
+        {
+            return false;
+        }
+        let style = overlay.style;
+        let Some(next) = apply_style_action(style, action) else {
+            return false;
+        };
+        self.set_overlay_style(id, next, cx)
+    }
+
     /// 执行一个工具栏动作：统一走本 View 的公开 overlay API（不直接改 Overlay 字段）。
     pub fn apply_overlay_toolbar_action(
         &mut self,
@@ -2548,6 +2614,14 @@ impl KLineChartView {
             }
             return;
         }
+        // 样式面板是叠在图表上的 GPUI 控件层：即使处于活动画线工具状态，
+        // 落在面板内的按下也不能被底层图表当作落笔或拖动。实际点击由控件自身处理。
+        if self
+            .overlay_style_editor_layout()
+            .is_some_and(|layout| rect_contains(layout.rect, core_point(event.position)))
+        {
+            return;
+        }
         let overlay_session = matches!(
             self.machine.interaction(),
             Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
@@ -2640,6 +2714,14 @@ impl KLineChartView {
             return;
         }
         let had_pointer_session = self.machine.has_active_pointer_session();
+        if !had_pointer_session
+            && self
+                .overlay_style_editor_layout()
+                .is_some_and(|layout| rect_contains(layout.rect, core_point(event.position)))
+        {
+            let _ = self.handle_input_event(InputEvent::Leave, cx);
+            return;
+        }
         let press_left = event.pressed_button == Some(GpuiMouseButton::Left);
         let _ = if hovered || press_left {
             self.handle_input_event(mouse_move_core(event, origin), cx)
@@ -2839,6 +2921,14 @@ impl KLineChartView {
             None
         };
         self.toolbar_layout = toolbar_layout;
+        if self.config.overlay_style_editor {
+            self.last_chart_bounds = Some(Rect::new(
+                bounds.origin.x.to_f64(),
+                bounds.origin.y.to_f64(),
+                bounds.size.width.to_f64(),
+                bounds.size.height.to_f64(),
+            ));
+        }
 
         let solved = solve_layout(&self.layout, Rect::new(0.0, 0.0, width, height));
         if let Some(plot) = solved.panes.first().map(|pane| pane.plot)
@@ -3107,14 +3197,33 @@ impl Render for KLineChartView {
             .focusable()
             .role(Role::Group)
             .aria_label(summary);
+        let style_editor = self.overlay_style_editor_layout().and_then(|layout| {
+            let chart_bounds = self.last_chart_bounds?;
+            Some(self.render_overlay_style_editor(&layout, chart_bounds, cx))
+        });
         if self.config.overlay_toolbar {
-            root = root
-                .flex()
-                .flex_col()
-                .child(self.render_overlay_toolbar(cx))
-                .child(KLineChartElement::new(cx.entity()).flex_1().w_full());
+            let toolbar = self.render_overlay_toolbar(cx);
+            root = root.flex().flex_col();
+            if self.config.overlay_style_editor {
+                let mut chart_area = div()
+                    .relative()
+                    .flex_1()
+                    .w_full()
+                    .child(KLineChartElement::new(cx.entity()).size_full());
+                if let Some(panel) = style_editor {
+                    chart_area = chart_area.child(panel);
+                }
+                root = root.child(toolbar).child(chart_area);
+            } else {
+                root = root
+                    .child(toolbar)
+                    .child(KLineChartElement::new(cx.entity()).flex_1().w_full());
+            }
         } else {
             root = root.child(KLineChartElement::new(cx.entity()).size_full());
+            if let Some(panel) = style_editor {
+                root = root.child(panel);
+            }
         }
         if self.focus_handle.is_focused(window) {
             // 绝对定位的 1px 焦点环不参与布局：不改变 chart Element 的 scene bounds，
@@ -3191,6 +3300,109 @@ impl KLineChartView {
             .flex_wrap()
             .bg(toolbar_bg)
             .children(buttons)
+            .into_any_element()
+    }
+
+    /// 在图表区域右上角绘制 GPUI 样式编辑面板；坐标由纯布局 [`OverlayStyleEditorLayout`]
+    /// 给出，控件按面板相对位置绝对定位。颜色按钮只显示色块（可访问标签说明序号），
+    /// 其余按钮显示文本；激活态使用主题主色背景/亮色描边，禁用态降低不透明度。
+    fn render_overlay_style_editor(
+        &self,
+        layout: &OverlayStyleEditorLayout,
+        chart_bounds: Rect,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let panel_bg = crate::theme::rgba(self.theme.tooltip_bg);
+        let panel_text = crate::theme::rgba(self.theme.tooltip_text);
+        let active_bg = crate::theme::rgba(self.theme.series_palette[0]);
+        let focus_color = crate::theme::hsla(self.theme.series_palette[0]);
+        let title = if self.config.locale == Locale::EnUs {
+            "Style"
+        } else {
+            "样式"
+        };
+        let local_left = (layout.rect.left() - chart_bounds.left()) as f32;
+        let local_top = (layout.rect.top() - chart_bounds.top()) as f32;
+        let mut controls: Vec<AnyElement> = Vec::with_capacity(layout.controls.len());
+        for (index, control) in layout.controls.iter().enumerate() {
+            let action = control.action;
+            let left = (control.rect.left() - layout.rect.left()) as f32;
+            let top = (control.rect.top() - layout.rect.top()) as f32;
+            let mut button = div()
+                .id(("overlay-style-control", index))
+                .debug_selector(move || format!("overlay-style-{index}"))
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(control.rect.width as f32))
+                .h(px(control.rect.height as f32))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.0))
+                .text_color(panel_text)
+                .tab_index(0)
+                .focusable()
+                .role(Role::Button)
+                .aria_label(control.label)
+                .focus_visible(move |style| style.border_2().border_color(focus_color));
+            if let OverlayStyleEditorAction::SetColor(color_index) = action {
+                let fill = self
+                    .theme
+                    .series_palette
+                    .get(usize::from(color_index))
+                    .copied()
+                    .unwrap_or(self.theme.tooltip_bg);
+                let border = if control.active {
+                    crate::theme::hsla(self.theme.tooltip_text)
+                } else {
+                    crate::theme::hsla(self.theme.tooltip_bg)
+                };
+                button = button
+                    .bg(crate::theme::rgba(fill))
+                    .rounded(px(4.0))
+                    .border_2()
+                    .border_color(border);
+            } else {
+                button = button
+                    .bg(if control.active { active_bg } else { panel_bg })
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(crate::theme::hsla(self.theme.axis_text))
+                    .child(control.label);
+            }
+            if !control.enabled {
+                button = button.opacity(0.4);
+            }
+            controls.push(
+                button
+                    .on_click(cx.listener(move |view, _event, _window, cx| {
+                        cx.stop_propagation();
+                        let _ = view.apply_overlay_style_editor_action(action, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .id("klinegp-overlay-style-editor")
+            .debug_selector(|| "klinegp-overlay-style-editor".into())
+            .absolute()
+            .left(px(local_left))
+            .top(px(local_top))
+            .w(px(layout.rect.width as f32))
+            .h(px(layout.rect.height as f32))
+            .bg(panel_bg)
+            .rounded(px(6.0))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(8.0))
+                    .top(px(8.0))
+                    .text_size(px(12.0))
+                    .text_color(panel_text)
+                    .child(title),
+            )
+            .children(controls)
             .into_any_element()
     }
 }
@@ -3548,6 +3760,13 @@ fn axis_checks(
         }
     }
     (overlaps, overflows)
+}
+
+fn core_point(position: Point<Pixels>) -> CorePoint {
+    CorePoint {
+        x: position.x.to_f64(),
+        y: position.y.to_f64(),
+    }
 }
 
 fn core_local_point(position: Point<Pixels>, origin: Point<Pixels>) -> CorePoint {

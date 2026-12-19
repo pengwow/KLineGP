@@ -26,6 +26,31 @@ fn raw_bar(ts: i64, close: f64) -> Bar {
     }
 }
 
+#[test]
+fn style_capability_flags_match_scene_semantics() {
+    let fill_kinds = [
+        OverlayKind::Rect,
+        OverlayKind::Fibonacci,
+        OverlayKind::FibRetracement,
+        OverlayKind::ParallelChannel,
+    ];
+    let label_kinds = [OverlayKind::Fibonacci, OverlayKind::FibRetracement];
+    for kind in OverlayKind::ALL {
+        assert_eq!(
+            kind.supports_fill(),
+            fill_kinds.contains(&kind),
+            "{kind:?} fill capability"
+        );
+        assert_eq!(
+            kind.supports_percentage_labels(),
+            label_kinds.contains(&kind),
+            "{kind:?} percentage-label capability"
+        );
+    }
+    assert_eq!(fill_kinds.len(), 4);
+    assert_eq!(label_kinds.len(), 2);
+}
+
 fn base_series() -> Series {
     let bars = (0..30).map(|index| {
         let close = 20.0 + index as f64 * 2.0;
