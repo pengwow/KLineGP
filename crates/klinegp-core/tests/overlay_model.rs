@@ -3,10 +3,10 @@
 use klinegp_core::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, Bar, ClipId, Color, Dash, DataPoint,
     DisplayOptions, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, Layer, OVERLAY_FILL_ALPHA,
-    OVERLAY_HANDLE_RADIUS, OVERLAY_LABEL_FONT_SIZE, Overlay, OverlayError, OverlayHit, OverlayId,
-    OverlayKind, OverlayLineStyle, OverlayPart, OverlayRenderContext, OverlayStyle, Period, Point,
-    PriceScale, PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SnapOptions,
-    TOOLTIP_FONT_SIZE, Theme, Tick, TickOutcome, Viewport, build_overlays,
+    OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE, OVERLAY_LABEL_FONT_SIZE, Overlay, OverlayError,
+    OverlayHit, OverlayId, OverlayKind, OverlayLineStyle, OverlayPart, OverlayRenderContext,
+    OverlayStyle, Period, Point, PriceScale, PriceScaleMode, Prim, Rect, Scene, SceneBuilder,
+    Series, SnapOptions, TOOLTIP_FONT_SIZE, Theme, Tick, TickOutcome, Viewport, build_overlays,
     build_overlays_with_context, fib_levels, hit_test_overlay, index_to_x, next_overlay_id,
     overlay_screen_points, price_to_y, snap_point, validate_overlays,
 };
@@ -190,6 +190,15 @@ fn arbitrary_anchors(count: usize) -> Vec<DataPoint> {
 }
 
 fn valid_anchors(frame: &Frame, kind: OverlayKind) -> Vec<DataPoint> {
+    if kind.is_freehand() {
+        return vec![
+            frame.point(8.0, 30.0),
+            frame.point(10.0, 46.0),
+            frame.point(12.0, 38.0),
+            frame.point(15.0, 64.0),
+            frame.point(18.0, 50.0),
+        ];
+    }
     match kind.anchor_count() {
         1 => vec![frame.point(12.0, 50.0)],
         2 => vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
@@ -204,7 +213,12 @@ fn valid_anchors(frame: &Frame, kind: OverlayKind) -> Vec<DataPoint> {
 fn sample_overlays() -> Vec<Overlay> {
     let mut result = Vec::new();
     for (index, kind) in OverlayKind::ALL.into_iter().enumerate() {
-        let anchors: Vec<DataPoint> = (0..kind.anchor_count())
+        let anchor_count = if kind.is_freehand() {
+            5
+        } else {
+            kind.anchor_count()
+        };
+        let anchors: Vec<DataPoint> = (0..anchor_count)
             .map(|anchor| DataPoint {
                 time_ms: 1_704_067_200_000.0 + index as f64 * 60_000.0 + anchor as f64 * 1_234.5,
                 price: 100.0 + index as f64 + anchor as f64 * 2.25,
@@ -383,6 +397,7 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
             OverlayKind::PriceLine,
             OverlayKind::ParallelChannel,
             OverlayKind::ParallelStraightLine,
+            OverlayKind::Brush,
         ]
     );
     let expected = [
@@ -401,14 +416,21 @@ fn overlay_kinds_anchor_counts_discrete_flags_and_fib_levels_match_contract() {
         (OverlayKind::PriceLine, 1, true),
         (OverlayKind::ParallelChannel, 3, false),
         (OverlayKind::ParallelStraightLine, 3, false),
+        (OverlayKind::Brush, 1, false),
     ];
     for (kind, count, discrete) in expected {
         assert_eq!(kind.anchor_count(), count, "{kind:?}");
         assert_eq!(kind.is_discrete_time(), discrete, "{kind:?}");
         let options = SnapOptions::for_kind(kind);
         assert_eq!(options.bar_center, discrete);
-        assert!(options.snap_ohlc);
-        assert_eq!(options.price_step, Some(1.0));
+        if kind.is_freehand() {
+            assert!(!options.snap_ohlc);
+            assert_eq!(options.price_step, None);
+            assert!(kind.is_freehand());
+        } else {
+            assert!(options.snap_ohlc);
+            assert_eq!(options.price_step, Some(1.0));
+        }
         assert_eq!(options.tolerance_px, 8.0);
         assert_eq!(options.crosshair, None);
     }
@@ -474,18 +496,32 @@ fn overlay_new_validates_anchor_count_and_finiteness_and_sets_defaults() {
             "failed construction must not mutate caller input"
         );
 
-        let too_many = arbitrary_anchors(expected + 1);
-        let error = Overlay::new(OverlayId(99), kind, too_many)
-            .expect_err("too many anchors must be rejected");
-        assert_eq!(
-            error,
-            OverlayError::WrongAnchorCount {
-                kind,
-                expected,
-                got: expected + 1,
-            },
-            "{kind:?}"
-        );
+        if kind.is_freehand() {
+            let two = arbitrary_anchors(2);
+            assert!(Overlay::new(OverlayId(99), kind, two).is_ok());
+            let due = arbitrary_anchors(klinegp_core::OVERLAY_BRUSH_MAX_ANCHORS + 1);
+            assert_eq!(
+                Overlay::new(OverlayId(99), kind, due).expect_err("over max anchors"),
+                OverlayError::TooManyAnchors {
+                    kind,
+                    maximum: klinegp_core::OVERLAY_BRUSH_MAX_ANCHORS,
+                    got: klinegp_core::OVERLAY_BRUSH_MAX_ANCHORS + 1,
+                }
+            );
+        } else {
+            let too_many = arbitrary_anchors(expected + 1);
+            let error = Overlay::new(OverlayId(99), kind, too_many)
+                .expect_err("too many anchors must be rejected");
+            assert_eq!(
+                error,
+                OverlayError::WrongAnchorCount {
+                    kind,
+                    expected,
+                    got: expected + 1,
+                },
+                "{kind:?}"
+            );
+        }
     }
 
     let mut timed = arbitrary_anchors(2);
@@ -668,7 +704,7 @@ fn overlay_serde_roundtrip_is_lossless_and_has_only_data_coordinates() {
     assert_eq!(decoded, original);
     let value: serde_json::Value = serde_json::from_str(&json).expect("json value");
     assert_eq!(value.as_array().map(Vec::len), Some(OverlayKind::ALL.len()));
-    assert_eq!(value.as_array().map(Vec::len), Some(15));
+    assert_eq!(value.as_array().map(Vec::len), Some(16));
     for kind in OverlayKind::ALL {
         let name = serde_json::to_value(kind).expect("kind name");
         assert!(
@@ -1599,7 +1635,11 @@ fn selected_handles_draw_for_all_kinds_and_locked_uses_secondary_color() {
     let theme = Theme::dark();
     for kind in OverlayKind::ALL {
         let item = overlay(1, kind, valid_anchors(&frame, kind));
-        let expected_handles = kind.anchor_count();
+        let expected_handles = if kind.is_freehand() {
+            0
+        } else {
+            kind.anchor_count()
+        };
         let (selected_scene, selected_count) =
             frame.build(std::slice::from_ref(&item), Some(item.id), &theme);
         let handles = handle_quads(&selected_scene);
@@ -1650,7 +1690,7 @@ fn selected_handles_draw_for_all_kinds_and_locked_uses_secondary_color() {
         let (locked_scene, locked_count) = frame.build(&[locked], Some(item.id), &theme);
         assert_eq!(
             locked_count, selected_count,
-            "{kind:?} locked still draws handles"
+            "{kind:?} locking leaves the handle set unchanged"
         );
         let locked_handles = handle_quads(&locked_scene);
         assert_eq!(locked_handles.len(), expected_handles);
@@ -3101,4 +3141,187 @@ fn batch2_parallel_hit_testing_covers_band_borders_handles_and_visibility() {
             None
         );
     }
+}
+
+#[test]
+fn brush_renders_open_polyline_or_dashed_segments_without_fill_or_handles() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+    let anchors = valid_anchors(&frame, OverlayKind::Brush);
+    let mut item = overlay(41, OverlayKind::Brush, anchors.clone());
+    item.style = OverlayStyle {
+        color_index: 3,
+        line_width: 2.5,
+        line_style: OverlayLineStyle::Solid,
+        fill: true,
+        show_labels: true,
+    };
+    let (scene, count) = frame.build(std::slice::from_ref(&item), Some(item.id), &theme);
+    assert_eq!(
+        count, 1,
+        "solid brush is one Polyline, even when selected with fill=true"
+    );
+    assert_eq!(scene.prims.len(), 1);
+    assert_overlay_layer(&scene, frame.plot);
+    match &scene.prims[0].prim {
+        Prim::Polyline {
+            points,
+            width,
+            color,
+            closed,
+            fill,
+        } => {
+            assert_eq!(points.len(), anchors.len(), "all brush samples project");
+            for (actual, anchor) in points.iter().zip(anchors.iter()) {
+                assert_point_close(*actual, frame.screen(*anchor), "brush point");
+            }
+            assert_close(*width, 2.5, "brush width");
+            assert_eq!(*color, theme.series_palette[3]);
+            assert!(!closed, "brush is never closed");
+            assert_eq!(*fill, None, "brush ignores style.fill");
+        }
+        other => panic!("expected brush Polyline, got {other:?}"),
+    }
+    assert!(
+        handle_quads(&scene).is_empty(),
+        "brush draws no anchor handles"
+    );
+    let projected = overlay_screen_points(
+        &frame.series,
+        &frame.viewport,
+        frame.plot,
+        &frame.price_scale,
+        &item,
+    )
+    .expect("brush projects every anchor");
+    assert_eq!(projected.len(), anchors.len());
+    for (point, anchor) in projected.iter().zip(anchors.iter()) {
+        assert_point_close(*point, frame.screen(*anchor), "public brush projection");
+    }
+
+    item.style.line_style = OverlayLineStyle::Dashed;
+    let (dashed, dashed_count) = frame.build(std::slice::from_ref(&item), Some(item.id), &theme);
+    assert_eq!(dashed_count, anchors.len() - 1);
+    assert_eq!(
+        dashed.prims.len(),
+        dashed_count,
+        "dashed brush has no handles or fill"
+    );
+    assert_overlay_layer(&dashed, frame.plot);
+    let lines = overlay_lines(&dashed);
+    assert_eq!(lines.len(), anchors.len() - 1);
+    for (index, line) in lines.iter().enumerate() {
+        assert_point_close(line.from, frame.screen(anchors[index]), "dash from");
+        assert_point_close(line.to, frame.screen(anchors[index + 1]), "dash to");
+        assert_close(line.width, 2.5, "dash width");
+        assert_eq!(line.color, theme.series_palette[3]);
+        assert!(
+            line.dash.is_some(),
+            "dashed brush segments carry a dash pattern"
+        );
+    }
+
+    let duplicate = overlay(
+        42,
+        OverlayKind::Brush,
+        [anchors[0], anchors[0], anchors[1], anchors[1], anchors[2]],
+    );
+    let (solid_scene, solid_count) = frame.build(std::slice::from_ref(&duplicate), None, &theme);
+    assert_eq!(solid_count, 1);
+    match &solid_scene.prims[0].prim {
+        Prim::Polyline { points, .. } => {
+            assert_eq!(points.len(), 3, "adjacent duplicate samples collapse")
+        }
+        other => panic!("expected deduplicated brush Polyline, got {other:?}"),
+    }
+    let single = overlay(43, OverlayKind::Brush, [anchors[0]]);
+    let (empty_scene, empty_count) =
+        frame.build(std::slice::from_ref(&single), Some(single.id), &theme);
+    assert_eq!(empty_count, 0, "a one-point brush draft paints nothing");
+    assert!(empty_scene.prims.is_empty());
+}
+
+#[test]
+fn brush_hits_any_clipped_segment_tolerantly_without_handles_and_respects_lock_visibility() {
+    let frame = Frame::new();
+    let anchors = vec![
+        frame.point(8.0, 40.0),
+        frame.point(14.0, 40.0),
+        frame.point(20.0, 60.0),
+    ];
+    let mut brush = overlay(51, OverlayKind::Brush, anchors.clone());
+    let first = frame.screen(anchors[0]);
+    let second = frame.screen(anchors[1]);
+    let midpoint = Point {
+        x: (first.x + second.x) / 2.0,
+        y: first.y,
+    };
+    let expected = Some(OverlayHit {
+        id: brush.id,
+        part: OverlayPart::Body,
+    });
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&brush), Some(brush.id), first),
+        expected,
+        "selected brush has no handles"
+    );
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&brush), None, midpoint),
+        expected
+    );
+    let inclusive = Point {
+        x: midpoint.x,
+        y: midpoint.y + OVERLAY_HIT_TOLERANCE,
+    };
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&brush), Some(brush.id), inclusive),
+        expected
+    );
+    let outside = Point {
+        x: midpoint.x,
+        y: midpoint.y + OVERLAY_HIT_TOLERANCE + 0.01,
+    };
+    assert_eq!(frame.hit(std::slice::from_ref(&brush), None, outside), None);
+    let third = frame.screen(anchors[2]);
+    let second_mid = Point {
+        x: (second.x + third.x) / 2.0,
+        y: (second.y + third.y) / 2.0,
+    };
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&brush), None, second_mid),
+        expected
+    );
+
+    brush.locked = true;
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&brush), Some(brush.id), second_mid),
+        expected,
+        "locked brush stays selectable by body only"
+    );
+    brush.visible = false;
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&brush), Some(brush.id), second_mid),
+        None
+    );
+    let single = overlay(52, OverlayKind::Brush, [anchors[0]]);
+    assert_eq!(
+        frame.hit(std::slice::from_ref(&single), Some(single.id), first),
+        None,
+        "single-point draft has no hit-able segment"
+    );
+}
+
+#[test]
+fn brush_max_capacity_roundtrips_json_losslessly() {
+    let anchors = arbitrary_anchors(klinegp_core::OVERLAY_BRUSH_MAX_ANCHORS);
+    let item = overlay(61, OverlayKind::Brush, anchors);
+    assert_eq!(item.anchors.len(), 1024);
+    assert_eq!(item.validate(), Ok(()));
+    let json = serde_json::to_string(&item).expect("serialize max brush");
+    let decoded: Overlay = serde_json::from_str(&json).expect("deserialize max brush");
+    assert_eq!(decoded, item);
+    assert_eq!(
+        decoded.anchors.len(),
+        klinegp_core::OVERLAY_BRUSH_MAX_ANCHORS
+    );
 }

@@ -36,6 +36,8 @@ pub const OVERLAY_MIN_LINE_WIDTH: f64 = 0.5;
 pub const OVERLAY_MAX_LINE_WIDTH: f64 = 8.0;
 /// `OverlayStyle::default` 的线宽，逻辑 px。
 pub const OVERLAY_DEFAULT_LINE_WIDTH: f64 = 1.5;
+/// 自由画笔允许的最大锚点数；超过时 `Overlay::validate` 拒绝，避免无限增长。
+pub const OVERLAY_BRUSH_MAX_ANCHORS: usize = 1024;
 
 /// Fibonacci 扩展位（anchor0 价格对应 0，anchor1 对应 1）。
 pub const FIBONACCI_EXTENSION_LEVELS: [f64; 6] = [0.0, 0.618, 1.0, 1.272, 1.618, 2.618];
@@ -63,7 +65,7 @@ impl DataPoint {
 pub struct OverlayId(pub u32);
 
 /// 内置 Overlay 工具：旧七种 + 首批固定锚点图形（水平/垂直射线与线段、直线、价格线）
-/// + 第二批三锚点平行族（平行通道、平行直线）。
+/// + 第二批三锚点平行族（平行通道、平行直线）+ 可变锚点的自由画笔。
 ///
 /// 水平/垂直族的方向与锚点语义（与通用画线工具惯例一致）：
 /// - `HorizontalRay` / `VerticalRay`：两锚点；首锚点为起点，第二锚点只决定方向
@@ -106,11 +108,14 @@ pub enum OverlayKind {
     ParallelChannel,
     /// 三锚点平行直线：前两锚点确定第一条无限直线，第三锚点确定同方向的第二条无限直线。
     ParallelStraightLine,
+    /// 自由画笔：按顺序连接的可变锚点折线（至少 1 个、最多 `OVERLAY_BRUSH_MAX_ANCHORS` 个），
+    /// 通常由按住拖动采样生成；整条笔画可整体平移，但不提供逐点手柄。
+    Brush,
 }
 
 impl OverlayKind {
-    /// 全部工具：旧七种在前（顺序与 P6 一致），随后是首批固定锚点六种与第二批平行族两种。
-    pub const ALL: [Self; 15] = [
+    /// 全部工具：旧七种在前（顺序与 P6 一致），随后是首批固定锚点六种、第二批平行族两种与画笔。
+    pub const ALL: [Self; 16] = [
         Self::TrendLine,
         Self::Ray,
         Self::HorizontalLine,
@@ -126,15 +131,22 @@ impl OverlayKind {
         Self::PriceLine,
         Self::ParallelChannel,
         Self::ParallelStraightLine,
+        Self::Brush,
     ];
 
-    /// 该工具所需的锚点数量：水平线、垂直线、价格线为 1，平行族为 3，其余为 2。
+    /// 固定工具所需的锚点数量；自由画笔返回最小锚点数 1，实际可持有更多锚点。
+    /// 对画笔请结合 [`Self::is_freehand`] 与 `OVERLAY_BRUSH_MAX_ANCHORS` 解读。
     pub fn anchor_count(self) -> usize {
         match self {
-            Self::HorizontalLine | Self::VerticalLine | Self::PriceLine => 1,
+            Self::HorizontalLine | Self::VerticalLine | Self::PriceLine | Self::Brush => 1,
             Self::ParallelChannel | Self::ParallelStraightLine => 3,
             _ => 2,
         }
+    }
+
+    /// 是否为可变锚点数的自由画笔。
+    pub const fn is_freehand(self) -> bool {
+        matches!(self, Self::Brush)
     }
 
     /// 时间是否为离散工具：所有水平/垂直对齐的固定工具（含价格线）为 true，
@@ -180,7 +192,7 @@ pub struct OverlayStyle {
     pub line_width: f64,
     /// 实线或虚线。
     pub line_style: OverlayLineStyle,
-    /// 是否为 Rect/Fibonacci 填充内部区域。
+    /// 是否为 Rect/Fibonacci/ParallelChannel 填充内部区域；画笔与其他工具忽略此项。
     pub fill: bool,
     /// 是否显示 Fibonacci 百分比标签。
     pub show_labels: bool,
@@ -224,7 +236,7 @@ pub struct Overlay {
     pub id: OverlayId,
     /// 工具种类（决定锚点数量与几何）。
     pub kind: OverlayKind,
-    /// 数据坐标锚点；数量必须等于 `kind.anchor_count()`。
+    /// 数据坐标锚点；固定工具数量等于 `kind.anchor_count()`，画笔为 1..=1024 个可变点。
     pub anchors: SmallVec<[DataPoint; 2]>,
     /// 外观样式。
     pub style: OverlayStyle,
@@ -259,7 +271,22 @@ impl Overlay {
     pub fn validate(&self) -> Result<(), OverlayError> {
         let expected = self.kind.anchor_count();
         let got = self.anchors.len();
-        if got != expected {
+        if self.kind.is_freehand() {
+            if got < expected {
+                return Err(OverlayError::WrongAnchorCount {
+                    kind: self.kind,
+                    expected,
+                    got,
+                });
+            }
+            if got > OVERLAY_BRUSH_MAX_ANCHORS {
+                return Err(OverlayError::TooManyAnchors {
+                    kind: self.kind,
+                    maximum: OVERLAY_BRUSH_MAX_ANCHORS,
+                    got,
+                });
+            }
+        } else if got != expected {
             return Err(OverlayError::WrongAnchorCount {
                 kind: self.kind,
                 expected,
@@ -324,6 +351,16 @@ pub enum OverlayError {
         index: usize,
         /// 重复的标识。
         id: OverlayId,
+    },
+    /// 可变锚点工具提供的锚点数超过上限。
+    #[error("overlay {kind:?} accepts at most {maximum} anchor(s), got {got}")]
+    TooManyAnchors {
+        /// 工具种类。
+        kind: OverlayKind,
+        /// 允许的最大锚点数。
+        maximum: usize,
+        /// 实际提供的锚点数。
+        got: usize,
     },
     /// 可用 `OverlayId` 已耗尽（当前最大 id 为 `u32::MAX`）。
     #[error("overlay id space is exhausted")]

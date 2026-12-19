@@ -5,7 +5,8 @@
 use crate::data::Series;
 use crate::geometry::{Point, Rect};
 use crate::overlay::{
-    DataPoint, OverlayId, OverlayKind, OverlayPart, SnapOptions, hit_test_overlay, snap_point,
+    DataPoint, OVERLAY_BRUSH_MAX_ANCHORS, OverlayId, OverlayKind, OverlayPart, SnapOptions,
+    hit_test_overlay, snap_point,
 };
 use crate::scale::{PriceScale, Viewport, x_to_index, y_to_price};
 
@@ -25,7 +26,7 @@ pub struct OverlayInteractionContext<'a> {
     pub price_scale: &'a PriceScale,
 }
 
-/// 进行中的多段式绘制会话：首锚点已写入 `ChartState`，等待下一锚点。
+/// 进行中的绘制会话：固定多段工具等待下一锚点，画笔则按拖动持续追加采样点。
 #[derive(Clone, Copy, Debug)]
 pub(super) struct OverlayDrawState {
     /// 草稿对象 id。
@@ -84,9 +85,40 @@ fn push_anchor_update(
     }
     out.actions.push(Action::UpdateOverlayAnchor {
         id,
-        index: index as u8,
+        index: index as u16,
         point,
     });
+}
+
+/// 追加画笔采样点；仅在 plot 内、笔未锁定/未达上限且吸附结果与末点不同时产出动作。
+/// 返回是否实际追加了动作，供松手时判断笔画是否达到两个点。
+fn push_brush_sample(
+    state: &ChartState,
+    octx: &OverlayInteractionContext<'_>,
+    viewport: &Viewport,
+    plot: Rect,
+    pos: Point,
+    out: &mut InputOutcome,
+    id: OverlayId,
+) -> bool {
+    let Some(overlay) = state.overlay(id) else {
+        return false;
+    };
+    if overlay.kind != OverlayKind::Brush
+        || overlay.locked
+        || overlay.anchors.len() >= OVERLAY_BRUSH_MAX_ANCHORS
+        || !point_in_rect(plot, pos)
+    {
+        return false;
+    }
+    let Some(point) = snap_for_kind(octx, viewport, plot, pos, OverlayKind::Brush) else {
+        return false;
+    };
+    if overlay.anchors.last() == Some(&point) {
+        return false;
+    }
+    out.actions.push(Action::AppendOverlayAnchor { id, point });
+    true
 }
 
 impl InteractionMachine {
@@ -190,6 +222,10 @@ impl InteractionMachine {
         if let Some(draw) = self.overlay_draw {
             // 绘制会话的后续锚点：左键放置下一锚点，全部放完后结束；右键取消草稿。
             if button == MouseButton::Left {
+                if draw.kind.is_freehand() {
+                    out.consumed = true;
+                    return Some(out);
+                }
                 let index = usize::from(draw.next_index);
                 if let Some(point) =
                     snap_for_kind(octx, &state.viewport(), main_plot, pos, draw.kind)
@@ -243,7 +279,7 @@ impl InteractionMachine {
                 out.actions.push(Action::SetCrosshair(None));
             }
             out.actions.push(Action::BeginOverlay { id, kind, anchor });
-            if kind.anchor_count() > 1 {
+            if kind.anchor_count() > 1 || kind.is_freehand() {
                 self.overlay_draw = Some(OverlayDrawState {
                     id,
                     kind,
@@ -312,6 +348,21 @@ impl InteractionMachine {
         }
         if let Some(draw) = self.overlay_draw {
             let mut out = InputOutcome::default();
+            if draw.kind.is_freehand() {
+                if pressed == Some(MouseButton::Left) {
+                    push_brush_sample(
+                        state,
+                        octx,
+                        &state.viewport(),
+                        main_plot,
+                        pos,
+                        &mut out,
+                        draw.id,
+                    );
+                }
+                out.consumed = true;
+                return Some(out);
+            }
             if pressed != Some(MouseButton::Right)
                 && let Some(point) =
                     snap_for_kind(octx, &state.viewport(), main_plot, pos, draw.kind)
@@ -351,6 +402,26 @@ impl InteractionMachine {
         }
         if let Some(draw) = self.overlay_draw {
             let mut out = InputOutcome::default();
+            if draw.kind.is_freehand() {
+                let appended = push_brush_sample(
+                    state,
+                    octx,
+                    &state.viewport(),
+                    main_plot,
+                    pos,
+                    &mut out,
+                    draw.id,
+                );
+                let existing = state
+                    .overlay(draw.id)
+                    .map_or(0, |overlay| overlay.anchors.len());
+                if existing + usize::from(appended) < 2 {
+                    out.actions.push(Action::DeleteOverlay(draw.id));
+                }
+                self.finish_overlay_draw();
+                out.consumed = true;
+                return Some(out);
+            }
             let dragged = pos.x.is_finite()
                 && pos.y.is_finite()
                 && (pos.x - draw.press_origin.x).hypot(pos.y - draw.press_origin.y)
@@ -508,7 +579,7 @@ impl InteractionMachine {
             {
                 out.actions.push(Action::UpdateOverlayAnchor {
                     id: drag.id,
-                    index: index as u8,
+                    index: index as u16,
                     point,
                 });
             }
@@ -580,7 +651,7 @@ impl InteractionMachine {
                 {
                     out.actions.push(Action::UpdateOverlayAnchor {
                         id: drag.id,
-                        index: index as u8,
+                        index: index as u16,
                         point: *original,
                     });
                 }

@@ -1,5 +1,6 @@
 //! P6 Overlay 场景构建：Layer::Overlay 的线、射线、水平/垂直线、矩形、Fib 与选中手柄。
 //! 首批固定锚点扩展：水平/垂直射线与线段、直线、带价格轴标签的价格线。
+//! 自由画笔按顺序连接任意多个锚点，是无填充、无手柄的开放折线。
 
 use super::builder::SceneBuilder;
 use super::layer::{ClipId, Layer};
@@ -235,7 +236,49 @@ impl Painter<'_> {
                     *through,
                 )
             }
+            OverlayKind::Brush => self.draw_brush(points),
         }
+    }
+
+    /// 画笔：过滤非有限/相邻重复点后，以至少两个点绘制开放折线。
+    /// 实线是一条不填充的 `Polyline`；
+    /// 虚线因 `Polyline` 不支持 dash 而逐段裁剪为 `Line`，短划相位按段重置。
+    /// 不读取 `style.fill` / `style.show_labels`，也不会把闭合填充带入笔画。
+    fn draw_brush(&mut self, points: &[Point]) -> usize {
+        let mut stroke: Vec<Point> = Vec::with_capacity(points.len());
+        for point in points {
+            if !point.x.is_finite() || !point.y.is_finite() {
+                continue;
+            }
+            if stroke.last() != Some(point) {
+                stroke.push(*point);
+            }
+        }
+        if stroke.len() < 2 {
+            return 0;
+        }
+        if self.dash.is_some() {
+            let mut count = 0_usize;
+            for pair in stroke.windows(2) {
+                if let Some((from, to)) = clip_segment_to_rect(pair[0], pair[1], self.plot) {
+                    self.line(from, to);
+                    count += 1;
+                }
+            }
+            return count;
+        }
+        self.builder.push(
+            Layer::Overlay,
+            Some(self.clip),
+            Prim::Polyline {
+                points: stroke.into(),
+                width: self.width,
+                color: self.color,
+                closed: false,
+                fill: None,
+            },
+        );
+        1
     }
 
     /// 平行族：前两锚点确定基线，第三锚点确定同方向的另一条无限线。
@@ -479,8 +522,10 @@ fn draw_handles(
 ///   固定水平位绘制水平线与（`show_labels` 时）百分比标签，`fill` 时填充带内。
 ///   ParallelChannel/ParallelStraightLine 将两条等方向无限直线裁剪到 plot；
 ///   ParallelChannel 在 `fill` 时额外填充两线夹角（裁剪后的凸多边形），无虚线描边。
+///   Brush 按锚点顺序连接为开放折线，忽略 `fill`/`show_labels`，实线一条 Polyline，
+///   虚线按相邻点逐段绘制。
 /// - `selected` 指向的可见对象绘制每个锚点的手柄（半径 4.5px）；未锁定时取
-///   调色板主色，锁定时用 `theme.axis_text` 次要色。
+///   调色板主色，锁定时用 `theme.axis_text` 次要色。画笔没有逐点手柄，选中也不绘制。
 /// - 不可见对象不绘制；`Overlay::validate()` 失败的不可见/非法对象跳过，非有限
 ///   锚点或不可投影数据不 panic 且不产出图元。
 ///
@@ -571,7 +616,7 @@ pub fn build_overlays_with_context(
         };
         count += painter.draw_body(overlay, &points);
 
-        if selected == Some(overlay.id) {
+        if selected == Some(overlay.id) && !overlay.kind.is_freehand() {
             count += draw_handles(builder, clip, &points, color, overlay.locked, theme);
         }
     }

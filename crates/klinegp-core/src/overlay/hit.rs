@@ -55,7 +55,8 @@ impl OverlayHit {
 /// 可见段，水平/垂直线横跨 plot，Rect 命中边或内部，Fib 命中水平位或带内；
 /// 水平/垂直射线与线段、直线使用与绘制相同的裁剪几何；价格线为横跨 plot 的水平线；
 /// 平行族命中任一条裁剪后的线（容差 6px），平行通道还命中两线之间的带状区域。
-/// 隐藏对象不命中；锁定对象可命中本体但不能命中手柄。`pos` 在 plot 外或输入
+/// 画笔是无手柄的开放折线，命中任一裁剪到 plot 的相邻线段（容差 6px）；
+/// 单点草稿没有可命中线段。隐藏对象不命中；锁定对象可命中本体但不能命中手柄。`pos` 在 plot 外或输入
 /// 非法返回 None。
 pub fn hit_test_overlay(
     overlays: &[Overlay],
@@ -80,6 +81,7 @@ pub fn hit_test_overlay(
         && overlay.visible
         && !overlay.locked
         && overlay.validate().is_ok()
+        && !overlay.kind.is_freehand()
         && let Some(points) = project_anchors(series, viewport, plot, price_scale, overlay)
     {
         for (index, point) in points.iter().enumerate() {
@@ -182,7 +184,16 @@ fn overlay_body_hit(
         OverlayKind::ParallelChannel | OverlayKind::ParallelStraightLine => {
             parallel_body_hit(overlay, &points, plot, pos)
         }
+        OverlayKind::Brush => brush_body_hit(&points, plot, pos),
     }
+}
+
+fn brush_body_hit(points: &[Point], plot: Rect, pos: Point) -> bool {
+    points.windows(2).any(|pair| {
+        clip_segment_to_rect(pair[0], pair[1], plot).is_some_and(|(start, end)| {
+            distance_to_segment(pos, start, end) <= OVERLAY_HIT_TOLERANCE
+        })
+    })
 }
 
 fn parallel_body_hit(overlay: &Overlay, points: &[Point], plot: Rect, pos: Point) -> bool {

@@ -34,9 +34,17 @@ impl Default for SnapOptions {
 }
 
 impl SnapOptions {
-    /// 按工具种类构造默认吸附：所有工具默认 OHLC + 整点价格；
+    /// 按工具种类构造默认吸附：固定锚点工具默认 OHLC + 整点价格；
     /// 水平/垂直线的 `bar_center = true`，其余工具为连续时间（false）。
+    /// 自由画笔为连续时间与原始价格，关闭 OHLC 与步长吸附，保留拖动轨迹细节。
     pub fn for_kind(kind: OverlayKind) -> Self {
+        if kind.is_freehand() {
+            return Self {
+                snap_ohlc: false,
+                price_step: None,
+                ..Self::default()
+            };
+        }
         Self {
             bar_center: kind.is_discrete_time(),
             ..Self::default()

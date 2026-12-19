@@ -192,7 +192,7 @@ fn batch1_toolbar_wraps_at_600px_without_overlap_and_keyboard_reaches_price_line
     draw(cx);
 
     let layout = layout(cx, &view);
-    assert_eq!(layout.buttons.len(), 19);
+    assert_eq!(layout.buttons.len(), 20);
     assert_eq!(layout.rect.width, 600.0);
     assert_eq!(layout.rect.height, OVERLAY_TOOLBAR_HEIGHT * 2.0);
     assert_eq!(layout.row_count(), 2, "600px holds 10 buttons per row");
@@ -214,6 +214,7 @@ fn batch1_toolbar_wraps_at_600px_without_overlap_and_keyboard_reaches_price_line
         "价格线",
         "平行通道",
         "平行直线",
+        "画笔",
         "删除",
         "锁定",
         "主题",

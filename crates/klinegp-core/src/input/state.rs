@@ -1,7 +1,10 @@
 //! P3 图表状态与 `Action`：所有状态修改的唯一落点是 `ChartState::apply`。
 
 use crate::overlay::validate_overlays;
-use crate::overlay::{DataPoint, Overlay, OverlayError, OverlayId, OverlayKind, OverlayStyle};
+use crate::overlay::{
+    DataPoint, OVERLAY_BRUSH_MAX_ANCHORS, Overlay, OverlayError, OverlayId, OverlayKind,
+    OverlayStyle,
+};
 use crate::scale::{
     DEFAULT_BAR_WIDTH, DEFAULT_RIGHT_PADDING_RATIO, MAX_BAR_WIDTH, MIN_BAR_WIDTH, Viewport,
 };
@@ -28,7 +31,8 @@ pub enum Action {
     SetOverlayTool(Option<OverlayKind>),
     /// 以首个锚点开始绘制新对象；`id` 由调用方通过 `next_overlay_id` 取得。
     ///
-    /// 首锚点按 `anchor_count` 复制占位，默认样式、未锁定、可见、选中新对象并清空活动工具。
+    /// 首锚点按 `anchor_count` 复制占位（画笔仅一个起点），默认样式、未锁定、可见、
+    /// 选中新对象并清空活动工具。
     BeginOverlay {
         /// 新对象 id。
         id: OverlayId,
@@ -38,12 +42,20 @@ pub enum Action {
         anchor: DataPoint,
     },
     /// 更新指定对象的单个锚点（仅未锁定对象，非法锚点被拒绝）。
+    /// 下标为 `u16`，覆盖画笔上限 1024 个锚点，不会在整体拖动或回滚时截断。
     UpdateOverlayAnchor {
         /// 目标对象 id。
         id: OverlayId,
         /// 0 基锚点下标。
-        index: u8,
+        index: u16,
         /// 新锚点（时间 UTC ms、价格原始单位）。
+        point: DataPoint,
+    },
+    /// 向自由画笔末尾追加一个采样锚点；仅未锁定 `Brush`、有限、与末点不同且未达上限时生效。
+    AppendOverlayAnchor {
+        /// 目标画笔 id。
+        id: OverlayId,
+        /// 新的末端锚点（时间 UTC ms、价格原始单位）。
         point: DataPoint,
     },
     /// 选中或取消选中对象；不存在或不可见的 id 视作取消选择。
@@ -241,6 +253,26 @@ impl ChartState {
                         }
                     }
                     _ => false,
+                }
+            }
+            Action::AppendOverlayAnchor { id, point } => {
+                let append = match self.overlays.iter_mut().find(|overlay| overlay.id == id) {
+                    Some(overlay)
+                        if overlay.kind.is_freehand()
+                            && !overlay.locked
+                            && overlay.anchors.len() < OVERLAY_BRUSH_MAX_ANCHORS
+                            && point.is_finite()
+                            && overlay.anchors.last().is_none_or(|last| *last != point) =>
+                    {
+                        Some(overlay)
+                    }
+                    _ => None,
+                };
+                if let Some(overlay) = append {
+                    overlay.anchors.push(point);
+                    true
+                } else {
+                    false
                 }
             }
             Action::SelectOverlay(id) => {

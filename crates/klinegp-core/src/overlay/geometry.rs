@@ -48,7 +48,7 @@ pub(crate) fn project_anchors(
     price_scale: &PriceScale,
     overlay: &Overlay,
 ) -> Option<SmallVec<[Point; 2]>> {
-    if overlay.anchors.len() != overlay.kind.anchor_count() {
+    if overlay.validate().is_err() {
         return None;
     }
     let mut points: SmallVec<[Point; 2]> = SmallVec::with_capacity(overlay.anchors.len());

@@ -150,7 +150,12 @@ impl Fx {
 
     /// 通过公开 Action 加入对象（BeginOverlay + 剩余锚点 Update）；加入后该对象被选中。
     fn add(&mut self, kind: OverlayKind, anchors: &[DataPoint]) -> OverlayId {
-        assert_eq!(anchors.len(), kind.anchor_count());
+        if kind.is_freehand() {
+            assert!(!anchors.is_empty());
+            assert!(anchors.len() <= klinegp_core::OVERLAY_BRUSH_MAX_ANCHORS);
+        } else {
+            assert_eq!(anchors.len(), kind.anchor_count());
+        }
         let id = self.state.next_overlay_id().expect("free id");
         assert!(self.state.apply(Action::BeginOverlay {
             id,
@@ -158,11 +163,18 @@ impl Fx {
             anchor: anchors[0],
         }));
         for (index, anchor) in anchors.iter().enumerate().skip(1) {
-            assert!(self.state.apply(Action::UpdateOverlayAnchor {
-                id,
-                index: index as u8,
-                point: *anchor,
-            }));
+            if kind.is_freehand() {
+                assert!(
+                    self.state
+                        .apply(Action::AppendOverlayAnchor { id, point: *anchor })
+                );
+            } else {
+                assert!(self.state.apply(Action::UpdateOverlayAnchor {
+                    id,
+                    index: index as u16,
+                    point: *anchor,
+                }));
+            }
         }
         id
     }
@@ -216,7 +228,7 @@ fn begin_action(out: &InputOutcome) -> Option<(OverlayId, OverlayKind, DataPoint
     })
 }
 
-fn anchor_update(out: &InputOutcome, index: u8) -> Option<DataPoint> {
+fn anchor_update(out: &InputOutcome, index: u16) -> Option<DataPoint> {
     out.actions.iter().find_map(|action| match *action {
         Action::UpdateOverlayAnchor {
             index: got, point, ..
@@ -2341,4 +2353,394 @@ fn batch2_third_handle_drag_changes_only_third_anchor_and_body_drag_moves_all_th
         let _ = fx.send(&mut machine, mouse_up(moved, MouseButton::Left));
         assert_eq!(machine.interaction(), Interaction::Idle);
     }
+}
+
+fn appended_points(out: &InputOutcome) -> Vec<(OverlayId, DataPoint)> {
+    out.actions
+        .iter()
+        .filter_map(|action| match *action {
+            Action::AppendOverlayAnchor { id, point } => Some((id, point)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn brush_append_state_action_is_bounded_freehand_only_and_rejects_invalid_or_locked() {
+    let mut state = ChartState::new(Viewport::default(), false);
+    let a0 = DataPoint {
+        time_ms: 10.0,
+        price: 20.0,
+    };
+    let a1 = DataPoint {
+        time_ms: 30.0,
+        price: 40.0,
+    };
+    let id = OverlayId(1);
+    assert!(state.apply(Action::BeginOverlay {
+        id,
+        kind: OverlayKind::Brush,
+        anchor: a0
+    }));
+    assert_eq!(state.overlay(id).expect("brush draft").anchors.len(), 1);
+    let rev = state.revision();
+    assert!(
+        !state.apply(Action::AppendOverlayAnchor { id, point: a0 }),
+        "duplicate last point rejected"
+    );
+    assert!(!state.apply(Action::AppendOverlayAnchor {
+        id,
+        point: DataPoint {
+            time_ms: f64::NAN,
+            price: 1.0
+        }
+    }));
+    assert!(!state.apply(Action::AppendOverlayAnchor {
+        id,
+        point: DataPoint {
+            time_ms: 1.0,
+            price: f64::INFINITY
+        }
+    }));
+    assert_eq!(state.revision(), rev);
+    assert!(state.apply(Action::AppendOverlayAnchor { id, point: a1 }));
+    assert_eq!(
+        state.overlay(id).expect("two points").anchors.as_slice(),
+        &[a0, a1]
+    );
+    assert!(
+        !state.apply(Action::AppendOverlayAnchor { id, point: a1 }),
+        "consecutive duplicate rejected"
+    );
+    let mut next = 0usize;
+    while state.overlay(id).expect("brush").anchors.len() < klinegp_core::OVERLAY_BRUSH_MAX_ANCHORS
+    {
+        let point = DataPoint {
+            time_ms: 100.0 + next as f64,
+            price: 200.0 + next as f64 * 0.5,
+        };
+        assert!(
+            state.apply(Action::AppendOverlayAnchor { id, point }),
+            "append sample {next}"
+        );
+        next += 1;
+    }
+    let toolong = DataPoint {
+        time_ms: 9_000.0,
+        price: 9_000.0,
+    };
+    let rev = state.revision();
+    assert!(
+        !state.apply(Action::AppendOverlayAnchor { id, point: toolong }),
+        "1025th sample rejected"
+    );
+    assert_eq!(state.revision(), rev);
+    let brush = state.overlay(id).expect("brush");
+    assert_eq!(brush.anchors.len(), 1024);
+    assert_eq!(brush.validate(), Ok(()));
+    assert_eq!(state.selected_overlay(), Some(id));
+    let last = 1023usize;
+    let replacement = DataPoint {
+        time_ms: 777.0,
+        price: 888.0,
+    };
+    assert!(state.apply(Action::UpdateOverlayAnchor {
+        id,
+        index: last as u16,
+        point: replacement
+    }));
+    assert_eq!(state.overlay(id).expect("brush").anchors[last], replacement);
+    assert!(!state.apply(Action::UpdateOverlayAnchor {
+        id,
+        index: 1024,
+        point: toolong
+    }));
+    assert!(state.apply(Action::SetOverlayLocked { id, locked: true }));
+    let rev = state.revision();
+    assert!(
+        !state.apply(Action::AppendOverlayAnchor { id, point: toolong }),
+        "locked brush rejects append"
+    );
+    assert!(!state.apply(Action::UpdateOverlayAnchor {
+        id,
+        index: 0,
+        point: a1
+    }));
+    assert!(!state.apply(Action::DeleteOverlay(id)));
+    assert_eq!(state.revision(), rev);
+    assert_eq!(state.overlay(id).expect("locked brush").anchors.len(), 1024);
+
+    let mut fixed = ChartState::new(Viewport::default(), false);
+    let trend = OverlayId(2);
+    assert!(fixed.apply(Action::BeginOverlay {
+        id: trend,
+        kind: OverlayKind::TrendLine,
+        anchor: a0
+    }));
+    assert!(
+        !fixed.apply(Action::AppendOverlayAnchor {
+            id: trend,
+            point: a1
+        }),
+        "append is brush only"
+    );
+    assert!(
+        !fixed.apply(Action::AppendOverlayAnchor {
+            id: OverlayId(99),
+            point: a1
+        }),
+        "missing id rejected"
+    );
+}
+
+#[test]
+fn brush_click_without_drag_discards_draft_and_escape_or_right_click_cancels_stroke() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let p0 = fx.screen(fx.point(4.0, fx.mid_price()));
+    let p1 = fx.screen(fx.point(8.0, fx.mid_price() + 1.0));
+    let p2 = fx.screen(fx.point(12.0, fx.mid_price() - 1.0));
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::Brush)))
+    );
+    let down = fx.send(&mut machine, mouse_down(p0, MouseButton::Left));
+    assert!(down.consumed);
+    let (id, kind, first) = begin_action(&down).expect("BeginOverlay");
+    assert_eq!(kind, OverlayKind::Brush);
+    assert_eq!(first, fx.snap(p0, OverlayKind::Brush));
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { id, step: 1 }
+    );
+    assert_eq!(fx.state.overlay(id).expect("draft").anchors.len(), 1);
+    assert_eq!(fx.state.active_overlay_tool(), None);
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+    let up = fx.send(&mut machine, mouse_up(p0, MouseButton::Left));
+    assert!(up.consumed, "brush mouse up always closes its session");
+    assert_eq!(
+        up.actions,
+        vec![Action::DeleteOverlay(id)],
+        "stationary click leaves no one-point overlay"
+    );
+    assert!(fx.state.overlays().is_empty());
+    assert_eq!(fx.state.selected_overlay(), None);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::Brush)))
+    );
+    let down = fx.send(&mut machine, mouse_down(p0, MouseButton::Left));
+    let (esc_id, _, _) = begin_action(&down).expect("BeginOverlay esc");
+    let mv = fx.send(&mut machine, mouse_move(p1, Some(MouseButton::Left)));
+    assert_eq!(appended_points(&mv).len(), 1);
+    assert_eq!(fx.state.overlay(esc_id).expect("stroke").anchors.len(), 2);
+    let esc = fx.send(&mut machine, key(Key::Escape));
+    assert!(esc.consumed);
+    assert!(
+        fx.state.overlays().is_empty(),
+        "Escape deletes the unfinished stroke"
+    );
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert_eq!(fx.state.active_overlay_tool(), None);
+
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::Brush)))
+    );
+    let down = fx.send(&mut machine, mouse_down(p0, MouseButton::Left));
+    let (right_id, _, _) = begin_action(&down).expect("BeginOverlay right");
+    let mv = fx.send(&mut machine, mouse_move(p1, Some(MouseButton::Left)));
+    assert_eq!(appended_points(&mv).len(), 1);
+    let right = fx.send(&mut machine, mouse_down(p2, MouseButton::Right));
+    assert!(right.consumed);
+    assert_eq!(right.actions, vec![Action::DeleteOverlay(right_id)]);
+    assert!(fx.state.overlays().is_empty());
+    assert_eq!(machine.interaction(), Interaction::Idle);
+}
+
+#[test]
+fn brush_press_drag_appends_raw_samples_and_release_finishes_single_overlay() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let p0 = fx.screen(fx.point(4.0, fx.mid_price()));
+    let p1 = fx.screen(fx.point(6.0, fx.mid_price() + 0.8));
+    let p2 = fx.screen(fx.point(9.0, fx.mid_price() - 0.4));
+    let p3 = fx.screen(fx.point(12.0, fx.mid_price() + 1.2));
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::Brush)))
+    );
+    let down = fx.send(&mut machine, mouse_down(p0, MouseButton::Left));
+    let (id, kind, first) = begin_action(&down).expect("BeginOverlay");
+    assert_eq!(kind, OverlayKind::Brush);
+    assert_eq!(first, fx.snap(p0, OverlayKind::Brush));
+    assert_eq!(
+        fx.state.overlay(id).expect("draft").anchors.as_slice(),
+        &[first]
+    );
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { id, step: 1 }
+    );
+
+    let hover = fx.send(&mut machine, mouse_move(p1, None));
+    assert!(hover.consumed);
+    assert!(hover.actions.is_empty(), "hover does not ink the brush");
+    assert_eq!(fx.state.overlay(id).expect("draft").anchors.len(), 1);
+
+    let mv = fx.send(&mut machine, mouse_move(p1, Some(MouseButton::Left)));
+    assert!(mv.consumed);
+    assert_eq!(
+        appended_points(&mv),
+        vec![(id, fx.snap(p1, OverlayKind::Brush))],
+        "append one raw sample"
+    );
+    assert!(
+        mv.actions
+            .iter()
+            .all(|action| matches!(action, Action::AppendOverlayAnchor { .. }))
+    );
+    assert_eq!(fx.state.overlay(id).expect("stroke").anchors.len(), 2);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { id, step: 1 }
+    );
+
+    let dup = fx.send(&mut machine, mouse_move(p1, Some(MouseButton::Left)));
+    assert!(dup.consumed);
+    assert!(
+        dup.actions.is_empty(),
+        "same snapped sample is not appended twice"
+    );
+    let outside_pos = Point {
+        x: fx.plot().right() + 8.0,
+        y: p1.y,
+    };
+    assert!(outside_pos.x.is_finite() && outside_pos.y.is_finite());
+    let outside = fx.send(
+        &mut machine,
+        mouse_move(outside_pos, Some(MouseButton::Left)),
+    );
+    assert!(outside.consumed);
+    assert!(
+        outside.actions.is_empty(),
+        "samples outside the plot are ignored"
+    );
+    let right_pressed = fx.send(&mut machine, mouse_move(p2, Some(MouseButton::Right)));
+    assert!(right_pressed.consumed);
+    assert!(
+        right_pressed.actions.is_empty(),
+        "right pressed motion never appends"
+    );
+    assert_eq!(fx.state.overlay(id).expect("stroke").anchors.len(), 2);
+
+    let mv2 = fx.send(&mut machine, mouse_move(p2, Some(MouseButton::Left)));
+    assert_eq!(
+        appended_points(&mv2),
+        vec![(id, fx.snap(p2, OverlayKind::Brush))]
+    );
+    assert_eq!(fx.state.overlay(id).expect("stroke").anchors.len(), 3);
+    let up = fx.send(&mut machine, mouse_up(p3, MouseButton::Left));
+    assert!(up.consumed);
+    assert_eq!(
+        appended_points(&up),
+        vec![(id, fx.snap(p3, OverlayKind::Brush))],
+        "release adds the final sample"
+    );
+    let overlay = fx.state.overlay(id).expect("finished stroke");
+    assert_eq!(overlay.kind, OverlayKind::Brush);
+    assert_eq!(overlay.anchors.len(), 4);
+    assert_eq!(fx.state.overlays().len(), 1, "the stroke stays one overlay");
+    assert_eq!(fx.state.selected_overlay(), Some(id));
+    assert_eq!(fx.state.active_overlay_tool(), None);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(!machine.has_active_pointer_session());
+    let after = fx.send(&mut machine, mouse_up(p3, MouseButton::Left));
+    assert!(!after.consumed);
+    assert!(after.actions.is_empty());
+    assert_eq!(
+        fx.state.overlay(id).expect("finished stroke").anchors.len(),
+        4
+    );
+}
+
+#[test]
+fn brush_overall_drag_updates_and_restores_more_than_256_anchors() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let mid = fx.mid_price();
+    let anchors: Vec<DataPoint> = (0..300usize)
+        .map(|i| {
+            let x = 2.0 + i as f64 * 14.0 / 299.0;
+            let wave = ((i % 13) as f64 - 6.0) * 0.08;
+            fx.point(x, mid + wave)
+        })
+        .collect();
+    let id = fx.add(OverlayKind::Brush, &anchors);
+    let original = fx.state.overlay(id).expect("brush").anchors.clone();
+    let start_anchor = fx.screen(original[0]);
+    let next_anchor = fx.screen(original[1]);
+    let start = Point {
+        x: (start_anchor.x + next_anchor.x) / 2.0,
+        y: (start_anchor.y + next_anchor.y) / 2.0,
+    };
+    let dest = Point {
+        x: start.x + 12.0,
+        y: start.y - 9.0,
+    };
+    let viewport = fx.state.viewport();
+    let delta_index =
+        x_to_index(&viewport, dest.x, fx.plot()) - x_to_index(&viewport, start.x, fx.plot());
+    let delta_price =
+        y_to_price(&fx.scale, dest.y, fx.plot()) - y_to_price(&fx.scale, start.y, fx.plot());
+    assert!(delta_index > 0.0 && delta_price > 0.0);
+    let down = fx.send(&mut machine, mouse_down(start, MouseButton::Left));
+    assert!(down.consumed);
+    assert!(
+        down.actions.is_empty(),
+        "pressing selected brush body begins drag without handle edits"
+    );
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay { id, anchor: None }
+    );
+    let mv = fx.send(&mut machine, mouse_move(dest, Some(MouseButton::Left)));
+    assert!(mv.consumed);
+    assert_eq!(
+        mv.actions.len(),
+        300,
+        "every brush anchor receives an update"
+    );
+    let moved = fx.state.overlay(id).expect("dragged brush").anchors.clone();
+    assert_eq!(moved.len(), 300);
+    for (index, (before, after)) in original.iter().zip(moved.iter()).enumerate() {
+        let original_index = fx
+            .series
+            .time_to_float_index(before.time_ms)
+            .expect("anchor index");
+        let expected = DataPoint {
+            time_ms: fx
+                .series
+                .float_index_to_time(original_index + delta_index)
+                .expect("translated time"),
+            price: before.price + delta_price,
+        };
+        assert_point_close(*after, expected, &format!("brush anchor {index}"));
+        assert!(after.time_ms > before.time_ms, "anchor {index} moved right");
+        assert!(after.price > before.price, "anchor {index} moved up");
+    }
+    assert_ne!(moved[255], original[255]);
+    assert_ne!(moved[256], original[256], "index 256 must not wrap as u8");
+    assert_ne!(moved[299], original[299]);
+    let esc = fx.send(&mut machine, key(Key::Escape));
+    assert!(esc.consumed);
+    assert_eq!(
+        fx.state.overlay(id).expect("restored brush").anchors,
+        original
+    );
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert_eq!(fx.state.selected_overlay(), Some(id));
 }
