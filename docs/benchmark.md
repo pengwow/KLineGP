@@ -337,6 +337,23 @@ P17B 新增独立示例 `p17b_workloads` 与非阻断 runner `scripts/p17b_workl
 - **方差与决定**：三次的 P95 轮间波动明显（例如 zoom 4.67–5.63 ms、realtime 3.92–5.66 ms），仍为非受控环境；因此仅作非阻断补充记录，不建立独立门禁、不刷新 P10（6,125.292 / 7,044.09 µs）/P7/P8 基线、不接入 CI。`frame_work_us` 仍不含 present/vsync/scanout，zoom/RSS 393.8 MiB 尚未做内存归因，不能据此判泄漏；当前 1920×1080 逻辑窗口未测。
 - **证据**：[summary.json](superpowers/evidence/2026-12-19-p17b/summary.json)、[analyze_results.py](superpowers/evidence/2026-12-19-p17b/analyze_results.py)、原始 `zoom/realtime/wide-run{1..3}.{stdout,stderr,time}`、runner/load/build 日志、验证/测试/既有门禁日志均在 [2026-12-19-p17b](superpowers/evidence/2026-12-19-p17b/)。
 
+### 6.10 P18A 当前 P10 基线的负向门禁证据（不改基线）
+
+P18A 对当前 P14 规格的 P10 基线（**6,125.292 µs / limit 7,044.09 µs**、15%、machine `Darwin 27.2.0 arm64 Apple M4`）补齐负向 exit-code 证据。本轮只新增证据/文档与证据目录内夹具，没有改动 `scripts/fullview_gate.sh`、基线 JSON、产品/Rust 代码或 CI；夹具不是正式基线，未调用 `--update`。
+
+| case（`scripts/fullview_gate.sh --baseline ...`） | 期望 exit | 实际 exit | 结果 | 本次当前 P95 | 基线 P95 / limit | 相对基线 | health |
+|---|---:|---:|---|---:|---:|---:|---|
+| 正式基线正向 run1 | 0 | 0 | `gate=PASS` | 5,618.583 µs | 6,125.29 / 7,044.09 | -8.27% | true |
+| 正式基线正向 run2 | 0 | 0 | `gate=PASS` | 5,668.125 µs | 6,125.29 / 7,044.09 | -7.46% | true |
+| 临时过低基线（p95=1000、limit=1150） | 3 | **3** | `gate=FAIL`，benchmark 自身 pass=true | 5,649.334 µs | 1000.00 / 1150.00 | +464.93% | true |
+| 临时 machine 不匹配（`P18A Other Machine`） | 4 | **4** | `baseline machine mismatch`，无 PASS/FAIL 回退 | — | — | — | — |
+| 临时非法 JSON | 2 | **2** | `invalid baseline JSON ... Expecting property name...` | — | — | — | — |
+
+- 基线未改：正式 [p10-fullview-baseline.json](benchmarks/p10-fullview-baseline.json) 运行前后 SHA-256 均为 `7fa925f9a72a7cca8d9d0c242500ce03b91dc64769d7d1760558dba54c6b8ba9`，git diff clean；P95 仍 6,125.292、threshold 15.0、machine 不变。
+- P18A 驱动脚本 [run_negative_checks.sh](superpowers/evidence/2026-12-19-p18a/run_negative_checks.sh) 只在退出码全部与预期一致且哈希未变时返回 0；负向 case 自身实测退出 3/4/2。[summary.json](superpowers/evidence/2026-12-19-p18a/summary.json) 的 13 项 checks 全 true；`driver.log`、各 case `.log`/`.exitcode` 与夹具可复现。
+- 回归：无代码改动；fmt、workspace/feature clippy、workspace tests **437 passed / 43 suites**、feature tests **69 passed / 7 suites**、`git diff --check` 全 PASS；P10 正向两次在本轮重验，P7/P8 本轮未重跑（无代码变化，沿用 P17B 的两次 PASS）。未逐一复测缺文件/schema 不匹配/baseline `pass=false`/`--update` 等其它分支；P18B runner 未做。
+- 证据：[2026-12-19-p18a](superpowers/evidence/2026-12-19-p18a/)；报告 [P18A 报告](superpowers/specs/2026-12-19-klinegp-p18a-report.md)、[ADR 0013](adr/0013-p18a-negative-gate-evidence.md)。
+
 ## 7. 与其他性能数据的口径区别（历史/互补）
 
 | 数据 | 口径 | 数值 | 说明 |
@@ -357,7 +374,7 @@ P17B 新增独立示例 `p17b_workloads` 与非阻断 runner `scripts/p17b_workl
 | **P17A 本文件 §6.8** | 同 P10 真实窗口 workload 复用 + 可选 `--present-probe` 读取 GPUI frame signal/draw/present 时间戳（诊断，不设门禁）；不改变 `frame_work_us` | 帧间隔 P95 **17,008.88 µs**（P50 16,669.08；n=418 含启动）；CPU `frame_work_us` P95 **5,427.79 µs**（P50 4,987.04）；`present_duration` P95 547.12 µs；5 次 work/interval missed 均 0（原始 interval>refresh 约一半，按 round 定义无完整漏刷） | 60 Hz 刷新间隔 16,666.667 µs；帧节拍由约 60 Hz signal 支配，P95 工作占周期约 32.6%；present 仅为平台提交 CPU 时间，不是 scanout；不设门禁、不刷新 P10 基线 6,125.292 µs；未做 P17B，见 §6.8、[P17A 报告](superpowers/specs/2026-12-19-klinegp-p17a-report.md) 与 [ADR 0011](adr/0011-p17-present-probe.md) |
 | **P17B 本文件 §6.9** | 新增独立 `p17b_workloads`：1M 几何缩放 420 帧、100 tick/s 实时 10 s、其他窗口尺寸 1440×800 的 1M 平移 420 帧（非门禁，不刷新基线） | 跨 3 次中位 P95：**zoom 4,845.50 µs**（P50 4,363.54，420 帧，可见 bars 1,000,000→137,067→1,000,000）；**realtime 5,644.88 µs**（P50 4,734.34，562 帧，1000/1000 ticks 全部应用）；**wide 5,588.33 µs**（P50 5,137.17，420 帧，请求 1440×800 实测 1440×801，全程 1M 可见） | 9/9 health=true（仅结构/完整性）；realtime 实际 99.965 tick/s；paint 仍是分项主导；方差较大，不设门禁、不改 P7/P8/P10 基线；1920×1080 超出本机逻辑桌面未测；详见 §6.9、[P17B 报告](superpowers/specs/2026-12-19-klinegp-p17b-report.md) 与 [ADR 0012](adr/0012-p17b-supplemental-workloads.md) |
 
-结论：P7 的 33 µs headless 场景构建、P9/P11/P12/P13/P14 的约 10.2→2.57→2.77→2.26→1.24 ms headless 1M 场景构建与 P0/P4/P5/P8/P10/P11/P12/P13/P14 的毫秒级真实窗口 `frame_work_us` **不矛盾也不可相互替代**。P7 门禁擅长快速发现 core 场景构建/布局/指标/刻度代码的计算回归；P8 门禁在固定硬件真实窗口阻断 100k 默认平移完整 build+paint 的 15% 回归（基线 P95 4.11 ms，约 16.7 ms 预算的 24.6%）；P10 门禁在固定硬件真实窗口阻断 1M 全览 build+paint 的 15% 回归（P14 刷新后基线 6.125 ms，旧 P11 基线 6.925 ms 为历史；P11 P95 6.91 ms，P12 为 7.28 ms、P13 为 6.88 ms、P14 为 6.09 ms，约预算 43.6%/41.2%/36.5%，均 PASS）。P0/P4/P5 是一次性历史实测（环境/负载/功能集/口径不同），仅作量级参考；当前可阻断基线以 P7、P8、P10（P11 写入 6.925 ms，P12/P13 未改，P14 刷新为 6.125 ms）的 JSON 为准。P9/P11/P12/P13/P14 的 headless 结果只说明场景构建降到预算内，P10/P11/P12/P13/P14 的真实窗口结果也不含 present/vsync，均不是端到端 60fps 承诺。 P16 复用预校验 `PriceMapper` 后，同窗 A/B 的 headless P95 中位为 512.33 µs（-49.84%，candles_grid 377.83 µs），真实窗口 p95 scene build 1,543.21 µs（-28.75%）、总 P95 5,838.96 µs（-3.29%）；真实总 P95 改善受未改 paint 波动抵消，基线保持 6,125.292 µs，详见 §6.7。 P17A 的可选 present/帧间隔探针不改变 `frame_work_us` 或基线：五次真实窗口运行 frame interval P95 中位 17,008.88 µs、CPU frame_work P95 中位 5,427.79 µs、present_duration P95 547.12 µs，按诊断定义 work/interval missed 均为 0（不等同 scanout 漏帧），详见 §6.8。 P17B 又新增独立的缩放/实时 tick/其他窗口尺寸补充负载（非门禁）：三次中位 P95 分别为 zoom 4,845.50 µs、realtime 5,644.88 µs、wide 5,588.33 µs，9/9 结构 health=true；P10 基线和工作负载未改，轮间方差大故暂不评估门禁，详见 §6.9。
+结论：P7 的 33 µs headless 场景构建、P9/P11/P12/P13/P14 的约 10.2→2.57→2.77→2.26→1.24 ms headless 1M 场景构建与 P0/P4/P5/P8/P10/P11/P12/P13/P14 的毫秒级真实窗口 `frame_work_us` **不矛盾也不可相互替代**。P7 门禁擅长快速发现 core 场景构建/布局/指标/刻度代码的计算回归；P8 门禁在固定硬件真实窗口阻断 100k 默认平移完整 build+paint 的 15% 回归（基线 P95 4.11 ms，约 16.7 ms 预算的 24.6%）；P10 门禁在固定硬件真实窗口阻断 1M 全览 build+paint 的 15% 回归（P14 刷新后基线 6.125 ms，旧 P11 基线 6.925 ms 为历史；P11 P95 6.91 ms，P12 为 7.28 ms、P13 为 6.88 ms、P14 为 6.09 ms，约预算 43.6%/41.2%/36.5%，均 PASS）。P0/P4/P5 是一次性历史实测（环境/负载/功能集/口径不同），仅作量级参考；当前可阻断基线以 P7、P8、P10（P11 写入 6.925 ms，P12/P13 未改，P14 刷新为 6.125 ms）的 JSON 为准。P9/P11/P12/P13/P14 的 headless 结果只说明场景构建降到预算内，P10/P11/P12/P13/P14 的真实窗口结果也不含 present/vsync，均不是端到端 60fps 承诺。 P16 复用预校验 `PriceMapper` 后，同窗 A/B 的 headless P95 中位为 512.33 µs（-49.84%，candles_grid 377.83 µs），真实窗口 p95 scene build 1,543.21 µs（-28.75%）、总 P95 5,838.96 µs（-3.29%）；真实总 P95 改善受未改 paint 波动抵消，基线保持 6,125.292 µs，详见 §6.7。 P17A 的可选 present/帧间隔探针不改变 `frame_work_us` 或基线：五次真实窗口运行 frame interval P95 中位 17,008.88 µs、CPU frame_work P95 中位 5,427.79 µs、present_duration P95 547.12 µs，按诊断定义 work/interval missed 均为 0（不等同 scanout 漏帧），详见 §6.8。 P17B 又新增独立的缩放/实时 tick/其他窗口尺寸补充负载（非门禁）：三次中位 P95 分别为 zoom 4,845.50 µs、realtime 5,644.88 µs、wide 5,588.33 µs，9/9 结构 health=true；P10 基线和工作负载未改，轮间方差大故暂不评估门禁，详见 §6.9。 P18A 对当前 P10 基线补齐负向门禁证据：正向两次 exit 0/PASS，临时过低基线 exit 3、机器不匹配 exit 4、非法 JSON exit 2，基线 SHA-256 未变，详见 §6.10。
 
 ## 8. CI
 
