@@ -55,6 +55,10 @@ use crate::overlay_style::{
     OverlayStyleEditorAction, OverlayStyleEditorLayout, apply_style_action,
     overlay_style_editor_layout,
 };
+use crate::overlay_toolbar_groups::{
+    OverlayGroupedToolbarEntry, OverlayGroupedToolbarLayout, OverlayToolGroup,
+    OverlayToolbarGroupMenuLayout, grouped_toolbar_entries, layout_grouped_toolbar,
+};
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 use crate::text::{TextCache, TextCacheStats, TextKey};
 
@@ -87,6 +91,9 @@ pub struct ChartConfig {
     /// 为 true 且 `overlay_toolbar = true` 时在工具栏末尾追加「主题」按钮；
     /// 默认 false，不追加主题按钮。
     pub theme_toggle: bool,
+    /// 为 true 且 `overlay_toolbar = true` 时将 18 种画线工具折叠为四个分组菜单，
+    /// 顶层仅保留选择、四组、删除、锁定与可选主题；默认 false，保持既有 21/22 平铺按钮。
+    pub overlay_toolbar_groups: bool,
     /// 为 true 时，选中 Overlay 后在图表区域右上角显示 GPUI 样式编辑面板
     /// （颜色/线型/线宽/填充/百分比标签/重置）；默认 false。面板不进入 core Scene，
     /// 参数弹窗打开或可用图表区域不足 332×148 逻辑 px 时隐藏。
@@ -118,6 +125,7 @@ impl Default for ChartConfig {
             overlay_toolbar: false,
             display: DisplayOptions::default(),
             theme_toggle: false,
+            overlay_toolbar_groups: false,
             overlay_style_editor: false,
             locale: Locale::ZhCn,
             tick_formatters: AxisTickFormatters::default(),
@@ -440,7 +448,9 @@ pub struct KLineChartView {
     /// 最近一帧 prepaint 记录的 Overlay 工具栏布局（窗口局部逻辑 px）；
     /// `overlay_toolbar == false` 或尚未绘制时为 None。
     toolbar_layout: Option<OverlayToolbarLayout>,
-    /// 最近一帧图表 Element 的窗口局部矩形（不含 GPUI 工具栏）；仅用于样式编辑面板定位。
+    /// 当前展开的 Overlay 工具栏分组菜单；属于 GPUI 过渡状态，不进入 ChartState/ChartEvent。
+    open_overlay_toolbar_group: Option<OverlayToolGroup>,
+    /// 最近一帧图表 Element 的窗口局部矩形（不含 GPUI 工具栏）；用于样式面板与分组菜单定位。
     last_chart_bounds: Option<Rect>,
     /// 本次到达左边界后是否已经自动请求过更早历史，避免小数据集/resize 重复请求。
     auto_load_older_armed: bool,
@@ -522,6 +532,7 @@ impl KLineChartView {
             frame_dirty_consumed: false,
             frame_realtime_updates: 0,
             toolbar_layout: None,
+            open_overlay_toolbar_group: None,
             last_chart_bounds: None,
             auto_load_older_armed: true,
             event_listener: ChartEventListener::new(),
@@ -1627,6 +1638,99 @@ impl KLineChartView {
             .map(|button| button.rect)
     }
 
+    /// 当前展开的分组菜单；未启用分组模式、无展开或参数弹窗占用时不返回。
+    pub fn expanded_overlay_tool_group(&self) -> Option<OverlayToolGroup> {
+        if !self.config.overlay_toolbar
+            || !self.config.overlay_toolbar_groups
+            || self.param_dialog.is_some()
+        {
+            return None;
+        }
+        self.open_overlay_toolbar_group
+    }
+
+    /// 切换分组菜单：同组再次调用收起，不同组直接切换到新组。仅影响 GPUI 过渡状态，
+    /// 不清选择/活动工具/视口、不改变 core revision、不发出 ChartEvent。未启用分组模式
+    /// 或参数弹窗打开时返回 false。
+    pub fn toggle_overlay_tool_group(
+        &mut self,
+        group: OverlayToolGroup,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.config.overlay_toolbar
+            || !self.config.overlay_toolbar_groups
+            || self.param_dialog.is_some()
+        {
+            return false;
+        }
+        let next = if self.open_overlay_toolbar_group == Some(group) {
+            None
+        } else {
+            Some(group)
+        };
+        self.open_overlay_toolbar_group = next;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
+    /// 收起当前分组菜单；原本已关闭时返回 false。
+    pub fn close_overlay_tool_group(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.open_overlay_toolbar_group.take().is_some() {
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+            cx.notify();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// 分组 Overlay 工具栏的只读布局（窗口局部逻辑 px）；仅工具栏与分组模式均开启且已有
+    /// 一帧图表 bounds 时为 Some。展开菜单时同时返回顶层按钮与菜单项，状态按当前选择、
+    /// 工具、锁定与主题实时计算。平铺模式仍使用 [`Self::overlay_toolbar_layout`]。
+    pub fn overlay_grouped_toolbar_layout(&self) -> Option<OverlayGroupedToolbarLayout> {
+        if !self.config.overlay_toolbar || !self.config.overlay_toolbar_groups {
+            return None;
+        }
+        let open_group = self
+            .open_overlay_toolbar_group
+            .filter(|_| self.param_dialog.is_none());
+        let mut layout = layout_grouped_toolbar(
+            self.last_chart_bounds?,
+            self.config.theme_toggle,
+            open_group,
+            self.config.locale,
+        );
+        for button in &mut layout.buttons {
+            match button.entry {
+                OverlayGroupedToolbarEntry::Action(action) => {
+                    button.active = self.overlay_toolbar_action_active(action);
+                    button.enabled = self.overlay_toolbar_action_enabled(action);
+                    button.expanded = false;
+                }
+                OverlayGroupedToolbarEntry::Group(group) => {
+                    button.active = self
+                        .state
+                        .active_overlay_tool()
+                        .is_some_and(|tool| group.contains_tool(tool));
+                    button.enabled = true;
+                    button.expanded = open_group == Some(group);
+                }
+            }
+        }
+        if let Some(menu) = layout.menu.as_mut() {
+            for item in &mut menu.items {
+                item.active = self.state.active_overlay_tool()
+                    == match item.action {
+                        OverlayToolbarAction::Tool(tool) => Some(tool),
+                        _ => None,
+                    };
+                item.enabled = self.overlay_toolbar_action_enabled(item.action);
+            }
+        }
+        Some(layout)
+    }
+
     /// 最近一帧中选中 Overlay 的样式编辑面板只读布局（窗口局部逻辑 px）。
     ///
     /// 仅当 `overlay_style_editor = true`、已选中 Overlay、未打开参数弹窗且图表区域足够时
@@ -1687,7 +1791,8 @@ impl KLineChartView {
         action: OverlayToolbarAction,
         cx: &mut Context<Self>,
     ) -> bool {
-        match action {
+        let closed_menu = self.open_overlay_toolbar_group.take().is_some();
+        let changed = match action {
             OverlayToolbarAction::Select => self.set_overlay_tool(None, cx),
             OverlayToolbarAction::Tool(tool) => self.set_overlay_tool(Some(tool), cx),
             OverlayToolbarAction::DeleteSelected => self.delete_selected_overlay(cx),
@@ -1701,7 +1806,12 @@ impl KLineChartView {
                 self.set_overlay_locked(id, !locked, cx)
             }
             OverlayToolbarAction::ToggleTheme => self.toggle_theme(cx),
+        };
+        if closed_menu && !changed {
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+            cx.notify();
         }
+        changed
     }
 
     fn compute_overlay_toolbar_layout(&self, chart_bounds: Bounds<Pixels>) -> OverlayToolbarLayout {
@@ -1776,6 +1886,7 @@ impl KLineChartView {
     }
 
     fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
+        self.open_overlay_toolbar_group = None;
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 工具栏操作后留下一个未完成的 anchor 占位对象。
         let draft_id = match self.machine.interaction() {
@@ -2539,7 +2650,8 @@ impl KLineChartView {
                 let _ = this.divider.end();
             }
             let had_dialog = this.param_dialog.take().is_some();
-            if was_dividing || had_dialog {
+            let had_menu = this.open_overlay_toolbar_group.take().is_some();
+            if was_dividing || had_dialog || had_menu {
                 this.ui_revision = this.ui_revision.wrapping_add(1);
                 cx.notify();
             }
@@ -2565,6 +2677,22 @@ impl KLineChartView {
             Some(cache) => cache.solved.clone(),
             None => solve_layout(&self.layout, Rect::new(0.0, 0.0, 0.0, 0.0)),
         }
+    }
+
+    /// 当前已展开分组菜单的外框（窗口局部逻辑 px）；关闭/隐藏时为 None。
+    fn expanded_group_menu_rect(&self) -> Option<Rect> {
+        self.overlay_grouped_toolbar_layout()?
+            .menu
+            .map(|menu| menu.rect)
+    }
+
+    /// 窗口局部点是否落在可选浮层（样式编辑面板或分组菜单）上。
+    fn overlay_popup_contains(&self, window_position: CorePoint) -> bool {
+        self.overlay_style_editor_layout()
+            .is_some_and(|layout| rect_contains(layout.rect, window_position))
+            || self
+                .expanded_group_menu_rect()
+                .is_some_and(|rect| rect_contains(rect, window_position))
     }
 
     pub(crate) fn on_mouse_down(
@@ -2614,12 +2742,20 @@ impl KLineChartView {
             }
             return;
         }
-        // 样式面板是叠在图表上的 GPUI 控件层：即使处于活动画线工具状态，
-        // 落在面板内的按下也不能被底层图表当作落笔或拖动。实际点击由控件自身处理。
-        if self
-            .overlay_style_editor_layout()
-            .is_some_and(|layout| rect_contains(layout.rect, core_point(event.position)))
-        {
+        let window_position = core_point(event.position);
+        // 分组菜单展开时点击菜单外区域只负责收起菜单，不把该次点击落成画线/选择。
+        if let Some(menu_rect) = self.expanded_group_menu_rect() {
+            if rect_contains(menu_rect, window_position) {
+                return;
+            }
+            self.open_overlay_toolbar_group = None;
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+            cx.notify();
+            return;
+        }
+        // 样式面板/分组菜单是叠在图表上的 GPUI 控件层：即使处于活动画线工具状态，
+        // 落在浮层内的按下也不能被底层图表当作落笔或拖动。实际点击由控件自身处理。
+        if self.overlay_popup_contains(window_position) {
             return;
         }
         let overlay_session = matches!(
@@ -2714,11 +2850,7 @@ impl KLineChartView {
             return;
         }
         let had_pointer_session = self.machine.has_active_pointer_session();
-        if !had_pointer_session
-            && self
-                .overlay_style_editor_layout()
-                .is_some_and(|layout| rect_contains(layout.rect, core_point(event.position)))
-        {
+        if !had_pointer_session && self.overlay_popup_contains(core_point(event.position)) {
             let _ = self.handle_input_event(InputEvent::Leave, cx);
             return;
         }
@@ -2748,6 +2880,9 @@ impl KLineChartView {
             return;
         }
         let had_pointer_session = self.machine.has_active_pointer_session();
+        if !had_pointer_session && self.overlay_popup_contains(core_point(event.position)) {
+            return;
+        }
         let _ = self.handle_input_event(mouse_up_core(event, origin), cx);
         let has_pointer_session = self.machine.has_active_pointer_session();
         if !has_pointer_session && (had_pointer_session || event.button == GpuiMouseButton::Left) {
@@ -2844,6 +2979,15 @@ impl KLineChartView {
             }
             return true;
         }
+        if self.open_overlay_toolbar_group.is_some()
+            && HotkeyKey::from_keystroke(&event.keystroke) == Some(HotkeyKey::Escape)
+        {
+            self.open_overlay_toolbar_group = None;
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+            cx.notify();
+            cx.stop_propagation();
+            return true;
+        }
         if let Some(key) = HotkeyKey::from_keystroke(&event.keystroke) {
             let modifiers = modifiers_to_core(&event.keystroke.modifiers);
             if let Some(action) = self.config.hotkeys.action_for(key, modifiers) {
@@ -2915,20 +3059,18 @@ impl KLineChartView {
         let width = bounds.size.width.to_f64();
         let height = bounds.size.height.to_f64();
         let scale_factor = window.scale_factor();
-        let toolbar_layout = if self.config.overlay_toolbar {
+        let toolbar_layout = if self.config.overlay_toolbar && !self.config.overlay_toolbar_groups {
             Some(self.compute_overlay_toolbar_layout(bounds))
         } else {
             None
         };
         self.toolbar_layout = toolbar_layout;
-        if self.config.overlay_style_editor {
-            self.last_chart_bounds = Some(Rect::new(
-                bounds.origin.x.to_f64(),
-                bounds.origin.y.to_f64(),
-                bounds.size.width.to_f64(),
-                bounds.size.height.to_f64(),
-            ));
-        }
+        self.last_chart_bounds = Some(Rect::new(
+            bounds.origin.x.to_f64(),
+            bounds.origin.y.to_f64(),
+            bounds.size.width.to_f64(),
+            bounds.size.height.to_f64(),
+        ));
 
         let solved = solve_layout(&self.layout, Rect::new(0.0, 0.0, width, height));
         if let Some(plot) = solved.panes.first().map(|pane| pane.plot)
@@ -3201,6 +3343,16 @@ impl Render for KLineChartView {
             let chart_bounds = self.last_chart_bounds?;
             Some(self.render_overlay_style_editor(&layout, chart_bounds, cx))
         });
+        let grouped_menu = if self.config.overlay_toolbar && self.config.overlay_toolbar_groups {
+            self.overlay_grouped_toolbar_layout().and_then(|layout| {
+                layout
+                    .menu
+                    .as_ref()
+                    .map(|menu| self.render_overlay_tool_group_menu(&layout, menu, cx))
+            })
+        } else {
+            None
+        };
         if self.config.overlay_toolbar {
             let toolbar = self.render_overlay_toolbar(cx);
             root = root.flex().flex_col();
@@ -3224,6 +3376,9 @@ impl Render for KLineChartView {
             if let Some(panel) = style_editor {
                 root = root.child(panel);
             }
+        }
+        if let Some(menu) = grouped_menu {
+            root = root.child(menu);
         }
         if self.focus_handle.is_focused(window) {
             // 绝对定位的 1px 焦点环不参与布局：不改变 chart Element 的 scene bounds，
@@ -3250,6 +3405,9 @@ impl KLineChartView {
     /// theme_toggle=true 时追加第 22 个「主题」；每个宽 [`OVERLAY_TOOLBAR_BUTTON_WIDTH`]、
     /// 高 30 逻辑 px、无间距，超出可用宽度时按 `flex_wrap` 换行（总高度随行数增长）。
     fn render_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.config.overlay_toolbar_groups {
+            return self.render_grouped_overlay_toolbar(cx);
+        }
         let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);
         let toolbar_text = crate::theme::rgba(self.theme.tooltip_text);
         let active_bg = crate::theme::rgba(self.theme.series_palette[0]);
@@ -3300,6 +3458,151 @@ impl KLineChartView {
             .flex_wrap()
             .bg(toolbar_bg)
             .children(buttons)
+            .into_any_element()
+    }
+
+    /// 分组模式的顶层工具栏：选择、四个分组入口、删除、锁定与可选主题，使用与平铺
+    /// 模式相同的 60×30 按钮和 `flex_wrap`。点击分组只切换 GPUI 菜单状态；点击直接
+    /// 动作复用统一 `apply_overlay_toolbar_action`。打开分组后焦点回到图表包装层，
+    /// 便于 Escape 收起菜单。
+    fn render_grouped_overlay_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let toolbar_bg = crate::theme::rgba(self.theme.tooltip_bg);
+        let toolbar_text = crate::theme::rgba(self.theme.tooltip_text);
+        let active_bg = crate::theme::rgba(self.theme.series_palette[0]);
+        let focus_color = crate::theme::hsla(self.theme.series_palette[0]);
+        let entries = grouped_toolbar_entries(self.config.theme_toggle);
+        let mut buttons: Vec<AnyElement> = Vec::with_capacity(entries.len());
+        for (index, entry) in entries.into_iter().enumerate() {
+            let (active, enabled, expanded) = match entry {
+                OverlayGroupedToolbarEntry::Action(action) => (
+                    self.overlay_toolbar_action_active(action),
+                    self.overlay_toolbar_action_enabled(action),
+                    false,
+                ),
+                OverlayGroupedToolbarEntry::Group(group) => (
+                    self.state
+                        .active_overlay_tool()
+                        .is_some_and(|tool| group.contains_tool(tool)),
+                    true,
+                    self.expanded_overlay_tool_group() == Some(group),
+                ),
+            };
+            let label = entry.label_for(self.config.locale);
+            let mut button = div()
+                .id(("overlay-toolbar-group-entry", index))
+                .debug_selector(move || format!("overlay-toolbar-entry-{index}"))
+                .h(px(OVERLAY_TOOLBAR_HEIGHT as f32))
+                .w(px(OVERLAY_TOOLBAR_BUTTON_WIDTH as f32))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(if active || expanded {
+                    active_bg
+                } else {
+                    toolbar_bg
+                })
+                .text_color(toolbar_text)
+                .text_size(px(12.0))
+                .tab_index(0)
+                .focusable()
+                .role(Role::Button)
+                .aria_label(label)
+                .focus_visible(move |style| style.border_1().border_color(focus_color));
+            if !enabled {
+                button = button.opacity(0.4);
+            }
+            buttons.push(
+                button
+                    .child(label)
+                    .on_click(cx.listener(move |view, _event, window, cx| {
+                        cx.stop_propagation();
+                        match entry {
+                            OverlayGroupedToolbarEntry::Action(action) => {
+                                let _ = view.apply_overlay_toolbar_action(action, cx);
+                            }
+                            OverlayGroupedToolbarEntry::Group(group) => {
+                                let _ = view.toggle_overlay_tool_group(group, cx);
+                                window.focus(&view.focus_handle, cx);
+                            }
+                        }
+                    }))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .bg(toolbar_bg)
+            .children(buttons)
+            .into_any_element()
+    }
+
+    /// 绘制已展开分组的下拉菜单。菜单作为根容器中图表之后的绝对定位兄弟层绘制，
+    /// 坐标相对工具栏原点；每项高 30、宽为工具栏宽度与 120 的较小值。菜单无外边框，
+    /// 使其真实控件边界与只读布局一致。点击项仍走 `apply_overlay_toolbar_action`，
+    /// 成功设置工具或选择模式并收起菜单。
+    fn render_overlay_tool_group_menu(
+        &self,
+        toolbar: &OverlayGroupedToolbarLayout,
+        menu: &OverlayToolbarGroupMenuLayout,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let panel_bg = crate::theme::rgba(self.theme.tooltip_bg);
+        let panel_text = crate::theme::rgba(self.theme.tooltip_text);
+        let active_bg = crate::theme::rgba(self.theme.series_palette[0]);
+        let focus_color = crate::theme::hsla(self.theme.series_palette[0]);
+        let local_left = (menu.rect.left() - toolbar.rect.left()) as f32;
+        let local_top = (menu.rect.top() - toolbar.rect.top()) as f32;
+        let mut items: Vec<AnyElement> = Vec::with_capacity(menu.items.len());
+        for (index, item) in menu.items.iter().enumerate() {
+            let action = item.action;
+            let mut button = div()
+                .id(("overlay-toolbar-group-item", index))
+                .debug_selector(move || format!("overlay-group-item-{index}"))
+                .absolute()
+                .left(px(0.0))
+                .top(px(index as f32 * OVERLAY_TOOLBAR_HEIGHT as f32))
+                .w(px(item.rect.width as f32))
+                .h(px(OVERLAY_TOOLBAR_HEIGHT as f32))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(if item.active { active_bg } else { panel_bg })
+                .text_color(panel_text)
+                .text_size(px(12.0))
+                .tab_index(0)
+                .focusable()
+                .role(Role::Button)
+                .aria_label(item.label)
+                .focus_visible(move |style| style.border_1().border_color(focus_color));
+            if !item.enabled {
+                button = button.opacity(0.4);
+            }
+            items.push(
+                button
+                    .child(item.label)
+                    .on_click(cx.listener(move |view, _event, _window, cx| {
+                        cx.stop_propagation();
+                        let _ = view.apply_overlay_toolbar_action(action, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+        div()
+            .id("klinegp-overlay-group-menu")
+            .debug_selector(|| "klinegp-overlay-group-menu".into())
+            .absolute()
+            .left(px(local_left))
+            .top(px(local_top))
+            .w(px(menu.rect.width as f32))
+            .h(px(menu.rect.height as f32))
+            .bg(panel_bg)
+            .rounded(px(4.0))
+            .children(items)
             .into_any_element()
     }
 

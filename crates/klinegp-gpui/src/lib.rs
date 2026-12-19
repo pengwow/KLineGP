@@ -27,6 +27,7 @@ pub mod element;
 pub mod event;
 pub mod hotkeys;
 pub mod overlay_style;
+pub mod overlay_toolbar_groups;
 pub mod painter;
 pub mod text;
 pub mod theme;
@@ -45,6 +46,11 @@ pub use overlay_style::{
     OVERLAY_STYLE_BUTTON_HEIGHT, OVERLAY_STYLE_EDITOR_HEIGHT, OVERLAY_STYLE_EDITOR_MARGIN,
     OVERLAY_STYLE_EDITOR_WIDTH, OVERLAY_STYLE_LINE_WIDTH_PRESETS, OVERLAY_STYLE_SWATCH_SIZE,
     OverlayStyleEditorAction, OverlayStyleEditorControl, OverlayStyleEditorLayout,
+};
+pub use overlay_toolbar_groups::{
+    OVERLAY_TOOLBAR_GROUP_MENU_WIDTH, OverlayGroupedToolbarButtonLayout,
+    OverlayGroupedToolbarEntry, OverlayGroupedToolbarLayout, OverlayToolGroup,
+    OverlayToolbarGroupMenuLayout, grouped_toolbar_entries,
 };
 pub use painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 pub use text::{
