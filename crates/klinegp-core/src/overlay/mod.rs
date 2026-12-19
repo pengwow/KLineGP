@@ -275,6 +275,9 @@ pub enum OverlayError {
         /// 重复的标识。
         id: OverlayId,
     },
+    /// 可用 `OverlayId` 已耗尽（当前最大 id 为 `u32::MAX`）。
+    #[error("overlay id space is exhausted")]
+    IdExhausted,
 }
 
 /// 校验一批 Overlay：逐个 `validate`，并要求 `OverlayId` 唯一。

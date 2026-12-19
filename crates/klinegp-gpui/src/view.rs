@@ -14,11 +14,11 @@ use gpui::{
     ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     px,
 };
-use klinegp_core::indicator::IndicatorId;
+use klinegp_core::indicator::{IndicatorId, IndicatorKey};
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::overlay::{
-    OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayError, OverlayHit, OverlayId, OverlayKind,
-    hit_test_overlay,
+    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayError, OverlayHit, OverlayId,
+    OverlayKind, OverlayStyle, hit_test_overlay,
 };
 use klinegp_core::{
     AXIS_LABEL_FONT_SIZE, Action, ChartLayout, ChartState, CrosshairState, DEFAULT_BAR_WIDTH,
@@ -26,17 +26,17 @@ use klinegp_core::{
     DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions, DividerMachine, IndicatorBinding,
     IndicatorSet, InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit,
     LoadApply, LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus,
-    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputBlocks, OutputDraw, PaneId,
-    PaneInteractionContext, PaneKind, ParamDialog, Period, Point as CorePoint, PriceScale,
-    PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError,
-    SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport,
-    autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles,
+    MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputBlocks,
+    OutputDraw, PaneId, PaneInteractionContext, PaneKind, ParamDialog, Period, Point as CorePoint,
+    PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene, SceneBuilder, Series,
+    SeriesError, SolvedLayout, SymbolId, Theme, Tick, TickOutcome, TimeTick, Viewport,
+    auto_follow_right, autoscale_outputs_with_blocks, autoscale_price_with_blocks, build_candles,
     build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_legends, build_load_banner, build_overlays,
     build_pane_axes, build_pane_background, build_pane_crosshair_with_options, build_pane_grid,
     build_param_dialog, clamp_viewport, default_analysis_indicators, divider_at, index_to_x,
     is_auto_follow, legend_hit, price_ticks_with_options, price_to_y, solve_layout,
-    time_ticks_with_options, visible_range,
+    time_ticks_with_options, visible_range, x_to_index, y_to_price, zoom_at,
 };
 
 use crate::element::{KLineChartElement, KLineChartPrepaint};
@@ -112,6 +112,9 @@ impl ChartConfig {
 pub const OVERLAY_TOOLBAR_HEIGHT: f64 = 30.0;
 /// 工具栏每个按钮的固定宽度（逻辑 px）；按钮从左到右紧密排列。
 pub const OVERLAY_TOOLBAR_BUTTON_WIDTH: f64 = 60.0;
+
+/// 自动向前加载的边界阈值：右边界距最小合法右边界不超过该 bar 数时视为到达左边界。
+pub const AUTO_LOAD_OLDER_EDGE_BARS: f64 = 1.0;
 
 /// 工具栏按钮动作（不包含样式细节；点击后统一调用 View 的公开 overlay API）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +197,15 @@ pub struct OverlayHandleRect {
     pub anchor: usize,
     /// 场景局部逻辑 px 的 18×18 命中矩形。
     pub rect: Rect,
+}
+
+/// 像素坐标逆变换得到的数据坐标：连续索引（可为小数）与原始价格。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChartCoordinate {
+    /// 连续数据索引，0.0 为第一根 bar 的中心。
+    pub index: f64,
+    /// 原始价格单位的数值。
+    pub price: f64,
 }
 
 /// 最近一帧的渲染统计快照；供宿主读取与诊断日志等价的数据。
@@ -320,6 +332,8 @@ pub struct KLineChartView {
     /// 最近一帧 prepaint 记录的 Overlay 工具栏布局（窗口局部逻辑 px）；
     /// `overlay_toolbar == false` 或尚未绘制时为 None。
     toolbar_layout: Option<OverlayToolbarLayout>,
+    /// 本次到达左边界后是否已经自动请求过更早历史，避免小数据集/resize 重复请求。
+    auto_load_older_armed: bool,
 }
 
 impl KLineChartView {
@@ -378,6 +392,7 @@ impl KLineChartView {
             frame_dirty_consumed: false,
             frame_realtime_updates: 0,
             toolbar_layout: None,
+            auto_load_older_armed: true,
         }
     }
 
@@ -396,6 +411,7 @@ impl KLineChartView {
         self.dirty.clear();
         self.pending_realtime_updates = 0;
         self.indicators.rebuild_all(&self.series);
+        self.auto_load_older_armed = true;
         self.scene_cache = None;
         self.machine.reset();
         let _ = self.state.apply(Action::SetCrosshair(None));
@@ -554,6 +570,7 @@ impl KLineChartView {
         self.param_dialog = None;
         self.dirty.clear();
         self.pending_realtime_updates = 0;
+        self.auto_load_older_armed = true;
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
@@ -614,6 +631,7 @@ impl KLineChartView {
                 self.param_dialog = None;
                 self.dirty.clear();
                 self.pending_realtime_updates = 0;
+                self.auto_load_older_armed = true;
                 self.ui_revision = self.ui_revision.wrapping_add(1);
                 cx.notify();
             }
@@ -925,6 +943,43 @@ impl KLineChartView {
         Ok(())
     }
 
+    /// 程序化创建一个锚点已完成的 Overlay，成功返回新分配的 id。
+    ///
+    /// 复用 `ChartState::add_overlay` 的完整校验与 id 分配（从 1 起最大 id + 1），
+    /// 新对象使用默认样式且未锁定、可见；不改变当前选择/活动工具，也不取消正在进行的
+    /// 拖拽。失败时不修改状态；成功使场景失效并请求重绘。
+    pub fn create_overlay(
+        &mut self,
+        kind: OverlayKind,
+        anchors: impl IntoIterator<Item = DataPoint>,
+        cx: &mut Context<Self>,
+    ) -> Result<OverlayId, OverlayError> {
+        let id = self.state.add_overlay(kind, anchors)?;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        Ok(id)
+    }
+
+    /// 程序化更新 Overlay 样式；校验失败、未知 id 或对象锁定返回 false。
+    ///
+    /// 样式校验与“锁定对象不可改”语义复用 core `Action::SetOverlayStyle`；
+    /// 成功后使场景失效并请求重绘，不改变选择、工具或视口。
+    pub fn set_overlay_style(
+        &mut self,
+        id: OverlayId,
+        style: OverlayStyle,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.state.apply(Action::SetOverlayStyle { id, style }) {
+            return false;
+        }
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
     /// 用当前主图 plot、viewport 与 price scale 对场景局部逻辑 px 点做 Overlay 命中。
     ///
     /// 未绘制（无 scene cache）或没有主图时返回 None。命中顺序与绘制一致：先当前选中
@@ -1127,6 +1182,128 @@ impl KLineChartView {
         true
     }
 
+    fn next_indicator_id(&self) -> Option<IndicatorId> {
+        match self
+            .indicators
+            .entries()
+            .iter()
+            .map(|entry| entry.id().0)
+            .max()
+        {
+            None => Some(IndicatorId(0)),
+            Some(maximum) => maximum.checked_add(1).map(IndicatorId),
+        }
+    }
+
+    /// 在既有 pane 上运行时创建一个内置指标实例，成功返回新 id。
+    ///
+    /// `key` 的公式参数必须有效，`pane` 必须存在于当前布局；新实例立即与当前 Series
+    /// 同步并追加到该 pane 的图例/自动范围绑定。新实例默认全部输出可见，不改变其他
+    /// 指标、Overlay 或视口。无可用 id、无效 key 或未知 pane 时返回 None 且不修改状态。
+    pub fn create_indicator(
+        &mut self,
+        pane: PaneId,
+        key: IndicatorKey,
+        cx: &mut Context<Self>,
+    ) -> Option<IndicatorId> {
+        if !self
+            .layout
+            .panes
+            .iter()
+            .any(|candidate| candidate.id == pane)
+        {
+            return None;
+        }
+        let id = self.next_indicator_id()?;
+        if !self.indicators.add(id, pane, key) {
+            return None;
+        }
+        if let Some(layout) = self
+            .layout
+            .panes
+            .iter_mut()
+            .find(|candidate| candidate.id == pane)
+        {
+            layout.indicators.push(id);
+        }
+        let _ = self.indicators.sync_all(&self.series);
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        Some(id)
+    }
+
+    /// 运行时替换指标参数键：重新校验并创建 runtime，立即与当前 Series 全量同步。
+    ///
+    /// 保留原输出可见性（新输出默认可见）；相同 key、未知 id 或无效 key 返回 false。
+    /// 成功后沿用 `toggle_indicator_output` 的缓存失效路径并请求重绘；对应参数弹窗若打开则关闭。
+    pub fn set_indicator_key(
+        &mut self,
+        id: IndicatorId,
+        key: IndicatorKey,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.indicators.set_key(id, key) {
+            return false;
+        }
+        let _ = self.indicators.sync_all(&self.series);
+        if self
+            .param_dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.indicator() == id)
+        {
+            self.param_dialog = None;
+        }
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
+    /// 运行时删除指标实例；同步移除 pane 的图例/自动范围绑定。
+    ///
+    /// 若删除后非主图 pane 已没有指标，则一并移除该 pane（至少保留主图）；pane 收集器
+    /// 也会清掉针对该指标的参数弹窗、交互暂态与十字光标。主图删除全部指标时保留主图。
+    /// 未知 id 返回 false 且不修改任何状态。
+    pub fn remove_indicator(&mut self, id: IndicatorId, cx: &mut Context<Self>) -> bool {
+        if !self.indicators.remove(id) {
+            return false;
+        }
+        for pane in &mut self.layout.panes {
+            pane.indicators.retain(|candidate| *candidate != id);
+        }
+        for pane in &mut self.layout.panes {
+            if let PaneKind::Indicator(kind_id) = pane.kind
+                && (kind_id == id || !pane.indicators.contains(&kind_id))
+                && let Some(first) = pane.indicators.first().copied()
+            {
+                pane.kind = PaneKind::Indicator(first);
+            }
+        }
+        let panes_before = self.layout.panes.len();
+        self.layout
+            .panes
+            .retain(|pane| matches!(pane.kind, PaneKind::Main) || !pane.indicators.is_empty());
+        let layout_changed = self.layout.panes.len() != panes_before;
+        let dialog_removed = self
+            .param_dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.indicator() == id);
+        if dialog_removed {
+            self.param_dialog = None;
+        }
+        if layout_changed {
+            let _ = self.divider.end();
+            self.machine.reset();
+            let _ = self.state.apply(Action::SetCrosshair(None));
+            self.param_dialog = None;
+        }
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
     /// 打开指标参数弹窗；未知 id、无参数指标或无效键返回 false。
     pub fn open_param_dialog(&mut self, id: IndicatorId, cx: &mut Context<Self>) -> bool {
         let Some(key) = self.indicators.key(id) else {
@@ -1162,7 +1339,11 @@ impl KLineChartView {
         };
         match outcome {
             Ok((id, key)) => {
-                let _ = self.indicators.set_key(id, key);
+                let changed = self.indicators.set_key(id, key);
+                if changed {
+                    let _ = self.indicators.sync_all(&self.series);
+                    self.scene_cache = None;
+                }
                 self.param_dialog = None;
                 self.ui_revision = self.ui_revision.wrapping_add(1);
                 cx.notify();
@@ -1182,6 +1363,7 @@ impl KLineChartView {
     /// （FocusLost / Leave 仍能清理状态）。这是事件回调、宿主与测试注入共用的唯一
     /// 状态变更路径。
     pub fn handle_input_event(&mut self, event: InputEvent, cx: &mut Context<Self>) -> bool {
+        let was_near_left_edge = self.is_near_left_load_boundary();
         let solved = self.input_solved_layout();
         let context = PaneInteractionContext {
             solved: &solved,
@@ -1213,6 +1395,7 @@ impl KLineChartView {
         if changed {
             cx.notify();
         }
+        let _ = self.note_viewport_transition(was_near_left_edge, cx);
         outcome.consumed
     }
 
@@ -1221,22 +1404,326 @@ impl KLineChartView {
     /// 同时以 core `is_auto_follow` 的结果 apply `SetAutoFollow`；尚不知布局时保留输入，
     /// 由首次 prepaint 的 `data_changed` reconcile。
     pub fn set_viewport(&mut self, viewport: Viewport, cx: &mut Context<Self>) {
-        let mut changed = false;
-        match self
-            .last_plot_width
-            .filter(|width| width.is_finite() && *width > 0.0)
-        {
+        match self.valid_plot_width() {
             Some(width) => {
-                let next = clamp_viewport(viewport, self.series.len(), width);
-                let auto_follow = is_auto_follow(&next, self.series.len(), width);
-                changed |= self.state.apply(Action::SetViewport(next));
-                changed |= self.state.apply(Action::SetAutoFollow(auto_follow));
+                let _ = self.set_viewport_for_width(viewport, width, cx);
             }
-            None => changed |= self.state.apply(Action::SetViewport(viewport)),
+            None => {
+                let was_near_left_edge = self.is_near_left_load_boundary();
+                let changed = self.state.apply(Action::SetViewport(viewport));
+                if changed {
+                    cx.notify();
+                }
+                let _ = self.note_viewport_transition(was_near_left_edge, cx);
+            }
         }
+    }
+
+    fn valid_plot_width(&self) -> Option<f64> {
+        self.last_plot_width
+            .filter(|width| width.is_finite() && *width > 0.0)
+    }
+
+    fn pane_plot_width(&self, pane: PaneId) -> Option<f64> {
+        let solved = self.last_solved.as_ref()?;
+        let plot = solved
+            .panes
+            .iter()
+            .find(|layout| layout.pane_id == pane)?
+            .plot;
+        (plot.width.is_finite() && plot.width > 0.0).then_some(plot.width)
+    }
+
+    /// 当前 viewport 的右边界是否距离左滚动极限不超过一个 bar。
+    fn is_near_left_load_boundary(&self) -> bool {
+        let Some(width) = self.valid_plot_width() else {
+            return false;
+        };
+        let len = self.series.len();
+        if len == 0 {
+            return false;
+        }
+        let viewport = self.state.viewport();
+        if !viewport.right.is_finite()
+            || !viewport.bar_width.is_finite()
+            || viewport.bar_width <= 0.0
+            || !viewport.right_padding_ratio.is_finite()
+        {
+            return false;
+        }
+        let visible_bars = width / viewport.bar_width;
+        let max_right = (len - 1) as f64 + viewport.right_padding_ratio * visible_bars;
+        let min_right = ((1.0 - MAX_LEFT_BLANK_RATIO) * visible_bars).min(max_right);
+        viewport.right - min_right <= AUTO_LOAD_OLDER_EDGE_BARS + 1e-9
+    }
+
+    /// 视口变化后更新“到达左边界”的锁存，并在需要且可加载时自动请求一页更早历史。
+    fn note_viewport_transition(
+        &mut self,
+        was_near_left_edge: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let near_left_edge = self.is_near_left_load_boundary();
+        if !near_left_edge || !was_near_left_edge {
+            self.auto_load_older_armed = true;
+        }
+        if !self.auto_load_older_armed
+            || !near_left_edge
+            || self.state.auto_follow()
+            || !self.loader_controller.has_more_older()
+            || self.loader_controller.is_loading_older()
+            || self.loader_controller.status() != &LoadStatus::Loaded
+        {
+            return false;
+        }
+        let started = self.load_older(cx);
+        if started {
+            self.auto_load_older_armed = false;
+        }
+        started
+    }
+
+    fn set_viewport_for_width(
+        &mut self,
+        viewport: Viewport,
+        width: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let was_near_left_edge = self.is_near_left_load_boundary();
+        let next = clamp_viewport(viewport, self.series.len(), width);
+        let auto_follow = is_auto_follow(&next, self.series.len(), width);
+        let mut changed = self.state.apply(Action::SetViewport(next));
+        changed |= self.state.apply(Action::SetAutoFollow(auto_follow));
         if changed {
             cx.notify();
         }
+        let _ = self.note_viewport_transition(was_near_left_edge, cx);
+        changed
+    }
+
+    /// 以 `pane` 的绘图区宽度按像素滚动内容；正数向更晚的数据移动，负数向更早的数据移动。
+    ///
+    /// 未经过首次布局、无此 pane 或 `distance_px` 非有限时返回 false。视口被 clamp 到
+    /// 合法范围后是否真的发生变化作为返回值；同时维护自动跟随并在到达左边界时自动翻页。
+    pub fn scroll_by_distance(
+        &mut self,
+        pane: PaneId,
+        distance_px: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !distance_px.is_finite() {
+            return false;
+        }
+        let Some(width) = self.pane_plot_width(pane) else {
+            return false;
+        };
+        let viewport = self.state.viewport();
+        if !viewport.bar_width.is_finite() || viewport.bar_width <= 0.0 {
+            return false;
+        }
+        let next = Viewport {
+            right: viewport.right + distance_px / viewport.bar_width,
+            ..viewport
+        };
+        self.set_viewport_for_width(next, width, cx)
+    }
+
+    /// 将指定连续数据索引（可为小数）滚动到绘图区水平中央并保持当前缩放。
+    ///
+    /// 仍在数据/左留白限制处 clamp；返回视口是否实际改变。
+    pub fn scroll_to_data_index(
+        &mut self,
+        pane: PaneId,
+        data_index: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !data_index.is_finite() {
+            return false;
+        }
+        let Some(width) = self.pane_plot_width(pane) else {
+            return false;
+        };
+        let viewport = self.state.viewport();
+        if !viewport.bar_width.is_finite() || viewport.bar_width <= 0.0 {
+            return false;
+        }
+        let next = Viewport {
+            right: data_index + width / viewport.bar_width / 2.0,
+            ..viewport
+        };
+        self.set_viewport_for_width(next, width, cx)
+    }
+
+    /// 将指定 UTC 毫秒时间戳（允许位于 bar 之间）滚动到绘图区水平中央。
+    pub fn scroll_to_timestamp(
+        &mut self,
+        pane: PaneId,
+        timestamp_ms: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(index) = self.series.time_to_float_index(timestamp_ms) else {
+            return false;
+        };
+        self.scroll_to_data_index(pane, index, cx)
+    }
+
+    /// 回到实时/最新数据位置并恢复自动跟随；返回视口或自动跟随是否变化。
+    pub fn scroll_to_real_time(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(width) = self.valid_plot_width() else {
+            return false;
+        };
+        let viewport = self.state.viewport();
+        let next = Viewport {
+            right: auto_follow_right(
+                self.series.len(),
+                viewport.bar_width,
+                width,
+                viewport.right_padding_ratio,
+            ),
+            ..viewport
+        };
+        self.set_viewport_for_width(next, width, cx)
+    }
+
+    /// 以场景局部逻辑 px 的 `anchor_x` 为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
+    ///
+    /// 锚点不要求位于数据范围内，但必须有限且落在绘图区内；缩放后按 pane 宽度 clamp。
+    pub fn zoom_at_coordinate(
+        &mut self,
+        pane: PaneId,
+        factor: f64,
+        anchor_x: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !factor.is_finite() || factor <= 0.0 || !anchor_x.is_finite() {
+            return false;
+        }
+        let solved = self.input_solved_layout();
+        let Some(plot) = solved
+            .panes
+            .iter()
+            .find(|layout| layout.pane_id == pane)
+            .map(|layout| layout.plot)
+        else {
+            return false;
+        };
+        if anchor_x < plot.left() - 1e-9 || anchor_x > plot.right() + 1e-9 {
+            return false;
+        }
+        let next = zoom_at(&self.state.viewport(), anchor_x, factor, plot);
+        self.set_viewport_for_width(next, plot.width, cx)
+    }
+
+    /// 以连续数据索引处为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
+    pub fn zoom_at_data_index(
+        &mut self,
+        pane: PaneId,
+        factor: f64,
+        data_index: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !factor.is_finite() || factor <= 0.0 || !data_index.is_finite() {
+            return false;
+        }
+        let solved = self.input_solved_layout();
+        let Some(plot) = solved
+            .panes
+            .iter()
+            .find(|layout| layout.pane_id == pane)
+            .map(|layout| layout.plot)
+        else {
+            return false;
+        };
+        let anchor_x = index_to_x(&self.state.viewport(), data_index, plot);
+        if !anchor_x.is_finite() {
+            return false;
+        }
+        let next = zoom_at(&self.state.viewport(), anchor_x, factor, plot);
+        self.set_viewport_for_width(next, plot.width, cx)
+    }
+
+    /// 以指定 UTC 毫秒时间戳处为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
+    pub fn zoom_at_timestamp(
+        &mut self,
+        pane: PaneId,
+        factor: f64,
+        timestamp_ms: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(index) = self.series.time_to_float_index(timestamp_ms) else {
+            return false;
+        };
+        self.zoom_at_data_index(pane, factor, index, cx)
+    }
+
+    /// 将连续数据索引与价格换算为 scene-local 逻辑像素坐标。
+    ///
+    /// 使用最近一次已构建场景的布局与价格范围；首次绘制前、刚失效而尚未重绘或 pane
+    /// 不存在时返回 None。水平坐标使用当前状态视口。
+    pub fn convert_to_pixel(&self, pane: PaneId, data_index: f64, price: f64) -> Option<CorePoint> {
+        if !data_index.is_finite() || !price.is_finite() {
+            return None;
+        }
+        let cache = self.scene_cache.as_ref()?;
+        let position = cache
+            .solved
+            .panes
+            .iter()
+            .position(|layout| layout.pane_id == pane)?;
+        let plot = cache.solved.panes[position].plot;
+        let scale = cache.price_scales.get(position)?;
+        let x = index_to_x(&self.state.viewport(), data_index, plot);
+        let y = price_to_y(scale, price, plot);
+        (x.is_finite() && y.is_finite()).then_some(CorePoint { x, y })
+    }
+
+    /// 将指定 UTC 毫秒时间戳与价格换算为 scene-local 逻辑像素坐标。
+    pub fn convert_timestamp_to_pixel(
+        &self,
+        pane: PaneId,
+        timestamp_ms: f64,
+        price: f64,
+    ) -> Option<CorePoint> {
+        let index = self.series.time_to_float_index(timestamp_ms)?;
+        self.convert_to_pixel(pane, index, price)
+    }
+
+    /// 将 scene-local 逻辑像素坐标逆换算为连续数据索引与价格。
+    ///
+    /// 与 [`Self::convert_to_pixel`] 使用同一最近一次已构建场景的布局与价格范围；
+    /// 输入非有限、尚未绘制、场景已失效而尚未重绘或 pane 不存在时返回 None。
+    pub fn convert_from_pixel(&self, pane: PaneId, position: CorePoint) -> Option<ChartCoordinate> {
+        if !position.x.is_finite() || !position.y.is_finite() {
+            return None;
+        }
+        let cache = self.scene_cache.as_ref()?;
+        let pane_index = cache
+            .solved
+            .panes
+            .iter()
+            .position(|layout| layout.pane_id == pane)?;
+        let plot = cache.solved.panes[pane_index].plot;
+        let scale = cache.price_scales.get(pane_index)?;
+        let index = x_to_index(&self.state.viewport(), position.x, plot);
+        let price = y_to_price(scale, position.y, plot);
+        (index.is_finite() && price.is_finite()).then_some(ChartCoordinate { index, price })
+    }
+
+    /// 当前 `pane` 使用的可视数据范围（含 core 渲染的每侧 1 根 overscan）。
+    ///
+    /// 尚未布局或无此 pane 时返回 None；空序列返回 `Some(0..0)`。
+    pub fn visible_range(&self, pane: PaneId) -> Option<std::ops::Range<usize>> {
+        let solved = self.last_solved.as_ref()?;
+        let plot = solved
+            .panes
+            .iter()
+            .find(|layout| layout.pane_id == pane)?
+            .plot;
+        Some(visible_range(
+            &self.state.viewport(),
+            plot,
+            self.series.len(),
+        ))
     }
 
     fn ensure_blur_subscription(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1522,8 +2009,10 @@ impl KLineChartView {
                 DialogKeyOutcome::Submitted(key) => {
                     if let Some(indicator) =
                         self.param_dialog.as_ref().map(|dialog| dialog.indicator())
+                        && self.indicators.set_key(indicator, key)
                     {
-                        let _ = self.indicators.set_key(indicator, key);
+                        let _ = self.indicators.sync_all(&self.series);
+                        self.scene_cache = None;
                     }
                     self.param_dialog = None;
                     self.ui_revision = self.ui_revision.wrapping_add(1);

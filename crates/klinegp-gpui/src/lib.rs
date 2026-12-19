@@ -39,6 +39,7 @@ pub use text::{
 };
 pub use theme::{hsla, rgba};
 pub use view::{
-    ChartConfig, FrameStats, KLineChartView, OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT,
-    OverlayHandleRect, OverlayToolbarAction, OverlayToolbarButtonLayout, OverlayToolbarLayout,
+    AUTO_LOAD_OLDER_EDGE_BARS, ChartConfig, ChartCoordinate, FrameStats, KLineChartView,
+    OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT, OverlayHandleRect, OverlayToolbarAction,
+    OverlayToolbarButtonLayout, OverlayToolbarLayout,
 };

@@ -341,4 +341,21 @@ impl ChartState {
         }
         Ok(())
     }
+
+    /// 程序化新增一个已完成锚点的 Overlay，成功返回新分配的 id。
+    ///
+    /// id 延续 `next_overlay_id` 的最大值加一规则；完整校验锚点数、有限值与
+    /// 默认样式，失败不修改状态。新对象默认未锁定、可见、使用默认样式，不改变
+    /// 当前选择或活动画线工具，不取消正在进行的交互。成功时 bump revision。
+    pub fn add_overlay(
+        &mut self,
+        kind: OverlayKind,
+        anchors: impl IntoIterator<Item = DataPoint>,
+    ) -> Result<OverlayId, OverlayError> {
+        let id = self.next_overlay_id().ok_or(OverlayError::IdExhausted)?;
+        let overlay = Overlay::new(id, kind, anchors)?;
+        self.overlays.push(overlay);
+        self.revision = self.revision.wrapping_add(1);
+        Ok(id)
+    }
 }

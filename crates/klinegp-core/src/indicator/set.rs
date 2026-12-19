@@ -230,6 +230,19 @@ impl IndicatorSet {
         true
     }
 
+    /// 删除一个指标实例；未知 id 返回 false 且不改变其他条目。
+    ///
+    /// 删除成功时从条目顺序中移除并 bump revision。布局中的 pane 引用和
+    /// 参数弹窗由 View 负责同步清理。
+    pub fn remove(&mut self, id: IndicatorId) -> bool {
+        let Some(index) = self.entries.iter().position(|entry| entry.id == id) else {
+            return false;
+        };
+        self.entries.remove(index);
+        self.revision = self.revision.wrapping_add(1);
+        true
+    }
+
     /// 全部 runtime 与 series 同步并汇总 SyncStats（appended_closed/rebuilt 求和，forming 取或）。
     pub fn sync_all(&mut self, series: &Series) -> SyncStats {
         let mut total = SyncStats::default();
