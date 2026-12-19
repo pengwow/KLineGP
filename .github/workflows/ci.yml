@@ -46,3 +46,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Scene build P95 regression gate (15%)
         run: bash scripts/bench_gate.sh --baseline docs/benchmarks/p7-baseline.json
+
+  frame-benchmark:
+    name: real-window-frame-p95-gate
+    # 真实窗口帧门禁需要已登录且未锁屏的 GUI 会话（WindowServer），因此额外要求 klinegp-gui 标签；
+    # 仍是同一固定机器基线，托管 runner 不可替代。未注册该 runner 时本 job 不会假装通过。
+    runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real-window frame_work P95 regression gate (15%)
+        run: bash scripts/frame_gate.sh --baseline docs/benchmarks/p8-frame-baseline.json
