@@ -12,7 +12,13 @@ KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 
 
 > Web 预览（GPUI Web / WebAssembly，合成演示数据，需要支持 WebGPU 或 WebGL2 的桌面浏览器）：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · 源码与本地构建：[demo/preview-web/](demo/preview-web/README.md)。
 
-以下截图均来自仓库内真实运行的 GPUI 示例窗口（macOS 2x，深/浅主题使用同一组确定性合成演示数据，不包含真实行情）：
+Web 预览演示确定性的 Tick 模拟播放、最新价虚线，以及带最近成交的动态盘口。全部行情数据（包括 K 线、盘口档位与成交）均为合成数据，不是实时行情，也不代表真实撮合结果。
+
+![KLineGP Web 预览：KLINE-DEMO 在 1m 周期的 1× Tick 模拟播放中，展示 68.85 的蓝色最新价虚线，以及右侧动态盘口与最近成交](demo/preview-web/assets/readme-overview.jpg)
+
+<p align="center"><sub>Web 预览：KLINE-DEMO · 1m · 1× Tick 模拟播放（Ticks 6、Bars 20,001、Last 68.85）。图中 K 线、盘口与最近成交均为确定性合成数据。</sub></p>
+
+其余截图来自仓库内真实运行的 GPUI 示例窗口（macOS 2x，深/浅主题使用同一组确定性合成演示数据，不包含真实行情）：
 
 ![KLineGP 四窗格分析视图：深色主题、主图蜡烛与均线、成交量、MACD、RSI，以及悬停在右侧的十字光标和 OHLC tooltip](docs/images/analysis-dark.webp)
 
@@ -35,6 +41,7 @@ KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 
 ### 图表、指标与画线
 
 - 默认四 pane 分析布局（主图、成交量、MACD、RSI），可用 `ChartConfig::single_pane()` 切为单 pane；支持拖动分隔条、图例切换输出与指标参数弹窗。
+- `ChartConfig::show_last_price_line`（默认关闭）在主图最新收盘价处绘制水平虚线，并在右侧价格轴显示匹配的价格标签；随 `push_tick` / `set_data` 更新，价格超出当前可见范围时隐藏，是显示图元而非可编辑 Overlay。
 - 六种主图形态：`CandleSolid`、`CandleStroke`、`CandleUpStroke`、`CandleDownStroke`、`Ohlc`、`Area`；`KLineChartView::set_chart_style` 可在运行时切换。
 - 27 个内置指标：`Ma`、`Ema`、`Vol`、`Macd`、`Boll`、`Kdj`、`Rsi`、`Sma`、`Bbi`、`Bias`、`Brar`、`Cci`、`Dmi`、`Cr`、`Psy`、`Dma`、`Trix`、`Obv`、`Vr`、`Wr`、`Mtm`、`Sar`、`Ao`、`Roc`、`Pvt`、`Emv`、`Avp`；输出图元为折线、柱状与圆点。
 - core 提供 `Indicator` trait、`IndicatorRuntime` 与 `IndicatorSet` 扩展原语；View 的运行时增删接口当前管理内置指标实例。
@@ -156,7 +163,7 @@ P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工�
 - 性能：P7 最近两次失败，P8/P10 因桌面锁定未执行、无结果；需要在空闲、未锁屏的固定机/运行器上解锁复验并定位资源噪声与真实退化；人工逐像素截图验收也不是现有自动测试的替代品。
 - Overlay：目前 18 个内置种类，路线列出的内置类型均有对应实现；已提供默认关闭的可选选中样式面板（`ChartConfig::overlay_style_editor`，主题 8 色、实线/虚线、1.5/3/6 px、填充、百分比标签、重置，316×132 浮层，图表区不足 332×148 或参数弹窗时隐藏）。另有默认关闭的可选分组工具栏（`ChartConfig::overlay_toolbar_groups`，顶层选择/线条/水平垂直/形态/文本/删除/锁定/可选主题，共 7/8 个按钮，四组下拉菜单覆盖全部 18 种画线工具；600px 含主题为 1 行 30px，300px 为 2 行 60px，同组再点/Escape/菜单外点击收起，菜单已展开时悬停其他分组按钮可切换菜单（菜单关闭时悬停不展开；悬停切换后的首次点击固定为正常展开、再次点击才收起）；菜单展开且图表聚焦时，无修饰键方向键/Home/End 或 Tab/Shift+Tab 在菜单内循环移动待确认高亮（焦点保留图表包装层），Enter/Space 提交高亮工具，Escape 收起，无高亮时 Enter/Space 不提交，鼠标点击分组或菜单项后焦点回图表）。默认平铺固定工具栏仍为 21/22 个按钮并在 600px 下换为 3 行。仍无自定义 Overlay 注册、自定义分组/重排/搜索、菜单关闭时的悬停自动展开、子菜单、滚动或对所有子控件/编程聚焦的通用焦点陷阱；样式面板无任意 RGB/透明度、任意线宽输入、多选、样式复制或撤销栈。文本类仍无画布内输入/弹窗编辑器、输入法组合编辑、字体/字号/多行/富文本或旋转，仅支持单行纯文本、固定 12px 字号与主题配色、最多 160 字符，内容由宿主在创建或运行时 API 设置。自由画笔最多 1024 个点，暂无按距离节流、平滑、压感、橡皮擦或撤销栈。新工具、样式面板与分组工具栏均未纳入性能门禁 workload。
 - 扩展面：core 具备指标 trait 扩展原语，但还没有 View 级自定义指标工厂/注册表、自定义 Overlay/图元注册或稳定的第三方序列化协议；快捷键目前映射预定义动作，不提供任意回调注册或全局快捷键。
-- 导出：目前仅有场景级 SVG 字符串导出，未提供 PNG/JPEG/BMP 位图导出、剪贴板复制或设备倍率控制。
+- 导出（库 API）：目前仅有场景级 SVG 字符串导出，库本身未提供 PNG/JPEG/BMP 位图导出、剪贴板复制或设备倍率控制；Web 预览的 PNG 按钮导出当前宿主画布快照，不属于库 API。
 - 集成：`ChartEventListener` 支持共享多回调的注册顺序同步广播、订阅 ID 移除与清空，View 提供带基线语义的动态订阅 API；仍覆盖五类状态事件，尚未提供更细的交互/主题/指标事件域或优先级/条件过滤/异步队列；时区仅支持固定 UTC 偏移，不解析 IANA 时区或夏令时。
 - 数据：项目不内置真实行情源或实时订阅生命周期，需宿主自行接入并调用加载器/tick 推送。
 
