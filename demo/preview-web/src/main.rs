@@ -60,7 +60,7 @@ fn web_application() -> Application {
 fn main() {
     gpui_platform::web_init();
 
-    let series = match data::build_demo_series() {
+    let series = match data::build_demo_series(data::DEFAULT_SYMBOL_INDEX, klinegp::Period::Min1) {
         Ok(series) => series,
         Err(error) => {
             log_error(&format!(

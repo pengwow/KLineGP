@@ -2431,6 +2431,7 @@ dependencies = [
  "gpui_platform",
  "gpui_platform_web",
  "klinegp",
+ "wasm-bindgen",
  "web-sys",
 ]
 

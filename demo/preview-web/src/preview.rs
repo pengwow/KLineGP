@@ -1,62 +1,468 @@
-//! 预览宿主视图：顶栏（品牌 + 语言切换 + Synthetic data 声明）和填满余下区域的 KLineGP 图表。
+//! 预览宿主：顶栏控制、合成标的/周期切换、指标/时区/设置弹层，以及 KLineGP 图表实体。
 
 use gpui::prelude::*;
 use gpui::{
-    Context, Entity, FontWeight, IntoElement, ParentElement, Render, Role, Styled, Window, div, px,
-    rgb,
+    AnyElement, Context, Div, ElementId, Entity, FontWeight, IntoElement, ParentElement, Render,
+    Role, SharedString, Stateful, Styled, Window, div, px, rgb,
 };
-use klinegp::{ChartConfig, KLineChartView, Locale, Series, Theme};
+use klinegp::{
+    ChartConfig, ChartLayout, ChartStyle, DisplayOptions, IndicatorBinding, IndicatorId,
+    IndicatorKey, KLineChartView, Locale, Pane, PaneId, PaneKind, Period, PriceScaleMode, Series,
+    Theme, TimeZoneOffset, YAxis,
+};
+use wasm_bindgen::JsCast;
+
+use crate::data::{self, SYMBOLS, TIMEFRAMES};
+
+const BG: u32 = 0x0a0e14;
+const CHROME_TOP: u32 = 0x10151d;
+const CHROME_SUB: u32 = 0x0c1118;
+const BORDER: u32 = 0x1f2b3a;
+const SURFACE: u32 = 0x131b26;
+const SURFACE_HOVER: u32 = 0x1b2737;
+const TEXT: u32 = 0xe6edf3;
+const MUTED: u32 = 0x8b98a9;
+const ACCENT: u32 = 0x2f6feb;
+const ACCENT_HOVER: u32 = 0x3d7ff5;
+const MODAL_BG: u32 = 0x111823;
+const MODAL_BORDER: u32 = 0x2c3c50;
+const MODAL_ROW: u32 = 0x0f1620;
+const MODAL_SELECTED: u32 = 0x182b45;
+const MODAL_SELECTED_BORDER: u32 = 0x365f97;
+const FOCUS_RING: u32 = 0x93c5fd;
+const TIMEZONE_OFFSETS: [i32; 6] = [0, -480, -300, 60, 480, 540];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    Symbols,
+    Indicators,
+    Timezone,
+    Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IndicatorChoice {
+    Ma,
+    Ema,
+    Boll,
+    Vol,
+    Macd,
+    Rsi,
+    Kdj,
+    Wr,
+}
+
+impl IndicatorChoice {
+    const MAIN: [Self; 3] = [Self::Ma, Self::Ema, Self::Boll];
+    const SUB: [Self; 5] = [Self::Vol, Self::Macd, Self::Rsi, Self::Kdj, Self::Wr];
+
+    fn label(self, locale: Locale) -> &'static str {
+        let en = locale == Locale::EnUs;
+        match self {
+            Self::Ma => {
+                if en {
+                    "Moving Average (MA)"
+                } else {
+                    "移动平均线 (MA)"
+                }
+            }
+            Self::Ema => {
+                if en {
+                    "Exponential MA (EMA)"
+                } else {
+                    "指数平滑均线 (EMA)"
+                }
+            }
+            Self::Boll => {
+                if en {
+                    "Bollinger Bands (BOLL)"
+                } else {
+                    "布林线 (BOLL)"
+                }
+            }
+            Self::Vol => {
+                if en {
+                    "Volume (VOL)"
+                } else {
+                    "成交量 (VOL)"
+                }
+            }
+            Self::Macd => "MACD",
+            Self::Rsi => {
+                if en {
+                    "Relative Strength (RSI)"
+                } else {
+                    "相对强弱指标 (RSI)"
+                }
+            }
+            Self::Kdj => {
+                if en {
+                    "Stochastic (KDJ)"
+                } else {
+                    "随机指标 (KDJ)"
+                }
+            }
+            Self::Wr => {
+                if en {
+                    "Williams %R (WR)"
+                } else {
+                    "威廉指标 (WR)"
+                }
+            }
+        }
+    }
+
+    fn checked(self, selection: &IndicatorSelection) -> bool {
+        match self {
+            Self::Ma => selection.ma,
+            Self::Ema => selection.ema,
+            Self::Boll => selection.boll,
+            Self::Vol => selection.vol,
+            Self::Macd => selection.macd,
+            Self::Rsi => selection.rsi,
+            Self::Kdj => selection.kdj,
+            Self::Wr => selection.wr,
+        }
+    }
+
+    fn toggle(self, selection: &mut IndicatorSelection) {
+        let slot = match self {
+            Self::Ma => &mut selection.ma,
+            Self::Ema => &mut selection.ema,
+            Self::Boll => &mut selection.boll,
+            Self::Vol => &mut selection.vol,
+            Self::Macd => &mut selection.macd,
+            Self::Rsi => &mut selection.rsi,
+            Self::Kdj => &mut selection.kdj,
+            Self::Wr => &mut selection.wr,
+        };
+        *slot = !*slot;
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct IndicatorSelection {
+    ma: bool,
+    ema: bool,
+    boll: bool,
+    vol: bool,
+    macd: bool,
+    rsi: bool,
+    kdj: bool,
+    wr: bool,
+}
+
+impl Default for IndicatorSelection {
+    fn default() -> Self {
+        Self {
+            ma: true,
+            ema: false,
+            boll: false,
+            vol: true,
+            macd: true,
+            rsi: true,
+            kdj: false,
+            wr: false,
+        }
+    }
+}
+
+struct DemoState {
+    locale: Locale,
+    symbol_index: usize,
+    period: Period,
+    light_theme: bool,
+    chart_style: ChartStyle,
+    price_scale_mode: PriceScaleMode,
+    timezone_minutes: i32,
+    indicators: IndicatorSelection,
+}
+
+impl Default for DemoState {
+    fn default() -> Self {
+        Self {
+            locale: Locale::EnUs,
+            symbol_index: data::DEFAULT_SYMBOL_INDEX,
+            period: Period::Min1,
+            light_theme: false,
+            chart_style: ChartStyle::CandleSolid,
+            price_scale_mode: PriceScaleMode::Linear,
+            timezone_minutes: 0,
+            indicators: IndicatorSelection::default(),
+        }
+    }
+}
 
 pub struct PreviewApp {
     chart: Entity<KLineChartView>,
     boot_hidden: bool,
-    locale: Locale,
+    state: DemoState,
+    panel: Option<Panel>,
 }
 
-impl PreviewApp {
-    pub fn new(series: Series, cx: &mut Context<Self>) -> Self {
-        let mut config = ChartConfig::default();
-        let locale = Locale::EnUs;
-        config.locale = locale;
-        config.diagnostics = false;
-        // 把现有的画线能力带进预览：分组工具栏、选中 Overlay 的样式面板与主题切换按钮。
-        config.overlay_toolbar = true;
-        config.overlay_toolbar_groups = true;
-        config.overlay_style_editor = true;
-        config.theme_toggle = true;
+fn localized(locale: Locale, en: &'static str, zh: &'static str) -> &'static str {
+    if locale == Locale::EnUs { en } else { zh }
+}
 
-        let chart = cx.new(|cx| KLineChartView::new(series, config, Theme::dark(), cx));
-        Self {
-            chart,
-            boot_hidden: false,
-            locale,
+fn chart_style_label(style: ChartStyle, locale: Locale) -> &'static str {
+    match style {
+        ChartStyle::CandleSolid => localized(locale, "Solid", "全实心"),
+        ChartStyle::CandleStroke => localized(locale, "Hollow", "全空心"),
+        ChartStyle::CandleUpStroke => localized(locale, "Up hollow", "涨空心"),
+        ChartStyle::CandleDownStroke => localized(locale, "Down hollow", "跌空心"),
+        ChartStyle::Ohlc => "OHLC",
+        ChartStyle::Area => localized(locale, "Area", "面积图"),
+    }
+}
+
+fn price_scale_mode_label(mode: PriceScaleMode, locale: Locale) -> &'static str {
+    match mode {
+        PriceScaleMode::Linear => localized(locale, "Linear", "线性"),
+        PriceScaleMode::Percent => localized(locale, "Percent", "百分比"),
+        PriceScaleMode::Log => localized(locale, "Log", "对数"),
+    }
+}
+
+fn bind_indicator(
+    bindings: &mut Vec<IndicatorBinding>,
+    next_id: &mut u32,
+    pane: PaneId,
+    key: IndicatorKey,
+) -> IndicatorId {
+    let id = IndicatorId(*next_id);
+    *next_id += 1;
+    bindings.push(IndicatorBinding {
+        id,
+        pane,
+        key,
+        y_axis_id: None,
+    });
+    id
+}
+
+fn build_layout_and_indicators(
+    selection: &IndicatorSelection,
+) -> (ChartLayout, Vec<IndicatorBinding>) {
+    let sub_count = [
+        selection.vol,
+        selection.macd,
+        selection.rsi,
+        selection.kdj,
+        selection.wr,
+    ]
+    .into_iter()
+    .filter(|selected| *selected)
+    .count();
+    let (main_ratio, sub_ratio) = match sub_count {
+        0 => (1.0, 0.0),
+        1 => (0.72, 0.28),
+        2 => (0.60, 0.20),
+        3 => (0.52, 0.16),
+        _ => {
+            let ratio = 0.44 / sub_count as f64;
+            (0.56, ratio)
+        }
+    };
+    let mut bindings = Vec::new();
+    let mut next_id = 0_u32;
+    let mut main_indicators = Vec::new();
+    if selection.ma {
+        for period in [5, 10, 30, 60] {
+            main_indicators.push(bind_indicator(
+                &mut bindings,
+                &mut next_id,
+                PaneId(0),
+                IndicatorKey::ma(period),
+            ));
         }
     }
-
-    /// 切换图表与宿主顶栏的语言；不重置图表状态，也不持久化到下次加载。
-    fn set_locale(&mut self, locale: Locale, cx: &mut Context<Self>) {
-        if self.locale == locale {
-            return;
-        }
-        self.locale = locale;
-        self.chart.update(cx, |chart, cx| {
-            let _ = chart.set_locale(locale, cx);
+    if selection.ema {
+        main_indicators.push(bind_indicator(
+            &mut bindings,
+            &mut next_id,
+            PaneId(0),
+            IndicatorKey::ema(20),
+        ));
+    }
+    if selection.boll {
+        main_indicators.push(bind_indicator(
+            &mut bindings,
+            &mut next_id,
+            PaneId(0),
+            IndicatorKey::boll(20, 2.0),
+        ));
+    }
+    let mut panes = vec![Pane {
+        id: PaneId(0),
+        kind: PaneKind::Main,
+        height_ratio: main_ratio,
+        y_axes: vec![YAxis::right_linear()],
+        indicators: main_indicators,
+    }];
+    let mut push_pane = |kind: PaneKind, key: IndicatorKey, volume: bool| {
+        let pane_id = PaneId(panes.len() as u32);
+        let id = bind_indicator(&mut bindings, &mut next_id, pane_id, key);
+        panes.push(Pane {
+            id: pane_id,
+            kind: if volume { PaneKind::Volume } else { kind },
+            height_ratio: sub_ratio,
+            y_axes: vec![YAxis::right_linear()],
+            indicators: vec![id],
         });
-        sync_document_language(locale);
-        cx.notify();
+    };
+    if selection.vol {
+        push_pane(PaneKind::Volume, IndicatorKey::vol(), true);
     }
-
-    fn hide_boot_placeholder(&mut self) {
-        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
-            if let Some(boot) = document.get_element_by_id("boot") {
-                boot.remove();
-            }
-        }
-        self.boot_hidden = true;
+    if selection.macd {
+        let pane_id = PaneId(panes.len() as u32);
+        let id = bind_indicator(
+            &mut bindings,
+            &mut next_id,
+            pane_id,
+            IndicatorKey::macd(12, 26, 9),
+        );
+        panes.push(Pane {
+            id: pane_id,
+            kind: PaneKind::Indicator(id),
+            height_ratio: sub_ratio,
+            y_axes: vec![YAxis::right_linear()],
+            indicators: vec![id],
+        });
     }
+    if selection.rsi {
+        let pane_id = PaneId(panes.len() as u32);
+        let id = bind_indicator(
+            &mut bindings,
+            &mut next_id,
+            pane_id,
+            IndicatorKey::rsi(&[6, 12, 24]),
+        );
+        panes.push(Pane {
+            id: pane_id,
+            kind: PaneKind::Indicator(id),
+            height_ratio: sub_ratio,
+            y_axes: vec![YAxis::right_linear()],
+            indicators: vec![id],
+        });
+    }
+    if selection.kdj {
+        let pane_id = PaneId(panes.len() as u32);
+        let id = bind_indicator(
+            &mut bindings,
+            &mut next_id,
+            pane_id,
+            IndicatorKey::kdj(9, 3, 3),
+        );
+        panes.push(Pane {
+            id: pane_id,
+            kind: PaneKind::Indicator(id),
+            height_ratio: sub_ratio,
+            y_axes: vec![YAxis::right_linear()],
+            indicators: vec![id],
+        });
+    }
+    if selection.wr {
+        let pane_id = PaneId(panes.len() as u32);
+        let id = bind_indicator(
+            &mut bindings,
+            &mut next_id,
+            pane_id,
+            IndicatorKey::wr(&[6, 10, 14]),
+        );
+        panes.push(Pane {
+            id: pane_id,
+            kind: PaneKind::Indicator(id),
+            height_ratio: sub_ratio,
+            y_axes: vec![YAxis::right_linear()],
+            indicators: vec![id],
+        });
+    }
+    let mut layout = ChartLayout::single_main();
+    layout.panes = panes;
+    (layout, bindings)
 }
 
-/// 同步浏览器标签页与屏幕阅读器看到的文档语言。
+fn checkbox_box(checked: bool) -> Div {
+    let mut outer = div()
+        .size(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(rgb(if checked { ACCENT } else { 0x495b73 }));
+    if checked {
+        outer = outer
+            .bg(rgb(ACCENT))
+            .child(div().size(px(7.)).rounded(px(2.)).bg(rgb(0xffffff)));
+    }
+    outer
+}
+
+fn tab_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    radius: f32,
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius))
+        .bg(rgb(if selected { ACCENT } else { 0x141c28 }))
+        .border_1()
+        .border_color(rgb(if selected { ACCENT } else { 0x253246 }))
+        .text_color(rgb(if selected { 0xffffff } else { 0xc6d2e2 }))
+        .text_size(px(12.))
+        .font_weight(if selected {
+            FontWeight::BOLD
+        } else {
+            FontWeight::NORMAL
+        })
+        .cursor_pointer()
+        .tab_index(0)
+        .focusable()
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .hover(move |style| style.bg(rgb(if selected { ACCENT_HOVER } else { 0x202d40 })))
+        .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
+        .child(label)
+}
+
+fn action_button(id: &'static str, label: impl Into<SharedString>, active: bool) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(7.))
+        .bg(rgb(if active { 0x1b2c46 } else { SURFACE }))
+        .border_1()
+        .border_color(rgb(if active { 0x3b65a0 } else { BORDER }))
+        .text_color(rgb(if active { 0xe6f0ff } else { 0xb8c4d4 }))
+        .text_size(px(12.))
+        .cursor_pointer()
+        .tab_index(0)
+        .focusable()
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .hover(move |style| {
+            style
+                .bg(rgb(if active { 0x223858 } else { SURFACE_HOVER }))
+                .border_color(rgb(0x3d5678))
+        })
+        .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
+        .child(label)
+}
+
 fn sync_document_language(locale: Locale) {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
@@ -70,112 +476,958 @@ fn sync_document_language(locale: Locale) {
     });
 }
 
-fn locale_button(
-    id: &'static str,
-    label: &'static str,
-    active: bool,
-    locale: Locale,
-    cx: &mut Context<PreviewApp>,
-) -> impl IntoElement {
-    let mut button = div()
-        .id(id)
-        .h(px(28.))
-        .px(px(12.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(13.))
-        .bg(if active { rgb(0x2f6feb) } else { rgb(0x182231) })
-        .text_color(if active { rgb(0xffffff) } else { rgb(0xb9c6d8) })
-        .text_size(px(12.))
-        .font_weight(if active {
-            FontWeight::BOLD
-        } else {
-            FontWeight::NORMAL
-        })
-        .cursor_pointer()
-        .tab_index(0)
-        .focusable()
-        .role(Role::Button)
-        .aria_label(label)
-        .focus_visible(|style| style.border_1().border_color(rgb(0x93c5fd)))
-        .on_click(cx.listener(move |view, _event, _window, cx| view.set_locale(locale, cx)));
-    if !active {
-        button = button.hover(|style| style.bg(rgb(0x243348)));
+fn toggle_fullscreen() {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    if document.fullscreen_element().is_some() {
+        document.exit_fullscreen();
+    } else if let Some(root) = document.document_element() {
+        let _ = root.request_fullscreen();
     }
-    button.child(label)
+}
+
+impl DemoState {
+    fn theme(&self) -> Theme {
+        if self.light_theme {
+            Theme::light()
+        } else {
+            Theme::dark()
+        }
+    }
+
+    fn timezone(&self) -> TimeZoneOffset {
+        TimeZoneOffset::new(self.timezone_minutes).unwrap_or(TimeZoneOffset::UTC)
+    }
+
+    fn display_options(&self) -> DisplayOptions {
+        let mut display = DisplayOptions::default();
+        display.timezone = self.timezone();
+        display.show_timezone_suffix = true;
+        display
+    }
+
+    fn chart_config(&self) -> ChartConfig {
+        let (layout, indicators) = build_layout_and_indicators(&self.indicators);
+        let mut config = ChartConfig::default();
+        config.locale = self.locale;
+        config.chart_style = self.chart_style;
+        config.price_scale_mode = self.price_scale_mode;
+        config.layout = layout;
+        config.indicators = indicators;
+        config.display = self.display_options();
+        config.diagnostics = false;
+        config.overlay_toolbar = true;
+        config.overlay_toolbar_groups = true;
+        config.overlay_style_editor = true;
+        config.theme_toggle = false;
+        config
+    }
+}
+
+impl PreviewApp {
+    pub fn new(series: Series, cx: &mut Context<Self>) -> Self {
+        let state = DemoState::default();
+        let config = state.chart_config();
+        let theme = state.theme();
+        let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+        Self {
+            chart,
+            boot_hidden: false,
+            state,
+            panel: None,
+        }
+    }
+
+    fn both(&self, en: &'static str, zh: &'static str) -> &'static str {
+        localized(self.state.locale, en, zh)
+    }
+
+    fn hide_boot_placeholder(&mut self) {
+        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+            if let Some(boot) = document.get_element_by_id("boot") {
+                boot.remove();
+            }
+        }
+        self.boot_hidden = true;
+    }
+
+    fn close_panel(&mut self, cx: &mut Context<Self>) {
+        if self.panel.is_some() {
+            self.panel = None;
+            cx.notify();
+        }
+    }
+
+    fn toggle_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
+        self.panel = if self.panel == Some(panel) {
+            None
+        } else {
+            Some(panel)
+        };
+        cx.notify();
+    }
+
+    fn set_locale(&mut self, locale: Locale, cx: &mut Context<Self>) {
+        if self.state.locale == locale {
+            return;
+        }
+        self.state.locale = locale;
+        self.chart.update(cx, |chart, cx| {
+            let _ = chart.set_locale(locale, cx);
+        });
+        sync_document_language(locale);
+        cx.notify();
+    }
+
+    fn reload_data(&mut self, cx: &mut Context<Self>) {
+        match data::build_demo_series(self.state.symbol_index, self.state.period) {
+            Ok(series) => {
+                self.chart
+                    .update(cx, |chart, cx| chart.set_data(series, cx));
+                cx.notify();
+            }
+            Err(error) => {
+                web_sys::console::error_1(
+                    &format!("KLineGP preview: failed to build demo series: {error}").into(),
+                );
+            }
+        }
+    }
+
+    fn select_period(&mut self, period: Period, cx: &mut Context<Self>) {
+        if self.state.period == period {
+            return;
+        }
+        self.state.period = period;
+        self.reload_data(cx);
+    }
+
+    fn select_symbol(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= SYMBOLS.len() {
+            return;
+        }
+        let changed = self.state.symbol_index != index;
+        self.state.symbol_index = index;
+        self.panel = None;
+        if changed {
+            self.reload_data(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    fn rebuild_chart(&mut self, cx: &mut Context<Self>) {
+        let series = match data::build_demo_series(self.state.symbol_index, self.state.period) {
+            Ok(series) => series,
+            Err(error) => {
+                web_sys::console::error_1(
+                    &format!("KLineGP preview: failed to rebuild chart: {error}").into(),
+                );
+                return;
+            }
+        };
+        let config = self.state.chart_config();
+        let theme = self.state.theme();
+        self.chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+        cx.notify();
+    }
+
+    fn set_theme(&mut self, light: bool, cx: &mut Context<Self>) {
+        if self.state.light_theme == light {
+            return;
+        }
+        self.state.light_theme = light;
+        let theme = self.state.theme();
+        self.chart
+            .update(cx, |chart, cx| chart.set_theme(theme, cx));
+        cx.notify();
+    }
+
+    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        self.set_theme(!self.state.light_theme, cx);
+    }
+
+    fn set_style(&mut self, style: ChartStyle, cx: &mut Context<Self>) {
+        if self.state.chart_style == style {
+            return;
+        }
+        self.state.chart_style = style;
+        self.chart.update(cx, |chart, cx| {
+            let _ = chart.set_chart_style(style, cx);
+        });
+        cx.notify();
+    }
+
+    fn set_price_mode(&mut self, mode: PriceScaleMode, cx: &mut Context<Self>) {
+        if self.state.price_scale_mode == mode {
+            return;
+        }
+        self.state.price_scale_mode = mode;
+        self.rebuild_chart(cx);
+    }
+
+    fn set_timezone(&mut self, minutes: i32, cx: &mut Context<Self>) {
+        if TimeZoneOffset::new(minutes).is_none() {
+            return;
+        }
+        self.state.timezone_minutes = minutes;
+        self.panel = None;
+        let options = self.state.display_options();
+        self.chart.update(cx, |chart, cx| {
+            let _ = chart.set_display_options(options, cx);
+        });
+        cx.notify();
+    }
+
+    fn reset_settings(&mut self, cx: &mut Context<Self>) {
+        self.state.light_theme = false;
+        self.state.chart_style = ChartStyle::CandleSolid;
+        self.state.price_scale_mode = PriceScaleMode::Linear;
+        self.state.timezone_minutes = 0;
+        self.rebuild_chart(cx);
+    }
+
+    fn toggle_indicator(&mut self, choice: IndicatorChoice, cx: &mut Context<Self>) {
+        choice.toggle(&mut self.state.indicators);
+        self.rebuild_chart(cx);
+    }
+
+    fn export_png(&self) {
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+            return;
+        };
+        let Some(canvas) = document
+            .query_selector("canvas")
+            .ok()
+            .flatten()
+            .and_then(|element| element.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        else {
+            return;
+        };
+        let Ok(data_url) = canvas.to_data_url_with_type("image/png") else {
+            return;
+        };
+        let Some(anchor) = document
+            .create_element("a")
+            .ok()
+            .and_then(|element| element.dyn_into::<web_sys::HtmlAnchorElement>().ok())
+        else {
+            return;
+        };
+        let symbol = SYMBOLS
+            .get(self.state.symbol_index)
+            .map(|symbol| symbol.code)
+            .unwrap_or("demo")
+            .to_ascii_lowercase();
+        let period = data::period_label(self.state.period).to_ascii_lowercase();
+        anchor.set_href(&data_url);
+        anchor.set_download(&format!("klinegp-{symbol}-{period}.png"));
+        anchor.click();
+    }
+
+    fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let symbol_code = SYMBOLS
+            .get(self.state.symbol_index)
+            .map(|symbol| symbol.code)
+            .unwrap_or(SYMBOLS[0].code);
+
+        let brand = div()
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .child(
+                div()
+                    .size(px(28.))
+                    .rounded(px(8.))
+                    .bg(rgb(ACCENT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(rgb(0xffffff))
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(px(15.))
+                    .child("K"),
+            )
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(TEXT))
+                    .child("KLineGP"),
+            );
+
+        let symbol_button = div()
+            .id("preview-symbol-button")
+            .h(px(28.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .rounded(px(7.))
+            .bg(rgb(SURFACE))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .cursor_pointer()
+            .tab_index(0)
+            .focusable()
+            .role(Role::Button)
+            .aria_label(self.both("Open symbol picker", "选择合成标的"))
+            .hover(|style| style.bg(rgb(SURFACE_HOVER)).border_color(rgb(0x3d5678)))
+            .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_panel(Panel::Symbols, cx)))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(TEXT))
+                    .child(symbol_code),
+            )
+            .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("›"));
+
+        let timeframe_buttons = TIMEFRAMES
+            .iter()
+            .enumerate()
+            .map(|(index, period)| {
+                let period = *period;
+                tab_button(
+                    ("preview-timeframe", index),
+                    data::period_label(period),
+                    self.state.period == period,
+                    7.0,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.select_period(period, cx)))
+            })
+            .collect::<Vec<_>>();
+        let timeframes = div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded(px(9.))
+            .bg(rgb(0x0b1017))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .children(timeframe_buttons);
+
+        let language_switch = div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded(px(16.))
+            .bg(rgb(0x0b1017))
+            .border_1()
+            .border_color(rgb(0x33465f))
+            .child(
+                tab_button(
+                    "preview-locale-en",
+                    "English",
+                    self.state.locale == Locale::EnUs,
+                    13.0,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.set_locale(Locale::EnUs, cx))),
+            )
+            .child(
+                tab_button(
+                    "preview-locale-zh",
+                    "中文",
+                    self.state.locale == Locale::ZhCn,
+                    13.0,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.set_locale(Locale::ZhCn, cx))),
+            );
+
+        let synthetic_badge = div()
+            .h(px(24.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .bg(rgb(0x162231))
+            .border_1()
+            .border_color(rgb(0x24354a))
+            .text_size(px(11.))
+            .text_color(rgb(0x9fb3cc))
+            .child(self.both("Synthetic data", "合成数据"));
+
+        let top_row = div()
+            .flex_none()
+            .h(px(46.))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(14.))
+            .bg(rgb(CHROME_TOP))
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(brand)
+                    .child(symbol_button)
+                    .child(timeframes),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(synthetic_badge)
+                    .child(language_switch),
+            );
+
+        let indicators = action_button(
+            "preview-open-indicators",
+            self.both("Indicators", "指标"),
+            self.panel == Some(Panel::Indicators),
+        )
+        .on_click(cx.listener(|view, _, _, cx| view.toggle_panel(Panel::Indicators, cx)));
+        let timezone = action_button(
+            "preview-open-timezone",
+            self.both("Timezone", "时区"),
+            self.panel == Some(Panel::Timezone),
+        )
+        .on_click(cx.listener(|view, _, _, cx| view.toggle_panel(Panel::Timezone, cx)));
+        let settings = action_button(
+            "preview-open-settings",
+            self.both("Settings", "设置"),
+            self.panel == Some(Panel::Settings),
+        )
+        .on_click(cx.listener(|view, _, _, cx| view.toggle_panel(Panel::Settings, cx)));
+        let theme_label = if self.state.light_theme {
+            self.both("Theme: Light", "主题：浅色")
+        } else {
+            self.both("Theme: Dark", "主题：深色")
+        };
+        let theme = action_button("preview-toggle-theme", theme_label, false)
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_theme(cx)));
+        let export = action_button(
+            "preview-export-png",
+            self.both("Export PNG", "导出 PNG"),
+            false,
+        )
+        .on_click(cx.listener(|view, _, _, _| view.export_png()));
+        let fullscreen =
+            action_button("preview-fullscreen", self.both("Fullscreen", "全屏"), false)
+                .on_click(cx.listener(|_view, _, _, _| toggle_fullscreen()));
+
+        let bottom_row = div()
+            .flex_none()
+            .h(px(40.))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(14.))
+            .bg(rgb(CHROME_SUB))
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(indicators)
+                    .child(timezone)
+                    .child(settings)
+                    .child(theme)
+                    .child(export)
+                    .child(fullscreen),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(MUTED))
+                    .child(self.both(
+                        "Synthetic data · GPUI Web (WASM)",
+                        "合成数据 · GPUI Web (WASM)",
+                    )),
+            );
+
+        div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(top_row)
+            .child(bottom_row)
+            .into_any_element()
+    }
+
+    fn modal_card(
+        &self,
+        title: &'static str,
+        width: f32,
+        body: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let close = div()
+            .id("preview-modal-close")
+            .size(px(26.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .bg(rgb(SURFACE))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .cursor_pointer()
+            .tab_index(0)
+            .focusable()
+            .role(Role::Button)
+            .aria_label(self.both("Close", "关闭"))
+            .hover(|style| style.bg(rgb(0x243348)))
+            .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
+            .on_click(cx.listener(|view, _, _, cx| view.close_panel(cx)))
+            .child(div().text_size(px(16.)).text_color(rgb(TEXT)).child("×"));
+        div()
+            .w(px(width))
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .p(px(20.))
+            .rounded(px(12.))
+            .bg(rgb(MODAL_BG))
+            .border_1()
+            .border_color(rgb(MODAL_BORDER))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(17.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(TEXT))
+                            .child(title),
+                    )
+                    .child(close),
+            )
+            .child(body)
+            .occlude()
+    }
+
+    fn render_symbols_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut rows = Vec::new();
+        for (index, symbol) in SYMBOLS.iter().enumerate() {
+            let selected = self.state.symbol_index == index;
+            let description = if self.state.locale == Locale::EnUs {
+                symbol.description_en
+            } else {
+                symbol.description_zh
+            };
+            rows.push(
+                div()
+                    .id(("preview-symbol-option", index))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .rounded(px(8.))
+                    .bg(rgb(if selected { MODAL_SELECTED } else { MODAL_ROW }))
+                    .border_1()
+                    .border_color(rgb(if selected {
+                        MODAL_SELECTED_BORDER
+                    } else {
+                        BORDER
+                    }))
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .focusable()
+                    .role(Role::Button)
+                    .aria_label(symbol.code)
+                    .hover(|style| style.bg(rgb(0x1b2a3f)))
+                    .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
+                    .on_click(cx.listener(move |view, _, _, cx| view.select_symbol(index, cx)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(TEXT))
+                                    .child(symbol.code),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(MUTED))
+                                    .child(description),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(0x8fb8ff))
+                            .child(if selected {
+                                self.both("Active", "当前")
+                            } else {
+                                ""
+                            }),
+                    )
+                    .into_any_element(),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(MUTED))
+                    .child(self.both(
+                        "Deterministic synthetic data. No market feed or API keys.",
+                        "确定性合成数据，不接入真实行情或 API Key。",
+                    )),
+            )
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn render_timezone_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut rows = Vec::new();
+        for (index, minutes) in TIMEZONE_OFFSETS.iter().copied().enumerate() {
+            let Some(offset) = TimeZoneOffset::new(minutes) else {
+                continue;
+            };
+            let selected = self.state.timezone_minutes == minutes;
+            rows.push(
+                div()
+                    .id(("preview-timezone", index))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(12.))
+                    .py(px(9.))
+                    .rounded(px(8.))
+                    .bg(rgb(if selected { MODAL_SELECTED } else { MODAL_ROW }))
+                    .border_1()
+                    .border_color(rgb(if selected {
+                        MODAL_SELECTED_BORDER
+                    } else {
+                        BORDER
+                    }))
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .focusable()
+                    .role(Role::Button)
+                    .aria_label(offset.label())
+                    .hover(|style| style.bg(rgb(0x1b2a3f)))
+                    .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
+                    .on_click(cx.listener(move |view, _, _, cx| view.set_timezone(minutes, cx)))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(if selected {
+                                FontWeight::BOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(rgb(TEXT))
+                            .child(offset.label()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(0x8fb8ff))
+                            .child(if selected {
+                                self.both("Active", "当前")
+                            } else {
+                                ""
+                            }),
+                    )
+                    .into_any_element(),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(7.))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(MUTED))
+                    .child(self.both(
+                        "Fixed UTC offsets. Daylight saving rules are not applied.",
+                        "固定 UTC 偏移，不处理夏令时规则。",
+                    )),
+            )
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn indicator_rows(
+        &self,
+        choices: &[IndicatorChoice],
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        choices
+            .iter()
+            .map(|choice| {
+                let choice = *choice;
+                let selected = choice.checked(&self.state.indicators);
+                let label = choice.label(self.state.locale);
+                div()
+                    .id(("preview-indicator", choice as usize))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(px(7.))
+                    .bg(rgb(if selected { 0x152238 } else { MODAL_ROW }))
+                    .border_1()
+                    .border_color(rgb(if selected { 0x2e4d77 } else { 0x1d2938 }))
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .focusable()
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .hover(|style| style.bg(rgb(0x1a283c)))
+                    .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
+                    .on_click(cx.listener(move |view, _, _, cx| view.toggle_indicator(choice, cx)))
+                    .child(checkbox_box(selected))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(rgb(if selected { TEXT } else { 0xc3cfde }))
+                            .child(label),
+                    )
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    fn render_indicators_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        let main_rows = self.indicator_rows(&IndicatorChoice::MAIN, cx);
+        let sub_rows = self.indicator_rows(&IndicatorChoice::SUB, cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(section_label(self.both("Main chart overlays", "主图叠加")))
+            .child(div().flex().flex_col().gap(px(4.)).children(main_rows))
+            .child(section_label(self.both("Lower panes", "副图")))
+            .child(div().flex().flex_col().gap(px(4.)).children(sub_rows))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(MUTED))
+                    .child(self.both(
+                        "Changing indicators rebuilds the chart and resets drawings and zoom.",
+                        "调整指标会重建图表，并重置画线、缩放。",
+                    )),
+            )
+            .into_any_element()
+    }
+
+    fn render_settings_body(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme_buttons = [false, true]
+            .into_iter()
+            .enumerate()
+            .map(|(index, light)| {
+                let label = if light {
+                    self.both("Light", "浅色")
+                } else {
+                    self.both("Dark", "深色")
+                };
+                tab_button(
+                    ("preview-theme-option", index),
+                    label,
+                    self.state.light_theme == light,
+                    7.0,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.set_theme(light, cx)))
+            })
+            .collect::<Vec<_>>();
+        let style_buttons = ChartStyle::ALL
+            .iter()
+            .enumerate()
+            .map(|(index, style)| {
+                let style = *style;
+                tab_button(
+                    ("preview-style-option", index),
+                    chart_style_label(style, self.state.locale),
+                    self.state.chart_style == style,
+                    7.0,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.set_style(style, cx)))
+            })
+            .collect::<Vec<_>>();
+        let price_buttons = [
+            PriceScaleMode::Linear,
+            PriceScaleMode::Percent,
+            PriceScaleMode::Log,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, mode)| {
+            tab_button(
+                ("preview-price-option", index),
+                price_scale_mode_label(mode, self.state.locale),
+                self.state.price_scale_mode == mode,
+                7.0,
+            )
+            .on_click(cx.listener(move |view, _, _, cx| view.set_price_mode(mode, cx)))
+        })
+        .collect::<Vec<_>>();
+        let reset = action_button(
+            "preview-settings-reset",
+            self.both("Restore defaults", "恢复默认"),
+            false,
+        )
+        .on_click(cx.listener(|view, _, _, cx| view.reset_settings(cx)));
+        let done = tab_button(
+            "preview-settings-done",
+            self.both("Done", "完成"),
+            true,
+            7.0,
+        )
+        .on_click(cx.listener(|view, _, _, cx| view.close_panel(cx)));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(section_block(
+                self.both("Chart theme", "图表主题"),
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .children(theme_buttons)
+                    .into_any_element(),
+            ))
+            .child(section_block(
+                self.both("Candle style", "蜡烛形态"),
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .children(style_buttons)
+                    .into_any_element(),
+            ))
+            .child(section_block(
+                self.both("Price axis", "价格轴"),
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .children(price_buttons)
+                    .into_any_element(),
+            ))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(MUTED))
+                    .child(self.both(
+                    "Theme and candle style apply instantly; price axis changes rebuild the chart.",
+                    "主题与蜡烛形态即时生效；切换价格轴会重建图表。",
+                )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(reset)
+                    .child(done),
+            )
+            .into_any_element()
+    }
+
+    fn render_panel(&self, panel: Panel, cx: &mut Context<Self>) -> AnyElement {
+        let (title, width, body) = match panel {
+            Panel::Symbols => (
+                self.both("Synthetic symbols", "选择合成标的"),
+                420.0,
+                self.render_symbols_body(cx),
+            ),
+            Panel::Indicators => (
+                self.both("Indicators", "指标"),
+                460.0,
+                self.render_indicators_body(cx),
+            ),
+            Panel::Timezone => (
+                self.both("Timezone", "时区"),
+                360.0,
+                self.render_timezone_body(cx),
+            ),
+            Panel::Settings => (
+                self.both("Chart settings", "图表设置"),
+                500.0,
+                self.render_settings_body(cx),
+            ),
+        };
+        let card = self.modal_card(title, width, body, cx);
+        div()
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .id("preview-modal-backdrop")
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
+                    .size_full()
+                    .bg(rgb(0x05070b).opacity(0.72))
+                    .on_click(cx.listener(|view, _, _, cx| view.close_panel(cx))),
+            )
+            .child(card)
+            .occlude()
+            .into_any_element()
+    }
+}
+
+fn section_label(label: &'static str) -> Div {
+    div()
+        .text_size(px(11.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(rgb(0x8fa6c2))
+        .child(label)
+}
+
+fn section_block(label: &'static str, content: AnyElement) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(7.))
+        .child(section_label(label))
+        .child(content)
+        .into_any_element()
 }
 
 impl Render for PreviewApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.boot_hidden {
-            // 第一帧可见即移除 HTML 加载占位。占位是 fixed 覆盖层，不参与 canvas 布局。
             self.hide_boot_placeholder();
         }
-
-        let (title, subtitle) = match self.locale {
-            Locale::EnUs => ("KLineGP Preview", "Synthetic data · GPUI Web (WASM)"),
-            Locale::ZhCn => ("KLineGP 预览", "合成数据 · GPUI Web (WASM)"),
-        };
-        let locale_switch = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(2.))
-            .p(px(2.))
-            .rounded(px(16.))
-            .border_1()
-            .border_color(rgb(0x33465f))
-            .bg(rgb(0x0d1219))
-            .child(locale_button(
-                "preview-locale-en",
-                "English",
-                self.locale == Locale::EnUs,
-                Locale::EnUs,
-                cx,
-            ))
-            .child(locale_button(
-                "preview-locale-zh",
-                "中文",
-                self.locale == Locale::ZhCn,
-                Locale::ZhCn,
-                cx,
-            ));
-
-        let header = div()
-            .flex_none()
-            .h(px(42.))
-            .w_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .px_4()
-            .bg(rgb(0x10151d))
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(0xe6edf3))
-                    .child(title),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(14.))
-                    .child(div().text_sm().text_color(rgb(0x8b98a9)).child(subtitle))
-                    .child(div().w(px(1.)).h(px(20.)).bg(rgb(0x2a3545)))
-                    .child(locale_switch),
-            );
-
+        let header = self.render_header(cx);
+        let panel = self.panel.map(|panel| self.render_panel(panel, cx));
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
-            .bg(rgb(0x0b0e14))
+            .bg(rgb(BG))
             .child(header)
             .child(div().flex_1().w_full().child(self.chart.clone()))
+            .children(panel)
     }
 }
