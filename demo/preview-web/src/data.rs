@@ -3,7 +3,7 @@
 //! 生成算法为独立的 SplitMix64 随机游走，仅用于展示 KLineGP 的渲染与交互。
 //! 不同标的与周期使用固定种子；柱数与波动按周期调整，切换周期不访问网络。
 
-use klinegp::{Bar, Period, Series, SeriesError};
+use klinegp::{Bar, Period, Series, SeriesError, Tick};
 
 /// 一个合成演示标的及其确定性参数。
 pub struct DemoSymbol {
@@ -187,4 +187,65 @@ fn generate_bars(symbol: &DemoSymbol, period: Period) -> Vec<Bar> {
 pub fn build_demo_series(symbol_index: usize, period: Period) -> Result<Series, SeriesError> {
     let symbol = SYMBOLS.get(symbol_index).unwrap_or(&SYMBOLS[0]);
     Series::from_closed(symbol.code, period, generate_bars(symbol, period))
+}
+
+/// 每根模拟 K 线包含的 tick 数。
+pub const TICKS_PER_BAR: u32 = 16;
+
+/// 离线确定性 tick 源：从给定最后一根已收盘 K 线之后开始生成，
+/// 同桶更新 forming，跨桶滚动出新 K 线。仅用于演示实时更新，不访问网络。
+pub struct TickFeed {
+    rng: SplitMix64,
+    price: f64,
+    next_ts: i64,
+    step_ms: i64,
+    ticks_in_bar: u32,
+    tick_move: f64,
+    volume_per_bar: f64,
+    volume_scale: f64,
+}
+
+impl TickFeed {
+    /// 为指定标的、周期与最后已收盘 K 线创建确定性 tick 源。
+    pub fn new(symbol_index: usize, period: Period, last_bar: Bar) -> Self {
+        let symbol = SYMBOLS.get(symbol_index).unwrap_or(&SYMBOLS[0]);
+        let step = step_ms(period);
+        let minutes = step as f64 / MINUTE_MS as f64;
+        let horizon = minutes.sqrt().min(4.0);
+        let tick_move = 0.008 * symbol.volatility * horizon / (TICKS_PER_BAR as f64).sqrt();
+        let volume_scale = symbol.volume_scale * minutes.sqrt().min(8.0);
+        let seed = symbol.seed ^ period_seed(period) ^ 0x5449_434B_504C_4159;
+        let mut rng = SplitMix64::new(seed);
+        let volume_per_bar = (1000.0 + rng.next_unit() * 9000.0) * volume_scale;
+        Self {
+            rng,
+            price: last_bar.close,
+            next_ts: last_bar.ts.saturating_add(step),
+            step_ms: step,
+            ticks_in_bar: 0,
+            tick_move,
+            volume_per_bar,
+            volume_scale,
+        }
+    }
+
+    /// 生成下一个已对齐到 bar 桶起始时间的 tick。
+    pub fn next_tick(&mut self) -> Tick {
+        if self.ticks_in_bar >= TICKS_PER_BAR {
+            self.next_ts = self.next_ts.saturating_add(self.step_ms);
+            self.ticks_in_bar = 0;
+            self.volume_per_bar = (1000.0 + self.rng.next_unit() * 9000.0) * self.volume_scale;
+        }
+        let drift = (self.rng.next_unit() - 0.5) * 2.0 * self.tick_move;
+        let price = (self.price * (1.0 + drift)).max(0.01);
+        self.price = price;
+        let volume_delta =
+            (self.volume_per_bar / TICKS_PER_BAR as f64) * (0.6 + self.rng.next_unit() * 0.8);
+        self.ticks_in_bar += 1;
+        Tick {
+            ts: self.next_ts,
+            price,
+            volume_delta,
+        }
+    }
 }

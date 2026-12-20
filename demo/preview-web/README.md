@@ -22,8 +22,8 @@ demo/preview-web/
   Trunk.toml                # dist、本地 dev server、watch 路径
   index.html                # 静态壳、加载占位、favicon；Trunk 注入 WASM 入口
   src/main.rs               # web_init、单线程 Application、注册字体、run_embedded
-  src/preview.rs            # PreviewApp：双行顶栏、标的/周期、指标/设置/时区弹层、PNG 导出与全屏；内嵌 KLineChartView 实体
-  src/data.rs               # 3 个合成标的 × 9 个周期；SplitMix64 确定性行情，不联网
+  src/preview.rs            # PreviewApp：双行顶栏、Tick 播放条、标的/周期与指标/设置/时区弹层、PNG 导出与全屏；内嵌 KLineChartView 实体
+  src/data.rs               # 3 个合成标的 × 9 个周期 + TickFeed；SplitMix64 确定性行情/tick，不联网
   assets/fonts/             # IBM Plex Sans Regular/Bold + OFL.txt
   assets/favicon.svg
 ```
@@ -56,12 +56,13 @@ trunk build --release --public-url /KLineGP/
 - **默认图表**：宿主用显式 `ChartConfig`（自定义 Pane / IndicatorBinding）构建 `KLineChartView`：深色主题、主图 + VOL + MACD(12,26,9) + RSI(6,12,24) 四窗格，主图叠加 MA(5/10/30/60)。保留图表自带的分组 Overlay 工具栏、样式编辑面板与指标参数弹窗；图表内置主题切换按钮在预览配置中关闭，主题统一由宿主控制。
 - **合成数据**：3 个标的 `KLINE-DEMO`（默认）、`ALPHA`（高波动）、`BETA`（低波动）；9 个周期 `1m / 5m / 15m / 30m / 1H / 4H / D / W / M`。每个标的与周期由固定种子确定性生成，bar 数依次为 20,000 / 12,000 / 6,000 / 4,000 / 4,000 / 2,000 / 1,200 / 600 / 360。不请求行情源，也不使用 API Key。切换标的或周期只替换数据，保留当前设置与指标。
 - **双行顶栏**（固定深色）：第一行是品牌、标的按钮（打开 Synthetic symbols 弹层）、9 个周期分段按钮、Synthetic data 徽标与 English / 中文 分段切换；第二行是 Indicators / Timezone / Settings / Theme: Dark|Light / Export PNG / Fullscreen 按钮与右侧 `Synthetic data · GPUI Web (WASM)` 状态。按钮带 hover、focus 样式与 `Role::Button` / `aria_label`，文本随语言切换。
+- **Tick 模拟播放**（第三行播放条，固定深色）：提供 `Play ticks` / `Pause`、`Reset`、`1× / 4× / 16×` 速度与状态点。播放后 GPUI Web 定时任务按当前速度调用 `KLineChartView::push_tick`；`data.rs` 的 `TickFeed` 从最后一根已收盘 K 线之后开始生成确定性合成 tick，逐 tick 更新当前 forming K 线的 high/low/close/volume，每 16 个 tick 收盘一根并开始下一根（第 17 个 tick 触发滚动），数据增长时保持自动跟随。状态区显示 Ready / Playing / Paused、Ticks、Bars 与最新价，中英文与逗号计数同步。暂停后计数与画面冻结；Reset、切换标的/周期、切换价格轴、指标选择与 Restore defaults 会停止并重置播放（切换速度选择保留）；主题、语言与显示时区切换不打断播放。
 - **指标弹层**：主图可勾选 MA（显示 MA5/10/30/60 四条）、EMA(20)、BOLL(20,2)；副图可勾选 VOL、MACD、RSI、KDJ(9,3,3)、WR(6,10,14)。勾选后重建图表实体并自动调整各窗格高度，因此会重置画线、缩放与图表内已打开的弹窗；宿主 Indicators 弹层保持打开，便于连续调整，点击 × 或弹层外遮罩关闭。
 - **时区弹层**：提供固定 UTC 偏移 UTC / UTC−8 / UTC−5 / UTC+1 / UTC+8 / UTC+9，不处理夏令时规则。选择后只改变时间轴与 tooltip 的显示时区（tooltip 时间带 `UTC+8` 这类后缀），不修改 bar 的时间戳；选择后弹层关闭。
 - **设置弹层**：图表主题深色 / 浅色、蜡烛形态 Solid / Hollow / Up hollow / Down hollow / OHLC / Area、价格轴 Linear / Percent / Log。主题与蜡烛形态即时生效（第二行 Theme 按钮也可快捷切换；切浅色时宿主顶栏仍保持深色）；切换价格轴会重建图表。Restore defaults 将主题、蜡烛形态、价格轴与时区恢复默认，保留当前标的、周期、语言与指标；Done 按钮或 × 关闭。
 - **PNG 导出**：Export PNG 把当前 GPUI canvas 通过 `toDataURL('image/png')` 下载为 `klinegp-<symbol>-<period>.png`（例如 `klinegp-kline-demo-1m.png`），画面包含顶栏与图表，尺寸等于当前 canvas 的 CSS 像素尺寸（不做 DPR 超采样，也不重排布局）。
 - **全屏**：Fullscreen 对 `documentElement` 请求 Fullscreen API，已全屏时再次点击退出；是否允许全屏与退出方式由浏览器决定（Chromium 中可用同一按钮退出）。
-- **语言**：默认英语。切换 English / 中文 后，宿主按钮、状态、弹层文案以及图表工具栏、图例、菜单、指标参数弹窗随 `KLineChartView::set_locale` 立即翻译，并同步 `<html lang>` 与页面标题（`KLineGP 预览 — GPUI Web`）。语言依赖浏览器 CJK 字体回退；语言以及所有预览状态均不持久化，刷新后恢复默认（英文、KLINE-DEMO、1m、深色、Candles Solid、Linear、UTC、默认指标）。
+- **语言**：默认英语。切换 English / 中文 后，宿主按钮、状态、弹层文案以及图表工具栏、图例、菜单、指标参数弹窗随 `KLineChartView::set_locale` 立即翻译，并同步 `<html lang>` 与页面标题（`KLineGP 预览 — GPUI Web`）。语言依赖浏览器 CJK 字体回退；语言、Tick 播放状态以及所有预览状态均不持久化，刷新后恢复默认（英文、KLINE-DEMO、1m、深色、Candles Solid、Linear、UTC、默认指标、Tick Ready/0 ticks）。
 - **调试参数**：`?backend=webgl` 强制 WebGL2、`?backend=webgpu` 强制 WebGPU；不传时使用 GPUI 的 Auto（WebGPU 优先，失败回退 WebGL2）。
 
 ## GitHub Pages 发布
@@ -78,6 +79,7 @@ trunk build --release --public-url /KLineGP/
 - V1 只部署单线程 WASM（稳定 Rust）。GPUI Web 的多线程需要 nightly 且站点需发送 COOP/COEP 响应头；GitHub Pages 不支持自定义响应头，因此多线程留待其他静态托管。
 - 默认界面英语，可通过顶栏切换简体中文。中文按 GPUI Web 的 `CanvasFontFallback::EmojiAndCjk` 使用浏览器字体补字（未打包 CJK 字体），依赖浏览器/系统的 CJK 字体覆盖；任意中文输入与复杂换行不在验证范围。
 - 面向桌面浏览器（需要 WebGPU 或 WebGL2）；不承诺移动端/触摸。默认数据量为 20,000 根合成 bar，不宣传 native 的 100 万 bar 性能。
-- 所有状态只保存在当前页面的 GPUI 内存中：刷新或重新打开会恢复默认。主题/蜡烛形态由图表即时切换；价格轴、指标选择与 Restore defaults 通过重建图表实现，因此会清空画线、缩放和图表内弹窗（宿主设置/指标弹层保留打开）。
+- 所有状态（含 Tick 播放的 forming bar、计数与速度选择）只保存在当前页面的 GPUI 内存中：刷新或重新打开会恢复默认。主题、蜡烛形态、语言与时区显示由图表即时切换；价格轴、指标选择与 Restore defaults 通过重建图表实现，因此会清空画线、缩放和图表内弹窗（宿主设置/指标弹层保留打开），并停止、重置 Tick 播放。
 - 时区是固定 UTC 偏移，不是 IANA 时区库，不计算夏令时；真实市场数据、标的搜索、自选列表、账户、交易与服务器端图表导出不在本轮范围内。PNG 为当前画布位图，不含额外分辨率选项。
+- Tick 播放是纯离线模拟：价格随机游走与成交量增量由固定种子生成，每根固定 16 tick，不代表真实逐笔、盘口或成交分布，也不会按墙上时钟对齐真实开闭市时间；它只驱动 K 线形成与滚动，不连接 WebSocket/行情服务。图表的缩放、平移、画线等交互在播放期间仍可用。
 - 浏览器端交互与性能记录见[实施与验证记录](../../docs/superpowers/specs/2026-12-20-klinegp-preview-web-report.md)；native 测试/性能结论不能直接等同于 Web 结果。

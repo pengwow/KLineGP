@@ -1,14 +1,16 @@
 //! 预览宿主：顶栏控制、合成标的/周期切换、指标/时区/设置弹层，以及 KLineGP 图表实体。
 
+use std::time::Duration;
+
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Div, ElementId, Entity, FontWeight, IntoElement, ParentElement, Render,
-    Role, SharedString, Stateful, Styled, Window, div, px, rgb,
+    Role, SharedString, Stateful, Styled, Task, Window, div, px, rgb,
 };
 use klinegp::{
     ChartConfig, ChartLayout, ChartStyle, DisplayOptions, IndicatorBinding, IndicatorId,
     IndicatorKey, KLineChartView, Locale, Pane, PaneId, PaneKind, Period, PriceScaleMode, Series,
-    Theme, TimeZoneOffset, YAxis,
+    Theme, TickOutcome, TimeZoneOffset, YAxis,
 };
 use wasm_bindgen::JsCast;
 
@@ -198,10 +200,82 @@ pub struct PreviewApp {
     boot_hidden: bool,
     state: DemoState,
     panel: Option<Panel>,
+    playback: PlaybackState,
+    playback_task: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlaybackSpeed {
+    One,
+    Four,
+    Sixteen,
+}
+
+impl PlaybackSpeed {
+    const ALL: [Self; 3] = [Self::One, Self::Four, Self::Sixteen];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::One => "1×",
+            Self::Four => "4×",
+            Self::Sixteen => "16×",
+        }
+    }
+
+    fn interval(self) -> Duration {
+        match self {
+            Self::One => Duration::from_millis(500),
+            Self::Four => Duration::from_millis(125),
+            Self::Sixteen => Duration::from_millis(31),
+        }
+    }
+}
+
+struct PlaybackState {
+    playing: bool,
+    speed: PlaybackSpeed,
+    ticks: u64,
+    rolled: u64,
+    last_price: Option<f64>,
+    base_closed: usize,
+    feed: Option<data::TickFeed>,
+}
+
+impl PlaybackState {
+    fn new(state: &DemoState, series: &Series) -> Self {
+        Self {
+            playing: false,
+            speed: PlaybackSpeed::One,
+            ticks: 0,
+            rolled: 0,
+            last_price: None,
+            base_closed: series.len_closed(),
+            feed: series
+                .last()
+                .map(|last_bar| data::TickFeed::new(state.symbol_index, state.period, last_bar)),
+        }
+    }
+
+    fn total_bars(&self) -> u64 {
+        self.base_closed as u64 + self.rolled + u64::from(self.ticks > 0)
+    }
 }
 
 fn localized(locale: Locale, en: &'static str, zh: &'static str) -> &'static str {
     if locale == Locale::EnUs { en } else { zh }
+}
+
+fn format_count(value: u64) -> String {
+    let digits = value.to_string();
+    let len = digits.len();
+    let mut out = String::with_capacity(len + len / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (len - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 fn chart_style_label(style: ChartStyle, locale: Locale) -> &'static str {
@@ -530,12 +604,15 @@ impl PreviewApp {
         let state = DemoState::default();
         let config = state.chart_config();
         let theme = state.theme();
+        let playback = PlaybackState::new(&state, &series);
         let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
         Self {
             chart,
             boot_hidden: false,
             state,
             panel: None,
+            playback,
+            playback_task: None,
         }
     }
 
@@ -583,6 +660,11 @@ impl PreviewApp {
     fn reload_data(&mut self, cx: &mut Context<Self>) {
         match data::build_demo_series(self.state.symbol_index, self.state.period) {
             Ok(series) => {
+                let speed = self.playback.speed;
+                self.playback_task = None;
+                let mut playback = PlaybackState::new(&self.state, &series);
+                playback.speed = speed;
+                self.playback = playback;
                 self.chart
                     .update(cx, |chart, cx| chart.set_data(series, cx));
                 cx.notify();
@@ -629,8 +711,216 @@ impl PreviewApp {
         };
         let config = self.state.chart_config();
         let theme = self.state.theme();
-        self.chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+        let speed = self.playback.speed;
+        let mut playback = PlaybackState::new(&self.state, &series);
+        playback.speed = speed;
+        let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+        self.playback_task = None;
+        self.playback = playback;
+        self.chart = chart;
         cx.notify();
+    }
+
+    fn spawn_playback_loop(&mut self, cx: &mut Context<Self>) {
+        let interval = self.playback.speed.interval();
+        let task = cx.spawn(async move |weak, cx| {
+            loop {
+                cx.background_executor().timer(interval).await;
+                let keep_going = weak
+                    .update(cx, |view, cx| {
+                        if !view.playback.playing {
+                            return false;
+                        }
+                        view.push_playback_tick(cx);
+                        view.playback.playing
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        });
+        self.playback_task = Some(task);
+    }
+
+    fn toggle_playback(&mut self, cx: &mut Context<Self>) {
+        if self.playback.playing {
+            self.playback.playing = false;
+            self.playback_task = None;
+            cx.notify();
+            return;
+        }
+        if self.playback.feed.is_none() {
+            return;
+        }
+        self.playback.playing = true;
+        self.spawn_playback_loop(cx);
+        cx.notify();
+    }
+
+    fn set_playback_speed(&mut self, speed: PlaybackSpeed, cx: &mut Context<Self>) {
+        if self.playback.speed == speed {
+            return;
+        }
+        self.playback.speed = speed;
+        if self.playback.playing {
+            self.playback_task = None;
+            self.spawn_playback_loop(cx);
+        }
+        cx.notify();
+    }
+
+    fn push_playback_tick(&mut self, cx: &mut Context<Self>) {
+        let Some(feed) = self.playback.feed.as_mut() else {
+            self.playback.playing = false;
+            return;
+        };
+        let tick = feed.next_tick();
+        let result = self.chart.update(cx, |chart, cx| {
+            let outcome = chart.push_tick(tick);
+            cx.notify();
+            outcome
+        });
+        match result {
+            Ok(TickOutcome::Dropped(reason)) => {
+                web_sys::console::warn_1(
+                    &format!("KLineGP preview: tick playback dropped a tick: {reason:?}").into(),
+                );
+                self.playback.playing = false;
+            }
+            Ok(outcome) => {
+                self.playback.ticks = self.playback.ticks.saturating_add(1);
+                self.playback.last_price = Some(tick.price);
+                if matches!(outcome, TickOutcome::RolledForming) {
+                    self.playback.rolled = self.playback.rolled.saturating_add(1);
+                }
+            }
+            Err(error) => {
+                web_sys::console::error_1(
+                    &format!("KLineGP preview: tick playback failed: {error}").into(),
+                );
+                self.playback.playing = false;
+            }
+        }
+        cx.notify();
+    }
+
+    fn playback_status(&self) -> SharedString {
+        let ticks = format_count(self.playback.ticks);
+        let bars = format_count(self.playback.total_bars());
+        let speed = self.playback.speed.label();
+        let mut status = match (
+            self.state.locale,
+            self.playback.playing,
+            self.playback.ticks == 0,
+        ) {
+            (Locale::EnUs, true, _) => format!("Playing {speed} · Ticks {ticks} · Bars {bars}"),
+            (Locale::ZhCn, true, _) => format!("播放中 {speed} · Tick {ticks} · K 线 {bars} 根"),
+            (Locale::EnUs, false, true) => format!("Ready · Ticks {ticks} · Bars {bars}"),
+            (Locale::ZhCn, false, true) => format!("待播放 · Tick {ticks} · K 线 {bars} 根"),
+            (Locale::EnUs, false, false) => format!("Paused · Ticks {ticks} · Bars {bars}"),
+            (Locale::ZhCn, false, false) => format!("已暂停 · Tick {ticks} · K 线 {bars} 根"),
+        };
+        if let Some(price) = self.playback.last_price {
+            let price = if price >= 1000.0 {
+                format!("{price:.1}")
+            } else {
+                format!("{price:.2}")
+            };
+            match self.state.locale {
+                Locale::EnUs => status.push_str(&format!(" · Last {price}")),
+                Locale::ZhCn => status.push_str(&format!(" · 最新价 {price}")),
+            }
+        }
+        SharedString::from(status)
+    }
+
+    fn render_tick_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let playing = self.playback.playing;
+        let play_label = if playing {
+            self.both("Pause", "暂停")
+        } else {
+            self.both("Play ticks", "播放 Tick")
+        };
+        let play = tab_button("preview-playback-toggle", play_label, playing, 7.0)
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_playback(cx)));
+        let reset = action_button("preview-playback-reset", self.both("Reset", "重置"), false)
+            .on_click(cx.listener(|view, _, _, cx| view.reload_data(cx)));
+        let speeds = PlaybackSpeed::ALL
+            .iter()
+            .enumerate()
+            .map(|(index, speed)| {
+                let speed = *speed;
+                tab_button(
+                    ("preview-playback-speed", index),
+                    speed.label(),
+                    self.playback.speed == speed,
+                    7.0,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.set_playback_speed(speed, cx)))
+            })
+            .collect::<Vec<_>>();
+        let dot_color = if playing {
+            0x3fb950
+        } else if self.playback.ticks == 0 {
+            0x607089
+        } else {
+            0xe3b341
+        };
+        div()
+            .flex_none()
+            .h(px(38.))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(14.))
+            .bg(rgb(0x0b1118))
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .mr(px(6.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0x8fa6c2))
+                            .child(self.both("Tick playback", "Tick 模拟播放")),
+                    )
+                    .child(play)
+                    .child(reset)
+                    .child(
+                        div()
+                            .ml(px(4.))
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
+                            .p(px(2.))
+                            .rounded(px(8.))
+                            .bg(rgb(0x080c12))
+                            .border_1()
+                            .border_color(rgb(BORDER))
+                            .children(speeds),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().size(px(7.)).rounded(px(999.)).bg(rgb(dot_color)))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(0xb5c2d3))
+                            .child(self.playback_status()),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn set_theme(&mut self, light: bool, cx: &mut Context<Self>) {
@@ -955,6 +1245,7 @@ impl PreviewApp {
             .flex_col()
             .child(top_row)
             .child(bottom_row)
+            .child(self.render_tick_bar(cx))
             .into_any_element()
     }
 
@@ -1227,8 +1518,8 @@ impl PreviewApp {
                     .text_size(px(11.))
                     .text_color(rgb(MUTED))
                     .child(self.both(
-                        "Changing indicators rebuilds the chart and resets drawings and zoom.",
-                        "调整指标会重建图表，并重置画线、缩放。",
+                        "Changing indicators rebuilds the chart, resets drawings and zoom, and stops tick playback.",
+                        "调整指标会重建图表，并重置画线、缩放和 Tick 播放。",
                     )),
             )
             .into_any_element()
@@ -1332,8 +1623,8 @@ impl PreviewApp {
                     .text_size(px(11.))
                     .text_color(rgb(MUTED))
                     .child(self.both(
-                    "Theme and candle style apply instantly; price axis changes rebuild the chart.",
-                    "主题与蜡烛形态即时生效；切换价格轴会重建图表。",
+                    "Theme and candle style apply instantly. Price axis changes and Restore defaults rebuild the chart and stop tick playback.",
+                    "主题与蜡烛形态即时生效；切换价格轴或恢复默认会重建图表并停止 Tick 播放。",
                 )),
             )
             .child(
