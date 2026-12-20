@@ -739,6 +739,7 @@ impl DemoState {
         config.overlay_toolbar_groups = true;
         config.overlay_style_editor = true;
         config.theme_toggle = false;
+        config.show_last_price_line = true;
         config
     }
 }

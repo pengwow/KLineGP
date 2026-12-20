@@ -39,13 +39,13 @@ use klinegp_core::{
     Viewport, YAxis, YAxisId, auto_follow_right, build_candles_with_style, build_indicator_circles,
     build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks, build_legends_with_locale, build_load_banner_with_locale,
-    build_overlays_with_context, build_pane_axes_with_y_axis_ticks, build_pane_background,
-    build_pane_crosshair_with_options_and_tooltip_formatter, build_pane_grid, build_param_dialog,
-    clamp_viewport, compute_axis_scales, default_analysis_indicators, divider_at, export_scene_svg,
-    index_to_x, is_auto_follow, legend_hit, price_ticks_with_options, price_to_y,
-    resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options, visible_range,
-    x_to_index, y_to_price, zoom_at,
+    build_indicator_lines_with_blocks, build_last_price_line, build_legends_with_locale,
+    build_load_banner_with_locale, build_overlays_with_context, build_pane_axes_with_y_axis_ticks,
+    build_pane_background, build_pane_crosshair_with_options_and_tooltip_formatter,
+    build_pane_grid, build_param_dialog, clamp_viewport, compute_axis_scales,
+    default_analysis_indicators, divider_at, export_scene_svg, index_to_x, is_auto_follow,
+    legend_hit, price_ticks_with_options, price_to_y, resolve_indicator_axis_id, solve_layout,
+    solve_y_axes, time_ticks_with_options, visible_range, x_to_index, y_to_price, zoom_at,
 };
 
 use crate::chart_events::{ChartEvent, ChartEventListener, ChartEventSubscriptionId};
@@ -102,6 +102,9 @@ pub struct ChartConfig {
     /// （颜色/线型/线宽/填充/百分比标签/重置）；默认 false。面板不进入 core Scene，
     /// 参数弹窗打开或可用图表区域不足 332×148 逻辑 px 时隐藏。
     pub overlay_style_editor: bool,
+    /// 为 true 时在主图最后一根 K 线的 close 位置绘制横向虚线，并在右侧价格轴显示同色价格标签。
+    /// 价格随 `push_tick` / `set_data` 更新后重绘；不属于可交互 Overlay。默认 false。
+    pub show_last_price_line: bool,
     /// 界面语言；默认 `Locale::ZhCn`，与历史中文文案一致。
     pub locale: Locale,
     /// 可选的价格/时间轴刻度标签格式化器；默认空，沿用内置标签。
@@ -131,6 +134,7 @@ impl Default for ChartConfig {
             theme_toggle: false,
             overlay_toolbar_groups: false,
             overlay_style_editor: false,
+            show_last_price_line: false,
             locale: Locale::ZhCn,
             tick_formatters: AxisTickFormatters::default(),
             tooltip_formatter: TooltipFormatter::default(),
@@ -377,6 +381,7 @@ struct SceneCacheKey {
     theme_revision: u64,
     chart_style: ChartStyle,
     display: DisplayOptions,
+    show_last_price_line: bool,
     width_bits: u64,
     height_bits: u64,
     scale_factor_bits: u32,
@@ -3301,6 +3306,7 @@ impl KLineChartView {
             theme_revision: self.theme_revision,
             chart_style: self.config.chart_style,
             display: self.config.display,
+            show_last_price_line: self.config.show_last_price_line,
             width_bits: width.to_bits(),
             height_bits: height.to_bits(),
             scale_factor_bits: scale_factor.to_bits(),
@@ -3340,6 +3346,7 @@ impl KLineChartView {
                 self.config.locale,
                 &self.config.tick_formatters,
                 &self.config.tooltip_formatter,
+                self.config.show_last_price_line,
             );
             self.scene_cache = Some(SceneCache {
                 key,
@@ -3972,6 +3979,7 @@ fn build_scene_data(
     locale: Locale,
     tick_formatters: &AxisTickFormatters,
     tooltip_formatter: &TooltipFormatter,
+    show_last_price_line: bool,
 ) -> BuiltSceneData {
     let pane_axes = solve_y_axes(chart_layout, solved);
     let price_ticks_by_pane = solved
@@ -4219,6 +4227,17 @@ fn build_scene_data(
             theme,
             Some(&overlay_context),
         );
+        if show_last_price_line && let Some(last_bar) = series.last() {
+            let _ = build_last_price_line(
+                &mut builder,
+                plot,
+                price_axis,
+                last_bar.close,
+                price_scale,
+                theme,
+                display_options,
+            );
+        }
     }
     let _ = build_pane_crosshair_with_options_and_tooltip_formatter(
         &mut builder,

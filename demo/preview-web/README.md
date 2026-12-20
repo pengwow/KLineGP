@@ -54,6 +54,7 @@ trunk build --release --public-url /KLineGP/
 - 启动：`web_init` → 单线程 `WebPlatform`（`CanvasFontFallback::EmojiAndCjk`）`run_embedded(...)` → 注册字体 → 打开单个 GPUI 顶层窗口；`ApplicationHandle` 保存在 `thread_local` 中直到页面结束。
 - 首帧：GPUI 的 canvas 被追加到 `body`；`PreviewApp` 第一帧渲染时移除 `#boot` 加载占位。
 - **默认图表**：宿主用显式 `ChartConfig`（自定义 Pane / IndicatorBinding）构建 `KLineChartView`：深色主题、主图 + VOL + MACD(12,26,9) + RSI(6,12,24) 四窗格，主图叠加 MA(5/10/30/60)。保留图表自带的分组 Overlay 工具栏、样式编辑面板与指标参数弹窗；图表内置主题切换按钮在预览配置中关闭，主题统一由宿主控制。
+- **最新价虚线**：主图按最后一根 K 线 `close` 绘制蓝色（`theme.series_palette[0]`）水平虚线（线宽 1、6/4 逻辑 px 节拍），横跨主图 plot，并在右侧价格轴显示同色价格标签（文字用 `theme.bg`）。Ready 时位于初始最新收盘价；Tick 播放时每个成功 tick 更新 forming close 并触发场景重绘，虚线与价格标签随最新价同步移动（首 tick 68.93、6 ticks 68.85 等），暂停冻结，Reset / 切换标的或周期后取新序列最后一根 close；切换主题会改用对应主题的蓝色。它由 `ChartConfig.show_last_price_line = true` 开启（库默认 false，不影响既有调用方），是绘制在 `Layer::Overlay` 的普通场景图元，不是可选中/拖拽/删除的 Overlay 对象，也不新增设置项；会随 PNG 导出。
 - **合成数据**：3 个标的 `KLINE-DEMO`（默认）、`ALPHA`（高波动）、`BETA`（低波动）；9 个周期 `1m / 5m / 15m / 30m / 1H / 4H / D / W / M`。每个标的与周期由固定种子确定性生成，bar 数依次为 20,000 / 12,000 / 6,000 / 4,000 / 4,000 / 2,000 / 1,200 / 600 / 360。不请求行情源，也不使用 API Key。切换标的或周期只替换数据，保留当前设置与指标。
 - **双行顶栏**（固定深色）：第一行是品牌、标的按钮（打开 Synthetic symbols 弹层）、9 个周期分段按钮、Synthetic data 徽标与 English / 中文 分段切换；第二行是 Indicators / Timezone / Settings / Theme: Dark|Light / Export PNG / Fullscreen 按钮与右侧 `Synthetic data · GPUI Web (WASM)` 状态。按钮带 hover、focus 样式与 `Role::Button` / `aria_label`，文本随语言切换。
 - **Tick 模拟播放**（第三行播放条，固定深色）：提供 `Play ticks` / `Pause`、`Reset`、`1× / 4× / 16×` 速度与状态点。播放后 GPUI Web 定时任务按当前速度调用 `KLineChartView::push_tick`；`data.rs` 的 `TickFeed` 从最后一根已收盘 K 线之后开始生成确定性合成 tick，逐 tick 更新当前 forming K 线的 high/low/close/volume，每 16 个 tick 收盘一根并开始下一根（第 17 个 tick 触发滚动），数据增长时保持自动跟随。状态区显示 Ready / Playing / Paused、Ticks、Bars 与最新价，中英文与逗号计数同步。暂停后计数与画面冻结；Reset、切换标的/周期、切换价格轴、指标选择与 Restore defaults 会停止并重置播放（切换速度选择保留）；主题、语言与显示时区切换不打断播放。
@@ -81,6 +82,7 @@ trunk build --release --public-url /KLineGP/
 - 默认界面英语，可通过顶栏切换简体中文。中文按 GPUI Web 的 `CanvasFontFallback::EmojiAndCjk` 使用浏览器字体补字（未打包 CJK 字体），依赖浏览器/系统的 CJK 字体覆盖；任意中文输入与复杂换行不在验证范围。
 - 面向桌面浏览器（需要 WebGPU 或 WebGL2）；不承诺移动端/触摸。默认数据量为 20,000 根合成 bar，不宣传 native 的 100 万 bar 性能。
 - 所有状态（含 Tick 播放的 forming bar、计数、速度选择、盘口快照与最近成交）只保存在当前页面的 GPUI 内存中：刷新或重新打开会恢复默认。主题、蜡烛形态、语言与时区显示由图表即时切换；盘口面板、订单簿档位与最近成交选项只改宿主显示状态，不重建图表也不打断播放；价格轴、指标选择与 Restore defaults 通过重建图表实现，因此会清空画线、缩放和图表内弹窗（宿主设置/指标弹层保留打开），并停止、重置 Tick 播放。
+- 最新价虚线始终跟随图表最后一根 K 线的 close，不单独保存状态；用户平移/缩放使该价格落在当前价格轴可见范围外时整条线与标签隐藏（不夹到边缘），价格轴过窄时只省略价格标签、保留虚线。它绘制在用户 Overlay 之后、十字光标之前；不属于 Overlay 列表，无法单独拖动或删除。
 - 时区是固定 UTC 偏移，不是 IANA 时区库，不计算夏令时；真实市场数据、标的搜索、自选列表、账户、交易与服务器端图表导出不在本轮范围内。PNG 为当前画布位图，不含额外分辨率选项。
 - Tick 播放与盘口均为纯离线模拟：价格随机游走与成交量增量由固定种子生成，每根固定 16 tick；订单簿由独立 `OrderBookFeed` 围绕最新合成价生成，最多 8 档，最新价 ± 1–3 个最小变动价位的价差、各档挂单量与买卖偏置均不是真实撮合结果，最近成交也只有方向 / 价格 / 数量三列，不含逐笔序号、交易所时间或真实成交分布；不会按墙上时钟对齐真实开闭市时间，不连接 WebSocket/行情服务。图表的缩放、平移、画线等交互在播放期间仍可用。
 - 浏览器端交互与性能记录见[实施与验证记录](../../docs/superpowers/specs/2026-12-20-klinegp-preview-web-report.md)；native 测试/性能结论不能直接等同于 Web 结果。

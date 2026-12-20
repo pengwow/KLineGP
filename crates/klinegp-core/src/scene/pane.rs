@@ -21,7 +21,7 @@ use crate::format::{
 use crate::geometry::{Point, Rect};
 use crate::input::CrosshairState;
 use crate::layout::{PaneYAxisLayout, SolvedLayout, YAxisSide};
-use crate::scale::{PriceScale, Viewport, index_to_x, y_to_price};
+use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, y_to_price};
 use crate::theme::Theme;
 use crate::tooltip_formatter::{TooltipContext, TooltipFormatter};
 
@@ -504,6 +504,94 @@ pub fn build_pane_axes_with_y_axis_ticks(
             count += 1;
         }
     }
+    count
+}
+
+/// 追加最新价虚线：主图 plot 内的水平虚线，以及右侧价格轴内的彩色价格标签。
+///
+/// 颜色取 `theme.series_palette[0]`，线宽 1、虚线节拍 6/4 逻辑 px；标签文字取
+/// `display.format_price(price)`，背景与线同色、文字用 `theme.bg` 保证深浅主题对比。
+/// 当 `price` 非有限、`plot`/`price_axis` 无效或 `price` 的 y 落在 plot 外时返回 0，
+/// 且不登记 clip；线绘制成功计 1，标签能完整放入价格轴时追加 Quad + Text 并各计 1。
+/// 此 builder 不读写图表状态，也不产生可交互 Overlay；Tick 更新后由调用方以最新 price 重绘。
+pub fn build_last_price_line(
+    builder: &mut SceneBuilder,
+    plot: Rect,
+    price_axis: Rect,
+    price: f64,
+    price_scale: &PriceScale,
+    theme: &Theme,
+    display: &DisplayOptions,
+) -> usize {
+    if !price.is_finite() || !plot.is_valid() {
+        return 0;
+    }
+    let y = price_to_y(price_scale, price, plot);
+    if !y.is_finite() || y < plot.top() || y > plot.bottom() {
+        return 0;
+    }
+    let color = theme.series_palette[0];
+    let clip = builder.clip(plot);
+    builder.push(
+        Layer::Overlay,
+        Some(clip),
+        Prim::Line {
+            from: Point { x: plot.left(), y },
+            to: Point { x: plot.right(), y },
+            width: 1.0,
+            color,
+            dash: Some(Dash { on: 6.0, off: 4.0 }),
+        },
+    );
+    let mut count = 1_usize;
+    if !price_axis.is_valid()
+        || !price_axis.width.is_finite()
+        || !price_axis.height.is_finite()
+        || price_axis.width <= 0.0
+        || price_axis.height < AXIS_BUBBLE_HEIGHT
+    {
+        return count;
+    }
+    let label = format_price_with_options(price, display);
+    let needed = estimate_text_width(&label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
+    if !needed.is_finite() || needed > price_axis.width {
+        return count;
+    }
+    let half = AXIS_BUBBLE_HEIGHT / 2.0;
+    let center_y = clamp_bounds(y, price_axis.top() + half, price_axis.bottom() - half);
+    if !center_y.is_finite() {
+        return count;
+    }
+    builder.push(
+        Layer::Overlay,
+        None,
+        Prim::Quad {
+            rect: Rect::new(
+                price_axis.x,
+                center_y - half,
+                price_axis.width,
+                AXIS_BUBBLE_HEIGHT,
+            ),
+            color,
+            corner_radius: AXIS_BUBBLE_CORNER_RADIUS,
+        },
+    );
+    builder.push(
+        Layer::Overlay,
+        None,
+        Prim::Text {
+            pos: Point {
+                x: price_axis.x + price_axis.width / 2.0,
+                y: center_y,
+            },
+            text: label.into(),
+            size: TOOLTIP_FONT_SIZE,
+            color: theme.bg,
+            align: TextAlign::Center,
+            baseline: TextBaseline::Middle,
+        },
+    );
+    count += 2;
     count
 }
 

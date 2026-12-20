@@ -1,5 +1,6 @@
 //! P4 多 pane chrome 与多 pane 十字光标场景验收测试（计划 §4.1、§8）。
 
+use klinegp_core::DisplayOptions;
 use klinegp_core::axis::{PriceTick, TimeTick, format_time_label, format_tooltip_time};
 use klinegp_core::data::{Bar, Period, Series};
 use klinegp_core::geometry::{Point, Rect};
@@ -7,9 +8,12 @@ use klinegp_core::input::CrosshairState;
 use klinegp_core::layout::{
     ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisId, YAxisSide, solve_layout,
 };
-use klinegp_core::scale::{PriceScale, PriceScaleMode, Viewport, index_to_x, y_to_price};
+use klinegp_core::scale::{
+    PriceScale, PriceScaleMode, Viewport, index_to_x, price_to_y, y_to_price,
+};
 use klinegp_core::scene::pane::{
-    build_pane_axes, build_pane_background, build_pane_crosshair, build_pane_grid,
+    build_last_price_line, build_pane_axes, build_pane_background, build_pane_crosshair,
+    build_pane_grid,
 };
 use klinegp_core::scene::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, CROSSHAIR_TEXT_WIDTH_FACTOR, Dash, Layer, Prim,
@@ -1629,4 +1633,143 @@ fn pane_scene_colors_come_only_from_theme_tokens() {
             );
         }
     }
+}
+
+#[test]
+fn last_price_line_draws_dashed_plot_line_and_axis_label() {
+    let plot = Rect::new(20.0, 10.0, 400.0, 200.0);
+    let axis = Rect::new(420.0, 10.0, 80.0, 200.0);
+    let scale = linear_scale(100.0, 200.0);
+    let display = DisplayOptions {
+        price_precision: Some(2),
+        trim_trailing_zeros: false,
+        ..DisplayOptions::default()
+    };
+    let price = 150.0;
+    let expected_y = price_to_y(&scale, price, plot);
+    let label = display.format_price(price);
+    assert_eq!(label, "150.00");
+
+    for theme in [Theme::dark(), Theme::light()] {
+        let mut builder = SceneBuilder::new();
+        let count =
+            build_last_price_line(&mut builder, plot, axis, price, &scale, &theme, &display);
+        assert_eq!(count, 3);
+        assert_eq!(builder.len(), 3);
+        let scene = builder.finish();
+        assert_eq!(scene.clips, vec![plot]);
+        assert_eq!(scene.prims.len(), 3);
+
+        let line = scene
+            .prims
+            .iter()
+            .find(|sp| matches!(sp.prim, Prim::Line { .. }))
+            .expect("last price dashed line");
+        assert_eq!(line.layer, Layer::Overlay);
+        assert_eq!(clip_rect_of(&scene, line), Some(plot));
+        match &line.prim {
+            Prim::Line {
+                from,
+                to,
+                width,
+                color,
+                dash,
+            } => {
+                assert_close(from.x, plot.left(), EPS, "line left");
+                assert_close(to.x, plot.right(), EPS, "line right");
+                assert_close(from.y, expected_y, EPS, "line y start");
+                assert_close(to.y, expected_y, EPS, "line y end");
+                assert_eq!(*width, 1.0);
+                assert_eq!(*color, theme.series_palette[0]);
+                assert_eq!(*dash, Some(Dash { on: 6.0, off: 4.0 }));
+            }
+            other => panic!("expected last price line, got {other:?}"),
+        }
+
+        let bubble = scene
+            .prims
+            .iter()
+            .find(|sp| matches!(sp.prim, Prim::Quad { .. }))
+            .expect("last price label bubble");
+        assert_eq!(bubble.layer, Layer::Overlay);
+        assert_eq!(bubble.clip, None);
+        match &bubble.prim {
+            Prim::Quad {
+                rect,
+                color,
+                corner_radius,
+            } => {
+                assert_close(rect.x, axis.x, EPS, "label x");
+                assert_close(rect.width, axis.width, EPS, "label width");
+                assert_eq!(rect.height, AXIS_BUBBLE_HEIGHT);
+                assert_close(rect.y + rect.height / 2.0, expected_y, EPS, "label center");
+                assert_eq!(*color, theme.series_palette[0]);
+                assert_eq!(*corner_radius, AXIS_BUBBLE_CORNER_RADIUS);
+            }
+            other => panic!("expected last price label bubble, got {other:?}"),
+        }
+
+        let text = scene
+            .prims
+            .iter()
+            .find(|sp| matches!(sp.prim, Prim::Text { .. }))
+            .expect("last price label text");
+        assert_eq!(text.layer, Layer::Overlay);
+        assert_eq!(text.clip, None);
+        match &text.prim {
+            Prim::Text {
+                pos,
+                text,
+                size,
+                color,
+                align,
+                baseline,
+            } => {
+                assert_close(pos.x, axis.x + axis.width / 2.0, EPS, "label center x");
+                assert_close(pos.y, expected_y, EPS, "label center y");
+                assert_eq!(text.as_str(), label);
+                assert_eq!(*size, TOOLTIP_FONT_SIZE);
+                assert_eq!(*color, theme.bg);
+                assert_eq!(*align, TextAlign::Center);
+                assert_eq!(*baseline, TextBaseline::Middle);
+            }
+            other => panic!("expected last price label text, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn last_price_line_skips_hidden_prices_and_keeps_line_with_narrow_axis() {
+    let plot = Rect::new(20.0, 10.0, 400.0, 200.0);
+    let axis = Rect::new(420.0, 10.0, 80.0, 200.0);
+    let scale = linear_scale(100.0, 200.0);
+    let theme = Theme::dark();
+    let display = DisplayOptions::default();
+
+    for price in [f64::NAN, f64::INFINITY, 50.0, 250.0] {
+        let mut builder = SceneBuilder::new();
+        let count =
+            build_last_price_line(&mut builder, plot, axis, price, &scale, &theme, &display);
+        assert_eq!(count, 0, "price {price} must not draw");
+        let scene = builder.finish();
+        assert!(scene.prims.is_empty());
+        assert!(scene.clips.is_empty());
+    }
+
+    let narrow_axis = Rect::new(420.0, 10.0, 10.0, 200.0);
+    let mut builder = SceneBuilder::new();
+    let count = build_last_price_line(
+        &mut builder,
+        plot,
+        narrow_axis,
+        150.0,
+        &scale,
+        &theme,
+        &display,
+    );
+    assert_eq!(count, 1);
+    let scene = builder.finish();
+    assert_eq!(scene.clips, vec![plot]);
+    assert_eq!(scene.prims.len(), 1);
+    assert!(matches!(scene.prims[0].prim, Prim::Line { .. }));
 }

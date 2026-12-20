@@ -48,8 +48,8 @@ pub use load_status::{
 pub use lod::{LodLevel, decide_lod};
 pub use overlay::{OverlayRenderContext, build_overlays, build_overlays_with_context};
 pub use pane::{
-    build_pane_axes, build_pane_axes_with_y_axis_ticks, build_pane_background,
-    build_pane_crosshair, build_pane_crosshair_with_options,
+    build_last_price_line, build_pane_axes, build_pane_axes_with_y_axis_ticks,
+    build_pane_background, build_pane_crosshair, build_pane_crosshair_with_options,
     build_pane_crosshair_with_options_and_tooltip_formatter, build_pane_grid,
 };
 pub use prim::{Dash, Prim, Scene, ScenePrim, TextAlign, TextBaseline};
