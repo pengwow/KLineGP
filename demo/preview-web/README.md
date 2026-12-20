@@ -51,10 +51,10 @@ trunk build --release --public-url /KLineGP/
 
 ## 页面行为
 
-- 启动：`web_init` → `single_threaded_web().run_embedded(...)` → 注册字体 → 打开单个 GPUI 顶层窗口；`ApplicationHandle` 保存在 `thread_local` 中直到页面结束。
+- 启动：`web_init` → 单线程 `WebPlatform`（`CanvasFontFallback::EmojiAndCjk`）`run_embedded(...)` → 注册字体 → 打开单个 GPUI 顶层窗口；`ApplicationHandle` 保存在 `thread_local` 中直到页面结束。
 - 首帧：GPUI 的 canvas 被追加到 `body`；`PreviewApp` 第一帧渲染时移除 `#boot` 加载占位。
 - 图表：`ChartConfig::default()` 四窗格分析布局（主图 + VOL + MACD + RSI），`Locale::EnUs`，启用分组 Overlay 工具栏、样式编辑面板与主题切换按钮；20,000 根合成 1 分钟 bar。
-- 顶栏为预览宿主信息（KLineGP Preview / Synthetic data · GPUI Web (WASM)），不参与图表交互。
+- 顶栏为预览宿主信息（KLineGP Preview / Synthetic data · GPUI Web (WASM)）与右侧的 English / 中文 分段语言切换（选中态为蓝底白字），不参与图表交互；默认英语，切换后图表工具栏、图例、菜单、指标弹窗随 `KLineChartView::set_locale` 立即翻译，并同步 `<html lang>` 与页面标题。语言不持久化，刷新回到英语。
 - 调试参数：`?backend=webgl` 强制 WebGL2、`?backend=webgpu` 强制 WebGPU；不传时使用 GPUI 的 Auto（WebGPU 优先，失败回退 WebGL2）。
 
 ## GitHub Pages 发布
@@ -69,6 +69,6 @@ trunk build --release --public-url /KLineGP/
 ## 已知边界
 
 - V1 只部署单线程 WASM（稳定 Rust）。GPUI Web 的多线程需要 nightly 且站点需发送 COOP/COEP 响应头；GitHub Pages 不支持自定义响应头，因此多线程留待其他静态托管。
-- V1 界面为英文（`Locale::EnUs`）；GPUI Web 默认 `CanvasFontFallback` 只覆盖 emoji，CJK 需要 `EmojiAndCjk` 回退或打包子集字体，中文验收在后续阶段进行。
+- 默认界面英语，可通过顶栏切换简体中文。中文按 GPUI Web 的 `CanvasFontFallback::EmojiAndCjk` 使用浏览器字体补字（未打包 CJK 字体），依赖浏览器/系统的 CJK 字体覆盖；任意中文输入与复杂换行不在验证范围。
 - 面向桌面浏览器（需要 WebGPU 或 WebGL2）；不承诺移动端/触摸。默认数据量为 20,000 根合成 bar，不宣传 native 的 100 万 bar 性能。
 - 浏览器端交互与性能记录见[实施与验证记录](../../docs/superpowers/specs/2026-12-20-klinegp-preview-web-report.md)；native 测试/性能结论不能直接等同于 Web 结果。

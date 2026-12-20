@@ -47,17 +47,14 @@ fn requested_backend() -> WebBackendPreference {
 }
 
 fn web_application() -> Application {
-    match requested_backend() {
-        WebBackendPreference::Auto => gpui_platform::single_threaded_web(),
-        backend => {
-            let platform = WebPlatform::new_with_backend_and_font_fallback(
-                false,
-                backend,
-                CanvasFontFallback::default(),
-            );
-            Application::with_platform(Rc::new(platform))
-        }
-    }
+    // 图表使用 IBM Plex Sans；中文字符允许按 GPUI Web 的 Canvas 回退使用浏览器字体，
+    // 避免为少量界面文案打包整套 CJK 字体。
+    let platform = WebPlatform::new_with_backend_and_font_fallback(
+        false,
+        requested_backend(),
+        CanvasFontFallback::EmojiAndCjk,
+    );
+    Application::with_platform(Rc::new(platform))
 }
 
 fn main() {
