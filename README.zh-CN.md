@@ -10,7 +10,7 @@ KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 
 
 ## 界面预览
 
-> Web 预览（GPUI Web / WebAssembly，合成演示数据，需要支持 WebGPU 或 WebGL2 的桌面浏览器）：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · 源码与本地构建：[demo/preview-web/](demo/preview-web/README.md)（需先将 GitHub Pages 的 Source 设为 GitHub Actions）。
+> Web 预览（GPUI Web / WebAssembly，合成演示数据，需要支持 WebGPU 或 WebGL2 的桌面浏览器）：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · 源码与本地构建：[demo/preview-web/](demo/preview-web/README.md)。
 
 以下截图均来自仓库内真实运行的 GPUI 示例窗口（macOS 2x，深/浅主题使用同一组确定性合成演示数据，不包含真实行情）：
 

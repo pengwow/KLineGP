@@ -2,7 +2,7 @@
 
 `demo/preview-web/` 是 KLineGP 的静态 Web 预览站：同一套 `klinegp-core` + `klinegp-gpui` Rust 代码通过 **GPUI Web（`wasm32-unknown-unknown`）** 在浏览器中绘制四窗格 K 线图表。页面只使用 Rust 生成的确定性合成行情，不连接行情服务、不需要后端、不包含 API Key。
 
-部署目标：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/)（需先在仓库 Settings → Pages 将 Source 设为 GitHub Actions）。
+在线预览：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/)，由 GitHub Actions 部署到 GitHub Pages。
 
 设计与可行性分析见 [docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md](../../docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md)。
 
@@ -63,7 +63,7 @@ trunk build --release --public-url /KLineGP/
 
 - `push` 到 `main` / `workflow_dispatch`：构建并部署 Pages artifact；PR 只构建不部署。
 - 触发路径：`demo/preview-web/**`、`crates/klinegp/**`、`.github/workflows/preview-web.yml`。
-- 首次启用：仓库 Settings → Pages → Build and deployment → Source 选 **GitHub Actions**。
+- 首次启用：仓库 Settings → Pages → Build and deployment → Source 选 **GitHub Actions**（`pengwow/KLineGP` 已完成；fork 或重建仓库时需自行设置）。
 - 可选仓库变量 `PREVIEW_PUBLIC_URL`（默认 `/KLineGP/`）。
 
 ## 已知边界
@@ -71,4 +71,4 @@ trunk build --release --public-url /KLineGP/
 - V1 只部署单线程 WASM（稳定 Rust）。GPUI Web 的多线程需要 nightly 且站点需发送 COOP/COEP 响应头；GitHub Pages 不支持自定义响应头，因此多线程留待其他静态托管。
 - V1 界面为英文（`Locale::EnUs`）；GPUI Web 默认 `CanvasFontFallback` 只覆盖 emoji，CJK 需要 `EmojiAndCjk` 回退或打包子集字体，中文验收在后续阶段进行。
 - 面向桌面浏览器（需要 WebGPU 或 WebGL2）；不承诺移动端/触摸。默认数据量为 20,000 根合成 bar，不宣传 native 的 100 万 bar 性能。
-- 浏览器端交互与性能记录见后续验收记录；native 测试/性能结论不能直接等同于 Web 结果。
+- 浏览器端交互与性能记录见[实施与验证记录](../../docs/superpowers/specs/2026-12-20-klinegp-preview-web-report.md)；native 测试/性能结论不能直接等同于 Web 结果。

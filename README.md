@@ -10,7 +10,7 @@ The current workspace version is `0.1.0`, released under the Apache-2.0 license.
 
 ## UI Preview
 
-> Web preview (GPUI Web / WebAssembly, synthetic demo data, desktop browser with WebGPU or WebGL2): [https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · source and local build: [demo/preview-web/](demo/preview-web/README.md) (effective once GitHub Pages Source is set to GitHub Actions).
+> Web preview (GPUI Web / WebAssembly, synthetic demo data, desktop browser with WebGPU or WebGL2): [https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · source and local build: [demo/preview-web/](demo/preview-web/README.md).
 
 All screenshots below come from real GPUI example windows running from this repository (macOS 2x; dark and light themes use the same deterministic synthetic demo data, with no real market data):
 
