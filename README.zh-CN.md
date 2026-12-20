@@ -4,11 +4,13 @@
 
 KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算，`klinegp-gpui` 基于 GPUI 0.3 负责离屏准备、绘制、文本缓存与输入适配，`klinegp` 提供统一门面和带版本的 Overlay JSON 持久化。
 
-它是可嵌入桌面应用的 Rust 库，不是 Web 图表包；本身不抓取行情、不连接交易接口，也不包含完整交易终端。宿主负责提供 `Bar`/`Tick`/成交额数据，并通过 `Series`、`DataLoader` 与 `Tick` 注入图表。
+它是可嵌入桌面应用的 Rust 库；同仓的 `demo/preview-web/` 提供 GPUI Web（`wasm32-unknown-unknown`）静态预览，用同一套 Rust/GPUI 代码在浏览器中绘制图表。它本身不抓取行情、不连接交易接口，也不包含完整交易终端。宿主负责提供 `Bar`/`Tick`/成交额数据，并通过 `Series`、`DataLoader` 与 `Tick` 注入图表。
 
 当前 workspace 版本为 `0.1.0`，许可证为 Apache-2.0。
 
 ## 界面预览
+
+> Web 预览（GPUI Web / WebAssembly，合成演示数据，需要支持 WebGPU 或 WebGL2 的桌面浏览器）：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · 源码与本地构建：[demo/preview-web/](demo/preview-web/README.md)（需先将 GitHub Pages 的 Source 设为 GitHub Actions）。
 
 以下截图均来自仓库内真实运行的 GPUI 示例窗口（macOS 2x，深/浅主题使用同一组确定性合成演示数据，不包含真实行情）：
 
@@ -68,6 +70,8 @@ docs/
   benchmark.md    性能口径、历史基线与门禁说明
   benchmarks/     P7/P8/P10 固定机器基线 JSON
 scripts/          性能门禁与补充负载脚本
+demo/
+  preview-web/    GPUI Web 静态预览站（独立 Cargo workspace；Trunk + wasm32-unknown-unknown）
 ```
 
 `klinegp-core` 必须保持与 GPUI 解耦；CI 会检查 core 的依赖树不含 GPUI，并检查只存在单一 `gpui 0.3.0`。`klinegp-gpui` 的两个 feature 均为可选：
@@ -163,6 +167,7 @@ P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工�
 - [ADR 索引](docs/adr/README.md)：关键设计取舍与状态。
 - [性能基线说明](docs/benchmark.md)：P7–P17 口径、环境、历史基线与复跑命令；P19–P41 的门禁结果见各阶段报告。
 - [功能差距与补齐路线（P18C 快照）](docs/research/2026-12-19-klinegp-feature-gap-roadmap.md)：仍待补齐的 P2/P3 事项与优先级依据。
+- [Web 预览站设计与可行性分析](docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md)：`demo/preview-web` 的目录、单线程 WASM 构建、Pages 部署与验收边界。
 - [P30 主题覆盖报告](docs/superpowers/specs/2026-12-20-klinegp-p30-theme-overrides-report.md)
 - [P31 事件订阅报告](docs/superpowers/specs/2026-12-20-klinegp-p31-chart-events-report.md)
 - [P32 快捷键与历史验证报告](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)

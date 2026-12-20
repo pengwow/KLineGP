@@ -20,6 +20,11 @@ p17-present-probe = ["gpui/profiler"]
 klinegp-core = { path = "../klinegp-core" }
 gpui = "=0.3.0"
 
+# wasm32-unknown-unknown 的 std::time::Instant 在浏览器中会 panic（"time not implemented on this
+# platform"）；Web 预览改用 web-time（浏览器 performance.now），原生平台仍用 std。
+[target.'cfg(target_family = "wasm")'.dependencies]
+web-time = "1"
+
 [dev-dependencies]
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"] }
 serde_json = "1"

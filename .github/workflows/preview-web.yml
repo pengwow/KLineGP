@@ -1,0 +1,86 @@
+name: Preview Web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "demo/preview-web/**"
+      - "crates/klinegp-core/**"
+      - "crates/klinegp-gpui/**"
+      - "crates/klinegp/**"
+      - ".github/workflows/preview-web.yml"
+  pull_request:
+    paths:
+      - "demo/preview-web/**"
+      - "crates/klinegp-core/**"
+      - "crates/klinegp-gpui/**"
+      - "crates/klinegp/**"
+      - ".github/workflows/preview-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build-preview-web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.100.0 with wasm32 target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: demo/preview-web
+
+      - name: Install pinned Trunk and wasm-bindgen-cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C "$HOME/.local/bin"
+          mkdir -p /tmp/wasm-bindgen
+          curl -fsSL --retry 3 https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C /tmp/wasm-bindgen --strip-components=1
+          install -m 755 /tmp/wasm-bindgen/wasm-bindgen "$HOME/.local/bin/wasm-bindgen"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/trunk" --version
+          "$HOME/.local/bin/wasm-bindgen" --version
+
+      - name: Build preview web (release)
+        working-directory: demo/preview-web
+        env:
+          PREVIEW_PUBLIC_URL: ${{ vars.PREVIEW_PUBLIC_URL || '/KLineGP/' }}
+        run: trunk build --release --public-url "$PREVIEW_PUBLIC_URL"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: demo/preview-web/dist
+
+  deploy:
+    name: deploy-github-pages
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

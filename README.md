@@ -4,11 +4,13 @@
 
 KLineGP is a desktop financial candlestick charting component written in Rust: `klinegp-core` handles pure computation such as data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` builds on GPUI 0.3 for offscreen preparation, painting, text caching, and input adaptation; and `klinegp` provides the unified facade and versioned Overlay JSON persistence.
 
-It is a Rust library intended for embedding in desktop applications, not a web charting package. It does not fetch market data, connect to trading interfaces, or include a full trading terminal. The host supplies `Bar`/`Tick`/turnover data and injects it into the chart through `Series`, `DataLoader`, and `Tick`.
+It is a Rust library intended for embedding in desktop applications; the in-repo `demo/preview-web/` provides a static GPUI Web (`wasm32-unknown-unknown`) preview that renders the same Rust/GPUI code in the browser. It does not fetch market data, connect to trading interfaces, or include a full trading terminal. The host supplies `Bar`/`Tick`/turnover data and injects it into the chart through `Series`, `DataLoader`, and `Tick`.
 
 The current workspace version is `0.1.0`, released under the Apache-2.0 license.
 
 ## UI Preview
+
+> Web preview (GPUI Web / WebAssembly, synthetic demo data, desktop browser with WebGPU or WebGL2): [https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · source and local build: [demo/preview-web/](demo/preview-web/README.md) (effective once GitHub Pages Source is set to GitHub Actions).
 
 All screenshots below come from real GPUI example windows running from this repository (macOS 2x; dark and light themes use the same deterministic synthetic demo data, with no real market data):
 
@@ -68,6 +70,8 @@ docs/
   benchmark.md    Performance methodology, historical baselines, and gates
   benchmarks/     P7/P8/P10 fixed-machine baseline JSON
 scripts/          Performance gates and supplemental workload scripts
+demo/
+  preview-web/    Static GPUI Web preview (independent Cargo workspace; Trunk + wasm32-unknown-unknown)
 ```
 
 `klinegp-core` must remain decoupled from GPUI; CI checks that the core dependency tree contains no GPUI and that there is exactly one `gpui 0.3.0` version. Both `klinegp-gpui` features are optional:
@@ -163,6 +167,7 @@ Some of these boundaries have recommendations in the [feature gap and completion
 - [ADR index](docs/adr/README.md): key design decisions and status.
 - [Performance baseline notes](docs/benchmark.md): P7–P17 methodology, environment, historical baselines, and rerun commands; P19–P41 gate results are in the individual stage reports.
 - [Feature gap and completion roadmap (P18C snapshot)](docs/research/2026-12-19-klinegp-feature-gap-roadmap.md): remaining P2/P3 items, priorities, and rationale.
+- [Web preview design and feasibility analysis](docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md): `demo/preview-web` layout, single-threaded WASM build, Pages deployment, and acceptance boundaries.
 - [P30 Theme overrides report](docs/superpowers/specs/2026-12-20-klinegp-p30-theme-overrides-report.md)
 - [P31 Event subscriptions report](docs/superpowers/specs/2026-12-20-klinegp-p31-chart-events-report.md)
 - [P32 Hotkeys and historical verification report](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)

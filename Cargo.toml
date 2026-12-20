@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/klinegp-core", "crates/klinegp-gpui", "crates/klinegp"]
+exclude = ["demo/preview-web"]
 
 [workspace.package]
 version = "0.1.0"

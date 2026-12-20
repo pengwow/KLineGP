@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "klinegp-preview-web"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[[bin]]
+name = "klinegp-preview-web"
+path = "src/main.rs"
+
+[dependencies]
+klinegp = { path = "../../crates/klinegp" }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", default-features = false }
+gpui_platform_web = { version = "=0.3.0", default-features = false }
+web-sys = { version = "0.3", features = ["console", "Document", "Element", "Location", "Window"] }

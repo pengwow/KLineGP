@@ -5,7 +5,11 @@
 //! prepaint 的窗口 bounds；事件位置在当帧回调中减去当帧 origin，绝不缓存绝对窗口 bounds。
 
 use std::sync::Arc;
+
+#[cfg(not(target_family = "wasm"))]
 use std::time::Instant;
+#[cfg(target_family = "wasm")]
+use web_time::Instant;
 
 use gpui::{
     AnyElement, App, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId,

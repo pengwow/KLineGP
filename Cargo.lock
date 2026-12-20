@@ -2938,6 +2938,7 @@ dependencies = [
  "gpui_platform",
  "klinegp-core",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
