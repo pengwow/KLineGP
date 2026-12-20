@@ -1,5 +1,7 @@
 # KLineGP
 
+语言：[简体中文](README.md) | [English](README.en.md)
+
 KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算，`klinegp-gpui` 基于 GPUI 0.3 负责离屏准备、绘制、文本缓存与输入适配，`klinegp` 提供统一门面和带版本的 Overlay JSON 持久化。
 
 它是可嵌入桌面应用的 Rust 库，不是 Web 图表包；本身不抓取行情、不连接交易接口，也不包含完整交易终端。宿主负责提供 `Bar`/`Tick`/成交额数据，并通过 `Series`、`DataLoader` 与 `Tick` 注入图表。
