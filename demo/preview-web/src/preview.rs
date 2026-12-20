@@ -1,5 +1,6 @@
 //! 预览宿主：顶栏控制、合成标的/周期切换、指标/时区/设置弹层，以及 KLineGP 图表实体。
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -33,6 +34,11 @@ const MODAL_SELECTED: u32 = 0x182b45;
 const MODAL_SELECTED_BORDER: u32 = 0x365f97;
 const FOCUS_RING: u32 = 0x93c5fd;
 const TIMEZONE_OFFSETS: [i32; 6] = [0, -480, -300, 60, 480, 540];
+const MARKET_PANEL_WIDTH: f32 = 252.0;
+const MARKET_PANEL_PADDING: f32 = 12.0;
+const RECENT_TRADES_VISIBLE: usize = 3;
+const MARKET_BID: u32 = 0x3fb950;
+const MARKET_ASK: u32 = 0xf85149;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
@@ -169,6 +175,23 @@ impl Default for IndicatorSelection {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MarketDataSettings {
+    enabled: bool,
+    depth: usize,
+    recent_trades: bool,
+}
+
+impl Default for MarketDataSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            depth: data::DEFAULT_ORDER_BOOK_DEPTH,
+            recent_trades: true,
+        }
+    }
+}
+
 struct DemoState {
     locale: Locale,
     symbol_index: usize,
@@ -178,6 +201,7 @@ struct DemoState {
     price_scale_mode: PriceScaleMode,
     timezone_minutes: i32,
     indicators: IndicatorSelection,
+    market: MarketDataSettings,
 }
 
 impl Default for DemoState {
@@ -191,6 +215,7 @@ impl Default for DemoState {
             price_scale_mode: PriceScaleMode::Linear,
             timezone_minutes: 0,
             indicators: IndicatorSelection::default(),
+            market: MarketDataSettings::default(),
         }
     }
 }
@@ -237,22 +262,31 @@ struct PlaybackState {
     ticks: u64,
     rolled: u64,
     last_price: Option<f64>,
+    reference_price: f64,
     base_closed: usize,
     feed: Option<data::TickFeed>,
+    order_book: Option<data::OrderBookFeed>,
+    recent_trades: VecDeque<data::TradePrint>,
 }
 
 impl PlaybackState {
     fn new(state: &DemoState, series: &Series) -> Self {
+        let reference_price = series.last().map(|bar| bar.close).unwrap_or(0.0);
         Self {
             playing: false,
             speed: PlaybackSpeed::One,
             ticks: 0,
             rolled: 0,
             last_price: None,
+            reference_price,
             base_closed: series.len_closed(),
             feed: series
                 .last()
                 .map(|last_bar| data::TickFeed::new(state.symbol_index, state.period, last_bar)),
+            order_book: series.last().map(|last_bar| {
+                data::OrderBookFeed::new(state.symbol_index, state.period, last_bar.close)
+            }),
+            recent_trades: VecDeque::with_capacity(data::RECENT_TRADES_LIMIT),
         }
     }
 
@@ -276,6 +310,116 @@ fn format_count(value: u64) -> String {
         out.push(digit);
     }
     out
+}
+
+fn format_price(price: f64) -> String {
+    format!("{:.*}", data::price_decimals(price), price)
+}
+
+fn format_signed_price(change: f64, decimals: usize) -> String {
+    if change > 0.0 {
+        format!("+{:.*}", decimals, change)
+    } else if change < 0.0 {
+        format!("-{:.*}", decimals, change.abs())
+    } else {
+        format!("{:.*}", decimals, 0.0)
+    }
+}
+
+fn format_signed_percent(change_percent: f64) -> String {
+    if change_percent > 0.0 {
+        format!("+{change_percent:.2}%")
+    } else if change_percent < 0.0 {
+        format!("-{:.2}%", change_percent.abs())
+    } else {
+        "0.00%".to_string()
+    }
+}
+
+fn format_quantity(quantity: f64) -> String {
+    format_count(quantity.max(0.0).round() as u64)
+}
+
+fn market_book_row(
+    price: f64,
+    quantity: f64,
+    cumulative: f64,
+    max_cumulative: f64,
+    color: u32,
+    bar_color: u32,
+) -> AnyElement {
+    let bar_width: f32 = if max_cumulative > 0.0 {
+        (((cumulative / max_cumulative) as f32) * 42.0).clamp(2.0, 42.0)
+    } else {
+        2.0
+    };
+    div()
+        .h(px(17.))
+        .w_full()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .w(px(72.))
+                .text_size(px(11.))
+                .text_color(rgb(color))
+                .child(format_price(price)),
+        )
+        .child(
+            div()
+                .w(px(52.))
+                .text_size(px(10.))
+                .text_color(rgb(0xc6d2e2))
+                .text_right()
+                .child(format_quantity(quantity)),
+        )
+        .child(
+            div()
+                .w(px(52.))
+                .text_size(px(10.))
+                .text_color(rgb(0x7f8ea3))
+                .text_right()
+                .child(format_quantity(cumulative)),
+        )
+        .child(
+            div().flex_1().flex().justify_end().child(
+                div()
+                    .w(px(bar_width))
+                    .h(px(8.))
+                    .rounded(px(2.))
+                    .bg(rgb(bar_color).opacity(0.74)),
+            ),
+        )
+        .into_any_element()
+}
+
+fn market_stat_card(
+    label: &'static str,
+    value: String,
+    value_color: u32,
+    background: u32,
+    border: u32,
+) -> AnyElement {
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .gap(px(1.))
+        .px(px(7.))
+        .py(px(4.))
+        .rounded(px(6.))
+        .bg(rgb(background))
+        .border_1()
+        .border_color(rgb(border))
+        .child(div().text_size(px(9.)).text_color(rgb(MUTED)).child(label))
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(value_color))
+                .child(value),
+        )
+        .into_any_element()
 }
 
 fn chart_style_label(style: ChartStyle, locale: Locale) -> &'static str {
@@ -789,10 +933,30 @@ impl PreviewApp {
                 self.playback.playing = false;
             }
             Ok(outcome) => {
+                let previous = self
+                    .playback
+                    .last_price
+                    .unwrap_or(self.playback.reference_price);
+                let side = if tick.price >= previous {
+                    data::TradeSide::Buy
+                } else {
+                    data::TradeSide::Sell
+                };
                 self.playback.ticks = self.playback.ticks.saturating_add(1);
                 self.playback.last_price = Some(tick.price);
                 if matches!(outcome, TickOutcome::RolledForming) {
                     self.playback.rolled = self.playback.rolled.saturating_add(1);
+                }
+                if let Some(order_book) = self.playback.order_book.as_mut() {
+                    order_book.advance(&tick);
+                }
+                self.playback.recent_trades.push_front(data::TradePrint {
+                    price: tick.price,
+                    quantity: tick.volume_delta,
+                    side,
+                });
+                while self.playback.recent_trades.len() > data::RECENT_TRADES_LIMIT {
+                    self.playback.recent_trades.pop_back();
                 }
             }
             Err(error) => {
@@ -822,11 +986,7 @@ impl PreviewApp {
             (Locale::ZhCn, false, false) => format!("已暂停 · Tick {ticks} · K 线 {bars} 根"),
         };
         if let Some(price) = self.playback.last_price {
-            let price = if price >= 1000.0 {
-                format!("{price:.1}")
-            } else {
-                format!("{price:.2}")
-            };
+            let price = format_price(price);
             match self.state.locale {
                 Locale::EnUs => status.push_str(&format!(" · Last {price}")),
                 Locale::ZhCn => status.push_str(&format!(" · 最新价 {price}")),
@@ -970,11 +1130,36 @@ impl PreviewApp {
         cx.notify();
     }
 
+    fn set_market_panel_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.state.market.enabled == enabled {
+            return;
+        }
+        self.state.market.enabled = enabled;
+        cx.notify();
+    }
+
+    fn set_market_depth(&mut self, depth: usize, cx: &mut Context<Self>) {
+        if !data::ORDER_BOOK_DEPTH_OPTIONS.contains(&depth) || self.state.market.depth == depth {
+            return;
+        }
+        self.state.market.depth = depth;
+        cx.notify();
+    }
+
+    fn set_market_recent_trades(&mut self, recent_trades: bool, cx: &mut Context<Self>) {
+        if self.state.market.recent_trades == recent_trades {
+            return;
+        }
+        self.state.market.recent_trades = recent_trades;
+        cx.notify();
+    }
+
     fn reset_settings(&mut self, cx: &mut Context<Self>) {
         self.state.light_theme = false;
         self.state.chart_style = ChartStyle::CandleSolid;
         self.state.price_scale_mode = PriceScaleMode::Linear;
         self.state.timezone_minutes = 0;
+        self.state.market = MarketDataSettings::default();
         self.rebuild_chart(cx);
     }
 
@@ -1014,6 +1199,454 @@ impl PreviewApp {
         anchor.set_href(&data_url);
         anchor.set_download(&format!("klinegp-{symbol}-{period}.png"));
         anchor.click();
+    }
+
+    fn render_market_panel(&self) -> AnyElement {
+        let Some(order_book) = self.playback.order_book.as_ref() else {
+            return div().into_any_element();
+        };
+        let snapshot = order_book.snapshot();
+        let depth = self
+            .state
+            .market
+            .depth
+            .min(snapshot.asks.len())
+            .min(snapshot.bids.len());
+        if depth == 0 {
+            return div().into_any_element();
+        }
+
+        let price = snapshot.last_price;
+        let reference = self.playback.reference_price;
+        let change = price - reference;
+        let change_percent = if reference > 0.0 {
+            change / reference * 100.0
+        } else {
+            0.0
+        };
+        let change_color = if change > 0.0 {
+            MARKET_BID
+        } else if change < 0.0 {
+            MARKET_ASK
+        } else {
+            MUTED
+        };
+        let last_color = if change == 0.0 { TEXT } else { change_color };
+        let decimals = data::price_decimals(price);
+        let (status_label, status_color) = if self.playback.playing {
+            (self.both("LIVE · SIM", "模拟中"), 0x3fb950)
+        } else if self.playback.ticks > 0 {
+            (self.both("PAUSED", "已暂停"), 0xe3b341)
+        } else {
+            (self.both("READY", "待播放"), 0x607089)
+        };
+        let best_bid = snapshot
+            .bids
+            .first()
+            .map(|level| level.price)
+            .unwrap_or(price);
+        let best_ask = snapshot
+            .asks
+            .first()
+            .map(|level| level.price)
+            .unwrap_or(price);
+        let visible_bid_total: f64 = snapshot
+            .bids
+            .iter()
+            .take(depth)
+            .map(|level| level.quantity)
+            .sum();
+        let visible_ask_total: f64 = snapshot
+            .asks
+            .iter()
+            .take(depth)
+            .map(|level| level.quantity)
+            .sum();
+        let visible_total = visible_bid_total + visible_ask_total;
+        let bid_ratio = if visible_total > 0.0 {
+            visible_bid_total / visible_total
+        } else {
+            0.5
+        };
+        let inner_width = MARKET_PANEL_WIDTH - MARKET_PANEL_PADDING * 2.0;
+        let bid_width = (inner_width * bid_ratio as f32).clamp(0.0, inner_width);
+        let max_cumulative = visible_bid_total.max(visible_ask_total).max(1.0);
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(0x8fa6c2))
+                    .child(self.both("Market depth", "盘口深度")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(div().size(px(6.)).rounded(px(999.)).bg(rgb(status_color)))
+                    .child(
+                        div()
+                            .text_size(px(9.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(status_color))
+                            .child(status_label),
+                    ),
+            );
+
+        let last_row = div()
+            .mt(px(6.))
+            .flex()
+            .items_end()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(rgb(MUTED))
+                            .child(self.both("Last price", "最新价")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(23.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(last_color))
+                            .child(format_price(price)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(1.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(change_color))
+                            .child(format_signed_price(change, decimals)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(rgb(change_color))
+                            .child(format_signed_percent(change_percent)),
+                    ),
+            );
+
+        let stat_cards = div()
+            .mt(px(6.))
+            .flex()
+            .gap(px(6.))
+            .child(market_stat_card(
+                self.both("Best bid", "买一"),
+                format_price(best_bid),
+                MARKET_BID,
+                0x0f1d19,
+                0x1d3a2c,
+            ))
+            .child(market_stat_card(
+                self.both("Best ask", "卖一"),
+                format_price(best_ask),
+                MARKET_ASK,
+                0x211517,
+                0x47242a,
+            ))
+            .child(market_stat_card(
+                self.both("Spread", "价差"),
+                format!("{:.*}", decimals, snapshot.spread),
+                0xd6deea,
+                0x121b27,
+                0x263447,
+            ));
+
+        let bid_label = format!("{} {:.0}%", self.both("Bids", "买盘"), bid_ratio * 100.0);
+        let ask_label = format!(
+            "{} {:.0}%",
+            self.both("Asks", "卖盘"),
+            (1.0 - bid_ratio) * 100.0
+        );
+        let imbalance = div()
+            .mt(px(7.))
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_size(px(9.))
+                    .text_color(rgb(MUTED))
+                    .child(div().text_color(rgb(0x7fc596)).child(bid_label))
+                    .child(div().text_color(rgb(0xf08a8f)).child(ask_label)),
+            )
+            .child(
+                div()
+                    .h(px(4.))
+                    .w_full()
+                    .flex()
+                    .child(div().h(px(4.)).w(px(bid_width)).bg(rgb(MARKET_BID)))
+                    .child(div().h(px(4.)).flex_1().bg(rgb(MARKET_ASK))),
+            );
+
+        let book_meta = format!(
+            "{} {} · #{:04}",
+            depth,
+            self.both("levels", "档"),
+            snapshot.sequence
+        );
+        let book_header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(0x8fa6c2))
+                    .child(self.both("Order book", "订单簿")),
+            )
+            .child(
+                div()
+                    .text_size(px(9.))
+                    .text_color(rgb(0x718298))
+                    .child(book_meta),
+            );
+        let book_columns = div()
+            .mt(px(3.))
+            .flex()
+            .items_center()
+            .h(px(14.))
+            .text_size(px(9.))
+            .text_color(rgb(0x718298))
+            .child(div().w(px(72.)).child(self.both("Price", "价格")))
+            .child(
+                div()
+                    .w(px(52.))
+                    .text_right()
+                    .child(self.both("Size", "数量")),
+            )
+            .child(
+                div()
+                    .w(px(52.))
+                    .text_right()
+                    .child(self.both("Total", "累计")),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_right()
+                    .child(self.both("Depth", "深度")),
+            );
+
+        let mut ask_rows = Vec::with_capacity(depth);
+        let mut cumulative = 0.0;
+        for level in snapshot.asks.iter().take(depth) {
+            cumulative += level.quantity;
+            ask_rows.push(market_book_row(
+                level.price,
+                level.quantity,
+                cumulative,
+                max_cumulative,
+                MARKET_ASK,
+                0x7a2d36,
+            ));
+        }
+        ask_rows.reverse();
+
+        let mut bid_rows = Vec::with_capacity(depth);
+        let mut cumulative = 0.0;
+        for level in snapshot.bids.iter().take(depth) {
+            cumulative += level.quantity;
+            bid_rows.push(market_book_row(
+                level.price,
+                level.quantity,
+                cumulative,
+                max_cumulative,
+                MARKET_BID,
+                0x276240,
+            ));
+        }
+
+        let spread_row = div()
+            .h(px(17.))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .border_t_1()
+            .border_b_1()
+            .border_color(rgb(0x1a2635))
+            .child(
+                div()
+                    .text_size(px(9.))
+                    .text_color(rgb(MUTED))
+                    .child(self.both("Spread", "价差")),
+            )
+            .child(
+                div()
+                    .text_size(px(9.))
+                    .text_color(rgb(0xb5c2d3))
+                    .child(format!("{:.*}", decimals, snapshot.spread)),
+            );
+
+        let book_section = div()
+            .mt(px(8.))
+            .flex()
+            .flex_col()
+            .child(book_header)
+            .child(book_columns)
+            .child(div().mt(px(2.)).flex().flex_col().children(ask_rows))
+            .child(spread_row)
+            .child(div().flex().flex_col().children(bid_rows));
+
+        let recent_section: Option<AnyElement> = if self.state.market.recent_trades {
+            let mut trade_rows = Vec::with_capacity(RECENT_TRADES_VISIBLE);
+            for trade in self
+                .playback
+                .recent_trades
+                .iter()
+                .take(RECENT_TRADES_VISIBLE)
+            {
+                let (side_label, side_color) = match trade.side {
+                    data::TradeSide::Buy => (self.both("Buy", "买盘"), MARKET_BID),
+                    data::TradeSide::Sell => (self.both("Sell", "卖盘"), MARKET_ASK),
+                };
+                trade_rows.push(
+                    div()
+                        .h(px(16.))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .w(px(72.))
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(side_color))
+                                .child(format_price(trade.price)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(10.))
+                                .text_color(rgb(0xc6d2e2))
+                                .text_right()
+                                .child(format_quantity(trade.quantity)),
+                        )
+                        .child(
+                            div()
+                                .w(px(40.))
+                                .text_size(px(10.))
+                                .text_color(rgb(side_color))
+                                .text_right()
+                                .child(side_label),
+                        ),
+                );
+            }
+            let recent_content = if trade_rows.is_empty() {
+                div()
+                    .h(px(48.))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .bg(rgb(0x0b1118))
+                    .border_1()
+                    .border_color(rgb(0x1a2635))
+                    .child(div().text_size(px(10.)).text_color(rgb(0x77879a)).child(
+                        self.both("Play ticks to see recent trades", "播放 Tick 查看最近成交"),
+                    ))
+                    .into_any_element()
+            } else {
+                div()
+                    .w_full()
+                    .min_h(px(48.))
+                    .flex()
+                    .flex_col()
+                    .children(trade_rows)
+                    .into_any_element()
+            };
+            Some(
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(rgb(0x8fa6c2))
+                                    .child(self.both("Recent trades", "最近成交")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(9.))
+                                    .text_color(rgb(0x718298))
+                                    .child(self.both("Last 3", "最近 3 笔")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .h(px(14.))
+                            .text_size(px(9.))
+                            .text_color(rgb(0x718298))
+                            .child(div().w(px(72.)).child(self.both("Price", "价格")))
+                            .child(div().flex_1().text_right().child(self.both("Size", "数量")))
+                            .child(
+                                div()
+                                    .w(px(40.))
+                                    .text_right()
+                                    .child(self.both("Side", "方向")),
+                            ),
+                    )
+                    .child(recent_content)
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
+        let mut panel = div()
+            .flex_none()
+            .w(px(MARKET_PANEL_WIDTH))
+            .h_full()
+            .flex()
+            .flex_col()
+            .px(px(MARKET_PANEL_PADDING))
+            .pt(px(10.))
+            .pb(px(8.))
+            .bg(rgb(0x0d141d))
+            .border_l_1()
+            .border_color(rgb(BORDER))
+            .child(header)
+            .child(last_row)
+            .child(stat_cards)
+            .child(imbalance)
+            .child(book_section);
+        if let Some(recent) = recent_section {
+            panel = panel.child(recent);
+        }
+        panel.into_any_element()
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1575,6 +2208,60 @@ impl PreviewApp {
             .on_click(cx.listener(move |view, _, _, cx| view.set_price_mode(mode, cx)))
         })
         .collect::<Vec<_>>();
+        let market_panel_buttons = [true, false]
+            .into_iter()
+            .enumerate()
+            .map(|(index, enabled)| {
+                let label = if enabled {
+                    self.both("On", "开启")
+                } else {
+                    self.both("Off", "关闭")
+                };
+                tab_button(
+                    ("preview-market-panel-option", index),
+                    label,
+                    self.state.market.enabled == enabled,
+                    7.0,
+                )
+                .on_click(
+                    cx.listener(move |view, _, _, cx| view.set_market_panel_enabled(enabled, cx)),
+                )
+            })
+            .collect::<Vec<_>>();
+        let market_depth_buttons = data::ORDER_BOOK_DEPTH_OPTIONS
+            .iter()
+            .enumerate()
+            .map(|(index, depth)| {
+                let depth = *depth;
+                tab_button(
+                    ("preview-market-depth-option", index),
+                    format!("{depth}"),
+                    self.state.market.depth == depth,
+                    7.0,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.set_market_depth(depth, cx)))
+            })
+            .collect::<Vec<_>>();
+        let recent_trade_buttons = [true, false]
+            .into_iter()
+            .enumerate()
+            .map(|(index, shown)| {
+                let label = if shown {
+                    self.both("On", "显示")
+                } else {
+                    self.both("Off", "隐藏")
+                };
+                tab_button(
+                    ("preview-market-trades-option", index),
+                    label,
+                    self.state.market.recent_trades == shown,
+                    7.0,
+                )
+                .on_click(
+                    cx.listener(move |view, _, _, cx| view.set_market_recent_trades(shown, cx)),
+                )
+            })
+            .collect::<Vec<_>>();
         let reset = action_button(
             "preview-settings-reset",
             self.both("Restore defaults", "恢复默认"),
@@ -1618,13 +2305,78 @@ impl PreviewApp {
                     .children(price_buttons)
                     .into_any_element(),
             ))
+            .child(section_block(
+                self.both("Market data", "盘口数据"),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0xc3cfde))
+                                    .child(self.both("Market data panel", "动态盘口面板")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .children(market_panel_buttons),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0xc3cfde))
+                                    .child(self.both("Order book depth", "订单簿档位")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .children(market_depth_buttons),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0xc3cfde))
+                                    .child(self.both("Recent trades", "最近成交")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .children(recent_trade_buttons),
+                            ),
+                    )
+                    .into_any_element(),
+            ))
             .child(
                 div()
                     .text_size(px(11.))
                     .text_color(rgb(MUTED))
                     .child(self.both(
-                    "Theme and candle style apply instantly. Price axis changes and Restore defaults rebuild the chart and stop tick playback.",
-                    "主题与蜡烛形态即时生效；切换价格轴或恢复默认会重建图表并停止 Tick 播放。",
+                    "Market data options apply instantly without interrupting tick playback. Price axis changes or Restore defaults rebuild the chart and stop playback; Restore defaults also resets market data options.",
+                    "盘口数据选项即时生效，不打断 Tick 播放；切换价格轴或恢复默认会重建图表并停止播放，恢复默认同时重置盘口选项。",
                 )),
             )
             .child(
@@ -1711,6 +2463,11 @@ impl Render for PreviewApp {
         }
         let header = self.render_header(cx);
         let panel = self.panel.map(|panel| self.render_panel(panel, cx));
+        let market_panel = if self.state.market.enabled {
+            Some(self.render_market_panel())
+        } else {
+            None
+        };
         div()
             .size_full()
             .relative()
@@ -1718,7 +2475,20 @@ impl Render for PreviewApp {
             .flex_col()
             .bg(rgb(BG))
             .child(header)
-            .child(div().flex_1().w_full().child(self.chart.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .w_full()
+                    .flex()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .h_full()
+                            .child(self.chart.clone()),
+                    )
+                    .children(market_panel),
+            )
             .children(panel)
     }
 }

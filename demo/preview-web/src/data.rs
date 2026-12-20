@@ -249,3 +249,242 @@ impl TickFeed {
         }
     }
 }
+
+/// 价格在界面上的小数位数。盘口与最新价使用同一口径。
+pub fn price_decimals(price: f64) -> usize {
+    if price >= 1000.0 {
+        1
+    } else if price >= 1.0 {
+        2
+    } else {
+        4
+    }
+}
+
+fn book_tick_size(price: f64) -> f64 {
+    10_f64.powi(-(price_decimals(price) as i32))
+}
+
+/// 盘口中单个价位的价格与合成挂单量。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrderBookLevel {
+    /// 该档位价格。
+    pub price: f64,
+    /// 该档位合成挂单量。
+    pub quantity: f64,
+}
+
+/// 某一时刻的合成盘口快照。ask 档由最优卖价向上排列，bid 档由最优买价向下排列。
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrderBookSnapshot {
+    /// 卖盘档位，索引 0 为最优卖价。
+    pub asks: Vec<OrderBookLevel>,
+    /// 买盘档位，索引 0 为最优买价。
+    pub bids: Vec<OrderBookLevel>,
+    /// 最新合成成交价。
+    pub last_price: f64,
+    /// 最优卖价与最优买价之差。
+    pub spread: f64,
+    /// 买盘可见档位挂单总量。
+    pub total_bid_quantity: f64,
+    /// 卖盘可见档位挂单总量。
+    pub total_ask_quantity: f64,
+    /// 快照序号；初始快照为 1，每推进一个 tick 加 1。
+    pub sequence: u64,
+}
+
+/// 最近一笔合成成交的方向。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TradeSide {
+    Buy,
+    Sell,
+}
+
+/// 由 Tick 成交量增量生成的合成成交记录。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TradePrint {
+    pub price: f64,
+    pub quantity: f64,
+    pub side: TradeSide,
+}
+
+/// 订单簿可选档位数。
+pub const ORDER_BOOK_DEPTH_OPTIONS: [usize; 2] = [5, 8];
+/// 默认展示的订单簿档位数。
+pub const DEFAULT_ORDER_BOOK_DEPTH: usize = 8;
+/// 最近成交最多保留的条数；界面只展示最新的若干条。
+pub const RECENT_TRADES_LIMIT: usize = 12;
+
+/// 离线确定性盘口源。它使用独立的 SplitMix64 流，不改变已有 TickFeed 的价格序列。
+/// 初始快照围绕最后一根已收盘 K 线的 close 生成；每个 tick 推进时重建深度。
+pub struct OrderBookFeed {
+    rng: SplitMix64,
+    tick_size: f64,
+    last_price: f64,
+    snapshot: OrderBookSnapshot,
+}
+
+impl OrderBookFeed {
+    /// 为指定标的、周期与参考价创建盘口源。
+    pub fn new(symbol_index: usize, period: Period, last_price: f64) -> Self {
+        let symbol = SYMBOLS.get(symbol_index).unwrap_or(&SYMBOLS[0]);
+        let seed = symbol.seed ^ period_seed(period) ^ 0x424F_4F4B_4645_4544;
+        let tick_size = book_tick_size(last_price);
+        let mut feed = Self {
+            rng: SplitMix64::new(seed),
+            tick_size,
+            last_price,
+            snapshot: OrderBookSnapshot {
+                asks: Vec::new(),
+                bids: Vec::new(),
+                last_price,
+                spread: tick_size,
+                total_bid_quantity: 0.0,
+                total_ask_quantity: 0.0,
+                sequence: 0,
+            },
+        };
+        feed.snapshot = feed.build_snapshot(1.0, 1.0);
+        feed
+    }
+
+    /// 当前盘口快照。
+    pub fn snapshot(&self) -> &OrderBookSnapshot {
+        &self.snapshot
+    }
+
+    /// 用最新 tick 的价格与方向推进盘口，返回更新后的快照。
+    pub fn advance(&mut self, tick: &Tick) -> &OrderBookSnapshot {
+        let previous = self.last_price;
+        let (bid_bias, ask_bias) = if tick.price >= previous {
+            (1.2, 0.82)
+        } else {
+            (0.82, 1.2)
+        };
+        self.last_price = tick.price;
+        self.snapshot = self.build_snapshot(bid_bias, ask_bias);
+        &self.snapshot
+    }
+
+    fn build_snapshot(&mut self, bid_bias: f64, ask_bias: f64) -> OrderBookSnapshot {
+        let tick = self.tick_size;
+        let spread_ticks = 1 + (self.rng.next_u64() % 3) as i64;
+        let half_spread = spread_ticks as f64 * tick * 0.5;
+        let best_bid = ((self.last_price - half_spread) / tick).floor().max(1.0) * tick;
+        let best_ask = best_bid + spread_ticks as f64 * tick;
+
+        let mut asks = Vec::with_capacity(DEFAULT_ORDER_BOOK_DEPTH);
+        let mut level_price = best_ask;
+        for level in 0..DEFAULT_ORDER_BOOK_DEPTH {
+            if level > 0 {
+                level_price += tick * (1 + (self.rng.next_u64() % 3)) as f64;
+            }
+            let quantity = self.level_quantity(level, ask_bias);
+            asks.push(OrderBookLevel {
+                price: level_price,
+                quantity,
+            });
+        }
+
+        let mut bids = Vec::with_capacity(DEFAULT_ORDER_BOOK_DEPTH);
+        let mut level_price = best_bid;
+        for level in 0..DEFAULT_ORDER_BOOK_DEPTH {
+            if level > 0 {
+                let step = tick * (1 + (self.rng.next_u64() % 3)) as f64;
+                level_price = (level_price - step).max(tick);
+            }
+            let quantity = self.level_quantity(level, bid_bias);
+            bids.push(OrderBookLevel {
+                price: level_price,
+                quantity,
+            });
+        }
+
+        let total_bid_quantity = bids.iter().map(|level| level.quantity).sum();
+        let total_ask_quantity = asks.iter().map(|level| level.quantity).sum();
+        let sequence = self.snapshot.sequence.saturating_add(1);
+        OrderBookSnapshot {
+            last_price: self.last_price,
+            spread: best_ask - best_bid,
+            asks,
+            bids,
+            total_bid_quantity,
+            total_ask_quantity,
+            sequence,
+        }
+    }
+
+    fn level_quantity(&mut self, level: usize, bias: f64) -> f64 {
+        let base = 120.0 + level as f64 * 42.0;
+        (base * bias * (0.55 + self.rng.next_unit() * 0.95))
+            .round()
+            .max(1.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn last_bar() -> Bar {
+        Bar {
+            ts: END_TS_MS - MINUTE_MS,
+            open: 68.8,
+            high: 69.2,
+            low: 68.7,
+            close: 68.99,
+            volume: 4_500.0,
+        }
+    }
+
+    #[test]
+    fn order_book_has_ordered_levels_and_consistent_totals() {
+        let bar = last_bar();
+        let mut feed = OrderBookFeed::new(0, Period::Min1, bar.close);
+        let mut ticks = TickFeed::new(0, Period::Min1, bar);
+        for expected_sequence in 1..=25 {
+            let snapshot = feed.snapshot();
+            assert_eq!(snapshot.sequence, expected_sequence);
+            assert_eq!(snapshot.asks.len(), DEFAULT_ORDER_BOOK_DEPTH);
+            assert_eq!(snapshot.bids.len(), DEFAULT_ORDER_BOOK_DEPTH);
+            assert!(snapshot.asks[0].price > snapshot.bids[0].price);
+            assert!(snapshot.bids[0].price > 0.0);
+            for pair in snapshot.asks.windows(2) {
+                assert!(pair[0].price < pair[1].price);
+            }
+            for pair in snapshot.bids.windows(2) {
+                assert!(pair[0].price > pair[1].price);
+            }
+            assert!(
+                snapshot
+                    .asks
+                    .iter()
+                    .chain(&snapshot.bids)
+                    .all(|level| level.quantity > 0.0)
+            );
+            let ask_total: f64 = snapshot.asks.iter().map(|level| level.quantity).sum();
+            let bid_total: f64 = snapshot.bids.iter().map(|level| level.quantity).sum();
+            assert_eq!(ask_total, snapshot.total_ask_quantity);
+            assert_eq!(bid_total, snapshot.total_bid_quantity);
+            assert_eq!(
+                snapshot.spread,
+                snapshot.asks[0].price - snapshot.bids[0].price
+            );
+            let tick = ticks.next_tick();
+            feed.advance(&tick);
+        }
+    }
+
+    #[test]
+    fn order_book_is_deterministic_for_same_inputs() {
+        let bar = last_bar();
+        let mut left = OrderBookFeed::new(1, Period::Min15, bar.close);
+        let mut right = OrderBookFeed::new(1, Period::Min15, bar.close);
+        let mut ticks = TickFeed::new(1, Period::Min15, bar);
+        assert_eq!(left.snapshot(), right.snapshot());
+        for _ in 0..24 {
+            let tick = ticks.next_tick();
+            assert_eq!(left.advance(&tick), right.advance(&tick));
+        }
+    }
+}
