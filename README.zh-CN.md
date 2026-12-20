@@ -12,7 +12,7 @@ KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 
 
 > Web 预览（GPUI Web / WebAssembly，合成演示数据，需要支持 WebGPU 或 WebGL2 的桌面浏览器）：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · 源码与本地构建：[demo/preview-web/](demo/preview-web/README.md)。
 
-Web 预览演示确定性的 Tick 模拟播放、最新价虚线，以及带最近成交的动态盘口。全部行情数据（包括 K 线、盘口档位与成交）均为合成数据，不是实时行情，也不代表真实撮合结果。
+Web 预览演示离线且确定性的 Tick 模拟播放、最新价虚线，以及带最近成交的动态盘口。全部行情数据（包括 K 线、盘口档位与成交）均为确定性合成数据，不是实时行情，也不是真实盘口或撮合结果。
 
 ![KLineGP Web 预览：KLINE-DEMO 在 1m 周期的 1× Tick 模拟播放中，展示 68.85 的蓝色最新价虚线，以及右侧动态盘口与最近成交](demo/preview-web/assets/readme-overview.jpg)
 

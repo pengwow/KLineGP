@@ -12,7 +12,7 @@ The current workspace version is `0.1.0`, released under the Apache-2.0 license.
 
 > Web preview (GPUI Web / WebAssembly, synthetic demo data, desktop browser with WebGPU or WebGL2): [https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/) · source and local build: [demo/preview-web/](demo/preview-web/README.md).
 
-The web preview demonstrates deterministic simulated tick playback, a dashed last-price line, and a dynamic order book with recent trades. All market data—including bars, order-book levels, and trades—is synthetic; it is not a live feed or real matching result.
+The web preview demonstrates offline deterministic tick playback, a dashed last-price line, and a dynamic order book with recent trades. All market data—including bars, order-book levels, and trades—is synthetic; it is not a live market feed, real order book, or matching result.
 
 ![KLineGP web preview: KLINE-DEMO at 1m during 1× simulated tick playback, showing the dashed blue last-price line at 68.85 beside the dynamic order book and recent trades](demo/preview-web/assets/readme-overview.jpg)
 
