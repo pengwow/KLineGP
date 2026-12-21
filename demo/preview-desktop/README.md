@@ -4,11 +4,13 @@
 
 全部行情（K 线、Tick、盘口、最近成交）均为离线合成数据，不是实时行情或真实撮合；不联网、不需要 API Key、不写远程状态。
 
+单图工作台在创建 `KLineChartView` 后还注册并创建一个共享的编译期 Rust 自定义指标 `CHANNEL`（最高最低通道，默认窗口 20），作为预览里的自定义指标接入示例。
+
 标题栏右上角还有第二个视图「**性能矩阵**」：一屏放入 N 张相互独立的 `KLineChartView`（默认 4×4 × 20,000 根 × 轻量剖面 × 同步脉冲），由同一个帧时钟一起推进，并用顶部 HUD 显示真实帧统计；详见下文「性能矩阵」。
 
 ![KLineGP Preview Desktop 默认界面：深色 gpui-kit 外壳，左侧自选侧栏，中部四窗格 K 线图，右侧盘口与最近成交，底部状态栏](assets/readme-overview.jpg)
 
-<p align="center"><sub>默认界面：KLINE-DEMO · 1m · 中文 · 深色 · MA/VOL/MACD/RSI 四窗格。顶部“最新价 · 相对前收”显示 68.99、−0.18、−0.26%。</sub></p>
+<p align="center"><sub>默认界面（截图为 CHANNEL 接入前）：KLINE-DEMO · 1m · 中文 · 深色 · MA/VOL/MACD/RSI 四窗格。顶部“最新价 · 相对前收”显示 68.99、−0.18、−0.26%。</sub></p>
 
 ## 运行
 
@@ -32,13 +34,13 @@ cd demo/preview-desktop && cargo run
 | 侧栏（`Sidebar`，238px，可折叠） | 自选列表：`KLINE-DEMO`、`ALPHA`、`BETA`，每项显示最新价与相对前收的涨跌；点击切换标的。下方“查看”：指标、图表设置、关于。底部为版本与离线说明。左上按钮折叠为图标栏，再点展开。 |
 | 工作区标题 | 当前标的、描述、最新价与相对前收的涨跌（红跌绿涨）；右侧：指标、设置、导出 SVG 三个按钮。 |
 | 周期与回放 | 9 个周期：`1m 5m 15m 30m 1H 4H D W M`（`TabBar::segmented`）。右侧播放条：播放 Tick / 暂停、重置、速度 `1× 4× 16×`。 |
-| 图表 | `KLineChartView`：主图 MA(5/10/30/60) + VOL + MACD(12,26,9) + RSI(6,12,24)。保留库自带的分组 Overlay 工具栏、样式面板、指标参数弹窗、十字光标、缩放和平移。 |
+| 图表 | `KLineChartView`：主图 MA(5/10/30/60) + CHANNEL(20)（Rust 自定义，UPPER / LOWER / MID）+ VOL + MACD(12,26,9) + RSI(6,12,24)。保留库自带的分组 Overlay 工具栏、样式面板、指标参数弹窗、十字光标、缩放和平移。 |
 | 盘口 | 右侧可拖拽分栏（默认 292px，范围 252–380px），`h_resizable` + `resizable_panel`。显示最新价、涨跌、买一/卖一/价差、买卖盘力量条、5 或 8 档订单簿（价格/数量/累计/深度条）与最近 3 笔成交。 |
 | 状态栏（`StatusBar`） | 左：待播放/播放中/已暂停 · Tick 数 · K 线数 · 最新价。中：导出成功/失败提示。右：`合成数据 · 离线 · GPUI + gpui-kit`。 |
 
 ### 设置与指标
 
-- **指标浮层**：主图 MA / EMA / BOLL，副图 VOL / MACD / RSI / KDJ / WR。用 gpui-kit `Checkbox`；勾选后立即重建 `KLineChartView`（与 Web 一致：清空画线/缩放、停止并重置回放），浮层保持打开，`完成` 关闭。默认勾选 MA、VOL、MACD、RSI。
+- **指标浮层**：主图 MA / EMA / BOLL / 最高最低通道（CHANNEL，Rust 自定义），副图 VOL / MACD / RSI / KDJ / WR。用 gpui-kit `Checkbox`；勾选后立即重建 `KLineChartView`（与 Web 一致：清空画线/缩放、停止并重置回放），浮层保持打开，`完成` 关闭。默认勾选 MA、CHANNEL、VOL、MACD、RSI。CHANNEL 的定义由 `preview-data` 的 `custom_indicator.rs` 提供，取消勾选后重建的图表不再注册/创建它，重新勾选会再次创建；主图图例中 CHANNEL 的「参数」可修改「窗口 / Window」（2–240 的整数），确认后按新窗口重算并更新图例参数，例如 `CHANNEL(20)` → `CHANNEL(30)`。矩阵不接入 CHANNEL。
 - **设置浮层**：主题（深色/浅色，壳与图表同步）、语言（中文/English，宿主与 `set_locale` 同步）、6 种蜡烛形态（全实心/全空心/涨空心/跌空心/OHLC/面积图）、价格轴（线性/百分比/对数）、时区（UTC、UTC−8、UTC−5、UTC+1、UTC+8、UTC+9）、盘口面板开关、5/8 档、最近成交开关。
 - 主题、语言、蜡烛形态、盘口显示项即时生效且不重建图表；**价格轴切换、指标变更、恢复默认**会重建图表并停止/重置回放。重置回放也会重置盘口与最近成交。
 - **恢复默认**：深色、全实心、线性轴、UTC、默认盘口（显示、8 档、最近成交开）、中文；保留当前标的、周期与指标选择，浮层不关闭。清空或重置会丢掉当前画线/缩放。
@@ -187,16 +189,17 @@ demo/preview-desktop/
   assets/matrix-overview.jpg    # README 性能矩阵概览图（driver 就绪态截图缩至 1800×1061）
   README.md
 demo/preview-data/src/matrix_metrics.rs  # 共享纯统计：FrameSample/Dist/nearest-rank/summarize/health（无 GPUI 依赖，5 项单测）
-demo/preview-data/              # 新抽出的共享合成行情 crate（独立 workspace；含矩阵 36 标的序列/tick feed 与纯统计）
+demo/preview-data/src/custom_indicator.rs # 共享 CHANNEL 自定义指标：元数据、参数校验、状态机与单测
+demo/preview-data/              # 共享合成行情 crate（独立 workspace；含矩阵 36 标的序列/tick feed、纯统计与 CHANNEL 定义）
 demo/preview-web/               # 既有 GPUI Web 预览，改为依赖 klinegp-preview-data
 ```
 
-`src/app.rs` 是唯一可变状态所有者；`shell.rs`/`panels.rs` 是渲染方法，读取 `&DesktopApp` 并通过 `cx.listener` 派发动作。`matrix.rs` 是第二个屏幕的独立视图实体（含自己的帧时钟与导出）；统计口径由共享 crate `klinegp-preview-data::matrix_metrics` 提供。`indicators.rs`/`playback.rs`/`format.rs` 为纯逻辑并有单测。壳色使用 gpui-kit `cx.theme()` 语义色；行情涨跌及盘口使用市场配色；图表主题由 `KLineChartView::set_theme` 控制。
+`src/app.rs` 是唯一可变状态所有者；`shell.rs`/`panels.rs` 是渲染方法，读取 `&DesktopApp` 并通过 `cx.listener` 派发动作。`matrix.rs` 是第二个屏幕的独立视图实体（含自己的帧时钟与导出）；统计口径由共享 crate `klinegp-preview-data::matrix_metrics` 提供。`indicators.rs`/`playback.rs`/`format.rs` 为纯逻辑并有单测。壳色使用 gpui-kit `cx.theme()` 语义色；行情涨跌及盘口使用市场配色；图表主题由 `KLineChartView::set_theme` 控制。`app.rs` 的 `new_workbench_chart` 是单图工作台唯一创建入口（若勾选 CHANNEL，就在创建后注册并创建自定义实例），矩阵不使用它；`preview-data::custom_indicator` 提供共享定义、输出、状态机与单测。
 
 ## 验证
 
 ```sh
-# 单测（共享数据 11 项：含矩阵统计 5 项与 36 标的序列/tick feed；桌面 9 项：含矩阵配置 4 项）
+# 单测（共享数据 13 项：含 CHANNEL 2 项、矩阵统计 5 项与 36 标的序列/tick feed；桌面 10 项：含 CHANNEL 选择 1 项与矩阵配置 4 项）
 cargo test --manifest-path demo/preview-data/Cargo.toml
 cargo test --manifest-path demo/preview-desktop/Cargo.toml --locked
 
@@ -208,6 +211,8 @@ cargo build --manifest-path demo/preview-desktop/Cargo.toml --features driver
 # 既有 Web 预览在抽出共享 crate 后仍可编译（需 wasm 目标）
 cargo check --manifest-path demo/preview-web/Cargo.toml --target wasm32-unknown-unknown
 ```
+
+**2026-12-22 本地验证（CHANNEL 预览接入）**：`cargo test --manifest-path demo/preview-data/Cargo.toml` 13 项与 `cargo test --manifest-path demo/preview-desktop/Cargo.toml` 10 项通过；桌面 `cargo check`、Web 的 `cargo check --target wasm32-unknown-unknown`、三个 preview workspace 的 `cargo fmt --all -- --check` 和 `git diff --check` 通过。driver 实测默认图例 `CHANNEL(20) UPPER LOWER MID`、指标浮层取消/重新勾选 CHANNEL、参数 20→30 生效；`cargo clippy` 仍报告本文件无关代码上的既有 warning，本轮没有清理。Web 未做浏览器点击实测（本机没有 Trunk / wasm-bindgen CLI）。
 
 ### gpui-kit 官方 driver（本地自动化验证）
 
@@ -223,7 +228,7 @@ GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1440x900 \
 
 driver 从 stdin 读 JSONL 命令、向 stdout 写 JSONL 结果；支持 `windows`、`find`、`click id:…` / `click label:…`、`drag x y to x y`、`wait ms`、`screenshot path`、`quit` 等。带空格的 label 需要给整个 selector 加引号（`click "label:5 档"`）。截图是 2x：1440×849 逻辑窗口得到 2880×1698 像素。本轮所有界面验证都用 gpui-kit 官方 driver 完成（未使用 CUA）；driver 截图不包含 macOS 原生交通灯。`KLINE_DESKTOP_EXPORT_PATH` 配合 `click id:header-export` 可无对话框验证导出成功/失败路径。
 
-已验证场景：默认界面、最小窗口、15m/ALPHA 切换、指标 EMA/BOLL 与取消 MACD、浅色主题、English、UTC+8、Percent 轴、全空心、5 档、隐藏/恢复盘口、重置设置、1×/16× 播放、暂停、重置、侧栏折叠、盘口拖拽、About、导出成功/失败，以及“播放中导出不打断回放”。
+已验证场景：默认界面、最小窗口、15m/ALPHA 切换、指标 EMA/BOLL 与取消 MACD、浅色主题、English、UTC+8、Percent 轴、全空心、5 档、隐藏/恢复盘口、重置设置、1×/16× 播放、暂停、重置、侧栏折叠、盘口拖拽、About、导出成功/失败，以及“播放中导出不打断回放”；CHANNEL 默认显示、指标浮层取消/重新勾选，以及参数 20→30 后图例变为 `CHANNEL(30)`。
 
 性能矩阵同样用 driver 验证（debug、离屏真实窗口；**其 FPS/耗时不作性能证据**）：切到矩阵；2×2/3×3/4×4/5×5/6×6；行/列 `−`/`+` 自定义（5×4、5×3）；数据/格 2,000 与 100,000（2×2×100k=400,000 根）；多周期与标的×周期；轻量/标准/分析；自动平移/同步脉冲；开始→暂停→继续；重置；浅/深主题；导出 JSON 成功（`KLINE_MATRIX_EXPORT_PATH`）；切回单图。关键按钮/页签的 `id:` 或 `label:`：`view-matrix`、`view-workbench`、`matrix-run`、`matrix-reset`、`matrix-export`、`matrix-rows-inc/dec`、`matrix-cols-inc/dec`，tab label 如 `5×5`、`100,000`、`多周期`、`分析`、`自动平移`。截图与 driver 会话记录位于 gitignored 的 `docs/superpowers/evidence/2026-12-21-matrix-implementation/`（`shots/`、`driver-session*.txt|out`）。
 

@@ -201,8 +201,8 @@ impl DesktopApp {
             .child(v_flex().gap(px(2.)).children(sub_rows))
             .child(div().h(px(1.)).w_full().bg(border))
             .child(div().text_size(px(11.)).text_color(muted).child(self.both(
-                "Changing indicators rebuilds the chart and resets playback, drawings and zoom.",
-                "修改指标会重建图表，并重置回放、绘图与缩放。",
+                "Changing indicators rebuilds the chart and resets playback, drawings and zoom. CHANNEL is a compile-time Rust custom indicator.",
+                "修改指标会重建图表，并重置回放、绘图与缩放。CHANNEL 是编译期 Rust 自定义指标。",
             )))
             .child(
                 h_flex().justify_end().child(

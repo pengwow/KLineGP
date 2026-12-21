@@ -14,10 +14,11 @@ pub(crate) enum IndicatorChoice {
     Rsi,
     Kdj,
     Wr,
+    Channel,
 }
 
 impl IndicatorChoice {
-    pub(crate) const MAIN: [Self; 3] = [Self::Ma, Self::Ema, Self::Boll];
+    pub(crate) const MAIN: [Self; 4] = [Self::Ma, Self::Ema, Self::Boll, Self::Channel];
     pub(crate) const SUB: [Self; 5] = [Self::Vol, Self::Macd, Self::Rsi, Self::Kdj, Self::Wr];
 
     pub(crate) fn label(self, locale: Locale) -> &'static str {
@@ -73,6 +74,13 @@ impl IndicatorChoice {
                     "威廉指标 (WR 6, 10, 14)"
                 }
             }
+            Self::Channel => {
+                if en {
+                    "High-Low Channel · Rust custom (20)"
+                } else {
+                    "最高最低通道 · Rust 自定义 (20)"
+                }
+            }
         }
     }
 
@@ -86,6 +94,7 @@ impl IndicatorChoice {
             Self::Rsi => selection.rsi,
             Self::Kdj => selection.kdj,
             Self::Wr => selection.wr,
+            Self::Channel => selection.channel,
         }
     }
 
@@ -99,6 +108,7 @@ impl IndicatorChoice {
             Self::Rsi => &mut selection.rsi,
             Self::Kdj => &mut selection.kdj,
             Self::Wr => &mut selection.wr,
+            Self::Channel => &mut selection.channel,
         };
         *slot = checked;
     }
@@ -114,6 +124,8 @@ pub(crate) struct IndicatorSelection {
     pub(crate) rsi: bool,
     pub(crate) kdj: bool,
     pub(crate) wr: bool,
+    /// 编译期 Rust 自定义指标；构建 ChartConfig 后由 View 注册并创建。
+    pub(crate) channel: bool,
 }
 
 impl Default for IndicatorSelection {
@@ -127,6 +139,7 @@ impl Default for IndicatorSelection {
             rsi: true,
             kdj: false,
             wr: false,
+            channel: true,
         }
     }
 }
@@ -302,6 +315,20 @@ mod tests {
         assert_eq!(layout.panes[0].indicators.len(), 4);
         assert_eq!(bindings.len(), 7);
         assert!(matches!(layout.panes[1].kind, PaneKind::Volume));
+        assert!(
+            selection.channel,
+            "workbench shows the custom channel by default"
+        );
+    }
+
+    #[test]
+    fn main_choices_include_the_custom_channel_and_toggle_its_selection() {
+        assert!(IndicatorChoice::MAIN.contains(&IndicatorChoice::Channel));
+        let mut selection = IndicatorSelection::default();
+        assert!(IndicatorChoice::Channel.checked(&selection));
+        IndicatorChoice::Channel.set(&mut selection, false);
+        assert!(!IndicatorChoice::Channel.checked(&selection));
+        assert!(selection.ma && selection.vol && selection.macd && selection.rsi);
     }
 
     #[test]

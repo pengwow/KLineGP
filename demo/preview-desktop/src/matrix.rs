@@ -298,11 +298,19 @@ fn cell_chart_config(profile: MatrixProfile) -> ChartConfig {
             let selection = IndicatorSelection {
                 macd: false,
                 rsi: false,
+                channel: false,
                 ..IndicatorSelection::default()
             };
             build_layout_and_indicators(&selection)
         }
-        MatrixProfile::Analysis => build_layout_and_indicators(&IndicatorSelection::default()),
+        MatrixProfile::Analysis => {
+            // 自定义 CHANNEL 只接入单图工作台；矩阵保持固定内置负载。
+            let selection = IndicatorSelection {
+                channel: false,
+                ..IndicatorSelection::default()
+            };
+            build_layout_and_indicators(&selection)
+        }
     };
     config.layout = layout;
     config.indicators = bindings;

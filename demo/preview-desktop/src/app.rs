@@ -8,8 +8,8 @@ use gpui_kit::{
     Task, Window, div, px,
 };
 use klinegp::{
-    ChartConfig, ChartStyle, DisplayOptions, KLineChartView, Locale, Period, PriceScaleMode,
-    Series, SvgExportOptions, Theme as ChartTheme, TickOutcome, TimeZoneOffset,
+    ChartConfig, ChartStyle, DisplayOptions, KLineChartView, Locale, PaneId, Period,
+    PriceScaleMode, Series, SvgExportOptions, Theme as ChartTheme, TickOutcome, TimeZoneOffset,
 };
 use klinegp_preview_data as data;
 
@@ -148,13 +148,35 @@ pub(crate) struct DesktopApp {
     pub(crate) notice: Option<Notice>,
 }
 
+/// 工作台创建统一的图表工厂：先构建内置绑定，再按选项向这个 View 注册并创建
+/// 编译期 Rust 自定义 CHANNEL 实例。矩阵格子不走此入口，保持其固定负载不变。
+fn new_workbench_chart(
+    series: Series,
+    config: ChartConfig,
+    theme: ChartTheme,
+    show_channel: bool,
+    cx: &mut Context<DesktopApp>,
+) -> Entity<KLineChartView> {
+    let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+    if show_channel {
+        chart.update(cx, |view, cx| {
+            view.register_indicator(data::custom_indicator::channel_definition())
+                .expect("bundled demo custom indicator definition must be valid");
+            view.create_registered_indicator(PaneId(0), data::custom_indicator::channel_key(), cx)
+                .expect("bundled demo custom indicator must build");
+        });
+    }
+    chart
+}
+
 impl DesktopApp {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let state = DemoState::default();
         let series = data::build_demo_series(state.symbol_index, state.period)
             .expect("the deterministic demo series should always be valid");
         let config = state.chart_config();
-        let chart = cx.new(|cx| KLineChartView::new(series, config, state.chart_theme(), cx));
+        let show_channel = state.indicators.channel;
+        let chart = new_workbench_chart(series, config, state.chart_theme(), show_channel, cx);
         let playback = {
             let series = chart.read(cx).series();
             let mut playback = PlaybackState::new(state.symbol_index, state.period, series);
@@ -406,10 +428,11 @@ impl DesktopApp {
         };
         let config = self.state.chart_config();
         let theme = self.state.chart_theme();
+        let show_channel = self.state.indicators.channel;
         let speed = self.playback.speed;
         let mut playback = PlaybackState::new(self.state.symbol_index, self.state.period, &series);
         playback.speed = speed;
-        let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+        let chart = new_workbench_chart(series, config, theme, show_channel, cx);
         self.playback_task = None;
         self.playback = playback;
         self.chart = chart;

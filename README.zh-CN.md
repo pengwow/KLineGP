@@ -14,6 +14,8 @@ KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 
 
 Web 预览演示离线且确定性的 Tick 模拟播放、最新价虚线，以及带最近成交的动态盘口。全部行情数据（包括 K 线、盘口档位与成交）均为确定性合成数据，不是实时行情，也不是真实盘口或撮合结果。
 
+两个预览的**单图工作台**默认还演示一个编译期 Rust 自定义指标 `CHANNEL`（最高最低通道，默认窗口 20）：主图图例显示 `CHANNEL(20)` 的 `UPPER` / `LOWER` / `MID` 三个输出，指标弹层的主图分组可开关它，图例的「参数」入口可修改「窗口 / Window」。定义由 [custom_indicator.rs](demo/preview-data/src/custom_indicator.rs) 同时提供给 Web 与桌面预览；两个「性能矩阵」视图保持原有固定内置负载，不加载 CHANNEL。
+
 ![KLineGP Web 预览：KLINE-DEMO 在 1m 周期的 1× Tick 模拟播放中，展示 68.85 的蓝色最新价虚线，以及右侧动态盘口与最近成交](demo/preview-web/assets/readme-overview.jpg)
 
 <p align="center"><sub>Web 预览：KLINE-DEMO · 1m · 1× Tick 模拟播放（Ticks 6、Bars 20,001、Last 68.85）。图中 K 线、盘口与最近成交均为确定性合成数据。</sub></p>
@@ -28,7 +30,7 @@ Web 预览还有一个独立的「**性能矩阵**」视图，用于在浏览器
 
 ![KLineGP 桌面预览：深色 gpui-kit 外壳、可折叠自选侧栏、四窗格蜡烛图、可调宽盘口与最近成交、底部状态栏](demo/preview-desktop/assets/readme-overview.jpg)
 
-<p align="center"><sub>桌面预览：KLINE-DEMO · 1m · 中文界面 · 深色主题 · MA/VOL/MACD/RSI。窗口外壳、侧栏、可拖拽盘口分栏与状态栏来自 gpui-kit；图表仍由 KLineChartView 绘制。</sub></p>
+<p align="center"><sub>桌面预览：KLINE-DEMO · 1m · 中文界面 · 深色主题 · MA/VOL/MACD/RSI（截图为 CHANNEL 接入前）。窗口外壳、侧栏、可拖拽盘口分栏与状态栏来自 gpui-kit；图表仍由 KLineChartView 绘制。</sub></p>
 
 桌面预览还有第二个视图「**性能矩阵**」：一屏放入多张各自独立的 `KLineChartView`（默认 4×4 × 每格 20,000 根 × 轻量剖面 × 同步脉冲），由同一个帧时钟推进，并用顶部 HUD 显示真实 `FrameStats` 统计，可导出 JSON。本机 release 实测（Apple M4、macOS arm64；默认 4×4×20k 负载 3 次 600 帧运行的中位数）：平均 60.00 FPS、帧间隔 P95 16.68 ms、长帧 0 次、图表核心工作 P95 2.35 ms。这里的“工作”是场景构建 + 文本整形 + 绘制编码三段独占阶段之和，不含壳/HUD/GPUI 布局/present/GPU，也不代表整帧成本。全部 8 个实测负载（W0–W5，加上 2×2 与 3×3 线性度点；各 3 次 release 运行）平均 FPS 都是 60.00，帧间隔 P95 在 16.676–16.699 ms 之间；图表核心工作 P95 从 0.89 ms（1×1）到 3.50 ms（3×3 四窗格分析），14,400 个采样帧中仅 3 帧超过 20 ms（21.6–24.1 ms，集中在两次运行里）。其余组合与其他机器未测。标题栏可切换视图；控件、口径与边界见 [demo/preview-desktop/README.md](demo/preview-desktop/README.md)。
 
@@ -173,6 +175,8 @@ let id = chart.update(cx, |view, cx| {
 
 注册只对当前 `KLineChartView` 生效，不自动共享给其它 View 或已有实例。`IndicatorSpec` 统一内置与自定义实例身份；原 `IndicatorRuntime::key` / `IndicatorEntry::key` / `IndicatorSet::key` 查询迁移为 `spec()`、`builtin_key()` 和 `display_name()`。完整实现（窗口长度参数、最高/最低/中价三类输出和窗口创建）见 [examples/custom_indicator.rs](crates/klinegp-gpui/examples/custom_indicator.rs)。
 
+预览接入：`demo/preview-data` 的 `custom_indicator.rs` 提供共享的 `HighLowChannelDef`。Web 的 `preview.rs` 和桌面的 `app.rs` 均在创建单图工作台 `KLineChartView` 后调用 `register_indicator` 与 `create_registered_indicator`，只创建默认的 `CHANNEL(20)` 实例。指标弹层主图分组的「最高最低通道 · Rust 自定义 (20)」/「High-Low Channel · Rust custom (20)」默认勾选；取消时重建的图表不注册它，重新勾选会再注册并创建。参数弹窗的「窗口 / Window」只接受 2–240 的整数，确认后图例显示新的 `CHANNEL(…)`，通道立即按新窗口重建。矩阵视图不调用该接入路径。
+
 首版限制：仅数值参数、现有 `OutputSpec` 的 Line/Histogram/Circle 绘制与颜色语义、当前图表序列（不跨标的/周期）；不支持任意新图元、脚本/DSL/Python、动态库、热加载或持久化/第三方序列化协议。
 
 ## 测试与质量门禁
@@ -203,7 +207,9 @@ bash scripts/fullview_gate.sh
 
 P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工作 P95，P10 是 1M 全览真实窗口帧工作 P95；后两者要求固定机器与已登录、未锁屏的 GUI 会话，不能拿托管 runner 的数值直接与本地基线比较。回归阈值为超过对应 P95 基线 15%，门禁不会自动放宽阈值。
 
-**最近一次本地验证记录（自定义指标，2026-12-21）**：`cargo test --workspace --all-targets` 561 项测试（84 个测试结果条目，含 doc-tests）通过，`cargo test -p klinegp-gpui --features gpui-test-support --tests` 143 项测试（31 个测试结果条目）通过；fmt、两套严格 clippy 与 `git diff --check` 通过；`custom_indicator` 示例通过 `cargo check`。本轮未重跑 P7/P8/P10 性能门禁，没有新的性能结论。
+**最近一次本地验证记录（预览接入自定义指标，2026-12-22）**：`cargo test --manifest-path demo/preview-data/Cargo.toml` 13 项、`cargo test --manifest-path demo/preview-desktop/Cargo.toml` 10 项通过；`cargo check` 通过（桌面预览，以及 `demo/preview-web` + `wasm32-unknown-unknown`）；三个 preview workspace 的 `cargo fmt --all -- --check` 与 `git diff --check` 通过。桌面 driver 实测默认图例 `CHANNEL(20) UPPER LOWER MID`，指标弹层可取消并重新勾选 CHANNEL，参数从 20 改为 30 生效后图例为 `CHANNEL(30)`；Web 未做浏览器点击实测（本机没有 Trunk / wasm-bindgen CLI）。三个 preview crate 的 clippy 仍有既有 warning，本轮未改无关代码；本轮未重跑根 workspace 测试与 P7/P8/P10 性能门禁。
+
+**上一轮本地验证记录（自定义指标，2026-12-21）**：`cargo test --workspace --all-targets` 561 项测试（84 个测试结果条目，含 doc-tests）通过，`cargo test -p klinegp-gpui --features gpui-test-support --tests` 143 项测试（31 个测试结果条目）通过；fmt、两套严格 clippy 与 `git diff --check` 通过；`custom_indicator` 示例通过 `cargo check`。本轮未重跑 P7/P8/P10 性能门禁，没有新的性能结论。
 
 **P41 本地验证记录（2026-12-20）**：workspace 552 项测试（81 个测试二进制）与 GPUI feature 140 项测试（30 个二进制）通过，fmt、两套严格 clippy 与 `git diff --check` 通过。本地门禁未全绿：P7 首跑/复跑分别 FAIL 54.709/58.375 µs（+96.56%/+109.73%）；P8/P10 需要未锁屏桌面，本轮桌面会话锁定时未启动，均无结果。未改基线、阈值或固定 workload，不能宣称性能保持或门禁通过。
 

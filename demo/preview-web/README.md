@@ -2,11 +2,13 @@
 
 `demo/preview-web/` 是 KLineGP 的静态 Web 预览站：同一套 `klinegp-core` + `klinegp-gpui` Rust 代码通过 **GPUI Web（`wasm32-unknown-unknown`）** 在浏览器中绘制四窗格 K 线图表，并演示 **Tick 模拟播放、最新价虚线、动态盘口与最近成交**，以及独立的 **性能矩阵** 视图：一屏运行多张独立 `KLineChartView`，用真实 `FrameStats` 在浏览器内观察回调节拍与图表 CPU 工作。页面仅使用 Rust 生成的确定性合成行情（含模拟盘口与成交），不是实时行情或真实撮合；不连接行情服务、不需要后端、不包含 API Key。
 
+单图工作台默认还加载一个共享的编译期 Rust 自定义指标 `CHANNEL`（最高最低通道，默认窗口 20），定义在 [custom_indicator.rs](../preview-data/src/custom_indicator.rs)，与桌面预览共用同一实现；性能矩阵不加载它。
+
 在线预览：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/)，由 GitHub Actions 部署到 GitHub Pages。
 
 ![KLineGP Preview Web：KLINE-DEMO 1m 在 1× Tick 模拟播放中，蓝色最新价虚线位于 68.85，右侧是动态盘口与最近成交](assets/readme-overview.jpg)
 
-<p align="center"><sub>预览截图：KLINE-DEMO · 1m · 1× Tick 模拟播放（Ticks 6、Bars 20,001、Last 68.85）。图中的行情、盘口与最近成交均为确定性合成数据。</sub></p>
+<p align="center"><sub>预览截图（截图为 CHANNEL 接入前）：KLINE-DEMO · 1m · 1× Tick 模拟播放（Ticks 6、Bars 20,001、Last 68.85）。图中的行情、盘口与最近成交均为确定性合成数据。</sub></p>
 
 ![KLineGP Web 性能矩阵：4×4 独立 K 线图，每格 20,000 根、轻量剖面、同步脉冲；顶部是回调节拍、图表 CPU 工作与运行/缓存/布局 HUD，底部显示导出 JSON 的反馈](assets/matrix-overview.jpg)
 
@@ -28,9 +30,9 @@ demo/preview-web/
   Trunk.toml                # dist、本地 dev server、watch 路径
   index.html                # 静态壳、加载占位、favicon；Trunk 注入 WASM 入口
   src/main.rs               # web_init、单线程 Application、注册字体、run_embedded
-  src/preview.rs            # PreviewApp：双行顶部导航（含 Chart / Matrix 切换）、Tick 播放条、盘口面板、弹层、PNG 导出与全屏；内嵌 KLineChartView 实体
+  src/preview.rs            # PreviewApp：双行顶部导航（含 Chart / Matrix 切换）、Tick 播放条、盘口面板、弹层、PNG 导出与全屏；内嵌单图 KLineChartView 实体（含 CHANNEL 注册）
   src/matrix.rs             # Web 性能矩阵：多实体网格、配置控件、FrameStats HUD、rAF 采样、JSON 导出
-  ../preview-data/          # 共享 klinegp-preview-data：3 标的 × 9 周期、36 码矩阵序列/tick feed、纯统计 matrix_metrics
+  ../preview-data/          # 共享 klinegp-preview-data：3 标的 × 9 周期、36 码矩阵序列/tick feed、纯统计 matrix_metrics、CHANNEL 自定义指标
   assets/fonts/             # IBM Plex Sans Regular/Bold + OFL.txt
   assets/readme-overview.jpg # README 首屏预览截图
   assets/matrix-overview.jpg # README Web 性能矩阵截图
@@ -62,13 +64,13 @@ trunk build --release --public-url /KLineGP/
 
 - 启动：`web_init` → 单线程 `WebPlatform`（`CanvasFontFallback::EmojiAndCjk`）`run_embedded(...)` → 注册字体 → 打开单个 GPUI 顶层窗口；`ApplicationHandle` 保存在 `thread_local` 中直到页面结束。
 - 首帧：GPUI 的 canvas 被追加到 `body`；`PreviewApp` 第一帧渲染时移除 `#boot` 加载占位。
-- **默认图表**：宿主用显式 `ChartConfig`（自定义 Pane / IndicatorBinding）构建 `KLineChartView`：深色主题、主图 + VOL + MACD(12,26,9) + RSI(6,12,24) 四窗格，主图叠加 MA(5/10/30/60)。保留图表自带的分组 Overlay 工具栏、样式编辑面板与指标参数弹窗；图表内置主题切换按钮在预览配置中关闭，主题统一由宿主控制。
+- **默认图表**：宿主用显式 `ChartConfig`（自定义 Pane / IndicatorBinding）构建 `KLineChartView`：深色主题、主图 + VOL + MACD(12,26,9) + RSI(6,12,24) 四窗格，主图叠加 MA(5/10/30/60)。单图工作台创建图表后还向该 View 注册并创建共享的 `CHANNEL` 自定义指标（默认窗口 20，UPPER / LOWER / MID 三输出），所以默认图例在主图一侧显示 `CHANNEL(20) UPPER LOWER MID 参数`。保留图表自带的分组 Overlay 工具栏、样式编辑面板与指标参数弹窗；图表内置主题切换按钮在预览配置中关闭，主题统一由宿主控制。
 - **最新价虚线**：主图按最后一根 K 线 `close` 绘制蓝色（`theme.series_palette[0]`）水平虚线（线宽 1、6/4 逻辑 px 节拍），横跨主图 plot，并在右侧价格轴显示同色价格标签（文字用 `theme.bg`）。Ready 时位于初始最新收盘价；Tick 播放时每个成功 tick 更新 forming close 并触发场景重绘，虚线与价格标签随最新价同步移动（首 tick 68.93、6 ticks 68.85 等），暂停冻结，Reset / 切换标的或周期后取新序列最后一根 close；切换主题会改用对应主题的蓝色。它由 `ChartConfig.show_last_price_line = true` 开启（库默认 false，不影响既有调用方），是绘制在 `Layer::Overlay` 的普通场景图元，不是可选中/拖拽/删除的 Overlay 对象，也不新增设置项；会随 PNG 导出。
 - **合成数据**：3 个标的 `KLINE-DEMO`（默认）、`ALPHA`（高波动）、`BETA`（低波动）；9 个周期 `1m / 5m / 15m / 30m / 1H / 4H / D / W / M`。每个标的与周期由固定种子确定性生成，bar 数依次为 20,000 / 12,000 / 6,000 / 4,000 / 4,000 / 2,000 / 1,200 / 600 / 360。不请求行情源，也不使用 API Key。切换标的或周期只替换数据，保留当前设置与指标。
 - **双行顶部导航**（固定深色）：第一行是品牌、标的按钮（打开 Synthetic symbols 弹层）、9 个周期分段按钮、Synthetic data 徽标与 English / 中文 分段切换；第二行是 Indicators / Timezone / Settings / Theme: Dark|Light / Export PNG / Fullscreen 按钮与右侧 `Synthetic data · GPUI Web (WASM)` 状态。按钮带 hover、focus 样式与 `Role::Button` / `aria_label`，文本随语言切换。
 - **Tick 模拟播放**（第三行播放条，固定深色）：提供 `Play ticks` / `Pause`、`Reset`、`1× / 4× / 16×` 速度与状态点。播放后 GPUI Web 定时任务按当前速度调用 `KLineChartView::push_tick`；`data.rs` 的 `TickFeed` 从最后一根已收盘 K 线之后开始生成确定性合成 tick，逐 tick 更新当前 forming K 线的 high/low/close/volume，每 16 个 tick 收盘一根并开始下一根（第 17 个 tick 触发滚动），数据增长时保持自动跟随。状态区显示 Ready / Playing / Paused、Ticks、Bars 与最新价，中英文与逗号计数同步。暂停后计数与画面冻结；Reset、切换标的/周期、切换价格轴、指标选择与 Restore defaults 会停止并重置播放（切换速度选择保留）；主题、语言与显示时区切换不打断播放。
 - **动态盘口面板**（默认显示，右侧固定 252px 深色栏）：展示 `Market depth / 盘口深度` 状态点、最新价与相对初始基准的涨跌、买一 / 卖一 / 价差、买盘 / 卖盘挂单量占比，以及 5 或 8 档订单簿（卖盘从高到低、买盘从高到低，各档含价格、数量、累计量与相对深度条）。下方最近成交显示最新 3 笔的价格、数量与方向标记；方向由该 Tick 价格相对前值决定（不降显示 `Buy / 买盘`，下降显示 `Sell / 卖盘`），只是合成涨跌方向，不代表真实主动买卖。`OrderBookFeed` 使用独立 SplitMix64 种子，在 Ready 时生成初始快照；每个 Tick 依据合成价格方向重建价差与各档分布，最近成交取该 Tick 的价格、成交量增量与上述合成方向。Tick 暂停时盘口与成交冻结；Reset、切换标的 / 周期、价格轴或指标重建、Restore defaults 会换回对应新序列的初始快照；切换主题、语言、时区不重置盘口。全部为离线合成数据，不接盘口或逐笔行情。
-- **指标弹层**：主图可勾选 MA（显示 MA5/10/30/60 四条）、EMA(20)、BOLL(20,2)；副图可勾选 VOL、MACD、RSI、KDJ(9,3,3)、WR(6,10,14)。勾选后重建图表实体并自动调整各窗格高度，因此会重置画线、缩放与图表内已打开的弹窗；宿主 Indicators 弹层保持打开，便于连续调整，点击 × 或弹层外遮罩关闭。
+- **指标弹层**：主图可勾选 MA（显示 MA5/10/30/60 四条）、EMA(20)、BOLL(20,2)、最高最低通道 · Rust 自定义 (20)；副图可勾选 VOL、MACD、RSI、KDJ(9,3,3)、WR(6,10,14)。勾选后重建图表实体并自动调整各窗格高度，因此会重置画线、缩放与图表内已打开的弹窗；宿主 Indicators 弹层保持打开，便于连续调整，点击 × 或弹层外遮罩关闭。`CHANNEL` 默认勾选，定义由 `preview-data` 的 `custom_indicator.rs` 提供；取消后重建的图表不再注册/创建它，重新勾选会再次创建。主图图例中 CHANNEL 的「参数」可修改「窗口 / Window」（2–240 的整数）；确认后按新窗口重算并更新图例参数，例如 `CHANNEL(20)` → `CHANNEL(30)`。
 - **时区弹层**：提供固定 UTC 偏移 UTC / UTC−8 / UTC−5 / UTC+1 / UTC+8 / UTC+9，不处理夏令时规则。选择后只改变时间轴与 tooltip 的显示时区（tooltip 时间带 `UTC+8` 这类后缀），不修改 bar 的时间戳；选择后弹层关闭。
 - **设置弹层**：图表主题深色 / 浅色、蜡烛形态 Solid / Hollow / Up hollow / Down hollow / OHLC / Area、价格轴 Linear / Percent / Log，以及 `Market data / 盘口数据` 分组：`Market data panel / 动态盘口面板`（默认 On / 开启）、`Order book depth / 订单簿档位`（默认 8，可选 5 / 8）、`Recent trades / 最近成交`（默认 On / 显示）。主题、蜡烛形态与盘口选项即时生效（第二行 Theme 按钮也可快捷切换；切浅色时宿主顶栏与盘口栏保持深色）；切换价格轴会重建图表。盘口选项只更新宿主面板，不重建图表、不清空画线/缩放、不打断 Tick 播放；关闭面板后图表占满剩余宽度，重新开启恢复。Restore defaults 将主题、蜡烛形态、价格轴、时区与盘口选项（面板 On、8 档、最近成交 On）恢复默认，保留当前标的、周期、语言与指标，并因重建图表而停止 Tick 播放；Done 按钮或 × 关闭。
 - **PNG 导出**：Export PNG 把当前 GPUI canvas 通过 `toDataURL('image/png')` 下载为 `klinegp-<symbol>-<period>.png`（例如 `klinegp-kline-demo-1m.png`），画面包含顶栏、主图（含最新价虚线）、指标窗格及当前显示的右侧盘口与最近成交，尺寸等于当前 canvas 的 CSS 像素尺寸（不做 DPR 超采样，也不重排布局）。
@@ -84,7 +86,7 @@ trunk build --release --public-url /KLineGP/
 
 - 网格：`1×1 / 2×2 / 3×3 / 4×4`；每格根数：`2k / 20k / 100k`；默认 **2×2 × 20,000 根 = 80,000 根**、轻量剖面、多标的、同步脉冲。进入页面不自动开跑，点击 **Start sampling / 开始采样** 才开始。
 - 维度：`Symbols / 多标的`（不同代码、1m）、`Periods / 多周期`（同一代码、9 个周期）、`Symbol × Period / 标的×周期`（行取代码、列取周期）。数据直接复用 `klinegp-preview-data` 的 36 个矩阵代码及 `build_matrix_series` / `matrix_tick_feed`。
-- 剖面：`Light / 轻量`（主图 + MA5，轴线紧凑）、`Standard / 标准`（主图 MA5/10/30/60 + VOL）、`Analysis / 分析`（默认 MA + VOL + MACD + RSI）。`4×4` 叠加重剖面属于压力演示，子窗格会被压得很小、可读性下降。
+- 剖面：`Light / 轻量`（主图 + MA5，轴线紧凑）、`Standard / 标准`（主图 MA5/10/30/60 + VOL）、`Analysis / 分析`（默认 MA + VOL + MACD + RSI）。三种剖面均为固定内置负载，不含单图工作台的 `CHANNEL` 自定义指标。`4×4` 叠加重剖面属于压力演示，子窗格会被压得很小、可读性下降。
 - 驱动：`Pulse / 同步脉冲` 每帧给每格推送一个 tick；`Auto pan / 自动平移` 每帧将每格视口左移 3 根。
 - 负载预算：总根数（格数 × 每格根数）**不超过 400,000**；超限的选择不会生效，底部会提示。`100k` 可用于 `1×1` 与 `2×2`；`4×4×20k = 320,000` 可以运行。修改网格、根数、维度、剖面或驱动会重建格子并回到就绪；`Reset` 同样重建。
 
@@ -130,3 +132,7 @@ HUD 只展示以下真实观测，不做通过/失败判定，也不与 native �
 - Tick 播放与盘口均为纯离线模拟：价格随机游走与成交量增量由固定种子生成，每根固定 16 tick；订单簿由独立 `OrderBookFeed` 围绕最新合成价生成，最多 8 档，最新价 ± 1–3 个最小变动价位的价差、各档挂单量与买卖偏置均不是真实撮合结果；最近成交仅显示方向 / 价格 / 数量三列，方向由合成价格相对前值标注为 `Buy / 买盘` 或 `Sell / 卖盘`，不是真实主动买卖，也不含逐笔序号、交易所时间或真实成交分布；不会按墙上时钟对齐真实开闭市时间，不连接 WebSocket/行情服务。图表的缩放、平移、画线等交互在播放期间仍可用。
 - 性能矩阵是浏览器内观测演示，不是基准门禁或跨端结论：数值随机器、浏览器、DPR、视口、后端、GPU 驱动与页面可见性变化，只适合同环境相对比较；固定 20 ms 只是 60 Hz 参考标签。4×4 叠加 Standard/Analysis 属于压力演示，不保证可读性；400,000 根预算也不是硬件极限。自动下载可能受浏览器策略限制。
 - 浏览器端交互与性能为本地观察结果；native 的矩阵数据不能直接等同于 Web 结果，Web 的单次运行也不能直接当作稳定的基准结论。
+
+## 本地验证（2026-12-22）
+
+`cargo check --manifest-path demo/preview-web/Cargo.toml --target wasm32-unknown-unknown` 与 `cargo fmt --manifest-path demo/preview-web/Cargo.toml --all -- --check` 通过。`demo/preview-data` 的 13 项单测（含 CHANNEL 元数据/参数校验与状态机 2 项）通过；单图工作台 CHANNEL 的注册、开关与参数编辑在桌面预览的 gpui-kit driver 中实测。Web 端本轮只完成 wasm 编译检查，没有做浏览器点击实测（本机没有 Trunk / wasm-bindgen CLI）。`cargo clippy` 仍有既有 warning，未改无关代码。

@@ -66,10 +66,11 @@ enum IndicatorChoice {
     Rsi,
     Kdj,
     Wr,
+    Channel,
 }
 
 impl IndicatorChoice {
-    const MAIN: [Self; 3] = [Self::Ma, Self::Ema, Self::Boll];
+    const MAIN: [Self; 4] = [Self::Ma, Self::Ema, Self::Boll, Self::Channel];
     const SUB: [Self; 5] = [Self::Vol, Self::Macd, Self::Rsi, Self::Kdj, Self::Wr];
 
     fn label(self, locale: Locale) -> &'static str {
@@ -125,6 +126,13 @@ impl IndicatorChoice {
                     "威廉指标 (WR)"
                 }
             }
+            Self::Channel => {
+                if en {
+                    "High-Low Channel · Rust custom (20)"
+                } else {
+                    "最高最低通道 · Rust 自定义 (20)"
+                }
+            }
         }
     }
 
@@ -138,6 +146,7 @@ impl IndicatorChoice {
             Self::Rsi => selection.rsi,
             Self::Kdj => selection.kdj,
             Self::Wr => selection.wr,
+            Self::Channel => selection.channel,
         }
     }
 
@@ -151,6 +160,7 @@ impl IndicatorChoice {
             Self::Rsi => &mut selection.rsi,
             Self::Kdj => &mut selection.kdj,
             Self::Wr => &mut selection.wr,
+            Self::Channel => &mut selection.channel,
         };
         *slot = !*slot;
     }
@@ -166,6 +176,8 @@ pub(crate) struct IndicatorSelection {
     pub(crate) rsi: bool,
     pub(crate) kdj: bool,
     pub(crate) wr: bool,
+    /// 编译期 Rust 自定义指标；构建 ChartConfig 后由 View 注册并创建。
+    pub(crate) channel: bool,
 }
 
 impl Default for IndicatorSelection {
@@ -179,6 +191,7 @@ impl Default for IndicatorSelection {
             rsi: true,
             kdj: false,
             wr: false,
+            channel: true,
         }
     }
 }
@@ -610,6 +623,27 @@ pub(crate) fn build_layout_and_indicators(
     (layout, bindings)
 }
 
+/// 创建单图工作台用的 `KLineChartView`；可选地在创建后向该 View 注册并创建
+/// 编译期 Rust 自定义 CHANNEL。矩阵格子不调用此入口，保持固定负载不变。
+fn new_workbench_chart(
+    series: Series,
+    config: ChartConfig,
+    theme: Theme,
+    show_channel: bool,
+    cx: &mut Context<PreviewApp>,
+) -> Entity<KLineChartView> {
+    let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+    if show_channel {
+        chart.update(cx, |view, cx| {
+            view.register_indicator(data::custom_indicator::channel_definition())
+                .expect("bundled demo custom indicator definition must be valid");
+            view.create_registered_indicator(PaneId(0), data::custom_indicator::channel_key(), cx)
+                .expect("bundled demo custom indicator must build");
+        });
+    }
+    chart
+}
+
 fn checkbox_box(checked: bool) -> Div {
     let mut outer = div()
         .size(px(16.))
@@ -764,7 +798,7 @@ impl PreviewApp {
         let config = state.chart_config();
         let theme = state.theme();
         let playback = PlaybackState::new(&state, &series);
-        let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+        let chart = new_workbench_chart(series, config, theme, state.indicators.channel, cx);
         let matrix_requested = crate::matrix::url_requests_matrix();
         let matrix = matrix_requested
             .then(|| cx.new(|cx| MatrixView::new_from_url(state.locale, state.light_theme, cx)));
@@ -922,7 +956,7 @@ impl PreviewApp {
         let speed = self.playback.speed;
         let mut playback = PlaybackState::new(&self.state, &series);
         playback.speed = speed;
-        let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+        let chart = new_workbench_chart(series, config, theme, self.state.indicators.channel, cx);
         self.playback_task = None;
         self.playback = playback;
         self.chart = chart;
@@ -2269,8 +2303,8 @@ impl PreviewApp {
                     .text_size(px(11.))
                     .text_color(rgb(MUTED))
                     .child(self.both(
-                        "Changing indicators rebuilds the chart, resets drawings and zoom, and stops tick playback.",
-                        "调整指标会重建图表，并重置画线、缩放和 Tick 播放。",
+                        "Changing indicators rebuilds the chart, resets drawings and zoom, and stops tick playback. CHANNEL is a compile-time Rust custom indicator.",
+                        "调整指标会重建图表，并重置画线、缩放和 Tick 播放。CHANNEL 是编译期 Rust 自定义指标。",
                     )),
             )
             .into_any_element()
