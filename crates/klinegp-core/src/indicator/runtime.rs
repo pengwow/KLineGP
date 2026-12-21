@@ -1,7 +1,10 @@
 //! 指标运行时：committed closed 状态 + 常量大小 snapshot 的 forming 尾部重算。
 
+use smol_str::SmolStr;
+
 use super::blocks::OutputBlocks;
 use super::builtins::create_indicator;
+use super::extension::IndicatorSpec;
 use super::key::IndicatorKey;
 use super::trait_def::{Indicator, IndicatorState, OutputSpec};
 use crate::data::{Bar, Series};
@@ -20,6 +23,8 @@ pub struct SyncStats {
 /// 一个指标实例的运行时：保存指标定义、committed 状态与 output-major 数值数组。
 pub struct IndicatorRuntime {
     indicator: Box<dyn Indicator>,
+    spec: IndicatorSpec,
+    display_name: SmolStr,
     committed_state: Box<dyn IndicatorState>,
     committed_closed: usize,
     last_committed: Option<Bar>,
@@ -32,12 +37,18 @@ pub struct IndicatorRuntime {
 }
 
 impl IndicatorRuntime {
-    /// 用一个指标定义创建空运行时（尚未 sync 任何 bar）。
-    pub fn new(indicator: Box<dyn Indicator>) -> Self {
+    /// 用实例身份、计算实现与显示名创建空运行时（尚未 sync 任何 bar）。
+    pub fn new(
+        spec: IndicatorSpec,
+        indicator: Box<dyn Indicator>,
+        display_name: impl Into<SmolStr>,
+    ) -> Self {
         let output_count = indicator.outputs().len();
         let committed_state = indicator.create_state();
         Self {
             indicator,
+            spec,
+            display_name: display_name.into(),
             committed_state,
             committed_closed: 0,
             last_committed: None,
@@ -50,12 +61,28 @@ impl IndicatorRuntime {
 
     /// 由参数键创建内置指标运行时；非法 key 返回 `None`。
     pub fn from_key(key: &IndicatorKey) -> Option<Self> {
-        create_indicator(key).map(Self::new)
+        create_indicator(key).map(|indicator| {
+            Self::new(
+                IndicatorSpec::Builtin(key.clone()),
+                indicator,
+                key.display_name(),
+            )
+        })
     }
 
-    /// 该运行时的指标键（种类与参数副本）。
-    pub fn key(&self) -> IndicatorKey {
-        self.indicator.key()
+    /// 该运行时的实例身份（内置键或自定义定义键）。
+    pub fn spec(&self) -> &IndicatorSpec {
+        &self.spec
+    }
+
+    /// 内置指标键；宿主注册的自定义指标返回 Option::None。
+    pub fn builtin_key(&self) -> Option<&IndicatorKey> {
+        self.spec.as_builtin()
+    }
+
+    /// 图例使用的显示名；内置指标含参数，自定义指标为定义名加参数。
+    pub fn display_name(&self) -> &str {
+        self.display_name.as_str()
     }
 
     /// 输出元数据（顺序即输出下标）。

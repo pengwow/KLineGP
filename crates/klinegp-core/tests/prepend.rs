@@ -115,7 +115,7 @@ fn assert_outputs_close(actual: &[Vec<f64>], expected: &[Vec<f64>], context: &st
 
 /// 断言运行时与“对同一序列从零同步的新运行时”以及 `recompute_all` 逐点一致。
 fn assert_runtime_matches_fresh(runtime: &IndicatorRuntime, series: &Series, context: &str) {
-    let key = runtime.key();
+    let key = runtime.builtin_key().expect("builtin runtime").clone();
     let mut fresh = IndicatorRuntime::from_key(&key).expect("valid runtime key");
     let _ = fresh.sync(series);
     assert_eq!(runtime.len(), fresh.len(), "{context}: total len");

@@ -101,7 +101,7 @@ fn custom_price_and_time_formatters_cover_both_axes_and_restore_exactly(cx: &mut
         view.indicators()
             .entries()
             .iter()
-            .map(|entry| entry.key())
+            .map(|entry| entry.builtin_key().cloned().expect("builtin indicator"))
             .collect::<Vec<_>>()
     });
     let scene_baseline =
@@ -189,7 +189,7 @@ fn custom_price_and_time_formatters_cover_both_axes_and_restore_exactly(cx: &mut
         view.indicators()
             .entries()
             .iter()
-            .map(|entry| entry.key())
+            .map(|entry| entry.builtin_key().cloned().expect("builtin indicator"))
             .collect::<Vec<_>>()
     });
     assert_eq!(keys_after, keys_before);

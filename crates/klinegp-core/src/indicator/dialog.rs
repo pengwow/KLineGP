@@ -1,6 +1,7 @@
 //! 参数弹窗的纯状态机：字段编辑、校验与键盘语义（不依赖 GPUI）。
 
 use super::IndicatorId;
+use super::extension::{CustomIndicatorKey, IndicatorParamSpec};
 use super::key::{IndicatorKey, IndicatorKind, format_param_value};
 use crate::i18n::Locale;
 use crate::input::Key;
@@ -14,17 +15,29 @@ pub enum DialogKeyOutcome {
     Changed,
     /// Enter 确认成功，返回新参数键。
     Submitted(IndicatorKey),
+    /// Enter 确认成功，返回新的 Rust 自定义指标参数键（合法性仍由注册表构建校验）。
+    SubmittedCustom(CustomIndicatorKey),
     /// Escape 取消弹窗。
     Cancelled,
+}
+
+/// 参数弹窗对应的指标身份：内置指标沿用原校验路径，自定义指标由注册表校验参数。
+#[derive(Clone, Debug)]
+enum DialogSource {
+    Builtin(IndicatorKey),
+    Custom {
+        key: CustomIndicatorKey,
+        name: String,
+    },
 }
 
 /// 参数弹窗状态：指标 id、原 key、各字段文本、焦点与校验错误。
 #[derive(Clone, Debug)]
 pub struct ParamDialog {
     indicator: IndicatorId,
-    original: IndicatorKey,
+    source: DialogSource,
     fields: Vec<String>,
-    labels: &'static [&'static str],
+    labels: Vec<&'static str>,
     locale: Locale,
     active: Option<usize>,
     error: Option<String>,
@@ -45,15 +58,65 @@ impl ParamDialog {
             .map(|value| format_param_value(*value))
             .collect::<Vec<_>>();
         let active = if fields.is_empty() { None } else { Some(0) };
-        let labels = key.kind.param_labels_for(locale);
+        let labels = key.kind.param_labels_for(locale).to_vec();
         Self {
             indicator,
-            original: key,
+            source: DialogSource::Builtin(key),
             fields,
             labels,
             locale,
             active,
             error: None,
+        }
+    }
+
+    /// 以自定义指标定义提供的名称与参数描述打开弹窗。
+    ///
+    /// 标签来自编译期静态元数据，不随界面语言变化；标题前缀仍随 locale 变化。
+    /// 自定义参数的取值范围和跨参数约束由注册表/定义在确认时校验，弹窗只负责解析输入。
+    pub fn new_custom_with_locale(
+        indicator: IndicatorId,
+        key: CustomIndicatorKey,
+        name: &str,
+        parameters: &[IndicatorParamSpec],
+        locale: Locale,
+    ) -> Self {
+        let fields = key
+            .params
+            .as_slice()
+            .iter()
+            .map(|value| format_param_value(*value))
+            .collect::<Vec<_>>();
+        let active = if fields.is_empty() { None } else { Some(0) };
+        let labels = parameters.iter().map(|spec| spec.label).collect();
+        Self {
+            indicator,
+            source: DialogSource::Custom {
+                key,
+                name: name.to_owned(),
+            },
+            fields,
+            labels,
+            locale,
+            active,
+            error: None,
+        }
+    }
+
+    /// 供 view 打开简体中文自定义指标参数弹窗；无参数返回 None。
+    pub fn try_new_custom_with_locale(
+        indicator: IndicatorId,
+        key: CustomIndicatorKey,
+        name: &str,
+        parameters: &[IndicatorParamSpec],
+        locale: Locale,
+    ) -> Option<Self> {
+        if key.params.is_empty() {
+            None
+        } else {
+            Some(Self::new_custom_with_locale(
+                indicator, key, name, parameters, locale,
+            ))
         }
     }
 
@@ -87,7 +150,9 @@ impl ParamDialog {
             return false;
         }
         self.locale = locale;
-        self.labels = self.original.kind.param_labels_for(locale);
+        if let DialogSource::Builtin(key) = &self.source {
+            self.labels = key.kind.param_labels_for(locale).to_vec();
+        }
         self.error = None;
         true
     }
@@ -97,28 +162,42 @@ impl ParamDialog {
         self.indicator
     }
 
-    /// 打开弹窗时的原始 key（取消时不变）。
-    pub fn original_key(&self) -> &IndicatorKey {
-        &self.original
+    /// 打开弹窗时的原始内置 key；自定义指标弹窗返回 None。
+    pub fn original_key(&self) -> Option<&IndicatorKey> {
+        match &self.source {
+            DialogSource::Builtin(key) => Some(key),
+            DialogSource::Custom { .. } => None,
+        }
     }
 
-    /// 指标种类。
-    pub fn kind(&self) -> IndicatorKind {
-        self.original.kind
+    /// 打开弹窗时的原始自定义 key；内置指标弹窗返回 None。
+    pub fn original_custom_key(&self) -> Option<&CustomIndicatorKey> {
+        match &self.source {
+            DialogSource::Builtin(_) => None,
+            DialogSource::Custom { key, .. } => Some(key),
+        }
+    }
+
+    /// 内置指标种类；自定义指标弹窗返回 None。
+    pub fn kind(&self) -> Option<IndicatorKind> {
+        match &self.source {
+            DialogSource::Builtin(key) => Some(key.kind),
+            DialogSource::Custom { .. } => None,
+        }
     }
 
     /// 弹窗标题：中文为 `指标参数 · MACD`，英文为 `Indicator Settings · MACD`。
     pub fn title(&self) -> String {
-        format!(
-            "{} · {}",
-            self.locale.dialog_title_prefix(),
-            self.original.kind.name()
-        )
+        let name = match &self.source {
+            DialogSource::Builtin(key) => key.kind.name(),
+            DialogSource::Custom { name, .. } => name.as_str(),
+        };
+        format!("{} · {}", self.locale.dialog_title_prefix(), name)
     }
 
     /// 参数字段标签（与 fields 对齐）。
-    pub fn labels(&self) -> &'static [&'static str] {
-        self.labels
+    pub fn labels(&self) -> &[&'static str] {
+        &self.labels
     }
 
     /// 当前字段文本（与标签对齐）。
@@ -136,6 +215,11 @@ impl ParamDialog {
         self.error.as_deref()
     }
 
+    /// 由宿主写入外部校验错误（例如注册表拒绝跨参数约束），保留弹窗与输入。
+    pub fn set_error(&mut self, message: impl Into<String>) {
+        self.error = Some(message.into());
+    }
+
     /// 把焦点设到指定字段；越界返回 false。
     pub fn activate_field(&mut self, index: usize) -> bool {
         if index < self.fields.len() {
@@ -146,19 +230,24 @@ impl ParamDialog {
         }
     }
 
-    /// 向当前字段输入一个字符：仅接受 `0`..=`9` 或 `.`，字段最长 12 字符。
+    /// 向当前字段输入一个字符：接受 `0`..=`9` 或 `.`；自定义指标还可在空字段首位输入 `-`。
+    /// 字段最长 12 字符。
     ///
     /// 成功写入返回 true 并清除错误；非法字符、无焦点或超出上限返回 false。
     pub fn input_char(&mut self, ch: char) -> bool {
-        if !(ch.is_ascii_digit() || ch == '.') {
+        if !(ch.is_ascii_digit() || ch == '.' || ch == '-') {
             return false;
         }
+        let allow_negative = matches!(self.source, DialogSource::Custom { .. });
         let Some(index) = self.active else {
             return false;
         };
         let Some(field) = self.fields.get_mut(index) else {
             return false;
         };
+        if ch == '-' && !(allow_negative && field.is_empty()) {
+            return false;
+        }
         if field.chars().count() >= 12 {
             return false;
         }
@@ -177,22 +266,41 @@ impl ParamDialog {
         removed || cleared
     }
 
-    /// 解析各字段为 f64，构造并校验 `IndicatorKey`；失败时设置 `error` 并返回文案。
-    pub fn confirm(&mut self) -> Result<IndicatorKey, &str> {
+    /// 解析各字段为 f64；失败时设置 `error` 并返回文案。
+    fn parse_values(&mut self) -> Result<Vec<f64>, ()> {
         let mut values = Vec::with_capacity(self.fields.len());
         for (index, field) in self.fields.iter().enumerate() {
             match field.parse::<f64>() {
                 Ok(value) => values.push(value),
                 Err(_) => {
                     self.error = Some(self.locale.invalid_number_message(index + 1));
-                    return Err(self
-                        .error
-                        .as_deref()
-                        .unwrap_or(self.locale.invalid_param_fallback()));
+                    return Err(());
                 }
             }
         }
-        let key = IndicatorKey::new(self.original.kind, values);
+        Ok(values)
+    }
+
+    /// 解析各字段为 f64，构造并校验 `IndicatorKey`；失败时设置 `error` 并返回文案。
+    /// 仅用于内置指标弹窗；自定义指标请调用 `confirm_custom`。
+    pub fn confirm(&mut self) -> Result<IndicatorKey, &str> {
+        let values = match self.parse_values() {
+            Ok(values) => values,
+            Err(()) => {
+                return Err(self
+                    .error
+                    .as_deref()
+                    .unwrap_or(self.locale.invalid_param_fallback()));
+            }
+        };
+        let kind = match &self.source {
+            DialogSource::Builtin(key) => key.kind,
+            DialogSource::Custom { .. } => {
+                self.error = Some("not a built-in indicator dialog".to_owned());
+                return Err(self.error.as_deref().unwrap_or("invalid parameters"));
+            }
+        };
+        let key = IndicatorKey::new(kind, values);
         match key.validate() {
             Ok(()) => {
                 self.error = None;
@@ -208,14 +316,43 @@ impl ParamDialog {
         }
     }
 
+    /// 解析自定义指标的数值字段并返回新键；取值范围与跨参数约束由注册表校验。
+    /// 仅用于自定义指标弹窗；内置指标请调用 `confirm`。
+    pub fn confirm_custom(&mut self) -> Result<CustomIndicatorKey, &str> {
+        let values = match self.parse_values() {
+            Ok(values) => values,
+            Err(()) => {
+                return Err(self
+                    .error
+                    .as_deref()
+                    .unwrap_or(self.locale.invalid_param_fallback()));
+            }
+        };
+        let definition = match &self.source {
+            DialogSource::Builtin(_) => {
+                self.error = Some("not a registered indicator dialog".to_owned());
+                return Err(self.error.as_deref().unwrap_or("invalid parameters"));
+            }
+            DialogSource::Custom { key, .. } => key.definition.clone(),
+        };
+        self.error = None;
+        Ok(CustomIndicatorKey::new(definition, values))
+    }
+
     /// 翻译弹窗内的按键：Escape→Cancelled；Enter→confirm；Backspace/Delete→删字符；
     /// Tab→下一字段（循环）；其它带字符的按键→input_char。
     pub fn key_input(&mut self, key: Key, key_char: Option<char>) -> DialogKeyOutcome {
         match key {
             Key::Escape => DialogKeyOutcome::Cancelled,
-            Key::Enter => match self.confirm() {
-                Ok(key) => DialogKeyOutcome::Submitted(key),
-                Err(_) => DialogKeyOutcome::Changed,
+            Key::Enter => match &self.source {
+                DialogSource::Builtin(_) => match self.confirm() {
+                    Ok(key) => DialogKeyOutcome::Submitted(key),
+                    Err(_) => DialogKeyOutcome::Changed,
+                },
+                DialogSource::Custom { .. } => match self.confirm_custom() {
+                    Ok(key) => DialogKeyOutcome::SubmittedCustom(key),
+                    Err(_) => DialogKeyOutcome::Changed,
+                },
             },
             Key::Backspace | Key::Delete => {
                 if self.backspace() {

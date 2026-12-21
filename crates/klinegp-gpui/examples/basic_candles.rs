@@ -827,7 +827,9 @@ fn run_indicator_bench() -> bool {
     let mut nan_mismatch = 0usize;
     let mut compared_points = 0usize;
     for entry in set.entries() {
-        let key = entry.key();
+        let Some(key) = entry.builtin_key().cloned() else {
+            continue;
+        };
         let Some(indicator) = core::create_indicator(&key) else {
             eprintln!("[indicator-bench] create_indicator failed for {key:?}");
             nan_mismatch += 1;

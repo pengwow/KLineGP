@@ -2,7 +2,6 @@
 
 use smol_str::SmolStr;
 
-use super::key::IndicatorKey;
 use crate::data::{Bar, Series};
 
 /// 输出下标（0 基，与 `Indicator::outputs` 的顺序一致）。
@@ -52,9 +51,6 @@ pub struct OutputSpec {
 
 /// 指标定义：元数据 + 全量参考实现 + 增量状态工厂。
 pub trait Indicator: Send + Sync {
-    /// 该指标实例的键（种类与参数）。
-    fn key(&self) -> IndicatorKey;
-
     /// 输出定义（顺序固定，下标即 `OutputId`）。
     fn outputs(&self) -> &[OutputSpec];
 
@@ -66,10 +62,36 @@ pub trait Indicator: Send + Sync {
     /// 创建从空状态开始、逐根推进的增量状态。
     fn create_state(&self) -> Box<dyn IndicatorState>;
 
-    /// 全量参考实现（独立于增量状态机）：output-major `[output][bar]`。
+    /// 全量参考实现：output-major `[output][bar]`。
     ///
     /// 长度等于 `series.len()`（含 forming），缺失位置为 `f64::NAN`。
-    fn recompute_all(&self, series: &Series) -> Vec<Vec<f64>>;
+    ///
+    /// 默认实现从空状态逐根重放同一套 `step_with_turnover` 与 forming 快照，
+    /// 让外部 Rust 指标只需维护一份增量算法。内置指标覆盖此方法保留独立参考实现对拍。
+    fn recompute_all(&self, series: &Series) -> Vec<Vec<f64>> {
+        let output_count = self.outputs().len();
+        let mut outputs = vec![Vec::with_capacity(series.len()); output_count];
+        let mut buffer = vec![f64::NAN; output_count];
+        let mut state = self.create_state();
+        for (index, bar) in series.closed().iter().enumerate() {
+            state.step_with_turnover(bar, series.turnover_at(index), &mut buffer);
+            for (output, value) in outputs.iter_mut().zip(buffer.iter()) {
+                output.push(*value);
+            }
+        }
+        if let Some(forming) = series.forming() {
+            let mut working = state.snapshot();
+            working.step_with_turnover(
+                forming,
+                series.turnover_at(series.closed().len()),
+                &mut buffer,
+            );
+            for (output, value) in outputs.iter_mut().zip(buffer.iter()) {
+                output.push(*value);
+            }
+        }
+        outputs
+    }
 }
 
 /// 指标增量状态；每次 `step` 输入一根 bar，输出当前 bar 的各输出值。

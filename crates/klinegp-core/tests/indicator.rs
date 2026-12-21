@@ -371,7 +371,6 @@ fn assert_matches_reference(key: &IndicatorKey, series: &Series) {
     let bars = all_bars(series);
     let expected = reference_for(key, &bars);
     let indicator = create_indicator(key).expect("test key must be valid");
-    assert_eq!(indicator.key(), *key);
     assert_eq!(indicator.outputs().len(), expected.len());
 
     let whole = indicator.recompute_all(series);
@@ -404,7 +403,7 @@ fn runtime_outputs(runtime: &IndicatorRuntime) -> Vec<Vec<f64>> {
 }
 
 fn assert_runtime_matches_full(runtime: &IndicatorRuntime, series: &Series) {
-    let key = runtime.key();
+    let key = runtime.builtin_key().expect("builtin runtime").clone();
     let bars = all_bars(series);
     let expected = reference_for(&key, &bars);
     let actual = runtime_outputs(runtime);
@@ -1098,7 +1097,7 @@ fn empty_single_and_insufficient_series_are_safe() {
 fn runtime_sync_empty_then_grow_appends_incrementally() {
     let key = IndicatorKey::vol();
     let mut runtime = IndicatorRuntime::from_key(&key).expect("valid");
-    assert_eq!(runtime.key(), key);
+    assert_eq!(runtime.builtin_key(), Some(&key));
     assert_eq!(runtime.outputs().len(), 1);
     assert_eq!(runtime.warmup(), 0);
     assert_eq!(runtime.len(), 0);
@@ -1363,8 +1362,8 @@ fn explicit_rebuild_matches_full_for_all_indicators() {
 fn runtime_new_accepts_indicator_and_value_checks_bounds() {
     let key = IndicatorKey::ma(20);
     let indicator = create_indicator(&key).expect("valid");
-    let mut runtime = IndicatorRuntime::new(indicator);
-    assert_eq!(runtime.key(), key);
+    let mut runtime = IndicatorRuntime::new(key.clone().into(), indicator, key.display_name());
+    assert_eq!(runtime.builtin_key(), Some(&key));
     let series = simple_series(30);
     runtime.sync(&series);
     assert_eq!(
@@ -1424,16 +1423,19 @@ fn default_analysis_indicators_has_expected_five_bindings() {
         let entry = set.entry(binding.id).expect("binding id present");
         assert_eq!(entry.id(), binding.id);
         assert_eq!(entry.pane(), binding.pane);
-        assert_eq!(entry.key(), binding.key);
+        assert_eq!(entry.builtin_key(), Some(&binding.key));
         assert_eq!(entry.outputs().len(), expected_counts[index]);
         assert_eq!(
             entry.visible(),
             vec![true; entry.outputs().len()].as_slice()
         );
-        assert_eq!(entry.runtime().key(), binding.key);
+        assert_eq!(entry.runtime().builtin_key(), Some(&binding.key));
         assert!(!entry.runtime().has_forming());
         assert_eq!(entry.runtime().len(), 0);
-        assert_eq!(set.key(binding.id), Some(binding.key.clone()));
+        assert_eq!(
+            set.entry(binding.id).unwrap().builtin_key(),
+            Some(&binding.key)
+        );
     }
 }
 
@@ -1452,13 +1454,13 @@ fn set_add_from_bindings_skip_invalid_and_duplicate_ids() {
     assert!(!set.add(IndicatorId(1), PaneId(3), IndicatorKey::ema(10)));
     assert_eq!(set.len(), 1);
     assert_eq!(set.revision(), 1);
-    assert_eq!(set.key(IndicatorId(1)), Some(IndicatorKey::ma(20)));
+    assert_eq!(set.builtin_key(IndicatorId(1)), Some(&IndicatorKey::ma(20)));
     assert_eq!(set.entry(IndicatorId(1)).unwrap().pane(), PaneId(0));
     assert!(set.is_visible(IndicatorId(1), 0));
     assert!(!set.is_visible(IndicatorId(1), 1));
     assert!(!set.is_visible(IndicatorId(77), 0));
     assert!(set.entry(IndicatorId(77)).is_none());
-    assert!(set.key(IndicatorId(77)).is_none());
+    assert!(set.builtin_key(IndicatorId(77)).is_none());
 
     let bindings = vec![
         IndicatorBinding {
@@ -1495,8 +1497,8 @@ fn set_add_from_bindings_skip_invalid_and_duplicate_ids() {
     assert!(from.entry(IndicatorId(1)).is_none());
     assert_eq!(from.entry(IndicatorId(5)).unwrap().pane(), PaneId(2));
     assert_eq!(
-        from.entry(IndicatorId(5)).unwrap().key(),
-        IndicatorKey::ema(10)
+        from.entry(IndicatorId(5)).unwrap().builtin_key(),
+        Some(&IndicatorKey::ema(10))
     );
     assert_eq!(from.entry(IndicatorId(8)).unwrap().pane(), PaneId(1));
     assert_eq!(from.entry(IndicatorId(8)).unwrap().visible(), &[true]);
@@ -1569,12 +1571,12 @@ fn set_key_resets_runtime_preserves_prefix_visibility_and_rebuilds() {
     assert!(set.set_visible(id, 1, false));
     let revision = set.revision();
     let old_runtime = set.entry(id).unwrap().runtime() as *const IndicatorRuntime;
-    let old_key = set.key(id).unwrap();
+    let old_key = set.builtin_key(id).unwrap().clone();
 
     // 非法 key：不变、不 bump、runtime 不被替换。
     assert!(!set.set_key(id, IndicatorKey::macd(26, 12, 9)));
     assert_eq!(set.revision(), revision);
-    assert_eq!(set.key(id).unwrap(), old_key);
+    assert_eq!(set.builtin_key(id).unwrap(), &old_key);
     assert!(std::ptr::eq(
         old_runtime,
         set.entry(id).unwrap().runtime() as *const IndicatorRuntime
@@ -1590,7 +1592,7 @@ fn set_key_resets_runtime_preserves_prefix_visibility_and_rebuilds() {
     let new_key = IndicatorKey::macd(6, 13, 5);
     assert!(set.set_key(id, new_key.clone()));
     assert_eq!(set.revision(), revision.wrapping_add(1));
-    assert_eq!(set.key(id), Some(new_key.clone()));
+    assert_eq!(set.builtin_key(id), Some(&new_key));
     assert_eq!(set.entry(id).unwrap().pane(), pane);
     assert_eq!(set.entry(id).unwrap().visible(), &[true, false, true]);
     assert_eq!(set.entry(id).unwrap().outputs().len(), 3);
@@ -1617,7 +1619,10 @@ fn set_key_resets_runtime_preserves_prefix_visibility_and_rebuilds() {
     // 再切到 3 输出的 BOLL：旧前缀 [false] 保留，新输出默认 true。
     assert!(set.set_key(id, IndicatorKey::boll(20, 2.5)));
     assert_eq!(set.entry(id).unwrap().visible(), &[false, true, true]);
-    assert_eq!(set.entry(id).unwrap().key(), IndicatorKey::boll(20, 2.5));
+    assert_eq!(
+        set.entry(id).unwrap().builtin_key(),
+        Some(&IndicatorKey::boll(20, 2.5))
+    );
     let rev = set.revision();
     let stats = set.sync_all(&series);
     assert_eq!(stats.appended_closed, series.len_closed());
@@ -1723,8 +1728,8 @@ fn rebuild_all_rebuilds_values_and_preserves_metadata_and_visibility() {
     );
     assert_eq!(set.entry(IndicatorId(0)).unwrap().pane(), PaneId(0));
     assert_eq!(
-        set.entry(IndicatorId(4)).unwrap().key(),
-        IndicatorKey::rsi(&[6, 12, 24])
+        set.entry(IndicatorId(4)).unwrap().builtin_key(),
+        Some(&IndicatorKey::rsi(&[6, 12, 24]))
     );
     for (index, entry) in set.entries().iter().enumerate() {
         assert!(std::ptr::eq(

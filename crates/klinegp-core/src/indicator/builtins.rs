@@ -768,10 +768,6 @@ impl BuiltinIndicator {
 }
 
 impl Indicator for BuiltinIndicator {
-    fn key(&self) -> IndicatorKey {
-        self.key.clone()
-    }
-
     fn outputs(&self) -> &[OutputSpec] {
         &self.outputs
     }

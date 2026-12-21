@@ -2,6 +2,7 @@
 
 use super::IndicatorId;
 use super::blocks::OutputBlocks;
+use super::extension::IndicatorSpec;
 use super::key::IndicatorKey;
 use super::runtime::{IndicatorRuntime, SyncStats};
 use super::trait_def::OutputSpec;
@@ -84,9 +85,19 @@ impl IndicatorEntry {
         self.y_axis_id
     }
 
-    /// 当前指标键（种类与参数副本）。
-    pub fn key(&self) -> IndicatorKey {
-        self.runtime.key()
+    /// 当前实例身份（内置键或自定义定义键）。
+    pub fn spec(&self) -> &IndicatorSpec {
+        self.runtime.spec()
+    }
+
+    /// 内置指标键；自定义指标返回 None。
+    pub fn builtin_key(&self) -> Option<&IndicatorKey> {
+        self.runtime.builtin_key()
+    }
+
+    /// 图例使用的显示名。
+    pub fn display_name(&self) -> &str {
+        self.runtime.display_name()
     }
 
     /// 输出元数据（顺序即输出下标）。
@@ -175,6 +186,21 @@ impl IndicatorSet {
         let Some(runtime) = IndicatorRuntime::from_key(&key) else {
             return false;
         };
+        self.add_runtime_with_axis(id, pane, runtime, y_axis_id)
+    }
+
+    /// 添加已经构建好的指标运行时（内置或宿主注册的自定义指标），保留指标自带的
+    /// 身份/显示名与输出元数据；重复 id 返回 false。
+    pub fn add_runtime_with_axis(
+        &mut self,
+        id: IndicatorId,
+        pane: PaneId,
+        runtime: IndicatorRuntime,
+        y_axis_id: Option<YAxisId>,
+    ) -> bool {
+        if self.entries.iter().any(|entry| entry.id == id) {
+            return false;
+        }
         let visible = vec![true; runtime.outputs().len()];
         self.entries.push(IndicatorEntry {
             id,
@@ -225,9 +251,14 @@ impl IndicatorSet {
         self.entries.iter().find(|entry| entry.id == id)
     }
 
-    /// 按 id 查当前 key。
-    pub fn key(&self, id: IndicatorId) -> Option<IndicatorKey> {
-        self.entry(id).map(IndicatorEntry::key)
+    /// 按 id 查当前实例身份。
+    pub fn spec(&self, id: IndicatorId) -> Option<&IndicatorSpec> {
+        self.entry(id).map(IndicatorEntry::spec)
+    }
+
+    /// 按 id 查内置指标键；未知 id 或自定义实例返回 None。
+    pub fn builtin_key(&self, id: IndicatorId) -> Option<&IndicatorKey> {
+        self.entry(id).and_then(IndicatorEntry::builtin_key)
     }
 
     /// 某实例某输出是否可见；未知 id 或越界返回 false。
@@ -259,12 +290,29 @@ impl IndicatorSet {
         let Some(index) = self.entries.iter().position(|entry| entry.id == id) else {
             return false;
         };
-        if self.entries[index].runtime.key() == key {
+        if self.entries[index].runtime.spec() == &IndicatorSpec::Builtin(key.clone()) {
             return false;
         }
         let Some(runtime) = IndicatorRuntime::from_key(&key) else {
             return false;
         };
+        self.replace_runtime_at(index, runtime)
+    }
+
+    /// 以新的运行时替换已有实例的计算状态，保留 pane、轴绑定与原输出可见性；
+    /// 新运行时与旧实例身份相同，或 id 不存在时返回 false。
+    pub fn replace_runtime(&mut self, id: IndicatorId, runtime: IndicatorRuntime) -> bool {
+        let index = self.entries.iter().position(|entry| entry.id == id);
+        match index {
+            Some(index) => self.replace_runtime_at(index, runtime),
+            None => false,
+        }
+    }
+
+    fn replace_runtime_at(&mut self, index: usize, runtime: IndicatorRuntime) -> bool {
+        if self.entries[index].runtime.spec() == runtime.spec() {
+            return false;
+        }
         let entry = &mut self.entries[index];
         let mut visible = vec![true; runtime.outputs().len()];
         for (slot, old) in visible.iter_mut().zip(entry.visible.iter()) {

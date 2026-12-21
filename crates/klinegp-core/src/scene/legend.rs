@@ -124,7 +124,7 @@ pub fn build_legends_with_locale(
             let Some(entry) = indicators.entry(*indicator_id) else {
                 continue;
             };
-            let key = entry.key();
+            let display_name = entry.display_name();
             let outputs = entry.outputs();
             let mut elements: Vec<LegendElement> = Vec::new();
 
@@ -135,7 +135,7 @@ pub fn build_legends_with_locale(
                     theme.axis_text
                 };
                 elements.push(LegendElement {
-                    label: key.display_name(),
+                    label: display_name.to_owned(),
                     color,
                     action: Some(LegendAction::ToggleOutput {
                         indicator: *indicator_id,
@@ -144,7 +144,7 @@ pub fn build_legends_with_locale(
                 });
             } else {
                 elements.push(LegendElement {
-                    label: key.display_name(),
+                    label: display_name.to_owned(),
                     color: theme.axis_text,
                     action: None,
                 });
@@ -164,7 +164,7 @@ pub fn build_legends_with_locale(
                     });
                 }
             }
-            if !key.params.is_empty() {
+            if !entry.spec().params().is_empty() {
                 elements.push(LegendElement {
                     label: locale.params_label().to_owned(),
                     color: theme.axis_text,

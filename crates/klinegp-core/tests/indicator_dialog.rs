@@ -28,8 +28,8 @@ fn set_field(dialog: &mut ParamDialog, index: usize, text: &str) {
 fn new_and_try_new_format_fields_and_metadata() {
     let macd = ParamDialog::new(IndicatorId(3), IndicatorKey::macd(12, 26, 9));
     assert_eq!(macd.indicator(), IndicatorId(3));
-    assert_eq!(macd.original_key(), &IndicatorKey::macd(12, 26, 9));
-    assert_eq!(macd.kind(), IndicatorKind::Macd);
+    assert_eq!(macd.original_key(), Some(&IndicatorKey::macd(12, 26, 9)));
+    assert_eq!(macd.kind(), Some(IndicatorKind::Macd));
     assert_eq!(macd.title(), "指标参数 · MACD");
     assert_eq!(macd.labels(), &["快线", "慢线", "信号"]);
     assert_eq!(field_texts(&macd), ["12", "26", "9"]);
@@ -40,7 +40,7 @@ fn new_and_try_new_format_fields_and_metadata() {
     assert_eq!(boll.title(), "指标参数 · BOLL");
     assert_eq!(boll.labels(), &["周期", "倍数"]);
     assert_eq!(field_texts(&boll), ["20", "2.5"]);
-    assert_eq!(boll.kind(), IndicatorKind::Boll);
+    assert_eq!(boll.kind(), Some(IndicatorKind::Boll));
 
     let kdj = dialog(IndicatorKind::Kdj);
     assert_eq!(kdj.labels(), &["周期", "K 平滑", "D 平滑"]);
@@ -72,7 +72,7 @@ fn new_and_try_new_format_fields_and_metadata() {
     let some = ParamDialog::try_new(IndicatorId(5), IndicatorKey::kdj(9, 3, 3))
         .expect("non-empty params give a dialog");
     assert_eq!(some.indicator(), IndicatorId(5));
-    assert_eq!(some.kind(), IndicatorKind::Kdj);
+    assert_eq!(some.kind(), Some(IndicatorKind::Kdj));
     assert_eq!(field_texts(&some), ["9", "3", "3"]);
     assert_eq!(some.active_field(), Some(0));
 
@@ -319,7 +319,7 @@ fn escape_cancels_without_mutating_fields_or_original() {
         DialogKeyOutcome::Cancelled
     );
     assert_eq!(d.fields(), before_fields.as_slice());
-    assert_eq!(d.original_key(), &IndicatorKey::macd(12, 26, 9));
+    assert_eq!(d.original_key(), Some(&IndicatorKey::macd(12, 26, 9)));
     assert_eq!(d.active_field(), Some(1));
     assert_eq!(d.error(), None);
 

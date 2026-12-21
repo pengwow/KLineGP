@@ -148,7 +148,7 @@ fn all_extended_indicator_keys_work_through_runtime_api_dialog_and_legend(cx: &m
             view.read_with(cx, |view, _| {
                 let expected = create_indicator(&key).expect("default key valid");
                 let entry = view.indicators().entry(id).expect("entry exists");
-                let entry_ok = entry.key() == key
+                let entry_ok = entry.builtin_key() == Some(&key)
                     && entry.outputs() == expected.outputs()
                     && entry.runtime().warmup() == expected.warmup()
                     && (0..entry.outputs().len()).all(|output| {

@@ -41,10 +41,12 @@ pub use format::{
 pub use geometry::{Point, Rect};
 pub use i18n::Locale;
 pub use indicator::{
-    DialogKeyOutcome, Indicator, IndicatorBinding, IndicatorEntry, IndicatorId, IndicatorKey,
-    IndicatorKind, IndicatorParamError, IndicatorParams, IndicatorRuntime, IndicatorSet,
-    IndicatorState, OUTPUT_BLOCK_SIZE, OutputBlocks, OutputColor, OutputDraw, OutputId, OutputSpec,
-    ParamDialog, SyncStats, create_indicator, default_analysis_indicators,
+    CustomIndicatorKey, DialogKeyOutcome, Indicator, IndicatorBinding, IndicatorBuildError,
+    IndicatorDefId, IndicatorDefinition, IndicatorDefinitionError, IndicatorEntry, IndicatorId,
+    IndicatorKey, IndicatorKind, IndicatorParamError, IndicatorParamSpec, IndicatorParams,
+    IndicatorRegistry, IndicatorRuntime, IndicatorSet, IndicatorSpec, IndicatorState,
+    OUTPUT_BLOCK_SIZE, OutputBlocks, OutputColor, OutputDraw, OutputId, OutputSpec, ParamDialog,
+    SyncStats, create_indicator, default_analysis_indicators,
 };
 pub use input::{
     Action, ChartState, CrosshairState, DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome,

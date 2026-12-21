@@ -746,7 +746,6 @@ fn assert_matches_reference(key: &IndicatorKey, series: &Series) {
     let bars = all_bars(series);
     let expected = reference_for(key, &bars);
     let indicator = create_indicator(key).expect("test key must be valid");
-    assert_eq!(indicator.key(), *key);
     assert_eq!(indicator.outputs().len(), expected.len());
     assert_outputs_close(
         &indicator.recompute_all(series),
@@ -777,7 +776,8 @@ fn runtime_outputs(runtime: &IndicatorRuntime) -> Outputs {
 
 fn assert_runtime_matches_reference(runtime: &IndicatorRuntime, series: &Series, context: &str) {
     let bars = all_bars(series);
-    let expected = reference_for(&runtime.key(), &bars);
+    let key = runtime.builtin_key().expect("builtin runtime").clone();
+    let expected = reference_for(&key, &bars);
     assert_outputs_close(&runtime_outputs(runtime), &expected, context);
     assert_eq!(runtime.len(), series.len(), "{context}: len");
 }
@@ -1553,7 +1553,7 @@ fn extended_param_dialogs_roundtrip_defaults_and_validation() {
                 continue;
             }
         };
-        assert_eq!(dialog.kind(), key.kind);
+        assert_eq!(dialog.kind(), Some(key.kind));
         assert_eq!(dialog.title(), format!("指标参数 · {}", key.kind.name()));
         assert_eq!(dialog.labels(), key.kind.param_labels());
         assert_eq!(dialog.fields().len(), key.kind.param_count());

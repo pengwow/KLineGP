@@ -136,7 +136,7 @@ fn runtime_indicators_create_update_remove_and_sync_values(cx: &mut TestAppConte
     }));
     assert!(view.read_with(cx, |view, _| {
         view.indicators().entry(new_id).is_some_and(|entry| {
-            entry.key() == IndicatorKey::ma(10)
+            entry.builtin_key() == Some(&IndicatorKey::ma(10))
                 && entry.outputs().len() == 1
                 && entry
                     .values(0)

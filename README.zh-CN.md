@@ -60,7 +60,7 @@ Web 预览还有一个独立的「**性能矩阵**」视图，用于在浏览器
 - `ChartConfig::show_last_price_line`（默认关闭）在主图最新收盘价处绘制水平虚线，并在右侧价格轴显示匹配的价格标签；随 `push_tick` / `set_data` 更新，价格超出当前可见范围时隐藏，是显示图元而非可编辑 Overlay。原生 `KLineChartView` 的标签不会被窄价格轴丢弃：气泡右缘贴住价格轴右缘，放不下时向左伸入主图（宽度按保留小数尾零的预留文本估算，同一数值区间内不随 tick 抖动）；与气泡垂直相交的价格轴刻度文本不绘制。
 - 六种主图形态：`CandleSolid`、`CandleStroke`、`CandleUpStroke`、`CandleDownStroke`、`Ohlc`、`Area`；`KLineChartView::set_chart_style` 可在运行时切换。
 - 27 个内置指标：`Ma`、`Ema`、`Vol`、`Macd`、`Boll`、`Kdj`、`Rsi`、`Sma`、`Bbi`、`Bias`、`Brar`、`Cci`、`Dmi`、`Cr`、`Psy`、`Dma`、`Trix`、`Obv`、`Vr`、`Wr`、`Mtm`、`Sar`、`Ao`、`Roc`、`Pvt`、`Emv`、`Avp`；输出图元为折线、柱状与圆点。
-- core 提供 `Indicator` trait、`IndicatorRuntime` 与 `IndicatorSet` 扩展原语；View 的运行时增删接口当前管理内置指标实例。
+- core 与 View 提供编译期 Rust 自定义指标：`IndicatorDefinition` / `IndicatorRegistry` 定义并注册（每个 `KLineChartView` 独立），`Indicator` / `IndicatorState` 提供增量计算；`register_indicator` 注册后用 `create_registered_indicator` 或 `create_registered_indicator_on_axis` 创建实例，沿用图例输出切换、参数弹窗与 Y 轴绑定。首版只支持数值参数、现有 Line/Histogram/Circle 输出和单标的/周期，不支持脚本/DSL/Python、动态库、热加载或任意新图元。完整示例：[custom_indicator.rs](crates/klinegp-gpui/examples/custom_indicator.rs)。
 - 18 个内置 Overlay：`TrendLine`、`Ray`、`HorizontalLine`、`VerticalLine`、`Rect`、`Fibonacci`、`FibRetracement`、`HorizontalRay`、`HorizontalSegment`、`VerticalRay`、`VerticalSegment`、`StraightLine`、`PriceLine`、`ParallelChannel`、`ParallelStraightLine`、`Brush`、`SimpleAnnotation`、`SimpleTag`。
 - Overlay 使用数据坐标锚点，支持创建、命中、选择、整体拖动、锚点编辑、吸附、锁定、显隐、运行时样式修改与可配置工具栏。`ParallelChannel`/`ParallelStraightLine` 需要依次放置 3 个锚点：前两个确定方向，第三个确定同方向的另一条线；通道在 `style.fill = true` 时以半透明带填充裁剪到主图，`fill = false` 时只画两条边界。`Brush` 是按住拖动采样的自由笔画，保留 1..=1024 个连续时间、原始价格锚点，默认不做 OHLC/整数吸附；整条笔画是一个对象，可整体拖动/锁定/显隐/删除，无逐点手柄，实线绘为开放折线、虚线逐段绘制且忽略填充。`SimpleAnnotation`/`SimpleTag` 是单锚点文本类，`text` 必须为非空单行且不超过 160 个字符：单击创建后使用占位 `"Text"`，宿主可用 `Overlay::with_text` 构造或 `KLineChartView::set_overlay_text` 原子改文；标注为调色板色圆点、引线与无背景文字，标签额外使用调色板色圆角底和 `theme.bg` 文字，布局夹在主图内。`klinegp::overlay_store` 提供带格式版本号的 JSON 序列化/反序列化、未知版本拒绝与重复 id 校验；旧固定工具 JSON 省略 `text`，文本类内容在同一 v1 信封中保存。
 
@@ -120,6 +120,7 @@ cargo run --release -p klinegp-gpui --example basic_candles
 ```
 
 更多可运行入口位于 `crates/klinegp-gpui/examples/`：`loader_demo`（历史加载与自动翻页）、`realtime_feed`（实时 tick）、`p6_overlay_demo`（Overlay 画线与编辑），以及 `p7_bench`/`p8_scale_bench`/`p10_fullview_bench` 等基准示例。`basic_candles` 提供 `--crosshair-demo`、`--p6-demo --showcase`（README 画线展示组合）、`--zoom-check`、`--frame-bench` 等命令行入口，具体以示例源码和阶段报告为准。
+`custom_indicator` 是编译期 Rust 自定义指标的最小可运行示例。
 
 ### 嵌入 GPUI 宿主
 
@@ -151,6 +152,29 @@ impl Render for ChartHost {
 
 默认 `ChartConfig::default()` 使用四 pane 分析布局；从空数据开始时可先构造空 `Series`，再用 `set_data` 注入。示例中的 `ChartHost` 只负责挂载，实际应用还需在 `gpui_platform::application()` 中创建窗口并注册该实体。
 
+### 编译期 Rust 自定义指标
+
+自定义指标由宿主在自己的 Rust crate 中实现并编译进应用。`IndicatorDefinition` 提供稳定 id、显示名、参数元数据和按参数构建实例的 `build`；`Indicator` / `IndicatorState` 提供输出元数据、预热长度、增量 `step` 与常量大小 `snapshot`。`Indicator::recompute_all` 已有默认实现：从空状态用同一状态机重放；需要独立数学参考时才覆盖。
+
+```rust
+let id = chart.update(cx, |view, cx| {
+    view.register_indicator(Arc::new(HighLowChannelDef))
+        .expect("valid custom definition");
+    view.create_registered_indicator(
+        PaneId(0),
+        CustomIndicatorKey::new("example.high-low-channel", [20.0]),
+        cx,
+    )
+    .expect("registered key")
+});
+```
+
+`IndicatorParamSpec::integer` / `decimal` 描述数值参数：标签（编译期静态 `&'static str`）、默认值、包含端点的范围和整数约束；注册时先用默认参数试建并校验输出元数据，创建或更新时再校验实际参数。`set_registered_indicator_params` 是非弹窗的参数更新入口：成功后保留 pane、轴绑定和旧输出可见性，失败不替换旧实例。自定义弹窗与内置弹窗共用输入/焦点/错误状态机，并允许在空字段首位输入负号。
+
+注册只对当前 `KLineChartView` 生效，不自动共享给其它 View 或已有实例。`IndicatorSpec` 统一内置与自定义实例身份；原 `IndicatorRuntime::key` / `IndicatorEntry::key` / `IndicatorSet::key` 查询迁移为 `spec()`、`builtin_key()` 和 `display_name()`。完整实现（窗口长度参数、最高/最低/中价三类输出和窗口创建）见 [examples/custom_indicator.rs](crates/klinegp-gpui/examples/custom_indicator.rs)。
+
+首版限制：仅数值参数、现有 `OutputSpec` 的 Line/Histogram/Circle 绘制与颜色语义、当前图表序列（不跨标的/周期）；不支持任意新图元、脚本/DSL/Python、动态库、热加载或持久化/第三方序列化协议。
+
 ## 测试与质量门禁
 
 CI 的静态检查与测试口径如下：
@@ -179,13 +203,15 @@ bash scripts/fullview_gate.sh
 
 P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工作 P95，P10 是 1M 全览真实窗口帧工作 P95；后两者要求固定机器与已登录、未锁屏的 GUI 会话，不能拿托管 runner 的数值直接与本地基线比较。回归阈值为超过对应 P95 基线 15%，门禁不会自动放宽阈值。
 
-**最近一次本地验证记录（P41，2026-12-20）**：workspace 552 项测试（81 个测试二进制）与 GPUI feature 140 项测试（30 个二进制）通过，fmt、两套严格 clippy 与 `git diff --check` 通过。本地门禁未全绿：P7 首跑/复跑分别 FAIL 54.709/58.375 µs（+96.56%/+109.73%）；P8/P10 需要未锁屏桌面，本轮桌面会话锁定时未启动，均无结果。未改基线、阈值或固定 workload，不能宣称性能保持或门禁通过。
+**最近一次本地验证记录（自定义指标，2026-12-21）**：`cargo test --workspace --all-targets` 561 项测试（84 个测试结果条目，含 doc-tests）通过，`cargo test -p klinegp-gpui --features gpui-test-support --tests` 143 项测试（31 个测试结果条目）通过；fmt、两套严格 clippy 与 `git diff --check` 通过；`custom_indicator` 示例通过 `cargo check`。本轮未重跑 P7/P8/P10 性能门禁，没有新的性能结论。
+
+**P41 本地验证记录（2026-12-20）**：workspace 552 项测试（81 个测试二进制）与 GPUI feature 140 项测试（30 个二进制）通过，fmt、两套严格 clippy 与 `git diff --check` 通过。本地门禁未全绿：P7 首跑/复跑分别 FAIL 54.709/58.375 µs（+96.56%/+109.73%）；P8/P10 需要未锁屏桌面，本轮桌面会话锁定时未启动，均无结果。未改基线、阈值或固定 workload，不能宣称性能保持或门禁通过。
 
 ## 已知边界与后续
 
 - 性能：P7 最近两次失败，P8/P10 因桌面锁定未执行、无结果；需要在空闲、未锁屏的固定机/运行器上解锁复验并定位资源噪声与真实退化；人工逐像素截图验收也不是现有自动测试的替代品。
 - Overlay：目前 18 个内置种类，路线列出的内置类型均有对应实现；已提供默认关闭的可选选中样式面板（`ChartConfig::overlay_style_editor`，主题 8 色、实线/虚线、1.5/3/6 px、填充、百分比标签、重置，316×132 浮层，图表区不足 332×148 或参数弹窗时隐藏）。另有默认关闭的可选分组工具栏（`ChartConfig::overlay_toolbar_groups`，顶层选择/线条/水平垂直/形态/文本/删除/锁定/可选主题，共 7/8 个按钮，四组下拉菜单覆盖全部 18 种画线工具；600px 含主题为 1 行 30px，300px 为 2 行 60px，同组再点/Escape/菜单外点击收起，菜单已展开时悬停其他分组按钮可切换菜单（菜单关闭时悬停不展开；悬停切换后的首次点击固定为正常展开、再次点击才收起）；菜单展开且图表聚焦时，无修饰键方向键/Home/End 或 Tab/Shift+Tab 在菜单内循环移动待确认高亮（焦点保留图表包装层），Enter/Space 提交高亮工具，Escape 收起，无高亮时 Enter/Space 不提交，鼠标点击分组或菜单项后焦点回图表）。默认平铺固定工具栏仍为 21/22 个按钮并在 600px 下换为 3 行。仍无自定义 Overlay 注册、自定义分组/重排/搜索、菜单关闭时的悬停自动展开、子菜单、滚动或对所有子控件/编程聚焦的通用焦点陷阱；样式面板无任意 RGB/透明度、任意线宽输入、多选、样式复制或撤销栈。文本类仍无画布内输入/弹窗编辑器、输入法组合编辑、字体/字号/多行/富文本或旋转，仅支持单行纯文本、固定 12px 字号与主题配色、最多 160 字符，内容由宿主在创建或运行时 API 设置。自由画笔最多 1024 个点，暂无按距离节流、平滑、压感、橡皮擦或撤销栈。新工具、样式面板与分组工具栏均未纳入性能门禁 workload。
-- 扩展面：core 具备指标 trait 扩展原语，但还没有 View 级自定义指标工厂/注册表、自定义 Overlay/图元注册或稳定的第三方序列化协议；快捷键目前映射预定义动作，不提供任意回调注册或全局快捷键。
+- 扩展面：已提供 View 级 Rust 自定义指标定义注册表和创建/参数 API（见“编译期 Rust 自定义指标”）。自定义指标仍是编译期实现，不支持脚本/DSL/Python、动态库、热加载、自定义图元、跨标的/周期或第三方序列化协议。尚未提供自定义 Overlay/图元注册；快捷键目前映射预定义动作，不提供任意回调注册或全局快捷键。
 - 导出（库 API）：目前仅有场景级 SVG 字符串导出，库本身未提供 PNG/JPEG/BMP 位图导出、剪贴板复制或设备倍率控制；Web 预览的 PNG 按钮导出当前宿主画布快照，不属于库 API。
 - 集成：`ChartEventListener` 支持共享多回调的注册顺序同步广播、订阅 ID 移除与清空，View 提供带基线语义的动态订阅 API；仍覆盖五类状态事件，尚未提供更细的交互/主题/指标事件域或优先级/条件过滤/异步队列；时区仅支持固定 UTC 偏移，不解析 IANA 时区或夏令时。
 - 数据：项目不内置真实行情源或实时订阅生命周期，需宿主自行接入并调用加载器/tick 推送。

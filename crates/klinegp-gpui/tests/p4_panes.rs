@@ -393,7 +393,12 @@ fn param_dialog_supports_editing_validation_cancel_and_confirm(cx: &mut TestAppC
     let macd = IndicatorId(3);
     let params_hit = edit_hit(&hits, macd);
     let original_key = cx.update(|_, cx| {
-        view.read_with(cx, |view, _| view.indicators().key(macd).expect("MACD key"))
+        view.read_with(cx, |view, _| {
+            view.indicators()
+                .builtin_key(macd)
+                .cloned()
+                .expect("MACD key")
+        })
     });
     assert_eq!(original_key, IndicatorKey::macd(12, 26, 9));
     let revision_before = indicator_revision(cx, &view);
@@ -438,7 +443,12 @@ fn param_dialog_supports_editing_validation_cancel_and_confirm(cx: &mut TestAppC
         "Escape cancels the dialog"
     );
     let still_original = cx.update(|_, cx| {
-        view.read_with(cx, |view, _| view.indicators().key(macd).expect("MACD key"))
+        view.read_with(cx, |view, _| {
+            view.indicators()
+                .builtin_key(macd)
+                .cloned()
+                .expect("MACD key")
+        })
     });
     assert_eq!(still_original, original_key);
     draw(cx);
@@ -467,7 +477,7 @@ fn param_dialog_supports_editing_validation_cancel_and_confirm(cx: &mut TestAppC
             let all_lengths = (0..entry.outputs().len())
                 .all(|output| entry.values(output).is_some_and(|v| v.len() == 300));
             (
-                entry.key(),
+                entry.builtin_key().cloned().expect("builtin indicator"),
                 runtime.len(),
                 runtime.closed_len(),
                 entry.outputs().len(),

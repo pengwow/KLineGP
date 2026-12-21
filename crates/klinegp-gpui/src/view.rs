@@ -18,7 +18,10 @@ use gpui::{
     ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
     px,
 };
-use klinegp_core::indicator::{IndicatorId, IndicatorKey};
+use klinegp_core::indicator::{
+    CustomIndicatorKey, IndicatorBuildError, IndicatorDefinition, IndicatorDefinitionError,
+    IndicatorId, IndicatorKey, IndicatorRegistry, IndicatorSpec,
+};
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::overlay::{
     DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayError, OverlayHit, OverlayId,
@@ -432,6 +435,8 @@ pub struct KLineChartView {
     config: ChartConfig,
     layout: ChartLayout,
     indicators: IndicatorSet,
+    /// 宿主注册的 Rust 自定义指标定义；内置指标仍按 IndicatorKey 直接构建，不在此表。
+    indicator_registry: IndicatorRegistry,
     divider: DividerMachine,
     param_dialog: Option<ParamDialog>,
     ui_revision: u64,
@@ -504,6 +509,7 @@ impl KLineChartView {
         let focus_handle = cx.focus_handle().tab_index(0).tab_stop(true);
         let layout = config.layout.clone();
         let indicators = IndicatorSet::from_bindings(&config.indicators);
+        let indicator_registry = IndicatorRegistry::new();
         let loader_controller = DataLoaderController::new(
             series.symbol().clone(),
             series.period(),
@@ -526,6 +532,7 @@ impl KLineChartView {
             config,
             layout,
             indicators,
+            indicator_registry,
             divider: DividerMachine::new(),
             param_dialog: None,
             ui_revision: 0,
@@ -2190,6 +2197,130 @@ impl KLineChartView {
         Some(id)
     }
 
+    /// 在当前视图中注册一个 Rust 自定义指标定义。
+    ///
+    /// 注册表属于当前视图：重复 id、非法元数据或默认参数构建失败时返回错误且不写入。
+    /// 注册只让定义可用于后续创建，不修改现有指标、布局或场景；内置指标无需注册。
+    pub fn register_indicator(
+        &mut self,
+        definition: Arc<dyn IndicatorDefinition>,
+    ) -> Result<(), IndicatorDefinitionError> {
+        self.indicator_registry.register(definition)
+    }
+
+    /// 当前视图的自定义指标定义注册表（不包含内置指标）。
+    pub fn indicator_registry(&self) -> &IndicatorRegistry {
+        &self.indicator_registry
+    }
+
+    /// 在既有 pane 上用已注册的 Rust 自定义指标创建一个绑定主轴的实例。
+    ///
+    /// 参数由定义校验；未知定义或参数非法返回错误，未知 pane 或实例 id 耗尽也返回错误，
+    /// 且不修改指标集合或布局。成功后与内置指标一样加入图例、自动范围并立即同步当前序列。
+    pub fn create_registered_indicator(
+        &mut self,
+        pane: PaneId,
+        key: CustomIndicatorKey,
+        cx: &mut Context<Self>,
+    ) -> Result<IndicatorId, IndicatorBuildError> {
+        self.create_registered_indicator_on_axis(pane, key, None, cx)
+    }
+
+    /// 在既有 pane 上创建 Rust 自定义指标实例并绑定指定 Y 轴。
+    ///
+    /// 未知轴 id 与内置创建 API 一样归一为主轴。失败时返回错误且不留下已添加的实例。
+    pub fn create_registered_indicator_on_axis(
+        &mut self,
+        pane: PaneId,
+        key: CustomIndicatorKey,
+        y_axis_id: Option<YAxisId>,
+        cx: &mut Context<Self>,
+    ) -> Result<IndicatorId, IndicatorBuildError> {
+        let Some(pane_spec) = self.layout.pane(pane) else {
+            return Err(IndicatorBuildError::invalid(format!(
+                "cannot create indicator: unknown pane {}",
+                pane.0
+            )));
+        };
+        let normalized =
+            y_axis_id.filter(|axis_id| pane_spec.y_axes.iter().any(|axis| axis.id == *axis_id));
+        let Some(id) = self.next_indicator_id() else {
+            return Err(IndicatorBuildError::invalid(
+                "cannot create indicator: no available indicator id",
+            ));
+        };
+        let runtime = self.indicator_registry.build(&key)?;
+        if !self
+            .indicators
+            .add_runtime_with_axis(id, pane, runtime, normalized)
+        {
+            return Err(IndicatorBuildError::invalid(
+                "cannot create indicator: duplicate indicator id",
+            ));
+        }
+        if let Some(layout) = self
+            .layout
+            .panes
+            .iter_mut()
+            .find(|candidate| candidate.id == pane)
+        {
+            layout.indicators.push(id);
+        }
+        let _ = self.indicators.sync_all(&self.series);
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        Ok(id)
+    }
+
+    /// 替换已注册 Rust 自定义指标实例的参数，立即从当前序列重建并归零状态。
+    ///
+    /// 仅接受同类自定义定义；定义 id 不匹配、参数非法或 id 不存在时返回错误，
+    /// 旧实例不变。相同参数为成功空操作（返回 Ok(false)）。成功后保留 pane、轴、
+    /// 输出可见性并关闭对应的参数弹窗。
+    pub fn set_registered_indicator_params(
+        &mut self,
+        id: IndicatorId,
+        key: CustomIndicatorKey,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, IndicatorBuildError> {
+        let Some(entry) = self.indicators.entry(id) else {
+            return Err(IndicatorBuildError::invalid(format!(
+                "cannot set indicator parameters: unknown indicator {}",
+                id.0
+            )));
+        };
+        let Some(current) = entry.spec().as_custom() else {
+            return Err(IndicatorBuildError::invalid(
+                "cannot set registered indicator parameters on a built-in indicator",
+            ));
+        };
+        if current.definition != key.definition {
+            return Err(IndicatorBuildError::invalid(
+                "cannot change the definition of an existing indicator instance",
+            ));
+        }
+        if current == &key {
+            return Ok(false);
+        }
+        let runtime = self.indicator_registry.build(&key)?;
+        if !self.indicators.replace_runtime(id, runtime) {
+            return Ok(false);
+        }
+        let _ = self.indicators.sync_all(&self.series);
+        if self
+            .param_dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.indicator() == id)
+        {
+            self.param_dialog = None;
+        }
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        Ok(true)
+    }
+
     /// 运行时替换指标参数键：重新校验并创建 runtime，立即与当前 Series 全量同步。
     ///
     /// 保留原输出可见性（新输出默认可见）；相同 key、未知 id 或无效 key 返回 false。
@@ -2263,10 +2394,26 @@ impl KLineChartView {
 
     /// 打开指标参数弹窗；未知 id、无参数指标或无效键返回 false。
     pub fn open_param_dialog(&mut self, id: IndicatorId, cx: &mut Context<Self>) -> bool {
-        let Some(key) = self.indicators.key(id) else {
+        let Some(spec) = self.indicators.spec(id).cloned() else {
             return false;
         };
-        let Some(dialog) = ParamDialog::try_new_with_locale(id, key, self.config.locale) else {
+        let locale = self.config.locale;
+        let dialog = match spec {
+            IndicatorSpec::Builtin(key) => ParamDialog::try_new_with_locale(id, key, locale),
+            IndicatorSpec::Custom(key) => {
+                let Some(definition) = self.indicator_registry.definition(&key.definition) else {
+                    return false;
+                };
+                ParamDialog::try_new_custom_with_locale(
+                    id,
+                    key,
+                    definition.name(),
+                    definition.parameters(),
+                    locale,
+                )
+            }
+        };
+        let Some(dialog) = dialog else {
             return false;
         };
         self.param_dialog = Some(dialog);
@@ -2285,33 +2432,55 @@ impl KLineChartView {
         }
     }
 
-    /// 确认当前参数弹窗：合法则更新指标 key 并关闭；非法则保留弹窗并显示错误。
+    /// 确认当前参数弹窗：合法则更新指标参数并关闭；非法则保留弹窗并显示错误。
     pub fn confirm_param_dialog(&mut self, cx: &mut Context<Self>) -> bool {
-        let outcome = match self.param_dialog.as_mut() {
-            Some(dialog) => {
-                let id = dialog.indicator();
-                dialog.confirm().map(|key| (id, key)).map_err(|_| ())
-            }
-            None => return false,
+        let Some(dialog) = self.param_dialog.as_mut() else {
+            return false;
         };
-        match outcome {
-            Ok((id, key)) => {
-                let changed = self.indicators.set_key(id, key);
-                if changed {
-                    let _ = self.indicators.sync_all(&self.series);
-                    self.scene_cache = None;
+        let id = dialog.indicator();
+        if dialog.original_custom_key().is_some() {
+            let key = match dialog.confirm_custom() {
+                Ok(key) => key,
+                Err(_) => {
+                    self.ui_revision = self.ui_revision.wrapping_add(1);
+                    cx.notify();
+                    return false;
                 }
-                self.param_dialog = None;
-                self.ui_revision = self.ui_revision.wrapping_add(1);
-                cx.notify();
-                true
-            }
-            Err(()) => {
-                self.ui_revision = self.ui_revision.wrapping_add(1);
-                cx.notify();
-                false
-            }
+            };
+            return match self.set_registered_indicator_params(id, key, cx) {
+                Ok(_) => {
+                    self.param_dialog = None;
+                    self.ui_revision = self.ui_revision.wrapping_add(1);
+                    cx.notify();
+                    true
+                }
+                Err(error) => {
+                    if let Some(dialog) = self.param_dialog.as_mut() {
+                        dialog.set_error(error.to_string());
+                    }
+                    self.ui_revision = self.ui_revision.wrapping_add(1);
+                    cx.notify();
+                    false
+                }
+            };
         }
+        let key = match dialog.confirm() {
+            Ok(key) => key,
+            Err(_) => {
+                self.ui_revision = self.ui_revision.wrapping_add(1);
+                cx.notify();
+                return false;
+            }
+        };
+        let changed = self.indicators.set_key(id, key);
+        if changed {
+            let _ = self.indicators.sync_all(&self.series);
+            self.scene_cache = None;
+        }
+        self.param_dialog = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
     }
 
     /// 把一条 core `InputEvent` 交给多 pane 状态机并应用结果；返回事件是否被消费。
@@ -3080,17 +3249,8 @@ impl KLineChartView {
                     self.ui_revision = self.ui_revision.wrapping_add(1);
                     cx.notify();
                 }
-                DialogKeyOutcome::Submitted(key) => {
-                    if let Some(indicator) =
-                        self.param_dialog.as_ref().map(|dialog| dialog.indicator())
-                        && self.indicators.set_key(indicator, key)
-                    {
-                        let _ = self.indicators.sync_all(&self.series);
-                        self.scene_cache = None;
-                    }
-                    self.param_dialog = None;
-                    self.ui_revision = self.ui_revision.wrapping_add(1);
-                    cx.notify();
+                DialogKeyOutcome::Submitted(_) | DialogKeyOutcome::SubmittedCustom(_) => {
+                    let _ = self.confirm_param_dialog(cx);
                 }
                 DialogKeyOutcome::Cancelled => {
                     self.param_dialog = None;

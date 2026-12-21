@@ -143,7 +143,7 @@ fn runtime_options_update_solved_geometry_and_real_scene_without_clearing_chart_
         view.indicators()
             .entries()
             .iter()
-            .map(|entry| entry.key())
+            .map(|entry| entry.builtin_key().cloned().expect("builtin indicator"))
             .collect::<Vec<_>>()
     });
     let baseline_overlays = snapshot(cx, &view, |view| {
@@ -187,7 +187,7 @@ fn runtime_options_update_solved_geometry_and_real_scene_without_clearing_chart_
             view.indicators()
                 .entries()
                 .iter()
-                .map(|entry| entry.key())
+                .map(|entry| entry.builtin_key().cloned().expect("builtin indicator"))
                 .collect::<Vec<_>>(),
             view.overlays()
                 .iter()
@@ -352,7 +352,7 @@ fn runtime_options_update_solved_geometry_and_real_scene_without_clearing_chart_
             .indicators()
             .entries()
             .iter()
-            .map(|entry| entry.key())
+            .map(|entry| entry.builtin_key().cloned().expect("builtin indicator"))
             .collect::<Vec<_>>()),
         baseline_keys
     );

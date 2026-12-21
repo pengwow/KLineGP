@@ -155,14 +155,18 @@ fn config_locale_switches_all_chrome_live_and_keeps_state(cx: &mut TestAppContex
         view.indicators()
             .entries()
             .iter()
-            .map(|entry| entry.key())
+            .map(|entry| entry.builtin_key().cloned().expect("builtin indicator"))
             .collect::<Vec<_>>()
     });
     let macd_id = snapshot(cx, &view, |view| {
         view.indicators()
             .entries()
             .iter()
-            .find(|entry| entry.key().kind == klinegp_core::IndicatorKind::Macd)
+            .find(|entry| {
+                entry
+                    .builtin_key()
+                    .is_some_and(|key| key.kind == klinegp_core::IndicatorKind::Macd)
+            })
             .map(|entry| entry.id())
             .expect("default indicators include MACD")
     });
@@ -212,7 +216,7 @@ fn config_locale_switches_all_chrome_live_and_keeps_state(cx: &mut TestAppContex
         view.indicators()
             .entries()
             .iter()
-            .map(|entry| entry.key())
+            .map(|entry| entry.builtin_key().cloned().expect("builtin indicator"))
             .collect::<Vec<_>>()
     });
     assert_eq!(indicator_keys_after, indicator_keys_before);
