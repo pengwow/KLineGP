@@ -182,21 +182,21 @@ demo/preview-desktop/
   src/indicators.rs             # IndicatorSelection 与 build_layout_and_indicators
   src/playback.rs               # PlaybackSpeed / PlaybackState
   src/matrix.rs                 # 性能矩阵：配置、多实例网格、HUD/控制条、帧时钟、JSON 报告、自动基准入口
-  src/matrix_metrics.rs         # 纯统计：FrameSample/Dist/nearest-rank/summarize/health（无 GPUI 依赖，6 项单测）
   src/format.rs                 # 价格、百分比、计数、时区、蜡烛样式标签、导出文件名
   assets/readme-overview.jpg    # README 概览图（由 driver 截图缩放得到）
   assets/matrix-overview.jpg    # README 性能矩阵概览图（driver 就绪态截图缩至 1800×1061）
   README.md
-demo/preview-data/              # 新抽出的共享合成行情 crate（独立 workspace；含矩阵 36 标的序列/tick feed）
+demo/preview-data/src/matrix_metrics.rs  # 共享纯统计：FrameSample/Dist/nearest-rank/summarize/health（无 GPUI 依赖，5 项单测）
+demo/preview-data/              # 新抽出的共享合成行情 crate（独立 workspace；含矩阵 36 标的序列/tick feed 与纯统计）
 demo/preview-web/               # 既有 GPUI Web 预览，改为依赖 klinegp-preview-data
 ```
 
-`src/app.rs` 是唯一可变状态所有者；`shell.rs`/`panels.rs` 是渲染方法，读取 `&DesktopApp` 并通过 `cx.listener` 派发动作。`matrix.rs` 是第二个屏幕的独立视图实体（含自己的帧时钟与导出）；`matrix_metrics.rs` 是纯统计。`indicators.rs`/`playback.rs`/`format.rs` 为纯逻辑并有单测。壳色使用 gpui-kit `cx.theme()` 语义色；行情涨跌及盘口使用市场配色；图表主题由 `KLineChartView::set_theme` 控制。
+`src/app.rs` 是唯一可变状态所有者；`shell.rs`/`panels.rs` 是渲染方法，读取 `&DesktopApp` 并通过 `cx.listener` 派发动作。`matrix.rs` 是第二个屏幕的独立视图实体（含自己的帧时钟与导出）；统计口径由共享 crate `klinegp-preview-data::matrix_metrics` 提供。`indicators.rs`/`playback.rs`/`format.rs` 为纯逻辑并有单测。壳色使用 gpui-kit `cx.theme()` 语义色；行情涨跌及盘口使用市场配色；图表主题由 `KLineChartView::set_theme` 控制。
 
 ## 验证
 
 ```sh
-# 单测（共享数据 6 项，桌面 14 项：含矩阵统计 6 项与矩阵配置 6 项）
+# 单测（共享数据 11 项：含矩阵统计 5 项与 36 标的序列/tick feed；桌面 9 项：含矩阵配置 4 项）
 cargo test --manifest-path demo/preview-data/Cargo.toml
 cargo test --manifest-path demo/preview-desktop/Cargo.toml --locked
 

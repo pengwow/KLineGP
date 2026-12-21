@@ -18,6 +18,12 @@ Web 预览演示离线且确定性的 Tick 模拟播放、最新价虚线，以�
 
 <p align="center"><sub>Web 预览：KLINE-DEMO · 1m · 1× Tick 模拟播放（Ticks 6、Bars 20,001、Last 68.85）。图中 K 线、盘口与最近成交均为确定性合成数据。</sub></p>
 
+Web 预览还有一个独立的「**性能矩阵**」视图，用于在浏览器内观测性能：`1×1`–`4×4` 张相互独立的图表，每格可选 `2,000`/`20,000`/`100,000` 根（总根数预算 400,000），支持轻量/标准/分析剖面、多标的/多周期维度、同步脉冲/自动平移驱动，预热 60 帧后采样 600 帧，并可导出原始 JSON。HUD 展示主线程 rAF 回调节拍与可相加的图表 CPU 工作；它不是显示 FPS 或 GPU 完成时间，不套用固定 60 Hz 的通过/失败门禁，也不与 native 数值比较。控件、口径与边界见 [demo/preview-web/README.md](demo/preview-web/README.md)。
+
+![KLineGP Web 性能矩阵：4×4 共 16 张独立 K 线图，每格 20,000 根、轻量剖面与同步脉冲；完成后的 HUD 展示回调节拍与图表 CPU 工作](demo/preview-web/assets/matrix-overview.jpg)
+
+<p align="center"><sub>Web 性能矩阵（本地 Chrome / WebGPU，1280×720 CSS，DPR 2）：4×4 × 每格 20,000 根 × 轻量剖面 × 同步脉冲。HUD 是浏览器内观测，不是 native 基准或实际显示 FPS 的声明。</sub></p>
+
 > 桌面预览（原生桌面窗口，gpui-kit 1.0 外壳 + `KLineChartView`，确定性合成数据）：运行 `cargo run --manifest-path demo/preview-desktop/Cargo.toml` · 源码与说明：[demo/preview-desktop/](demo/preview-desktop/README.md)。
 
 ![KLineGP 桌面预览：深色 gpui-kit 外壳、可折叠自选侧栏、四窗格蜡烛图、可调宽盘口与最近成交、底部状态栏](demo/preview-desktop/assets/readme-overview.jpg)

@@ -13,41 +13,41 @@
 //! percentiles use nearest-rank (ceil(p * n) - 1), never a mean-only summary.
 
 /// Frames painted before sampling starts. They are not included in any statistic.
-pub(crate) const WARMUP_FRAMES: u32 = 60;
+pub const WARMUP_FRAMES: u32 = 60;
 /// Number of valid frame samples in one complete run.
-pub(crate) const SAMPLE_FRAMES: usize = 600;
+pub const SAMPLE_FRAMES: usize = 600;
 /// Target cadence used for the 60 Hz reference budget. This is a label, not a
 /// hardware refresh-rate probe.
-pub(crate) const TARGET_FRAME_MS: f64 = 1000.0 / 60.0;
+pub const TARGET_FRAME_MS: f64 = 1000.0 / 60.0;
 /// A frame is "long" when its interval exceeds 1.2 × the 60 Hz reference.
-pub(crate) const LONG_FRAME_MS: f64 = TARGET_FRAME_MS * 1.2;
+pub const LONG_FRAME_MS: f64 = TARGET_FRAME_MS * 1.2;
 
 /// One valid sample frame. All durations are wall-clock measurements from the UI
 /// thread; `work_us` and its parts only cover chart elements, not the host shell.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct FrameSample {
-    pub(crate) interval_ms: f64,
+pub struct FrameSample {
+    pub interval_ms: f64,
     /// Σ over charts of (scene_build_us + scene_shape_us + paint_us). Exclusive
     /// stages, additive across charts and identical to `scene_us + shape_us + paint_us`.
-    pub(crate) work_us: f64,
-    pub(crate) scene_us: f64,
-    pub(crate) shape_us: f64,
-    pub(crate) paint_us: f64,
+    pub work_us: f64,
+    pub scene_us: f64,
+    pub shape_us: f64,
+    pub paint_us: f64,
     /// Diagnostic only: Σ over charts of `FrameStats.frame_work_us` (each chart's own
     /// render-entry → paint-end span). Spans overlap between charts; never treat this
     /// as CPU time or compare it with the frame interval.
-    pub(crate) span_sum_us: f64,
+    pub span_sum_us: f64,
     /// Largest single-chart `frame_work_us` span in this frame (diagnostic).
-    pub(crate) max_chart_span_us: f64,
-    pub(crate) hits: u64,
-    pub(crate) misses: u64,
-    pub(crate) axis_overlaps: u64,
-    pub(crate) axis_overflows: u64,
-    pub(crate) ticks: u32,
+    pub max_chart_span_us: f64,
+    pub hits: u64,
+    pub misses: u64,
+    pub axis_overlaps: u64,
+    pub axis_overflows: u64,
+    pub ticks: u32,
 }
 
 /// Nearest-rank percentile of an already sorted slice.
-pub(crate) fn nearest_rank(sorted: &[f64], percentile: f64) -> f64 {
+pub fn nearest_rank(sorted: &[f64], percentile: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
     }
@@ -58,23 +58,23 @@ pub(crate) fn nearest_rank(sorted: &[f64], percentile: f64) -> f64 {
 
 /// Standard distribution over values (unit is decided by the caller).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Dist {
-    pub(crate) count: usize,
-    pub(crate) p50: f64,
-    pub(crate) p95: f64,
-    pub(crate) p99: f64,
-    pub(crate) max: f64,
-    pub(crate) mean: f64,
+pub struct Dist {
+    pub count: usize,
+    pub p50: f64,
+    pub p95: f64,
+    pub p99: f64,
+    pub max: f64,
+    pub mean: f64,
 }
 
 impl Dist {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.count == 0
     }
 }
 
-pub(crate) fn distribution(values: &[f64]) -> Dist {
+pub fn distribution(values: &[f64]) -> Dist {
     if values.is_empty() {
         return Dist::default();
     }
@@ -92,37 +92,37 @@ pub(crate) fn distribution(values: &[f64]) -> Dist {
 
 /// Everything the HUD and the JSON report need from one run.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MatrixSummary {
-    pub(crate) count: usize,
-    pub(crate) invalid_frames: usize,
-    pub(crate) warmup_frames: u32,
-    pub(crate) complete: bool,
+pub struct MatrixSummary {
+    pub count: usize,
+    pub invalid_frames: usize,
+    pub warmup_frames: u32,
+    pub complete: bool,
     /// Frame interval, milliseconds of wall-clock ("real cadence").
-    pub(crate) interval: Dist,
+    pub interval: Dist,
     /// Chart core work per frame (Σ scene_build + scene_shape + paint), µs. Additive.
-    pub(crate) work: Dist,
-    pub(crate) scene: Dist,
-    pub(crate) shape: Dist,
-    pub(crate) paint: Dist,
+    pub work: Dist,
+    pub scene: Dist,
+    pub shape: Dist,
+    pub paint: Dist,
     /// Diagnostic: Σ per-chart render→paint spans per frame, µs (overlapping intervals).
-    pub(crate) span_sum: Dist,
-    pub(crate) max_chart_span: Dist,
-    pub(crate) mean_fps: f64,
-    pub(crate) long_frames: usize,
-    pub(crate) long_frame_pct: f64,
-    pub(crate) hit_rate: f64,
-    pub(crate) axis_overlap_frames: usize,
-    pub(crate) axis_overflows: u64,
-    pub(crate) ticks_applied: u64,
-    pub(crate) tick_rate: f64,
+    pub span_sum: Dist,
+    pub max_chart_span: Dist,
+    pub mean_fps: f64,
+    pub long_frames: usize,
+    pub long_frame_pct: f64,
+    pub hit_rate: f64,
+    pub axis_overlap_frames: usize,
+    pub axis_overflows: u64,
+    pub ticks_applied: u64,
+    pub tick_rate: f64,
     /// Worst per-chart P95 across the run; 0 when no chart has samples.
-    pub(crate) slowest_chart_p95_us: f64,
-    pub(crate) slowest_chart_index: usize,
+    pub slowest_chart_p95_us: f64,
+    pub slowest_chart_index: usize,
 }
 
 /// Aggregate all recorded samples. `per_chart_work[i]` contains the `frame_work_us`
 /// of chart `i` for every valid sample in order; it may be empty for an empty run.
-pub(crate) fn summarize(
+pub fn summarize(
     samples: &[FrameSample],
     per_chart_work: &[Vec<f64>],
     ticks_applied: u64,
@@ -210,12 +210,12 @@ pub(crate) fn summarize(
 
 /// HUD colour hint: only a presentation hint, never a replacement for raw numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Health {
+pub enum Health {
     Nominal,
     Warn,
 }
 
-pub(crate) fn health(summary: &MatrixSummary) -> Health {
+pub fn health(summary: &MatrixSummary) -> Health {
     if summary.count == 0 {
         return Health::Nominal;
     }

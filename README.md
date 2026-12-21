@@ -18,6 +18,12 @@ The web preview demonstrates offline deterministic tick playback, a dashed last-
 
 <p align="center"><sub>Web preview: KLINE-DEMO · 1m · 1× simulated tick playback (Ticks 6, Bars 20,001, Last 68.85). The chart, order book, and recent trades all use deterministic synthetic data.</sub></p>
 
+The Web preview also has a separate **Matrix** view for browser-side performance observation: `1×1`–`4×4` independent charts, `2,000`/`20,000`/`100,000` bars per cell within a 400,000-total-bar budget, Light/Standard/Analysis profiles, multi-symbol / multi-period dimensions, Pulse / Auto-pan drives, a 60-frame warm-up plus 600-frame sample, and raw JSON export. Its HUD reports main-thread rAF callback cadence and additive chart CPU work; it is not display FPS or GPU completion time, applies no fixed-60 Hz pass/fail gate, and does not compare with native numbers. Controls, definitions and limits: [demo/preview-web/README.md](demo/preview-web/README.md).
+
+![KLineGP Web performance matrix: 16 independent candlestick charts in a 4×4 grid, each with 20,000 bars, a Light pulse workload and a completion HUD reporting callback cadence and chart CPU work](demo/preview-web/assets/matrix-overview.jpg)
+
+<p align="center"><sub>Web performance matrix (local Chrome on WebGPU, 1280×720 CSS, DPR 2): 4×4 × 20,000 bars per cell, Light profile, synchronous pulse. The HUD is browser-side observation, not a native benchmark or display-FPS claim.</sub></p>
+
 > Desktop preview (native desktop window, gpui-kit 1.0 shell + `KLineChartView`, deterministic synthetic data): run `cargo run --manifest-path demo/preview-desktop/Cargo.toml` · source and notes: [demo/preview-desktop/](demo/preview-desktop/README.md).
 
 ![KLineGP desktop preview: dark gpui-kit shell, collapsible watchlist sidebar, four-pane candlestick chart, resizable order book and recent trades, and a status bar](demo/preview-desktop/assets/readme-overview.jpg)

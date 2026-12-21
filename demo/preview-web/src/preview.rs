@@ -15,6 +15,8 @@ use klinegp::{
 };
 use wasm_bindgen::JsCast;
 
+use crate::matrix::MatrixView;
+
 use klinegp_preview_data::{self as data, SYMBOLS, TIMEFRAMES};
 
 const BG: u32 = 0x0a0e14;
@@ -46,6 +48,12 @@ enum Panel {
     Indicators,
     Timezone,
     Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ViewMode {
+    Chart,
+    Matrix,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -149,15 +157,15 @@ impl IndicatorChoice {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct IndicatorSelection {
-    ma: bool,
-    ema: bool,
-    boll: bool,
-    vol: bool,
-    macd: bool,
-    rsi: bool,
-    kdj: bool,
-    wr: bool,
+pub(crate) struct IndicatorSelection {
+    pub(crate) ma: bool,
+    pub(crate) ema: bool,
+    pub(crate) boll: bool,
+    pub(crate) vol: bool,
+    pub(crate) macd: bool,
+    pub(crate) rsi: bool,
+    pub(crate) kdj: bool,
+    pub(crate) wr: bool,
 }
 
 impl Default for IndicatorSelection {
@@ -222,6 +230,8 @@ impl Default for DemoState {
 
 pub struct PreviewApp {
     chart: Entity<KLineChartView>,
+    matrix: Option<Entity<MatrixView>>,
+    view: ViewMode,
     boot_hidden: bool,
     state: DemoState,
     panel: Option<Panel>,
@@ -295,11 +305,11 @@ impl PlaybackState {
     }
 }
 
-fn localized(locale: Locale, en: &'static str, zh: &'static str) -> &'static str {
+pub(crate) fn localized(locale: Locale, en: &'static str, zh: &'static str) -> &'static str {
     if locale == Locale::EnUs { en } else { zh }
 }
 
-fn format_count(value: u64) -> String {
+pub(crate) fn format_count(value: u64) -> String {
     let digits = value.to_string();
     let len = digits.len();
     let mut out = String::with_capacity(len + len / 3);
@@ -312,7 +322,7 @@ fn format_count(value: u64) -> String {
     out
 }
 
-fn format_price(price: f64) -> String {
+pub(crate) fn format_price(price: f64) -> String {
     format!("{:.*}", data::price_decimals(price), price)
 }
 
@@ -326,7 +336,7 @@ fn format_signed_price(change: f64, decimals: usize) -> String {
     }
 }
 
-fn format_signed_percent(change_percent: f64) -> String {
+pub(crate) fn format_signed_percent(change_percent: f64) -> String {
     if change_percent > 0.0 {
         format!("+{change_percent:.2}%")
     } else if change_percent < 0.0 {
@@ -458,7 +468,7 @@ fn bind_indicator(
     id
 }
 
-fn build_layout_and_indicators(
+pub(crate) fn build_layout_and_indicators(
     selection: &IndicatorSelection,
 ) -> (ChartLayout, Vec<IndicatorBinding>) {
     let sub_count = [
@@ -617,7 +627,7 @@ fn checkbox_box(checked: bool) -> Div {
     outer
 }
 
-fn tab_button(
+pub(crate) fn tab_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     selected: bool,
@@ -652,7 +662,11 @@ fn tab_button(
         .child(label)
 }
 
-fn action_button(id: &'static str, label: impl Into<SharedString>, active: bool) -> Stateful<Div> {
+pub(crate) fn action_button(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    active: bool,
+) -> Stateful<Div> {
     let label: SharedString = label.into();
     div()
         .id(id)
@@ -751,8 +765,18 @@ impl PreviewApp {
         let theme = state.theme();
         let playback = PlaybackState::new(&state, &series);
         let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+        let matrix_requested = crate::matrix::url_requests_matrix();
+        let matrix = matrix_requested
+            .then(|| cx.new(|cx| MatrixView::new_from_url(state.locale, state.light_theme, cx)));
+        let view = if matrix.is_some() {
+            ViewMode::Matrix
+        } else {
+            ViewMode::Chart
+        };
         Self {
             chart,
+            matrix,
+            view,
             boot_hidden: false,
             state,
             panel: None,
@@ -763,6 +787,40 @@ impl PreviewApp {
 
     fn both(&self, en: &'static str, zh: &'static str) -> &'static str {
         localized(self.state.locale, en, zh)
+    }
+
+    fn show_matrix(&mut self, cx: &mut Context<Self>) {
+        if self.view == ViewMode::Matrix {
+            return;
+        }
+        // The matrix and single-chart tick playback must not compete for the
+        // same main thread. Keep the single chart state, paused.
+        self.playback.playing = false;
+        self.playback_task = None;
+        self.panel = None;
+        if self.matrix.is_none() {
+            let locale = self.state.locale;
+            let light_theme = self.state.light_theme;
+            self.matrix = Some(cx.new(|cx| MatrixView::new(locale, light_theme, cx)));
+        }
+        self.view = ViewMode::Matrix;
+        if let Some(matrix) = self.matrix.as_ref() {
+            matrix.update(cx, |matrix, cx| matrix.on_show(cx));
+        }
+        cx.notify();
+    }
+
+    fn show_chart(&mut self, cx: &mut Context<Self>) {
+        if self.view == ViewMode::Chart {
+            return;
+        }
+        if let Some(matrix) = self.matrix.as_ref() {
+            matrix.update(cx, |matrix, cx| matrix.pause_for_hide(cx));
+        }
+        self.view = ViewMode::Chart;
+        self.panel = None;
+        sync_document_language(self.state.locale);
+        cx.notify();
     }
 
     fn hide_boot_placeholder(&mut self) {
@@ -798,7 +856,12 @@ impl PreviewApp {
         self.chart.update(cx, |chart, cx| {
             let _ = chart.set_locale(locale, cx);
         });
-        sync_document_language(locale);
+        if let Some(matrix) = self.matrix.as_ref() {
+            matrix.update(cx, |matrix, cx| matrix.set_locale(locale, cx));
+        }
+        if self.view == ViewMode::Chart {
+            sync_document_language(locale);
+        }
         cx.notify();
     }
 
@@ -1092,6 +1155,9 @@ impl PreviewApp {
         let theme = self.state.theme();
         self.chart
             .update(cx, |chart, cx| chart.set_theme(theme, cx));
+        if let Some(matrix) = self.matrix.as_ref() {
+            matrix.update(cx, |matrix, cx| matrix.set_theme(light, cx));
+        }
         cx.notify();
     }
 
@@ -1162,6 +1228,9 @@ impl PreviewApp {
         self.state.timezone_minutes = 0;
         self.state.market = MarketDataSettings::default();
         self.rebuild_chart(cx);
+        if let Some(matrix) = self.matrix.as_ref() {
+            matrix.update(cx, |matrix, cx| matrix.set_theme(false, cx));
+        }
     }
 
     fn toggle_indicator(&mut self, choice: IndicatorChoice, cx: &mut Context<Self>) {
@@ -1681,6 +1750,34 @@ impl PreviewApp {
                     .child("KLineGP"),
             );
 
+        let view_switch = div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded(px(9.))
+            .bg(rgb(0x0b1017))
+            .border_1()
+            .border_color(rgb(0x33465f))
+            .child(
+                tab_button(
+                    "preview-view-chart",
+                    self.both("Chart", "图表"),
+                    self.view == ViewMode::Chart,
+                    6.0,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.show_chart(cx))),
+            )
+            .child(
+                tab_button(
+                    "preview-view-matrix",
+                    self.both("Matrix", "性能矩阵"),
+                    self.view == ViewMode::Matrix,
+                    6.0,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.show_matrix(cx))),
+            );
+
         let symbol_button = div()
             .id("preview-symbol-button")
             .h(px(28.))
@@ -1775,6 +1872,31 @@ impl PreviewApp {
             .text_color(rgb(0x9fb3cc))
             .child(self.both("Synthetic data", "合成数据"));
 
+        let top_theme_label = if self.state.light_theme {
+            self.both("Theme: Light", "主题：浅色")
+        } else {
+            self.both("Theme: Dark", "主题：深色")
+        };
+        let top_theme = action_button("preview-matrix-theme", top_theme_label, false)
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_theme(cx)));
+        let mut top_left = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(brand)
+            .child(view_switch);
+        if self.view == ViewMode::Chart {
+            top_left = top_left.child(symbol_button).child(timeframes);
+        }
+        let mut top_right = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(synthetic_badge)
+            .child(language_switch);
+        if self.view == ViewMode::Matrix {
+            top_right = top_right.child(top_theme);
+        }
         let top_row = div()
             .flex_none()
             .h(px(46.))
@@ -1786,23 +1908,18 @@ impl PreviewApp {
             .bg(rgb(CHROME_TOP))
             .border_b_1()
             .border_color(rgb(BORDER))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(brand)
-                    .child(symbol_button)
-                    .child(timeframes),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(synthetic_badge)
-                    .child(language_switch),
-            );
+            .child(top_left)
+            .child(top_right);
+
+        if self.view == ViewMode::Matrix {
+            return div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(top_row)
+                .into_any_element();
+        }
 
         let indicators = action_button(
             "preview-open-indicators",
@@ -2463,6 +2580,20 @@ impl Render for PreviewApp {
             self.hide_boot_placeholder();
         }
         let header = self.render_header(cx);
+        if self.view == ViewMode::Matrix {
+            let Some(matrix) = self.matrix.as_ref().cloned() else {
+                return div().size_full().bg(rgb(BG)).into_any_element();
+            };
+            return div()
+                .size_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .bg(rgb(BG))
+                .child(header)
+                .child(div().flex_1().min_h(px(0.)).w_full().child(matrix))
+                .into_any_element();
+        }
         let panel = self.panel.map(|panel| self.render_panel(panel, cx));
         let market_panel = if self.state.market.enabled {
             Some(self.render_market_panel())
@@ -2491,5 +2622,6 @@ impl Render for PreviewApp {
                     .children(market_panel),
             )
             .children(panel)
+            .into_any_element()
     }
 }

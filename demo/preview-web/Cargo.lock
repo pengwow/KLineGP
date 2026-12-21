@@ -2437,10 +2437,13 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gpui_platform_web",
+ "js-sys",
  "klinegp",
  "klinegp-preview-data",
+ "serde_json",
  "wasm-bindgen",
  "web-sys",
+ "web-time",
 ]
 
 [[package]]

@@ -6,6 +6,7 @@
 use klinegp_core::{Bar, Period, Series, SeriesError, Tick};
 
 pub mod matrix;
+pub mod matrix_metrics;
 pub use matrix::{MATRIX_CODES, build_matrix_series, matrix_symbol_code, matrix_tick_feed};
 
 /// 一个合成演示标的及其确定性参数。

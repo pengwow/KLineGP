@@ -8,7 +8,6 @@ mod app;
 mod format;
 mod indicators;
 mod matrix;
-mod matrix_metrics;
 mod panels;
 mod playback;
 mod shell;

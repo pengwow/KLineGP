@@ -21,13 +21,13 @@ use klinegp::{
     Viewport, clamp_viewport,
 };
 use klinegp_preview_data as data;
+use klinegp_preview_data::matrix_metrics::{
+    Dist, FrameSample, Health, MatrixSummary, SAMPLE_FRAMES, TARGET_FRAME_MS, WARMUP_FRAMES,
+    distribution, health, summarize,
+};
 
 use crate::format::{format_count, format_price, format_signed_percent};
 use crate::indicators::{IndicatorSelection, build_layout_and_indicators};
-use crate::matrix_metrics::{
-    Dist, FrameSample, Health, MatrixSummary, SAMPLE_FRAMES, TARGET_FRAME_MS, WARMUP_FRAMES,
-    health, summarize,
-};
 
 // ── configuration ────────────────────────────────────────────────────────────
 
@@ -880,7 +880,7 @@ impl MatrixView {
                 let d = if values.is_empty() {
                     Dist::default()
                 } else {
-                    crate::matrix_metrics::distribution(values)
+                    distribution(values)
                 };
                 let cell = self.cells.get(index);
                 serde_json::json!({

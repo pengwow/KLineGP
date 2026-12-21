@@ -1,12 +1,16 @@
 # KLineGP Preview Web
 
-`demo/preview-web/` 是 KLineGP 的静态 Web 预览站：同一套 `klinegp-core` + `klinegp-gpui` Rust 代码通过 **GPUI Web（`wasm32-unknown-unknown`）** 在浏览器中绘制四窗格 K 线图表，并演示 **Tick 模拟播放、最新价虚线、动态盘口与最近成交**。页面仅使用 Rust 生成的确定性合成行情（含模拟盘口与成交），不是实时行情或真实撮合；不连接行情服务、不需要后端、不包含 API Key。
+`demo/preview-web/` 是 KLineGP 的静态 Web 预览站：同一套 `klinegp-core` + `klinegp-gpui` Rust 代码通过 **GPUI Web（`wasm32-unknown-unknown`）** 在浏览器中绘制四窗格 K 线图表，并演示 **Tick 模拟播放、最新价虚线、动态盘口与最近成交**，以及独立的 **性能矩阵** 视图：一屏运行多张独立 `KLineChartView`，用真实 `FrameStats` 在浏览器内观察回调节拍与图表 CPU 工作。页面仅使用 Rust 生成的确定性合成行情（含模拟盘口与成交），不是实时行情或真实撮合；不连接行情服务、不需要后端、不包含 API Key。
 
 在线预览：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/)，由 GitHub Actions 部署到 GitHub Pages。
 
 ![KLineGP Preview Web：KLINE-DEMO 1m 在 1× Tick 模拟播放中，蓝色最新价虚线位于 68.85，右侧是动态盘口与最近成交](assets/readme-overview.jpg)
 
 <p align="center"><sub>预览截图：KLINE-DEMO · 1m · 1× Tick 模拟播放（Ticks 6、Bars 20,001、Last 68.85）。图中的行情、盘口与最近成交均为确定性合成数据。</sub></p>
+
+![KLineGP Web 性能矩阵：4×4 独立 K 线图，每格 20,000 根、轻量剖面、同步脉冲；顶部是回调节拍、图表 CPU 工作与运行/缓存/布局 HUD，底部显示导出 JSON 的反馈](assets/matrix-overview.jpg)
+
+<p align="center"><sub>Web 性能矩阵：本地 Chrome（WebGPU）· 1280×720 CSS · DPR 2 · 4×4 × 20,000 根 × Light × Symbols × Pulse · 600 帧采样完成。HUD 的“工作”是各格场景构建 + 文本整形 + 绘制阶段之和，不含宿主/GPU，不代表实际显示 FPS。</sub></p>
 
 ## 技术栈
 
@@ -24,10 +28,12 @@ demo/preview-web/
   Trunk.toml                # dist、本地 dev server、watch 路径
   index.html                # 静态壳、加载占位、favicon；Trunk 注入 WASM 入口
   src/main.rs               # web_init、单线程 Application、注册字体、run_embedded
-  src/preview.rs            # PreviewApp：双行顶部导航、Tick 播放条、右侧动态盘口面板、标的/周期与指标/设置/时区弹层、PNG 导出与全屏；内嵌 KLineChartView 实体
-  src/data.rs               # 3 个合成标的 × 9 个周期 + TickFeed + OrderBookFeed；SplitMix64 确定性行情/tick/盘口，不联网
+  src/preview.rs            # PreviewApp：双行顶部导航（含 Chart / Matrix 切换）、Tick 播放条、盘口面板、弹层、PNG 导出与全屏；内嵌 KLineChartView 实体
+  src/matrix.rs             # Web 性能矩阵：多实体网格、配置控件、FrameStats HUD、rAF 采样、JSON 导出
+  ../preview-data/          # 共享 klinegp-preview-data：3 标的 × 9 周期、36 码矩阵序列/tick feed、纯统计 matrix_metrics
   assets/fonts/             # IBM Plex Sans Regular/Bold + OFL.txt
   assets/readme-overview.jpg # README 首屏预览截图
+  assets/matrix-overview.jpg # README Web 性能矩阵截图
   assets/favicon.svg
 ```
 
@@ -68,7 +74,41 @@ trunk build --release --public-url /KLineGP/
 - **PNG 导出**：Export PNG 把当前 GPUI canvas 通过 `toDataURL('image/png')` 下载为 `klinegp-<symbol>-<period>.png`（例如 `klinegp-kline-demo-1m.png`），画面包含顶栏、主图（含最新价虚线）、指标窗格及当前显示的右侧盘口与最近成交，尺寸等于当前 canvas 的 CSS 像素尺寸（不做 DPR 超采样，也不重排布局）。
 - **全屏**：Fullscreen 对 `documentElement` 请求 Fullscreen API，已全屏时再次点击退出；是否允许全屏与退出方式由浏览器决定（Chromium 中可用同一按钮退出）。
 - **语言**：默认英语。切换 English / 中文 后，宿主按钮、状态、设置弹层与盘口面板（最新价、买卖一、价差、买卖力度、订单簿列名与方向、最近成交）以及图表工具栏、图例、菜单、指标参数弹窗随 `KLineChartView::set_locale` 立即翻译，并同步 `<html lang>` 与页面标题（`KLineGP 预览 — GPUI Web`）。语言依赖浏览器 CJK 字体回退；语言、Tick 播放状态、盘口设置以及所有预览状态均不持久化，刷新后恢复默认（英文、KLINE-DEMO、1m、深色、Candles Solid、Linear、UTC、默认指标、Tick Ready/0 ticks、盘口面板 On / 8 档 / 最近成交 On）。
-- **调试参数**：`?backend=webgl` 强制 WebGL2、`?backend=webgpu` 强制 WebGPU；不传时使用 GPUI 的 Auto（WebGPU 优先，失败回退 WebGL2）。
+- **调试参数**：`?backend=webgl` 强制 WebGL2、`?backend=webgpu` 强制 WebGPU；不传时使用 GPUI 的 Auto（WebGPU 优先，失败回退 WebGL2）。矩阵入口、自动采样和 JSON 下载参数见下文「性能矩阵（Web）」。
+
+## 性能矩阵（Web）
+
+顶栏第一行的 **Chart / 图表** 与 **Matrix / 性能矩阵** 切换。进入矩阵会暂停单图 Tick 回放并保留单图状态；离开矩阵会停住矩阵帧循环，回到单图后回放保持暂停。两者不共用帧时钟。矩阵把每格作为独立的 `KLineChartView` 实体放进同一个 GPUI 窗口，由同一个 `on_next_frame` 回调推进；主题按钮同时切换所有格的图表主题（宿主壳保持深色）。语言切换会更新矩阵文案与格内图表语言；正在运行时会重置本次运行。
+
+### 负载与控件
+
+- 网格：`1×1 / 2×2 / 3×3 / 4×4`；每格根数：`2k / 20k / 100k`；默认 **2×2 × 20,000 根 = 80,000 根**、轻量剖面、多标的、同步脉冲。进入页面不自动开跑，点击 **Start sampling / 开始采样** 才开始。
+- 维度：`Symbols / 多标的`（不同代码、1m）、`Periods / 多周期`（同一代码、9 个周期）、`Symbol × Period / 标的×周期`（行取代码、列取周期）。数据直接复用 `klinegp-preview-data` 的 36 个矩阵代码及 `build_matrix_series` / `matrix_tick_feed`。
+- 剖面：`Light / 轻量`（主图 + MA5，轴线紧凑）、`Standard / 标准`（主图 MA5/10/30/60 + VOL）、`Analysis / 分析`（默认 MA + VOL + MACD + RSI）。`4×4` 叠加重剖面属于压力演示，子窗格会被压得很小、可读性下降。
+- 驱动：`Pulse / 同步脉冲` 每帧给每格推送一个 tick；`Auto pan / 自动平移` 每帧将每格视口左移 3 根。
+- 负载预算：总根数（格数 × 每格根数）**不超过 400,000**；超限的选择不会生效，底部会提示。`100k` 可用于 `1×1` 与 `2×2`；`4×4×20k = 320,000` 可以运行。修改网格、根数、维度、剖面或驱动会重建格子并回到就绪；`Reset` 同样重建。
+
+### 采样与 HUD 口径
+
+点击开始后，使用新鲜确定性快照重建所有格子，先 **预热 60 帧**，再收集 **600 个**有效样本。暂停期间不排新帧，继续时清空上一回调时间，不把暂停间隔计入；`Reset` 或配置变化丢弃当前样本。预热期间允许布局稳定并更新尺寸基准；进入采样后如果图表尺寸或 DPR 变化会重置。标签页发生 `visibilitychange` 或页面被隐藏也会重置本次运行（rAF/计时不可再视为当前页面的稳定表现）。
+
+HUD 只展示以下真实观测，不做通过/失败判定，也不与 native 结果比较：
+
+- **CALLBACK CADENCE / 回调节拍**：`callbacks/s = sample_count / (sum(interval_ms) / 1000)`，以及相邻 rAF after-paint 回调墙钟间隔的 P50/P95/P99；`>20 ms` 次数是相对 60 Hz 的参考标签（1.2 × 1000/60），**不是实际显示 FPS**。浏览器没有向页面提供真实屏幕刷新率；120/144 Hz 显示器上这个固定阈值只作参考。
+- **CHART CPU WORK / FRAME / 每帧图表 CPU 工作**：每帧对所有格求 `scene_build_us + scene_shape_us + paint_us` 再相加；这些是独占阶段，可跨格相加。不含宿主壳/HUD、GPUI 布局、present 与 GPU 实际完成时间。HUD 同时显示 work P50/P95/P99、各阶段 P95、文本缓存命中率、最慢单格 P95、轴重叠帧数、轴溢出次数、无效帧与 tick/s。
+- `FrameStats.frame_work_us` 是每个图从 render 入口到 paint 结束的跨度，多个格的跨度互相重叠，**不能相加当作 CPU 时间**；它只保存在 JSON 的 `diagnostics.span_sum_us` / `max_chart_span_us` 与逐帧 `span_sum_us` 中，HUD 不展示。
+- `paint_us` 只是 CPU 侧绘制调用的墙钟；WebGPU 的 submit/present 异步，不能据此宣称每次提交都已在屏幕上呈现。`invalid_frames` 是各格 `frame_index` 没有逐格连续推进的采样回调次数；超过 240 会失败停止。
+- 结果只代表当前机器、浏览器版本、视口、DPR、GPU 驱动与当时的页面可见性，只适合同环境相对比较。一次运行期间不要改变窗口大小、DPR 或切换到其他标签页。
+
+### JSON 报告与 URL 参数
+
+- `Export JSON / 导出 JSON` 在已有样本时通过浏览器 Blob 下载；文件名如 `klinegp-web-matrix-4x4-20000-light-pulse-symbols.json`，schema 为 `klinegp.web_matrix.v1`。报告含 `config`、`definitions`、`window`（`FrameStats` 报告的 chart 宽高/缩放、CSS viewport 与 DPR）、`environment`（含 `requested_backend` 与 `actual_backend`、user agent、`hardware_concurrency`、构建类型）、`summary`、`charts`（逐格 P50/P95/P99）、`frames`（600 帧原始样本）与 `diagnostics`。不含 desktop 的 health 判定，只在 `definitions.health` 说明无门禁。
+- `?matrix=1` 直接打开矩阵视图。
+- `?spec=4x4:20000:light:pulse:symbols` 指定 `RxC:每格根数:剖面:驱动:维度`；不合规的 spec 回退默认配置。
+- `&autorun=1` 在页面可见后自动开始预热/采样；`&download=1` 在完成后自动下载一次 JSON；自动下载是否受浏览器下载策略限制由浏览器决定。采样阶段与进度会写入 `document.title`（例如 `KLineGP · matrix complete`），便于自动化等待。
+- `?backend=webgl` / `?backend=webgpu` 仍可强制后端；Auto 的失败回退与强制后端共用同一测量口径。
+
+示例：`http://127.0.0.1:8080/?matrix=1&spec=4x4:20000:light:pulse:symbols&autorun=1&download=1`。
 
 ## GitHub Pages 发布
 
@@ -84,8 +124,9 @@ trunk build --release --public-url /KLineGP/
 - V1 只部署单线程 WASM（稳定 Rust）。GPUI Web 的多线程需要 nightly 且站点需发送 COOP/COEP 响应头；GitHub Pages 不支持自定义响应头，因此多线程留待其他静态托管。
 - 默认界面英语，可通过顶栏切换简体中文。中文按 GPUI Web 的 `CanvasFontFallback::EmojiAndCjk` 使用浏览器字体补字（未打包 CJK 字体），依赖浏览器/系统的 CJK 字体覆盖；任意中文输入与复杂换行不在验证范围。
 - 面向桌面浏览器（需要 WebGPU 或 WebGL2）；不承诺移动端/触摸。默认数据量为 20,000 根合成 bar，不宣传 native 的 100 万 bar 性能。
-- 所有状态（含 Tick 播放的 forming bar、计数、速度选择、盘口快照与最近成交）只保存在当前页面的 GPUI 内存中：刷新或重新打开会恢复默认。主题、蜡烛形态、语言与时区显示由图表即时切换；盘口面板、订单簿档位与最近成交选项只改宿主显示状态，不重建图表也不打断播放；价格轴、指标选择与 Restore defaults 通过重建图表实现，因此会清空画线、缩放和图表内弹窗（宿主设置/指标弹层保留打开），并停止、重置 Tick 播放。
+- 所有预览状态（含 Tick 播放的 forming bar、计数、速度选择、盘口快照与最近成交，以及矩阵配置、采样进度和报告）只保存在当前页面的 GPUI 内存中；无 URL 参数时刷新或重新打开会恢复默认。主题、蜡烛形态、语言与时区显示由图表即时切换；盘口面板、订单簿档位与最近成交选项只改宿主显示状态，不重建图表也不打断播放；价格轴、指标选择与 Restore defaults 通过重建图表实现，因此会清空画线、缩放和图表内弹窗（宿主设置/指标弹层保留打开），并停止、重置 Tick 播放。
 - 最新价虚线始终跟随图表最后一根 K 线的 close，不单独保存状态；用户平移/缩放使该价格落在当前价格轴可见范围外时整条线与标签隐藏（不夹到边缘），价格轴过窄时只省略价格标签、保留虚线。它绘制在用户 Overlay 之后、十字光标之前；不属于 Overlay 列表，无法单独拖动或删除。
 - 时区是固定 UTC 偏移，不是 IANA 时区库，不计算夏令时；真实市场数据、标的搜索、自选列表、账户、交易与服务器端图表导出不在本轮范围内。PNG 为当前画布位图，不含额外分辨率选项。
 - Tick 播放与盘口均为纯离线模拟：价格随机游走与成交量增量由固定种子生成，每根固定 16 tick；订单簿由独立 `OrderBookFeed` 围绕最新合成价生成，最多 8 档，最新价 ± 1–3 个最小变动价位的价差、各档挂单量与买卖偏置均不是真实撮合结果；最近成交仅显示方向 / 价格 / 数量三列，方向由合成价格相对前值标注为 `Buy / 买盘` 或 `Sell / 卖盘`，不是真实主动买卖，也不含逐笔序号、交易所时间或真实成交分布；不会按墙上时钟对齐真实开闭市时间，不连接 WebSocket/行情服务。图表的缩放、平移、画线等交互在播放期间仍可用。
-- 浏览器端交互与性能为本地验证结果；native 测试/性能结论不能直接等同于 Web 结果。
+- 性能矩阵是浏览器内观测演示，不是基准门禁或跨端结论：数值随机器、浏览器、DPR、视口、后端、GPU 驱动与页面可见性变化，只适合同环境相对比较；固定 20 ms 只是 60 Hz 参考标签。4×4 叠加 Standard/Analysis 属于压力演示，不保证可读性；400,000 根预算也不是硬件极限。自动下载可能受浏览器策略限制。
+- 浏览器端交互与性能为本地观察结果；native 的矩阵数据不能直接等同于 Web 结果，Web 的单次运行也不能直接当作稳定的基准结论。

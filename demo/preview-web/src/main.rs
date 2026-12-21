@@ -2,6 +2,7 @@
 //!
 //! 构建与部署说明见同目录 README.md。
 
+mod matrix;
 mod preview;
 
 use std::borrow::Cow;
