@@ -2,7 +2,6 @@
 //!
 //! 构建与部署说明见同目录 README.md。
 
-mod data;
 mod preview;
 
 use std::borrow::Cow;
@@ -15,6 +14,7 @@ use gpui::{
 };
 use gpui_platform::WebBackendPreference;
 use gpui_platform_web::{CanvasFontFallback, WebPlatform};
+use klinegp_preview_data as data;
 use preview::PreviewApp;
 
 const FONT_REGULAR: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf");

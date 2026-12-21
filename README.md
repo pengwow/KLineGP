@@ -4,7 +4,7 @@
 
 KLineGP is a desktop financial candlestick charting component written in Rust: `klinegp-core` handles pure computation such as data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` builds on GPUI 0.3 for offscreen preparation, painting, text caching, and input adaptation; and `klinegp` provides the unified facade and versioned Overlay JSON persistence.
 
-It is a Rust library intended for embedding in desktop applications; the in-repo `demo/preview-web/` provides a static GPUI Web (`wasm32-unknown-unknown`) preview that renders the same Rust/GPUI code in the browser. It does not fetch market data, connect to trading interfaces, or include a full trading terminal. The host supplies `Bar`/`Tick`/turnover data and injects it into the chart through `Series`, `DataLoader`, and `Tick`.
+It is a Rust library intended for embedding in desktop applications. In-repo demos render the same Rust/GPUI code: `demo/preview-web/` is a static GPUI Web (`wasm32-unknown-unknown`) preview in the browser, and `demo/preview-desktop/` is a native desktop preview whose window shell is built with gpui-kit. Neither fetches market data, connects to trading interfaces, or includes a full trading terminal. The host supplies `Bar`/`Tick`/turnover data and injects it into the chart through `Series`, `DataLoader`, and `Tick`.
 
 The current workspace version is `0.1.0`, released under the Apache-2.0 license.
 
@@ -17,6 +17,16 @@ The web preview demonstrates offline deterministic tick playback, a dashed last-
 ![KLineGP web preview: KLINE-DEMO at 1m during 1× simulated tick playback, showing the dashed blue last-price line at 68.85 beside the dynamic order book and recent trades](demo/preview-web/assets/readme-overview.jpg)
 
 <p align="center"><sub>Web preview: KLINE-DEMO · 1m · 1× simulated tick playback (Ticks 6, Bars 20,001, Last 68.85). The chart, order book, and recent trades all use deterministic synthetic data.</sub></p>
+
+> Desktop preview (native desktop window, gpui-kit 1.0 shell + `KLineChartView`, deterministic synthetic data): run `cargo run --manifest-path demo/preview-desktop/Cargo.toml` · source and notes: [demo/preview-desktop/](demo/preview-desktop/README.md).
+
+![KLineGP desktop preview: dark gpui-kit shell, collapsible watchlist sidebar, four-pane candlestick chart, resizable order book and recent trades, and a status bar](demo/preview-desktop/assets/readme-overview.jpg)
+
+<p align="center"><sub>Desktop preview: KLINE-DEMO · 1m · Chinese UI · dark theme · MA/VOL/MACD/RSI. The window shell, sidebar, resizable order-book panel and status bar come from gpui-kit; the chart is still KLineChartView.</sub></p>
+
+The desktop preview has a second view, **Performance Matrix**: one screen of independent `KLineChartView`s (default 4×4 × 20,000 bars per cell, light profile, synchronous pulse) driven by one shared frame clock, with a real `FrameStats` HUD and JSON export. In this machine's release run (Apple M4, macOS arm64; median of three 600-frame runs of the default 4×4×20k workload): mean 60.00 FPS, frame-interval P95 16.68 ms, 0 long frames, and chart-core work P95 2.35 ms. The work figure is the exclusive scene-build + text-shape + paint stage sum, not the whole frame or GPU time. All eight measured workloads (W0–W5 plus 2×2 and 3×3 linearity points, three release runs each) averaged 60.00 FPS with frame-interval P95 between 16.676 and 16.699 ms; chart-core work P95 ranged from 0.89 ms (1×1) to 3.50 ms (3×3 four-pane analysis), and only 3 of 14,400 sampled frames exceeded 20 ms (21.6–24.1 ms, all in two runs). Other combinations and other machines were not measured. Switch views from the title bar; controls, definitions and limits: [demo/preview-desktop/README.md](demo/preview-desktop/README.md).
+
+![KLineGP performance matrix in the desktop preview: a 4×4 grid of 16 independent candlestick charts under a real-time frame HUD](demo/preview-desktop/assets/matrix-overview.jpg)
 
 The remaining screenshots below come from real GPUI example windows running from this repository (macOS 2x; dark and light themes use the same deterministic synthetic demo data, with no real market data):
 
@@ -41,7 +51,7 @@ The remaining screenshots below come from real GPUI example windows running from
 ### Charts, Indicators, and Drawing
 
 - The default layout analyzes four panes (main chart, volume, MACD, RSI), and `ChartConfig::single_pane()` switches to a single pane; it supports dragging pane dividers, toggling indicator outputs from the legend, and indicator parameter dialogs.
-- `ChartConfig::show_last_price_line` (off by default) draws a dashed horizontal line at the latest close across the main plot, with a matching price tag on the right axis; it follows `push_tick` / `set_data` updates, hides when the price is outside the visible range, and is a display primitive rather than an editable Overlay.
+- `ChartConfig::show_last_price_line` (off by default) draws a dashed horizontal line at the latest close across the main plot, with a matching price tag on the right axis; it follows `push_tick` / `set_data` updates, hides when the price is outside the visible range, and is a display primitive rather than an editable Overlay. In the native `KLineChartView` the tag is never dropped on a narrow price axis: the bubble keeps its right edge on the axis and extends left over the plot when needed (its width is reserved from the untrimmed text, so it does not jitter between ticks within the same magnitude); axis tick labels that vertically intersect the bubble are not drawn.
 - Six main-chart styles: `CandleSolid`, `CandleStroke`, `CandleUpStroke`, `CandleDownStroke`, `Ohlc`, and `Area`; `KLineChartView::set_chart_style` switches them at runtime.
 - 27 built-in indicators: `Ma`, `Ema`, `Vol`, `Macd`, `Boll`, `Kdj`, `Rsi`, `Sma`, `Bbi`, `Bias`, `Brar`, `Cci`, `Dmi`, `Cr`, `Psy`, `Dma`, `Trix`, `Obv`, `Vr`, `Wr`, `Mtm`, `Sar`, `Ao`, `Roc`, `Pvt`, `Emv`, `Avp`; output primitives are lines, histograms, and circles.
 - Core provides the `Indicator` trait, `IndicatorRuntime`, and `IndicatorSet` extension primitives; the View runtime add/remove interface currently manages built-in indicator instances.
@@ -76,6 +86,8 @@ docs/
 scripts/          Performance gates and supplemental workload scripts
 demo/
   preview-web/    Static GPUI Web preview (independent Cargo workspace; Trunk + wasm32-unknown-unknown)
+  preview-desktop/ Native desktop preview (independent Cargo workspace; gpui-kit 1.0 + KLineChartView)
+  preview-data/   Shared deterministic synthetic market-data crate for both previews
 ```
 
 Internal design records, ADRs, research notes, and machine-specific baseline JSON files are kept locally and are not part of the published Git history.
@@ -176,6 +188,7 @@ P7 is the offline P95 for pure core scene construction, P8 is the real-window fr
 
 - [Performance benchmark notes](docs/benchmark.md): P7–P17 methodology, environment, historical baselines, and local rerun commands.
 - [Web preview guide](demo/preview-web/README.md): run, build, and deploy the static GPUI Web preview.
+- [Desktop preview guide](demo/preview-desktop/README.md): run and explore the native gpui-kit desktop preview.
 
 ## License
 

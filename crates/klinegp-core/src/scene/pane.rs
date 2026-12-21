@@ -507,12 +507,92 @@ pub fn build_pane_axes_with_y_axis_ticks(
     count
 }
 
+/// 最新价标签气泡的几何与文本：`(气泡矩形, 标签文本)`。
+///
+/// 气泡右缘与 `price_axis` 右缘对齐；宽度取 `price_axis.width.max(needed)`，其中
+/// `needed` 按**保留尾零**的预留文本（与 `display` 同精度/千分位，仅忽略
+/// `trim_trailing_zeros`）估算宽度加 `2 × AXIS_BUBBLE_PAD_X`。因此：
+/// - 价格轴过窄时气泡向左伸入 plot 一侧，而不是丢弃标签；
+/// - 同一数值区间内标签文本长度因折叠尾零变化（如 `14.2` / `14.25`）时，预留宽度
+///   不变，气泡宽度与左缘保持稳定，不会随 tick 抖动。
+///
+/// 气泡垂直中心由 `price` 映射到 y 后夹在 `[price_axis.top + half, price_axis.bottom - half]`。
+/// `price` 非有限、`plot` 无效、y 落在 plot 外，或 `price_axis` 零宽/无效/高度小于
+/// `AXIS_BUBBLE_HEIGHT` 时返回 `None`。
+pub fn last_price_tag_geometry(
+    plot: Rect,
+    price_axis: Rect,
+    price: f64,
+    price_scale: &PriceScale,
+    display: &DisplayOptions,
+) -> Option<(Rect, String)> {
+    if !price.is_finite() || !plot.is_valid() {
+        return None;
+    }
+    let y = price_to_y(price_scale, price, plot);
+    if !y.is_finite() || y < plot.top() || y > plot.bottom() {
+        return None;
+    }
+    if !price_axis.is_valid()
+        || !price_axis.width.is_finite()
+        || !price_axis.height.is_finite()
+        || price_axis.width <= 0.0
+        || price_axis.height < AXIS_BUBBLE_HEIGHT
+    {
+        return None;
+    }
+    let label = format_price_with_options(price, display);
+    let reserve = DisplayOptions {
+        trim_trailing_zeros: false,
+        ..*display
+    };
+    let reserve_label = format_price_with_options(price, &reserve);
+    let needed = estimate_text_width(&reserve_label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
+    if !needed.is_finite() {
+        return None;
+    }
+    // 气泡至少占满整条价格轴；放不下时保持右缘贴轴、向左伸入 plot。
+    let width = price_axis.width.max(needed);
+    let half = AXIS_BUBBLE_HEIGHT / 2.0;
+    let center_y = clamp_bounds(y, price_axis.top() + half, price_axis.bottom() - half);
+    if !center_y.is_finite() {
+        return None;
+    }
+    Some((
+        Rect::new(
+            price_axis.right() - width,
+            center_y - half,
+            width,
+            AXIS_BUBBLE_HEIGHT,
+        ),
+        label,
+    ))
+}
+
+/// 价格刻度文本是否在垂直方向与标签气泡相交（相交时调用方应跳过该刻度文本）。
+///
+/// 刻度文本以 `tick_y` 为垂直中心，半高按 `0.75 × AXIS_LABEL_FONT_SIZE` 估算；与
+/// `bubble` 的上下边有任何交叠即返回 `true`。水平方向气泡右缘贴住价格轴右缘且宽度
+/// 不小于轴宽，总是覆盖整条价格轴带，因此只需按本判定过滤刻度文本（网格线及其它
+/// 图元不受影响）。`tick_y` 非有限或 `bubble` 无效时返回 `false`。
+pub fn price_tick_text_overlaps_bubble(tick_y: f64, bubble: Rect) -> bool {
+    if !tick_y.is_finite() || !bubble.is_valid() {
+        return false;
+    }
+    let half_text = AXIS_LABEL_FONT_SIZE * 0.75;
+    tick_y + half_text > bubble.top() && tick_y - half_text < bubble.bottom()
+}
+
 /// 追加最新价虚线：主图 plot 内的水平虚线，以及右侧价格轴内的彩色价格标签。
 ///
 /// 颜色取 `theme.series_palette[0]`，线宽 1、虚线节拍 6/4 逻辑 px；标签文字取
 /// `display.format_price(price)`，背景与线同色、文字用 `theme.bg` 保证深浅主题对比。
-/// 当 `price` 非有限、`plot`/`price_axis` 无效或 `price` 的 y 落在 plot 外时返回 0，
-/// 且不登记 clip；线绘制成功计 1，标签能完整放入价格轴时追加 Quad + Text 并各计 1。
+/// 标签气泡几何见 [`last_price_tag_geometry`]：右缘贴住价格轴右缘，宽度取
+/// `max(价格轴宽, 预留文本宽 + 2×内边距)`，轴过窄时向左伸入 plot 一侧而不是隐藏，
+/// 同一数值区间内气泡宽度不随折叠尾零变化（不闪烁）。
+/// 当 `price` 非有限、`plot` 无效或 `price` 的 y 落在 plot 外时返回 0，且不登记 clip；
+/// 线绘制成功计 1；价格轴可用（宽度 > 0 且高度 ≥ `AXIS_BUBBLE_HEIGHT`）时追加
+/// Quad + Text 并各计 1（返回 3），仅当价格轴无效/零宽/过矮时只画线返回 1。
 /// 此 builder 不读写图表状态，也不产生可交互 Overlay；Tick 更新后由调用方以最新 price 重绘。
 pub fn build_last_price_line(
     builder: &mut SceneBuilder,
@@ -544,34 +624,17 @@ pub fn build_last_price_line(
         },
     );
     let mut count = 1_usize;
-    if !price_axis.is_valid()
-        || !price_axis.width.is_finite()
-        || !price_axis.height.is_finite()
-        || price_axis.width <= 0.0
-        || price_axis.height < AXIS_BUBBLE_HEIGHT
-    {
+    let Some((bubble, label)) =
+        last_price_tag_geometry(plot, price_axis, price, price_scale, display)
+    else {
         return count;
-    }
-    let label = format_price_with_options(price, display);
-    let needed = estimate_text_width(&label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
-    if !needed.is_finite() || needed > price_axis.width {
-        return count;
-    }
-    let half = AXIS_BUBBLE_HEIGHT / 2.0;
-    let center_y = clamp_bounds(y, price_axis.top() + half, price_axis.bottom() - half);
-    if !center_y.is_finite() {
-        return count;
-    }
+    };
+    let center_y = bubble.y + bubble.height / 2.0;
     builder.push(
         Layer::Overlay,
         None,
         Prim::Quad {
-            rect: Rect::new(
-                price_axis.x,
-                center_y - half,
-                price_axis.width,
-                AXIS_BUBBLE_HEIGHT,
-            ),
+            rect: bubble,
             color,
             corner_radius: AXIS_BUBBLE_CORNER_RADIUS,
         },
@@ -581,7 +644,7 @@ pub fn build_last_price_line(
         None,
         Prim::Text {
             pos: Point {
-                x: price_axis.x + price_axis.width / 2.0,
+                x: bubble.x + bubble.width / 2.0,
                 y: center_y,
             },
             text: label.into(),

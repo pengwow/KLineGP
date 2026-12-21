@@ -1,0 +1,29 @@
+[workspace]
+
+[package]
+name = "klinegp-preview-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[[bin]]
+name = "klinegp-preview-desktop"
+path = "src/main.rs"
+
+[features]
+default = []
+# 仅本地调试：让 gpui-kit 接管真实窗口，便于截图与交互验证。
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+klinegp = { path = "../../crates/klinegp" }
+klinegp-preview-data = { path = "../preview-data" }
+gpui-kit = "=1.0.0"
+serde_json = "1"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

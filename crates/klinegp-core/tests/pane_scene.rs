@@ -13,7 +13,7 @@ use klinegp_core::scale::{
 };
 use klinegp_core::scene::pane::{
     build_last_price_line, build_pane_axes, build_pane_background, build_pane_crosshair,
-    build_pane_grid,
+    build_pane_grid, last_price_tag_geometry, price_tick_text_overlaps_bubble,
 };
 use klinegp_core::scene::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, CROSSHAIR_TEXT_WIDTH_FACTOR, Dash, Layer, Prim,
@@ -1739,7 +1739,7 @@ fn last_price_line_draws_dashed_plot_line_and_axis_label() {
 }
 
 #[test]
-fn last_price_line_skips_hidden_prices_and_keeps_line_with_narrow_axis() {
+fn last_price_line_skips_hidden_prices_and_keeps_line_when_axis_unusable() {
     let plot = Rect::new(20.0, 10.0, 400.0, 200.0);
     let axis = Rect::new(420.0, 10.0, 80.0, 200.0);
     let scale = linear_scale(100.0, 200.0);
@@ -1756,6 +1756,29 @@ fn last_price_line_skips_hidden_prices_and_keeps_line_with_narrow_axis() {
         assert!(scene.clips.is_empty());
     }
 
+    // 零宽 / 过矮的价格轴仍只画虚线，不产生无法定位的标签。
+    for unusable in [
+        Rect::new(420.0, 10.0, 0.0, 200.0),
+        Rect::new(420.0, 10.0, 80.0, 10.0),
+    ] {
+        let mut builder = SceneBuilder::new();
+        let count = build_last_price_line(
+            &mut builder,
+            plot,
+            unusable,
+            150.0,
+            &scale,
+            &theme,
+            &display,
+        );
+        assert_eq!(count, 1, "line only for unusable axis {unusable:?}");
+        let scene = builder.finish();
+        assert_eq!(scene.clips, vec![plot]);
+        assert_eq!(scene.prims.len(), 1);
+        assert!(matches!(scene.prims[0].prim, Prim::Line { .. }));
+    }
+
+    // 轴很窄但可用：标签不再被丢弃，气泡右缘贴轴右缘、向左伸入 plot。
     let narrow_axis = Rect::new(420.0, 10.0, 10.0, 200.0);
     let mut builder = SceneBuilder::new();
     let count = build_last_price_line(
@@ -1767,9 +1790,209 @@ fn last_price_line_skips_hidden_prices_and_keeps_line_with_narrow_axis() {
         &theme,
         &display,
     );
-    assert_eq!(count, 1);
+    assert_eq!(count, 3, "line + bubble quad + label text");
     let scene = builder.finish();
     assert_eq!(scene.clips, vec![plot]);
-    assert_eq!(scene.prims.len(), 1);
-    assert!(matches!(scene.prims[0].prim, Prim::Line { .. }));
+    assert_eq!(scene.prims.len(), 3);
+    let bubble = scene
+        .prims
+        .iter()
+        .find_map(|sp| match &sp.prim {
+            Prim::Quad { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .expect("label bubble quad");
+    // 默认 DisplayOptions（trim=true）：显示 "150"，但按未折叠的 "150.00" 预留
+    // 6 字符宽度 6×7.44+16=60.64；宽度取 max(10, 60.64)。
+    assert_close(bubble.width, 60.64, EPS, "narrow-axis bubble width");
+    assert_close(
+        bubble.right(),
+        narrow_axis.right(),
+        EPS,
+        "bubble right edge",
+    );
+    assert_close(
+        bubble.left(),
+        narrow_axis.right() - 60.64,
+        EPS,
+        "bubble extends left",
+    );
+    assert_eq!(bubble.height, AXIS_BUBBLE_HEIGHT);
+    let texts = scene
+        .prims
+        .iter()
+        .filter_map(|sp| match &sp.prim {
+            Prim::Text {
+                pos,
+                text,
+                size,
+                align,
+                baseline,
+                ..
+            } => Some((
+                text.to_string(),
+                *pos,
+                *align,
+                *baseline,
+                *size,
+                sp.layer,
+                clip_rect_of(&scene, sp),
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(texts.len(), 1);
+    let (text, pos, align, baseline, size, layer, clip) = &texts[0];
+    assert_eq!(text, "150");
+    assert_eq!(*size, TOOLTIP_FONT_SIZE);
+    assert_eq!(*layer, Layer::Overlay);
+    assert_eq!(*clip, None);
+    assert_eq!(*align, TextAlign::Center);
+    assert_eq!(*baseline, TextBaseline::Middle);
+    assert_close(pos.x, bubble.x + bubble.width / 2.0, EPS, "label center x");
+    assert_close(pos.y, bubble.y + bubble.height / 2.0, EPS, "label center y");
+}
+
+#[test]
+fn last_price_tag_stays_visible_and_stable_on_narrow_axis_across_trimmed_prices() {
+    // 矩阵轻量档的真实轴宽：46 px，仅比 4 字符标签的 45.76 多一点点；
+    // 5~6 字符（"14.25" / "120.47"）在旧实现里会被整块跳过。
+    let plot = Rect::new(20.0, 10.0, 400.0, 200.0);
+    let axis = Rect::new(400.0, 10.0, 46.0, 200.0);
+    let display = DisplayOptions::default();
+    let theme = Theme::dark();
+    assert!(display.trim_trailing_zeros);
+
+    let cases = [
+        // (scale, price, 显示文本, 预留文本字符数)
+        (&linear_scale(10.0, 20.0), 14.25, "14.25", 5usize),
+        (&linear_scale(10.0, 20.0), 14.2, "14.2", 5),
+        (&linear_scale(10.0, 20.0), 14.26, "14.26", 5),
+        (&linear_scale(100.0, 200.0), 120.47, "120.47", 6),
+        (&linear_scale(100.0, 200.0), 120.4, "120.4", 6),
+        (&linear_scale(100.0, 200.0), 120.0, "120", 6),
+    ];
+    let mut rects = Vec::new();
+    let mut labels = Vec::new();
+    for (scale, price, expected_label, reserve_chars) in cases {
+        let (rect, label) = last_price_tag_geometry(plot, axis, price, scale, &display)
+            .unwrap_or_else(|| panic!("tag geometry expected for {price}"));
+        assert_eq!(label, expected_label);
+        let expected_width =
+            (reserve_chars as f64 * TOOLTIP_FONT_SIZE * CROSSHAIR_TEXT_WIDTH_FACTOR
+                + 2.0 * AXIS_BUBBLE_PAD_X)
+                .max(axis.width);
+        assert!(
+            expected_width > axis.width,
+            "case {price} must exercise the left-overflow path"
+        );
+        assert_close(rect.width, expected_width, EPS, "reserved bubble width");
+        assert_close(rect.right(), axis.right(), EPS, "right edge pinned to axis");
+        assert_close(
+            rect.left(),
+            axis.right() - expected_width,
+            EPS,
+            "bubble extends into plot",
+        );
+        assert!(
+            rect.left() >= plot.left(),
+            "bubble stays inside plot for {price}"
+        );
+        assert_eq!(rect.height, AXIS_BUBBLE_HEIGHT);
+        let y = price_to_y(scale, price, plot).clamp(axis.top() + 10.0, axis.bottom() - 10.0);
+        assert_close(rect.y + 10.0, y, EPS, "bubble follows price y");
+        rects.push(rect);
+        labels.push(label);
+
+        // 场景里的气泡 Quad 与标签 Text 和 helper 几何一致，层级在 Axis 之上、不裁剪。
+        let mut builder = SceneBuilder::new();
+        let count = build_last_price_line(&mut builder, plot, axis, price, scale, &theme, &display);
+        assert_eq!(count, 3, "line + bubble + text for {price}");
+        let scene = builder.finish();
+        let quad = scene
+            .prims
+            .iter()
+            .find_map(|sp| match (&sp.prim, sp.layer, sp.clip) {
+                (
+                    Prim::Quad {
+                        rect,
+                        color,
+                        corner_radius,
+                    },
+                    Layer::Overlay,
+                    None,
+                ) => Some((*rect, *color, *corner_radius)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("bubble quad missing for {price}"));
+        assert_eq!(quad.0, rect);
+        assert_eq!(quad.1, theme.series_palette[0]);
+        assert_eq!(quad.2, AXIS_BUBBLE_CORNER_RADIUS);
+        let text = scene
+            .prims
+            .iter()
+            .find_map(|sp| match (&sp.prim, sp.layer, sp.clip) {
+                (
+                    Prim::Text {
+                        text,
+                        pos,
+                        color,
+                        align,
+                        baseline,
+                        size,
+                    },
+                    Layer::Overlay,
+                    None,
+                ) => Some((text.to_string(), *pos, *color, *align, *baseline, *size)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("bubble text missing for {price}"));
+        assert_eq!(text.0, expected_label);
+        assert_eq!(text.2, theme.bg);
+        assert_eq!(text.3, TextAlign::Center);
+        assert_eq!(text.4, TextBaseline::Middle);
+        assert_eq!(text.5, TOOLTIP_FONT_SIZE);
+        assert_close(text.1.x, rect.x + rect.width / 2.0, EPS, "text center x");
+        assert_close(text.1.y, rect.y + rect.height / 2.0, EPS, "text center y");
+    }
+
+    // 同一数值区间内，折叠尾零使显示文本 4↔5 字符变化时，气泡的水平几何（x / 宽度 /
+    // 高度）不变（不闪、不抖），只有跟随价格的 y 不同；6 字符区间同理
+    // （"120.4" ↔ "120.47" ↔ "120"）。气泡高度恒定 20。
+    let band = |rect: Rect| (rect.x, rect.width, rect.height);
+    assert_eq!(labels[0], "14.25");
+    assert_eq!(labels[1], "14.2");
+    assert_eq!(labels[5], "120");
+    assert_eq!(band(rects[0]), band(rects[1]));
+    assert_eq!(band(rects[0]), band(rects[2]));
+    assert_eq!(band(rects[3]), band(rects[4]));
+    assert_eq!(band(rects[3]), band(rects[5]));
+    assert_ne!(rects[0].y, rects[1].y, "bubble still follows the price y");
+    assert!(
+        rects[3].width > rects[0].width,
+        "more reserved digits give a wider bubble"
+    );
+}
+
+#[test]
+fn price_tick_text_overlaps_bubble_only_inside_bubble_band() {
+    let bubble = Rect::new(392.8, 90.0, 53.2, AXIS_BUBBLE_HEIGHT); // top 90, bottom 110
+    // 刻度文本半高 = 0.75 × 12 = 9：仅当 tick_y ∈ (81, 119) 时与气泡相交。
+    for tick_y in [100.0, 90.0, 110.0, 81.5, 118.5] {
+        assert!(
+            price_tick_text_overlaps_bubble(tick_y, bubble),
+            "tick {tick_y} should be suppressed"
+        );
+    }
+    for tick_y in [80.0, 81.0, 119.0, 120.0, -5.0, 500.0] {
+        assert!(
+            !price_tick_text_overlaps_bubble(tick_y, bubble),
+            "tick {tick_y} should stay visible"
+        );
+    }
+    assert!(!price_tick_text_overlaps_bubble(f64::NAN, bubble));
+    assert!(!price_tick_text_overlaps_bubble(
+        100.0,
+        Rect::new(0.0, 0.0, 0.0, 0.0)
+    ));
 }

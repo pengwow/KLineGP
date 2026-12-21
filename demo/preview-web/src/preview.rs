@@ -15,7 +15,7 @@ use klinegp::{
 };
 use wasm_bindgen::JsCast;
 
-use crate::data::{self, SYMBOLS, TIMEFRAMES};
+use klinegp_preview_data::{self as data, SYMBOLS, TIMEFRAMES};
 
 const BG: u32 = 0x0a0e14;
 const CHROME_TOP: u32 = 0x10151d;

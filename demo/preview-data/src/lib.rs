@@ -3,7 +3,10 @@
 //! 生成算法为独立的 SplitMix64 随机游走，仅用于展示 KLineGP 的渲染与交互。
 //! 不同标的与周期使用固定种子；柱数与波动按周期调整，切换周期不访问网络。
 
-use klinegp::{Bar, Period, Series, SeriesError, Tick};
+use klinegp_core::{Bar, Period, Series, SeriesError, Tick};
+
+pub mod matrix;
+pub use matrix::{MATRIX_CODES, build_matrix_series, matrix_symbol_code, matrix_tick_feed};
 
 /// 一个合成演示标的及其确定性参数。
 pub struct DemoSymbol {
@@ -144,28 +147,30 @@ impl SplitMix64 {
     }
 }
 
-fn generate_bars(symbol: &DemoSymbol, period: Period) -> Vec<Bar> {
-    let count = bar_count(period);
+fn generate_bars_for(
+    seed: u64,
+    start_price: f64,
+    volatility: f64,
+    volume_scale: f64,
+    period: Period,
+    count: usize,
+) -> Vec<Bar> {
     let step = step_ms(period);
     let start = END_TS_MS - (count as i64 - 1) * step;
     let minutes = step as f64 / MINUTE_MS as f64;
     let horizon = minutes.sqrt().min(4.0);
-    let step_scale = 0.008 * symbol.volatility * horizon;
+    let step_scale = 0.008 * volatility * horizon;
     let wick_scale = 0.002 * horizon;
-    let volume_scale = symbol.volume_scale * minutes.sqrt().min(8.0);
-    let mut rng = SplitMix64::new(symbol.seed ^ period_seed(period));
-    let mut prev_close = symbol.start_price;
+    let volume_scale = volume_scale * minutes.sqrt().min(8.0);
+    let mut rng = SplitMix64::new(seed);
+    let mut prev_close = start_price;
     let mut bars = Vec::with_capacity(count);
     for i in 0..count {
         let u1 = rng.next_unit();
         let u2 = rng.next_unit();
         let u3 = rng.next_unit();
         let u4 = rng.next_unit();
-        let open = if i == 0 {
-            symbol.start_price
-        } else {
-            prev_close
-        };
+        let open = if i == 0 { start_price } else { prev_close };
         let close = (open * (1.0 + (u1 - 0.5) * step_scale)).max(0.01);
         let high = open.max(close) * (1.0 + u2 * wick_scale);
         let low = (open.min(close) * (1.0 - u3 * wick_scale)).max(0.001);
@@ -181,6 +186,17 @@ fn generate_bars(symbol: &DemoSymbol, period: Period) -> Vec<Bar> {
         });
     }
     bars
+}
+
+fn generate_bars(symbol: &DemoSymbol, period: Period) -> Vec<Bar> {
+    generate_bars_for(
+        symbol.seed ^ period_seed(period),
+        symbol.start_price,
+        symbol.volatility,
+        symbol.volume_scale,
+        period,
+        bar_count(period),
+    )
 }
 
 /// 生成指定合成标的与周期的确定性序列。
@@ -205,28 +221,45 @@ pub struct TickFeed {
     volume_scale: f64,
 }
 
+fn tick_feed_for(
+    seed: u64,
+    volatility: f64,
+    symbol_volume_scale: f64,
+    period: Period,
+    last_bar: Bar,
+) -> TickFeed {
+    let step = step_ms(period);
+    let minutes = step as f64 / MINUTE_MS as f64;
+    let horizon = minutes.sqrt().min(4.0);
+    let tick_move = 0.008 * volatility * horizon / (TICKS_PER_BAR as f64).sqrt();
+    let volume_scale = symbol_volume_scale * minutes.sqrt().min(8.0);
+    let mut rng = SplitMix64::new(seed);
+    let volume_per_bar = (1000.0 + rng.next_unit() * 9000.0) * volume_scale;
+    TickFeed {
+        rng,
+        price: last_bar.close,
+        next_ts: last_bar.ts.saturating_add(step),
+        step_ms: step,
+        ticks_in_bar: 0,
+        tick_move,
+        volume_per_bar,
+        volume_scale,
+    }
+}
+
+const TICK_SEED_SALT: u64 = 0x5449_434B_504C_4159;
+
 impl TickFeed {
     /// 为指定标的、周期与最后已收盘 K 线创建确定性 tick 源。
     pub fn new(symbol_index: usize, period: Period, last_bar: Bar) -> Self {
         let symbol = SYMBOLS.get(symbol_index).unwrap_or(&SYMBOLS[0]);
-        let step = step_ms(period);
-        let minutes = step as f64 / MINUTE_MS as f64;
-        let horizon = minutes.sqrt().min(4.0);
-        let tick_move = 0.008 * symbol.volatility * horizon / (TICKS_PER_BAR as f64).sqrt();
-        let volume_scale = symbol.volume_scale * minutes.sqrt().min(8.0);
-        let seed = symbol.seed ^ period_seed(period) ^ 0x5449_434B_504C_4159;
-        let mut rng = SplitMix64::new(seed);
-        let volume_per_bar = (1000.0 + rng.next_unit() * 9000.0) * volume_scale;
-        Self {
-            rng,
-            price: last_bar.close,
-            next_ts: last_bar.ts.saturating_add(step),
-            step_ms: step,
-            ticks_in_bar: 0,
-            tick_move,
-            volume_per_bar,
-            volume_scale,
-        }
+        tick_feed_for(
+            symbol.seed ^ period_seed(period) ^ TICK_SEED_SALT,
+            symbol.volatility,
+            symbol.volume_scale,
+            period,
+            last_bar,
+        )
     }
 
     /// 生成下一个已对齐到 bar 桶起始时间的 tick。

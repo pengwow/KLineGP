@@ -4,7 +4,7 @@
 
 KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算，`klinegp-gpui` 基于 GPUI 0.3 负责离屏准备、绘制、文本缓存与输入适配，`klinegp` 提供统一门面和带版本的 Overlay JSON 持久化。
 
-它是可嵌入桌面应用的 Rust 库；同仓的 `demo/preview-web/` 提供 GPUI Web（`wasm32-unknown-unknown`）静态预览，用同一套 Rust/GPUI 代码在浏览器中绘制图表。它本身不抓取行情、不连接交易接口，也不包含完整交易终端。宿主负责提供 `Bar`/`Tick`/成交额数据，并通过 `Series`、`DataLoader` 与 `Tick` 注入图表。
+它是可嵌入桌面应用的 Rust 库。同仓 Demo 用同一套 Rust/GPUI 代码渲染图表：`demo/preview-web/` 是 GPUI Web（`wasm32-unknown-unknown`）静态预览，在浏览器中运行；`demo/preview-desktop/` 是用 gpui-kit 构建窗口外壳的原生桌面预览。它们本身都不抓取行情、不连接交易接口，也不包含完整交易终端。宿主负责提供 `Bar`/`Tick`/成交额数据，并通过 `Series`、`DataLoader` 与 `Tick` 注入图表。
 
 当前 workspace 版本为 `0.1.0`，许可证为 Apache-2.0。
 
@@ -17,6 +17,16 @@ Web 预览演示离线且确定性的 Tick 模拟播放、最新价虚线，以�
 ![KLineGP Web 预览：KLINE-DEMO 在 1m 周期的 1× Tick 模拟播放中，展示 68.85 的蓝色最新价虚线，以及右侧动态盘口与最近成交](demo/preview-web/assets/readme-overview.jpg)
 
 <p align="center"><sub>Web 预览：KLINE-DEMO · 1m · 1× Tick 模拟播放（Ticks 6、Bars 20,001、Last 68.85）。图中 K 线、盘口与最近成交均为确定性合成数据。</sub></p>
+
+> 桌面预览（原生桌面窗口，gpui-kit 1.0 外壳 + `KLineChartView`，确定性合成数据）：运行 `cargo run --manifest-path demo/preview-desktop/Cargo.toml` · 源码与说明：[demo/preview-desktop/](demo/preview-desktop/README.md)。
+
+![KLineGP 桌面预览：深色 gpui-kit 外壳、可折叠自选侧栏、四窗格蜡烛图、可调宽盘口与最近成交、底部状态栏](demo/preview-desktop/assets/readme-overview.jpg)
+
+<p align="center"><sub>桌面预览：KLINE-DEMO · 1m · 中文界面 · 深色主题 · MA/VOL/MACD/RSI。窗口外壳、侧栏、可拖拽盘口分栏与状态栏来自 gpui-kit；图表仍由 KLineChartView 绘制。</sub></p>
+
+桌面预览还有第二个视图「**性能矩阵**」：一屏放入多张各自独立的 `KLineChartView`（默认 4×4 × 每格 20,000 根 × 轻量剖面 × 同步脉冲），由同一个帧时钟推进，并用顶部 HUD 显示真实 `FrameStats` 统计，可导出 JSON。本机 release 实测（Apple M4、macOS arm64；默认 4×4×20k 负载 3 次 600 帧运行的中位数）：平均 60.00 FPS、帧间隔 P95 16.68 ms、长帧 0 次、图表核心工作 P95 2.35 ms。这里的“工作”是场景构建 + 文本整形 + 绘制编码三段独占阶段之和，不含壳/HUD/GPUI 布局/present/GPU，也不代表整帧成本。全部 8 个实测负载（W0–W5，加上 2×2 与 3×3 线性度点；各 3 次 release 运行）平均 FPS 都是 60.00，帧间隔 P95 在 16.676–16.699 ms 之间；图表核心工作 P95 从 0.89 ms（1×1）到 3.50 ms（3×3 四窗格分析），14,400 个采样帧中仅 3 帧超过 20 ms（21.6–24.1 ms，集中在两次运行里）。其余组合与其他机器未测。标题栏可切换视图；控件、口径与边界见 [demo/preview-desktop/README.md](demo/preview-desktop/README.md)。
+
+![KLineGP 桌面预览的性能矩阵：4×4 共 16 张独立 K 线图，顶部为实时帧统计 HUD](demo/preview-desktop/assets/matrix-overview.jpg)
 
 其余截图来自仓库内真实运行的 GPUI 示例窗口（macOS 2x，深/浅主题使用同一组确定性合成演示数据，不包含真实行情）：
 
@@ -41,7 +51,7 @@ Web 预览演示离线且确定性的 Tick 模拟播放、最新价虚线，以�
 ### 图表、指标与画线
 
 - 默认四 pane 分析布局（主图、成交量、MACD、RSI），可用 `ChartConfig::single_pane()` 切为单 pane；支持拖动分隔条、图例切换输出与指标参数弹窗。
-- `ChartConfig::show_last_price_line`（默认关闭）在主图最新收盘价处绘制水平虚线，并在右侧价格轴显示匹配的价格标签；随 `push_tick` / `set_data` 更新，价格超出当前可见范围时隐藏，是显示图元而非可编辑 Overlay。
+- `ChartConfig::show_last_price_line`（默认关闭）在主图最新收盘价处绘制水平虚线，并在右侧价格轴显示匹配的价格标签；随 `push_tick` / `set_data` 更新，价格超出当前可见范围时隐藏，是显示图元而非可编辑 Overlay。原生 `KLineChartView` 的标签不会被窄价格轴丢弃：气泡右缘贴住价格轴右缘，放不下时向左伸入主图（宽度按保留小数尾零的预留文本估算，同一数值区间内不随 tick 抖动）；与气泡垂直相交的价格轴刻度文本不绘制。
 - 六种主图形态：`CandleSolid`、`CandleStroke`、`CandleUpStroke`、`CandleDownStroke`、`Ohlc`、`Area`；`KLineChartView::set_chart_style` 可在运行时切换。
 - 27 个内置指标：`Ma`、`Ema`、`Vol`、`Macd`、`Boll`、`Kdj`、`Rsi`、`Sma`、`Bbi`、`Bias`、`Brar`、`Cci`、`Dmi`、`Cr`、`Psy`、`Dma`、`Trix`、`Obv`、`Vr`、`Wr`、`Mtm`、`Sar`、`Ao`、`Roc`、`Pvt`、`Emv`、`Avp`；输出图元为折线、柱状与圆点。
 - core 提供 `Indicator` trait、`IndicatorRuntime` 与 `IndicatorSet` 扩展原语；View 的运行时增删接口当前管理内置指标实例。
@@ -76,6 +86,8 @@ docs/
 scripts/          性能门禁与补充负载脚本
 demo/
   preview-web/    GPUI Web 静态预览站（独立 Cargo workspace；Trunk + wasm32-unknown-unknown）
+  preview-desktop/ 原生桌面预览（独立 Cargo workspace；gpui-kit 1.0 + KLineChartView）
+  preview-data/   两个预览共用的确定性合成行情 crate
 ```
 
 内部设计记录、ADR、调研笔记与机器相关基线 JSON 仅保留在本地，不随 Git 仓库发布。
@@ -176,6 +188,7 @@ P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工�
 
 - [性能基线说明](docs/benchmark.md)：P7–P17 口径、环境、历史基线与本地复跑命令。
 - [Web 预览站说明](demo/preview-web/README.md)：静态 GPUI Web 预览的运行、构建与部署。
+- [桌面预览说明](demo/preview-desktop/README.md)：原生 gpui-kit 桌面预览的运行与界面说明。
 
 ## 许可证
 

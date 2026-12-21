@@ -2424,6 +2424,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "klinegp-preview-data"
+version = "0.1.0"
+dependencies = [
+ "klinegp-core",
+]
+
+[[package]]
 name = "klinegp-preview-web"
 version = "0.1.0"
 dependencies = [
@@ -2431,6 +2438,7 @@ dependencies = [
  "gpui_platform",
  "gpui_platform_web",
  "klinegp",
+ "klinegp-preview-data",
  "wasm-bindgen",
  "web-sys",
 ]

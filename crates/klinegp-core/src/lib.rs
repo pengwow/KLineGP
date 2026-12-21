@@ -99,7 +99,8 @@ pub use scene::{
     build_overlays_with_context, build_pane_axes, build_pane_axes_with_y_axis_ticks,
     build_pane_background, build_pane_crosshair, build_pane_crosshair_with_options,
     build_pane_crosshair_with_options_and_tooltip_formatter, build_pane_grid, build_param_dialog,
-    build_price_axis, build_time_axis, decide_lod, layout_param_dialog, legend_hit,
+    build_price_axis, build_time_axis, decide_lod, last_price_tag_geometry, layout_param_dialog,
+    legend_hit, price_tick_text_overlaps_bubble,
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme, ThemeOverrides};

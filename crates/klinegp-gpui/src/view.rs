@@ -44,8 +44,9 @@ use klinegp_core::{
     build_pane_background, build_pane_crosshair_with_options_and_tooltip_formatter,
     build_pane_grid, build_param_dialog, clamp_viewport, compute_axis_scales,
     default_analysis_indicators, divider_at, export_scene_svg, index_to_x, is_auto_follow,
-    legend_hit, price_ticks_with_options, price_to_y, resolve_indicator_axis_id, solve_layout,
-    solve_y_axes, time_ticks_with_options, visible_range, x_to_index, y_to_price, zoom_at,
+    last_price_tag_geometry, legend_hit, price_tick_text_overlaps_bubble, price_ticks_with_options,
+    price_to_y, resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options,
+    visible_range, x_to_index, y_to_price, zoom_at,
 };
 
 use crate::chart_events::{ChartEvent, ChartEventListener, ChartEventSubscriptionId};
@@ -104,6 +105,10 @@ pub struct ChartConfig {
     pub overlay_style_editor: bool,
     /// 为 true 时在主图最后一根 K 线的 close 位置绘制横向虚线，并在右侧价格轴显示同色价格标签。
     /// 价格随 `push_tick` / `set_data` 更新后重绘；不属于可交互 Overlay。默认 false。
+    ///
+    /// 标签气泡右缘贴住价格轴右缘、宽度不小于价格轴宽度；轴过窄时气泡向左伸入主图，
+    /// 不再丢弃标签（宽度按未折叠尾零的预留文本估算，同一数值区间内不随 tick 抖动）。
+    /// 与气泡垂直相交的价格轴刻度文本不绘制，避免气泡圆角处漏字或重复读数。
     pub show_last_price_line: bool,
     /// 界面语言；默认 `Locale::ZhCn`，与历史中文文案一致。
     pub locale: Locale,
@@ -3982,6 +3987,35 @@ fn build_scene_data(
     show_last_price_line: bool,
 ) -> BuiltSceneData {
     let pane_axes = solve_y_axes(chart_layout, solved);
+    let primary_plot = solved.panes.first().map(|pane| pane.plot);
+    let primary_price_scale = axis_scales
+        .first()
+        .and_then(PaneAxisScales::primary)
+        .map(|axis| &axis.scale);
+    let primary_price_axis = pane_axes
+        .first()
+        .and_then(|layout| layout.primary_axis().map(|axis| axis.rect))
+        .or_else(|| solved.panes.first().map(|pane| pane.price_axis))
+        .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+    // 最新价标签气泡：与 `build_last_price_line` 共用同一几何。先算出矩形，供下方
+    // 在绘制价格轴时把被气泡压住的刻度文本剔除；网格线仍按完整刻度绘制。
+    let last_price_bubble = if show_last_price_line {
+        primary_plot
+            .zip(primary_price_scale)
+            .and_then(|(plot, scale)| {
+                let last_bar = series.last()?;
+                last_price_tag_geometry(
+                    plot,
+                    primary_price_axis,
+                    last_bar.close,
+                    scale,
+                    display_options,
+                )
+                .map(|(bubble, _)| bubble)
+            })
+    } else {
+        None
+    };
     let price_ticks_by_pane = solved
         .panes
         .iter()
@@ -4051,7 +4085,12 @@ fn build_scene_data(
             }
         }
     }
-    let (axis_overlaps, axis_overflows) = axis_checks(solved, &price_ticks_by_pane, &time_tick_vec);
+    // 被最新价标签气泡压住的价格刻度文本不绘制：只过滤首 pane 主轴（`ticks[0]`，
+    // 与 `build_pane_axes_with_y_axis_ticks` 的绘制顺序一致）中垂直相交的刻度；
+    // 网格线仍用未过滤的 `primary_price_ticks`，被剔除的刻度也不计入标签重叠统计。
+    let mut drawn_price_ticks = price_ticks_by_pane.clone();
+    hide_ticks_under_price_bubble(&mut drawn_price_ticks, last_price_bubble);
+    let (axis_overlaps, axis_overflows) = axis_checks(solved, &drawn_price_ticks, &time_tick_vec);
 
     let mut builder = SceneBuilder::new();
     let _ = build_pane_background(&mut builder, solved, theme);
@@ -4188,7 +4227,7 @@ fn build_scene_data(
         &mut builder,
         solved,
         &pane_axes,
-        &price_ticks_by_pane,
+        &drawn_price_ticks,
         &time_tick_vec,
         theme,
     );
@@ -4200,20 +4239,9 @@ fn build_scene_data(
         theme,
         locale,
     );
-    if let (Some(plot), Some(price_scale)) = (
-        solved.panes.first().map(|pane| pane.plot),
-        axis_scales
-            .first()
-            .and_then(PaneAxisScales::primary)
-            .map(|axis| &axis.scale),
-    ) {
-        let price_axis = pane_axes
-            .first()
-            .and_then(|layout| layout.primary_axis().map(|axis| axis.rect))
-            .or_else(|| solved.panes.first().map(|pane| pane.price_axis))
-            .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+    if let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
         let overlay_context = OverlayRenderContext {
-            price_axis,
+            price_axis: primary_price_axis,
             display: display_options,
         };
         let _ = build_overlays_with_context(
@@ -4231,7 +4259,7 @@ fn build_scene_data(
             let _ = build_last_price_line(
                 &mut builder,
                 plot,
-                price_axis,
+                primary_price_axis,
                 last_bar.close,
                 price_scale,
                 theme,
@@ -4256,7 +4284,7 @@ fn build_scene_data(
         build_load_banner_with_locale(&mut builder, solved.available, load_status, theme, locale);
     BuiltSceneData {
         scene: Arc::new(builder.finish()),
-        price_ticks: price_ticks_by_pane,
+        price_ticks: drawn_price_ticks,
         time_ticks: time_tick_vec,
         legend_hits,
         dialog_layout,
@@ -4265,6 +4293,24 @@ fn build_scene_data(
         indicator_prims,
         load_banner,
     }
+}
+
+/// 从各 pane 各轴的刻度列表中剔除被最新价标签气泡压住的刻度文本。
+///
+/// 只过滤首 pane 主轴（`price_ticks[0][0]`，与 `build_pane_axes_with_y_axis_ticks`
+/// 绘制 `pane_axes[0].axes[0]` 时取用的列表一致）；其它 pane/轴、网格线以及原始
+/// 未过滤列表保持不动。`bubble` 为 `None` 或无效时尚无已绘制的气泡，列表不变。
+fn hide_ticks_under_price_bubble(price_ticks: &mut [Vec<Vec<PriceTick>>], bubble: Option<Rect>) {
+    let Some(bubble) = bubble.filter(Rect::is_valid) else {
+        return;
+    };
+    let Some(ticks) = price_ticks
+        .first_mut()
+        .and_then(|pane_ticks| pane_ticks.first_mut())
+    else {
+        return;
+    };
+    ticks.retain(|tick| !price_tick_text_overlaps_bubble(tick.y, bubble));
 }
 
 fn axis_checks(
@@ -4485,5 +4531,44 @@ mod tests {
             !changed,
             "a non-following in-range viewport should stay put"
         );
+    }
+
+    fn tick(y: f64) -> PriceTick {
+        PriceTick {
+            value: y,
+            y,
+            label: format!("{y}"),
+        }
+    }
+
+    #[test]
+    fn last_price_bubble_hides_only_overlapping_primary_axis_ticks() {
+        let mut ticks = vec![
+            vec![vec![
+                tick(60.0),
+                tick(90.0),
+                tick(100.0),
+                tick(110.0),
+                tick(140.0),
+            ]],
+            vec![vec![tick(100.0)]],
+        ];
+        // 气泡带 [90, 110]：刻度文本半高 9 → 仅 y∈(81,119) 的刻度被剔除。
+        let bubble = Rect::new(352.8, 90.0, 53.2, 20.0);
+        hide_ticks_under_price_bubble(&mut ticks, Some(bubble));
+        let kept: Vec<f64> = ticks[0][0].iter().map(|t| t.y).collect();
+        assert_eq!(kept, vec![60.0, 140.0]);
+        assert_eq!(ticks[1][0].len(), 1, "other panes are untouched");
+
+        // 没有气泡 / 无效气泡时列表原样保留。
+        let mut untouched = vec![vec![vec![tick(100.0)]]];
+        hide_ticks_under_price_bubble(&mut untouched, None);
+        hide_ticks_under_price_bubble(&mut untouched, Some(Rect::new(0.0, 0.0, 0.0, 0.0)));
+        assert_eq!(untouched[0][0].len(), 1);
+
+        // 空列表不 panic。
+        let mut empty: Vec<Vec<Vec<PriceTick>>> = Vec::new();
+        hide_ticks_under_price_bubble(&mut empty, Some(bubble));
+        assert!(empty.is_empty());
     }
 }

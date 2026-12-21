@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "klinegp-preview-data"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+klinegp-core = { path = "../../crates/klinegp-core" }

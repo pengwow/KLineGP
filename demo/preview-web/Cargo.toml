@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 klinegp = { path = "../../crates/klinegp" }
+klinegp-preview-data = { path = "../preview-data" }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", default-features = false }
 gpui_platform_web = { version = "=0.3.0", default-features = false }
