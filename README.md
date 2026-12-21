@@ -71,15 +71,14 @@ crates/
   klinegp-gpui/   GPUI 0.3 adapter layer, KLineChartView/Element, painter, text cache, and input events
   klinegp/        Unified facade: re-exports core/gpui and provides overlay_store persistence
 docs/
-  adr/            Architecture decision records and index
-  research/       Feature gaps and completion roadmap
-  superpowers/    Stage specs, reports, and verification evidence
   benchmark.md    Performance methodology, historical baselines, and gates
-  benchmarks/     P7/P8/P10 fixed-machine baseline JSON
+  images/         Screenshots referenced by README.md
 scripts/          Performance gates and supplemental workload scripts
 demo/
   preview-web/    Static GPUI Web preview (independent Cargo workspace; Trunk + wasm32-unknown-unknown)
 ```
+
+Internal design records, ADRs, research notes, and machine-specific baseline JSON files are kept locally and are not part of the published Git history.
 
 `klinegp-core` must remain decoupled from GPUI; CI checks that the core dependency tree contains no GPUI and that there is exactly one `gpui 0.3.0` version. Both `klinegp-gpui` features are optional:
 
@@ -146,17 +145,23 @@ cargo test --workspace --all-targets
 cargo test -p klinegp-gpui --features gpui-test-support --tests
 ```
 
-Performance gate scripts (results are documented in the corresponding stage reports):
+Performance gate scripts are local-only because the machine-specific baseline JSON files are not versioned. Generate baselines on the target machine first; the scripts write them to the gitignored `docs/benchmarks/` directory:
 
 ```sh
-bash scripts/bench_gate.sh --baseline docs/benchmarks/p7-baseline.json
-bash scripts/frame_gate.sh --baseline docs/benchmarks/p8-frame-baseline.json
-bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.json
+# Regenerate on the fixed baseline machine after an OS or hardware change
+bash scripts/bench_gate.sh --update
+bash scripts/frame_gate.sh --update
+bash scripts/fullview_gate.sh --update
+
+# Run the 15% P95 regression gates
+bash scripts/bench_gate.sh
+bash scripts/frame_gate.sh
+bash scripts/fullview_gate.sh
 ```
 
 P7 is the offline P95 for pure core scene construction, P8 is the real-window frame work P95 for 100k data, and P10 is the real-window frame work P95 for a 1M full view; the latter two require a fixed machine and a logged-in, unlocked GUI session, and hosted-runner numbers cannot be compared directly with local baselines. The regression threshold is 15% above the corresponding P95 baseline, and gates never relax thresholds automatically.
 
-**Latest local verification record (P41, 2026-12-20)**: the workspace suite passed 552 tests (81 test binaries) and the GPUI feature suite passed 140 tests (30 binaries); fmt, both strict clippy runs, and `git diff --check` passed. Local gates are not all green: P7 first run/rerun FAILed at 54.709/58.375 µs (+96.56%/+109.73%); P8/P10 require an unlocked desktop, and after confirming `CGSSessionScreenIsLocked=true` in this round they were not launched and have no result. Baselines, thresholds, and fixed workloads were unchanged; no claim of maintained performance or passing gates is made. See the [P41 report](docs/superpowers/specs/2026-12-20-klinegp-p41-multi-event-subscriptions-report.md); for P40 see the [P40 report](docs/superpowers/specs/2026-12-20-klinegp-p40-grouped-toolbar-hover-switch-report.md).
+**Latest local verification record (P41, 2026-12-20)**: the workspace suite passed 552 tests (81 test binaries) and the GPUI feature suite passed 140 tests (30 binaries); fmt, both strict clippy runs, and `git diff --check` passed. Local gates were not all green: P7 first run/rerun FAILed at 54.709/58.375 µs (+96.56%/+109.73%); P8/P10 require an unlocked desktop and were not launched while the desktop session was locked in that round, so they have no result. Baselines, thresholds, and fixed workloads were unchanged; no claim of maintained performance or passing gates is made.
 
 ## Known Boundaries and Follow-up
 
@@ -167,27 +172,10 @@ P7 is the offline P95 for pure core scene construction, P8 is the real-window fr
 - Integration: `ChartEventListener` supports shared multi-callback synchronous broadcast in registration order, subscription-ID removal, and clearing; View provides dynamic subscription APIs with baseline semantics. It still covers five kinds of state events and does not yet provide finer interaction/theme/indicator event domains or priority/condition-filtered/asynchronous queues; time zones support only fixed UTC offsets, not IANA zones or daylight saving time.
 - Data: the project includes no real market-data source or real-time subscription lifecycle; hosts must integrate those and call the loader/tick push APIs themselves.
 
-Some of these boundaries have recommendations in the [feature gap and completion roadmap](docs/research/2026-12-19-klinegp-feature-gap-roadmap.md); that document is a P18C baseline snapshot. For progress completed after P19 in indicators/drawing/chart styles/multiple axes/localization/formatting/themes/events/hotkeys, refer to the individual stage reports.
-
 ## Documentation Index
 
-- [ADR index](docs/adr/README.md): key design decisions and status.
-- [Performance baseline notes](docs/benchmark.md): P7–P17 methodology, environment, historical baselines, and rerun commands; P19–P41 gate results are in the individual stage reports.
-- [Feature gap and completion roadmap (P18C snapshot)](docs/research/2026-12-19-klinegp-feature-gap-roadmap.md): remaining P2/P3 items, priorities, and rationale.
-- [Web preview design and feasibility analysis](docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md): `demo/preview-web` layout, single-threaded WASM build, Pages deployment, and acceptance boundaries.
-- [P30 Theme overrides report](docs/superpowers/specs/2026-12-20-klinegp-p30-theme-overrides-report.md)
-- [P31 Event subscriptions report](docs/superpowers/specs/2026-12-20-klinegp-p31-chart-events-report.md)
-- [P32 Hotkeys and historical verification report](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)
-- [P33 Parallel channel and parallel lines report](docs/superpowers/specs/2026-12-20-klinegp-p33-parallel-overlays-report.md)
-- [P34 Freehand brush report](docs/superpowers/specs/2026-12-20-klinegp-p34-brush-report.md)
-- [P35 Annotation and tag report](docs/superpowers/specs/2026-12-20-klinegp-p35-text-overlays-report.md)
-- [P36 Selected Overlay style editor report](docs/superpowers/specs/2026-12-20-klinegp-p36-overlay-style-editor-report.md)
-- [P37 Optional grouped Overlay toolbar report](docs/superpowers/specs/2026-12-20-klinegp-p37-grouped-toolbar-report.md)
-- [P38 Grouped Overlay toolbar keyboard navigation report](docs/superpowers/specs/2026-12-20-klinegp-p38-grouped-toolbar-keyboard-report.md)
-- [P39 Grouped Overlay toolbar Tab focus loop report](docs/superpowers/specs/2026-12-20-klinegp-p39-grouped-toolbar-tab-navigation-report.md)
-- [P40 Grouped Overlay toolbar hover switching report](docs/superpowers/specs/2026-12-20-klinegp-p40-grouped-toolbar-hover-switch-report.md)
-- [P41 Addable/removable multi-event subscription report](docs/superpowers/specs/2026-12-20-klinegp-p41-multi-event-subscriptions-report.md) (latest verification summary above)
-- Stage reports and evidence directory: `docs/superpowers/specs/`; early design specs and historical records also live under `docs/superpowers/`.
+- [Performance benchmark notes](docs/benchmark.md): P7–P17 methodology, environment, historical baselines, and local rerun commands.
+- [Web preview guide](demo/preview-web/README.md): run, build, and deploy the static GPUI Web preview.
 
 ## License
 

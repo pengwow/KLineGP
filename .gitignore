@@ -1,2 +1,14 @@
 /target
 .DS_Store
+
+# Internal design, research, and performance working records (kept locally only)
+/docs/adr/
+/docs/superpowers/
+/docs/research/
+/docs/benchmarks/
+
+# Only README-referenced screenshots are versioned under docs/images
+/docs/images/*
+!/docs/images/analysis-dark.webp
+!/docs/images/overlays-dark.webp
+!/docs/images/overlays-light.webp

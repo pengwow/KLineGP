@@ -37,32 +37,5 @@ jobs:
           if [[ "$inverse" != "gpui v0.3.0" ]]; then echo "expected single gpui v0.3.0, got: $inverse" >&2; exit 1; fi
           if cargo tree --duplicates --depth 0 | grep -Eq '^gpui( |$)'; then echo 'duplicate gpui detected' >&2; exit 1; fi
 
-  benchmark:
-    name: scene-build-p95-gate
-    # 固定硬件基线：托管 runner 的 CPU 不同，不可与已记录基线比较。
-    # 在基线机器上注册带这些标签的自托管 runner 后，本 job 执行 15% 回归门禁。
-    runs-on: [self-hosted, macOS, arm64, klinegp-baseline]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Scene build P95 regression gate (15%)
-        run: bash scripts/bench_gate.sh --baseline docs/benchmarks/p7-baseline.json
-
-  frame-benchmark:
-    name: real-window-frame-p95-gate
-    # 真实窗口帧门禁需要已登录且未锁屏的 GUI 会话（WindowServer），因此额外要求 klinegp-gui 标签；
-    # 仍是同一固定机器基线，托管 runner 不可替代。未注册该 runner 时本 job 不会假装通过。
-    runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Real-window frame_work P95 regression gate (15%)
-        run: bash scripts/frame_gate.sh --baseline docs/benchmarks/p8-frame-baseline.json
-
-  fullview-benchmark:
-    name: real-window-fullview-1m-p95-gate
-    # 1M 全览真实窗口帧门禁同样需要固定机器（klinegp-baseline）与已登录未锁屏 GUI（klinegp-gui）。
-    # 基线 p10-fullview-baseline.json 只在同机生成；未注册该 runner 时本 job 不会假装通过。
-    runs-on: [self-hosted, macOS, arm64, klinegp-baseline, klinegp-gui]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Real-window 1M full-view frame_work P95 regression gate (15%)
-        run: bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.json
+# Performance gate jobs are intentionally local-only: their machine-specific baseline
+# JSON files are kept out of Git. Run scripts/*_gate.sh on the fixed baseline machine.

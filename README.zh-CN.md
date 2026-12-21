@@ -71,15 +71,14 @@ crates/
   klinegp-gpui/   GPUI 0.3 适配层、KLineChartView/Element、painter、文本缓存与输入事件
   klinegp/        统一门面：重导出 core/gpui，并提供 overlay_store 持久化
 docs/
-  adr/            架构决策记录与索引
-  research/       功能差距与补齐路线
-  superpowers/    各阶段规格、报告与验证证据
   benchmark.md    性能口径、历史基线与门禁说明
-  benchmarks/     P7/P8/P10 固定机器基线 JSON
+  images/         由 README.md 引用的截图
 scripts/          性能门禁与补充负载脚本
 demo/
   preview-web/    GPUI Web 静态预览站（独立 Cargo workspace；Trunk + wasm32-unknown-unknown）
 ```
+
+内部设计记录、ADR、调研笔记与机器相关基线 JSON 仅保留在本地，不随 Git 仓库发布。
 
 `klinegp-core` 必须保持与 GPUI 解耦；CI 会检查 core 的依赖树不含 GPUI，并检查只存在单一 `gpui 0.3.0`。`klinegp-gpui` 的两个 feature 均为可选：
 
@@ -146,17 +145,23 @@ cargo test --workspace --all-targets
 cargo test -p klinegp-gpui --features gpui-test-support --tests
 ```
 
-性能门禁脚本（结果以对应阶段报告为准）：
+性能门禁脚本仅在本地运行，因为机器相关基线 JSON 不随仓库发布。请先在目标机器上生成基线；脚本默认写入被 Git 忽略的 `docs/benchmarks/` 目录：
 
 ```sh
-bash scripts/bench_gate.sh --baseline docs/benchmarks/p7-baseline.json
-bash scripts/frame_gate.sh --baseline docs/benchmarks/p8-frame-baseline.json
-bash scripts/fullview_gate.sh --baseline docs/benchmarks/p10-fullview-baseline.json
+# 在固定基线机器上，系统或硬件变化后重新生成
+bash scripts/bench_gate.sh --update
+bash scripts/frame_gate.sh --update
+bash scripts/fullview_gate.sh --update
+
+# 运行 15% P95 回归门禁
+bash scripts/bench_gate.sh
+bash scripts/frame_gate.sh
+bash scripts/fullview_gate.sh
 ```
 
 P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工作 P95，P10 是 1M 全览真实窗口帧工作 P95；后两者要求固定机器与已登录、未锁屏的 GUI 会话，不能拿托管 runner 的数值直接与本地基线比较。回归阈值为超过对应 P95 基线 15%，门禁不会自动放宽阈值。
 
-**最近一次本地验证记录（P41，2026-12-20）**：workspace 552 项测试（81 个测试二进制）与 GPUI feature 140 项测试（30 个二进制）通过，fmt、两套严格 clippy 与 `git diff --check` 通过。本地门禁未全绿：P7 首跑/复跑分别 FAIL 54.709/58.375 µs（+96.56%/+109.73%）；P8/P10 需要未锁屏桌面，本轮确认 `CGSSessionScreenIsLocked=true` 后未启动，均无结果。未改基线、阈值或固定 workload，不能宣称性能保持或门禁通过。详见 [P41 报告](docs/superpowers/specs/2026-12-20-klinegp-p41-multi-event-subscriptions-report.md)；P40 见 [P40 报告](docs/superpowers/specs/2026-12-20-klinegp-p40-grouped-toolbar-hover-switch-report.md)。
+**最近一次本地验证记录（P41，2026-12-20）**：workspace 552 项测试（81 个测试二进制）与 GPUI feature 140 项测试（30 个二进制）通过，fmt、两套严格 clippy 与 `git diff --check` 通过。本地门禁未全绿：P7 首跑/复跑分别 FAIL 54.709/58.375 µs（+96.56%/+109.73%）；P8/P10 需要未锁屏桌面，本轮桌面会话锁定时未启动，均无结果。未改基线、阈值或固定 workload，不能宣称性能保持或门禁通过。
 
 ## 已知边界与后续
 
@@ -167,27 +172,10 @@ P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工�
 - 集成：`ChartEventListener` 支持共享多回调的注册顺序同步广播、订阅 ID 移除与清空，View 提供带基线语义的动态订阅 API；仍覆盖五类状态事件，尚未提供更细的交互/主题/指标事件域或优先级/条件过滤/异步队列；时区仅支持固定 UTC 偏移，不解析 IANA 时区或夏令时。
 - 数据：项目不内置真实行情源或实时订阅生命周期，需宿主自行接入并调用加载器/tick 推送。
 
-这些边界中的一部分已在 [功能差距与补齐路线](docs/research/2026-12-19-klinegp-feature-gap-roadmap.md) 中形成建议；该文档是 P18C 基线快照，P19 之后已完成的指标/画线/图表形态/多轴/本地化/格式化/主题/事件/快捷键等进展请以各阶段报告为准。
-
 ## 文档索引
 
-- [ADR 索引](docs/adr/README.md)：关键设计取舍与状态。
-- [性能基线说明](docs/benchmark.md)：P7–P17 口径、环境、历史基线与复跑命令；P19–P41 的门禁结果见各阶段报告。
-- [功能差距与补齐路线（P18C 快照）](docs/research/2026-12-19-klinegp-feature-gap-roadmap.md)：仍待补齐的 P2/P3 事项与优先级依据。
-- [Web 预览站设计与可行性分析](docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md)：`demo/preview-web` 的目录、单线程 WASM 构建、Pages 部署与验收边界。
-- [P30 主题覆盖报告](docs/superpowers/specs/2026-12-20-klinegp-p30-theme-overrides-report.md)
-- [P31 事件订阅报告](docs/superpowers/specs/2026-12-20-klinegp-p31-chart-events-report.md)
-- [P32 快捷键与历史验证报告](docs/superpowers/specs/2026-12-20-klinegp-p32-hotkeys-report.md)
-- [P33 平行通道与平行直线报告](docs/superpowers/specs/2026-12-20-klinegp-p33-parallel-overlays-report.md)
-- [P34 自由画笔报告](docs/superpowers/specs/2026-12-20-klinegp-p34-brush-report.md)
-- [P35 文本标注与标签报告](docs/superpowers/specs/2026-12-20-klinegp-p35-text-overlays-report.md)
-- [P36 选中 Overlay 样式编辑面板报告](docs/superpowers/specs/2026-12-20-klinegp-p36-overlay-style-editor-report.md)
-- [P37 可选分组 Overlay 工具栏报告](docs/superpowers/specs/2026-12-20-klinegp-p37-grouped-toolbar-report.md)
-- [P38 分组 Overlay 工具栏键盘导航报告](docs/superpowers/specs/2026-12-20-klinegp-p38-grouped-toolbar-keyboard-report.md)
-- [P39 分组 Overlay 工具栏 Tab 焦点闭环报告](docs/superpowers/specs/2026-12-20-klinegp-p39-grouped-toolbar-tab-navigation-report.md)
-- [P40 分组 Overlay 工具栏悬停切换报告](docs/superpowers/specs/2026-12-20-klinegp-p40-grouped-toolbar-hover-switch-report.md)
-- [P41 可增删的多事件订阅报告](docs/superpowers/specs/2026-12-20-klinegp-p41-multi-event-subscriptions-report.md)（最新验证摘要见上文）
-- 阶段报告与证据目录：`docs/superpowers/specs/`；早期设计规格与历史记录也位于 `docs/superpowers/`。
+- [性能基线说明](docs/benchmark.md)：P7–P17 口径、环境、历史基线与本地复跑命令。
+- [Web 预览站说明](demo/preview-web/README.md)：静态 GPUI Web 预览的运行、构建与部署。
 
 ## 许可证
 

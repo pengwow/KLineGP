@@ -1,7 +1,6 @@
 //! KLineGP Web 预览入口：单线程 GPUI Web + Trunk。
 //!
-//! 构建与部署说明见同目录 README.md；设计边界见
-//! `docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md`。
+//! 构建与部署说明见同目录 README.md。
 
 mod data;
 mod preview;

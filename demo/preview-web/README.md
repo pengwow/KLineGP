@@ -8,8 +8,6 @@
 
 <p align="center"><sub>预览截图：KLINE-DEMO · 1m · 1× Tick 模拟播放（Ticks 6、Bars 20,001、Last 68.85）。图中的行情、盘口与最近成交均为确定性合成数据。</sub></p>
 
-设计与可行性分析见 [docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md](../../docs/superpowers/specs/2026-12-20-klinegp-preview-web-design.md)。
-
 ## 技术栈
 
 - Rust `1.100.0`（继承仓库根 `rust-toolchain.toml`）
@@ -90,4 +88,4 @@ trunk build --release --public-url /KLineGP/
 - 最新价虚线始终跟随图表最后一根 K 线的 close，不单独保存状态；用户平移/缩放使该价格落在当前价格轴可见范围外时整条线与标签隐藏（不夹到边缘），价格轴过窄时只省略价格标签、保留虚线。它绘制在用户 Overlay 之后、十字光标之前；不属于 Overlay 列表，无法单独拖动或删除。
 - 时区是固定 UTC 偏移，不是 IANA 时区库，不计算夏令时；真实市场数据、标的搜索、自选列表、账户、交易与服务器端图表导出不在本轮范围内。PNG 为当前画布位图，不含额外分辨率选项。
 - Tick 播放与盘口均为纯离线模拟：价格随机游走与成交量增量由固定种子生成，每根固定 16 tick；订单簿由独立 `OrderBookFeed` 围绕最新合成价生成，最多 8 档，最新价 ± 1–3 个最小变动价位的价差、各档挂单量与买卖偏置均不是真实撮合结果；最近成交仅显示方向 / 价格 / 数量三列，方向由合成价格相对前值标注为 `Buy / 买盘` 或 `Sell / 卖盘`，不是真实主动买卖，也不含逐笔序号、交易所时间或真实成交分布；不会按墙上时钟对齐真实开闭市时间，不连接 WebSocket/行情服务。图表的缩放、平移、画线等交互在播放期间仍可用。
-- 浏览器端交互与性能记录见[实施与验证记录](../../docs/superpowers/specs/2026-12-20-klinegp-preview-web-report.md)；native 测试/性能结论不能直接等同于 Web 结果。
+- 浏览器端交互与性能为本地验证结果；native 测试/性能结论不能直接等同于 Web 结果。
