@@ -90,8 +90,9 @@ crates/
   klinegp/        统一门面：重导出 core/gpui，并提供 overlay_store 持久化
 docs/
   benchmark.md    性能口径、历史基线与门禁说明
+  releasing.md    手动 Release workflow、SemVer 递增与 Trusted Publishing 配置
   images/         由 README.md 引用的截图
-scripts/          性能门禁与补充负载脚本
+scripts/          性能门禁、发布脚本与补充负载脚本
 demo/
   preview-web/    GPUI Web 静态预览站（独立 Cargo workspace；Trunk + wasm32-unknown-unknown）
   preview-desktop/ 原生桌面预览（独立 Cargo workspace；gpui-kit 1.0 + KLineChartView）
@@ -238,6 +239,7 @@ P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工�
 
 - [变更日志](CHANGELOG.md)：各版本的主要变更与兼容范围。
 - [性能基线说明](docs/benchmark.md)：P7–P17 口径、环境、历史基线与本地复跑命令。
+- [发布流程](docs/releasing.md)：手动 Release workflow、SemVer 递增参数、crates.io Trusted Publishing 配置与失败恢复。
 - [Web 预览站说明](demo/preview-web/README.md)：静态 GPUI Web 预览的运行、构建与部署。
 - [桌面预览说明](demo/preview-desktop/README.md)：原生 gpui-kit 桌面预览的运行与界面说明。
 

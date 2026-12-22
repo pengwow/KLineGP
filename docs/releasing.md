@@ -1,0 +1,64 @@
+# KLineGP 发布流程
+
+`klinegp-core`、`klinegp-gpui`、`klinegp` 三个 crate 共用同一个 workspace 版本，由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 手动触发发布：GitHub → Actions → **Release** → **Run workflow**。
+
+## 一次性准备：crates.io Trusted Publishing
+
+0.1.0 已经由本地 `cargo publish` 首次发布。后续发布使用 crates.io Trusted Publishing（OIDC，短期 token，不在仓库里保存长期 `CARGO_REGISTRY_TOKEN`）。需要给三个 crate 各配置一次：
+
+1. 打开 <https://crates.io/crates/klinegp-core/settings>，进入 **Trusted Publishing** → **Add** → **GitHub**：
+   - Repository owner：`pengwow`
+   - Repository name：`KLineGP`
+   - Workflow filename：`release.yml`
+   - Environment：留空
+2. 对 <https://crates.io/crates/klinegp-gpui/settings> 与 <https://crates.io/crates/klinegp/settings> 重复同样的配置。
+3. 仓库不需要 `CARGO_REGISTRY_TOKEN` secret；workflow 用 OIDC 换取有效期 30 分钟的 token。一次认证覆盖同一 repository / workflow 下所有配置了 Trusted Publishing 的 crate。
+
+如果三个 crate 没有全部配置，认证步骤会在推送提交和 tag 之前失败，不会留下「已推送版本但没有发布」的状态。
+
+## 触发参数
+
+必须从 `main` 分支触发（workflow 会检查 `GITHUB_REF`）。
+
+| 输入 | 取值 | 说明 |
+| --- | --- | --- |
+| `bump` | `patch` | `0.1.0` → `0.1.1` |
+|  | `minor` | `0.1.0` → `0.2.0` |
+|  | `major` | `0.1.0` → `1.0.0` |
+|  | `keep` | 沿用 `Cargo.toml` 当前版本；不递增、不提交，只用于恢复同一版本的失败发布 |
+| `dry_run` | `true` | 只跑检查、递增、提交与打包（提交只存在于临时 runner 上），不推送、不发布 |
+
+## 一次成功运行会做什么
+
+1. 运行与 `ci.yml` 相同的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试、依赖守卫，并运行发布脚本单测。
+2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`，并追加 release link）。
+3. 提交 `chore(release): vX.Y.Z`，打 annotated tag `vX.Y.Z`。
+4. `cargo metadata --locked` 校验锁文件，`cargo package --workspace --no-verify` 检查三个包都能打包。
+5. 用 Trusted Publishing 认证后推送 `main` 与 tag。
+6. 依次发布 `klinegp-core` → `klinegp-gpui` → `klinegp`（[`scripts/publish_crates.sh`](../scripts/publish_crates.sh)；crates.io 上已存在的版本会跳过）。
+7. 创建 GitHub Release：说明取上一个 tag 到 `vX.Y.Z^` 之间的提交标题，并附 compare 链接。
+
+> 推送使用 `GITHUB_TOKEN`；GitHub 不会为它触发的 push 再创建 CI run，所以发布 workflow 内部运行了与 CI 相同的检查。修改 `ci.yml` 的检查步骤时请同步修改 `release.yml`。
+
+## 半途失败与恢复
+
+crates.io 的已发布版本不能覆盖（只能 yank），所以发布流程把认证放在推送之前，并支持用同一版本重试：
+
+- 在认证之前失败（检查、打包等）：远端没有变化，直接重跑即可。
+- 认证失败：提交 / tag 只留在临时 runner 上，远端没有变化；确认 Trusted Publishing 配置后重跑。
+- 已推送提交与 tag、但某个 crate 发布失败（例如网络或限流）：选 `bump=keep` 重跑。此时 `HEAD` 必须就是已有 tag `vX.Y.Z` 的提交；脚本会跳过已存在的 crate 版本，继续剩余 crate。
+- GitHub Release 创建失败：同样用 `bump=keep` 重跑；已经存在的 Release 会跳过。
+
+`keep` 不递增也不改文件，所以恢复发布时不要手动改版本号或移动 tag。
+
+## 本地预览 / 运行版本递增
+
+```sh
+printf '### Changes\n\n- ...\n' > /tmp/notes.md
+python3 scripts/bump_version.py minor --dry-run --notes-file /tmp/notes.md
+python3 scripts/bump_version.py minor --notes-file /tmp/notes.md
+```
+
+`--dry-run` 只校验并输出下一个版本，不写文件。脚本会拒绝以下情况：workspace 与内部依赖 pin 版本不一致、Cargo.lock 中找不到唯一的三个 workspace package、除历史验证记录之外仍有未处理的旧版本引用。
+
+测试：`python3 -m unittest scripts/test_bump_version.py`（`ci.yml` 中也会运行）。

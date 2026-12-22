@@ -1,5 +1,7 @@
 /target
 .DS_Store
+__pycache__/
+*.pyc
 
 # Internal design, research, and performance working records (kept locally only)
 /docs/adr/

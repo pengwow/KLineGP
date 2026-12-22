@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Publish the KLineGP crates for one version in dependency order.
+#
+# Skips crates whose version is already on crates.io so a release that failed
+# after bumping/pushing can be resumed with bump=keep.
+#
+# Usage: scripts/publish_crates.sh <version>
+# Requires CARGO_REGISTRY_TOKEN (or a cargo login credential).
+set -euo pipefail
+
+version="${1:?usage: publish_crates.sh <version>}"
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "publish_crates: invalid version '$version'" >&2
+  exit 2
+fi
+
+for crate in klinegp-core klinegp-gpui klinegp; do
+  status="$(curl -sS -A 'klinegp-release-workflow' -o /dev/null -w '%{http_code}' \
+    "https://crates.io/api/v1/crates/${crate}/${version}")"
+  case "$status" in
+    200)
+      echo "skip ${crate} ${version}: already on crates.io"
+      ;;
+    404)
+      echo "publish ${crate} ${version}"
+      cargo publish -p "$crate"
+      ;;
+    *)
+      echo "publish_crates: crates.io lookup for ${crate} ${version} returned HTTP ${status}" >&2
+      exit 1
+      ;;
+  esac
+done

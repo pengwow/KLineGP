@@ -1,0 +1,238 @@
+# 手动点击发布到 crates.io 的 workflow（Trusted Publishing / OIDC，不使用长期 token）。
+#
+# 一次性准备（crates.io 侧，每个 crate 各做一次）：
+#   1. 打开 https://crates.io/crates/klinegp-core/settings → Trusted Publishing → Add GitHub
+#        Repository owner : pengwow
+#        Repository name  : KLineGP
+#        Workflow filename: release.yml
+#        Environment      : 留空
+#   2. 对 klinegp-gpui、klinegp 重复同样的配置。
+#   3. 仓库不需要 CARGO_REGISTRY_TOKEN secret；不要把它加回来。
+#
+# 之后：Actions → Release → Run workflow
+#   bump:    patch / minor / major 递增 workspace 版本；keep 沿用当前版本（仅用于恢复同一版本的失败发布）
+#   dry_run: 只跑检查、递增、打包，不推送也不发布（bump 提交只留在临时 runner 上）
+#
+# 一次成功运行：先跑与 CI 相同的检查，再同步三个 crate 的版本，提交并推送 main 与
+# annotated tag vX.Y.Z，依次发布 klinegp-core → klinegp-gpui → klinegp，最后创建 GitHub Release。
+# 发布中途失败（例如网络/限流）时，用 bump=keep 重跑：已上传的 crate 会被跳过，
+# 未完成的 crate / Release 会继续完成。
+#
+# 推送使用 GITHUB_TOKEN：GitHub 不会为它触发的 push 再创建 CI run，因此发布前的检查
+# 与 ci.yml 保持同一组步骤，改 ci.yml 时请同步改这里。
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "版本递进方式；keep = 沿用 Cargo.toml 里的当前版本"
+        type: choice
+        options: [patch, minor, major, keep]
+        default: patch
+      dry_run:
+        description: "只检查并打包，不推送、不发布"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+
+      - name: Require main branch
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Release must be dispatched from main (got $GITHUB_REF)." >&2
+            exit 1
+          fi
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Clippy gpui feature tests
+        run: cargo clippy -p klinegp-gpui --features gpui-test-support --all-targets -- -D warnings
+
+      - name: Workspace tests
+        run: cargo test --workspace --all-targets
+
+      - name: GPUI feature tests
+        run: cargo test -p klinegp-gpui --features gpui-test-support --lib --test element_events --test interaction --test p4_panes --test p5_data --test p6_overlays --test p7_polish
+
+      - name: Dependency guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          if cargo tree -p klinegp-core | grep -q gpui; then echo 'core must not depend on gpui' >&2; exit 1; fi
+          inverse="$(cargo tree -i gpui --depth 0)"
+          if [[ "$inverse" != "gpui v0.3.0" ]]; then echo "expected single gpui v0.3.0, got: $inverse" >&2; exit 1; fi
+          if cargo tree --duplicates --depth 0 | grep -Eq '^gpui( |$)'; then echo 'duplicate gpui detected' >&2; exit 1; fi
+
+      - name: Release script tests
+        run: python3 -m unittest scripts/test_bump_version.py
+
+      - name: Prepare generated CHANGELOG body
+        if: inputs.bump != 'keep'
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          if [ -n "$previous" ]; then
+            range="${previous}..HEAD"
+          else
+            range="HEAD"
+          fi
+          {
+            echo "### Changes"
+            echo
+            git log --no-merges --max-count=50 --pretty='- %s (`%h`)' "$range"
+          } > /tmp/release-changelog.md
+          if ! grep -q '^- ' /tmp/release-changelog.md; then
+            echo "No commits since ${previous:-the beginning of history}; nothing to release." >&2
+            exit 1
+          fi
+          cat /tmp/release-changelog.md
+
+      - name: Bump workspace version
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.bump }}" = "keep" ]; then
+            version="$(python3 scripts/bump_version.py keep)"
+          else
+            version="$(python3 scripts/bump_version.py "${{ inputs.bump }}" --notes-file /tmp/release-changelog.md)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "KLineGP release version: $version"
+          git --no-pager diff --stat
+
+      - name: Check release tag
+        shell: bash
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          if [ "${{ inputs.bump }}" = "keep" ]; then
+            if ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+              echo "bump=keep requires the existing tag ${tag}." >&2
+              exit 1
+            fi
+            if [ "$(git rev-parse "refs/tags/${tag}^{commit}")" != "$(git rev-parse HEAD)" ]; then
+              echo "bump=keep requires HEAD to be the ${tag} release commit." >&2
+              exit 1
+            fi
+          elif git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "Tag ${tag} already exists; use bump=keep to resume that version." >&2
+            exit 1
+          fi
+
+      - name: Validate bumped workspace
+        run: cargo metadata --locked --no-deps --format-version 1 > /dev/null
+
+      - name: Commit and tag
+        if: inputs.bump != 'keep'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock CHANGELOG.md README.md README.zh-CN.md \
+            crates/klinegp-core/README.md crates/klinegp-gpui/README.md crates/klinegp/README.md \
+            crates/klinegp-gpui/Cargo.toml crates/klinegp/Cargo.toml
+          git commit -m "chore(release): v${{ steps.bump.outputs.version }}"
+          git tag -a "v${{ steps.bump.outputs.version }}" -m "KLineGP ${{ steps.bump.outputs.version }}"
+          test -z "$(git status --porcelain)"
+
+      - name: Package crates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo package --workspace --no-verify
+          ls -l target/package/*.crate
+
+      - name: Authenticate with crates.io (Trusted Publishing)
+        id: crates-io-auth
+        if: inputs.dry_run == false
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Push release commit and tag
+        if: inputs.dry_run == false && inputs.bump != 'keep'
+        shell: bash
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: git push origin HEAD:main "refs/tags/v${VERSION}"
+
+      - name: Publish crates
+        if: inputs.dry_run == false
+        shell: bash
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: bash scripts/publish_crates.sh "$VERSION"
+
+      - name: Create GitHub Release
+        if: inputs.dry_run == false
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "GitHub Release ${tag} already exists; nothing to do."
+            exit 0
+          fi
+          previous="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
+          if [ -n "$previous" ]; then
+            range="${previous}..${tag}^"
+            compare="**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${previous}...${tag}"
+          else
+            range="${tag}^"
+            compare="**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/commits/${tag}"
+          fi
+          {
+            echo "## KLineGP ${VERSION}"
+            echo
+            git log --no-merges --max-count=50 --pretty='- %s (`%h`)' "$range"
+            echo
+            echo "$compare"
+          } > /tmp/release-notes.md
+          gh release create "$tag" --title "KLineGP ${VERSION}" --notes-file /tmp/release-notes.md --verify-tag
+
+      - name: Summarize
+        if: always()
+        shell: bash
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          {
+            echo "### KLineGP ${VERSION:-unknown} release"
+            echo
+            echo "- bump: `${{ inputs.bump }}`"
+            echo "- dry_run: `${{ inputs.dry_run }}`"
+            echo "- status: `${{ job.status }}`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -90,8 +90,9 @@ crates/
   klinegp/        Unified facade: re-exports core/gpui and provides overlay_store persistence
 docs/
   benchmark.md    Performance methodology, historical baselines, and gates
+  releasing.md    Manual Release workflow, SemVer bumps, and Trusted Publishing setup
   images/         Screenshots referenced by README.md
-scripts/          Performance gates and supplemental workload scripts
+scripts/          Performance gates, release helpers, and supplemental workload scripts
 demo/
   preview-web/    Static GPUI Web preview (independent Cargo workspace; Trunk + wasm32-unknown-unknown)
   preview-desktop/ Native desktop preview (independent Cargo workspace; gpui-kit 1.0 + KLineChartView)
@@ -238,6 +239,7 @@ P7 is the offline P95 for pure core scene construction, P8 is the real-window fr
 
 - [Changelog](CHANGELOG.md): notable changes and compatibility for each release.
 - [Performance benchmark notes](docs/benchmark.md): P7–P17 methodology, environment, historical baselines, and local rerun commands.
+- [Release guide](docs/releasing.md): manual Release workflow, SemVer bump inputs, crates.io Trusted Publishing setup, and resuming a failed release.
 - [Web preview guide](demo/preview-web/README.md): run, build, and deploy the static GPUI Web preview.
 - [Desktop preview guide](demo/preview-desktop/README.md): run and explore the native gpui-kit desktop preview.
 

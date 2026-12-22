@@ -37,5 +37,8 @@ jobs:
           if [[ "$inverse" != "gpui v0.3.0" ]]; then echo "expected single gpui v0.3.0, got: $inverse" >&2; exit 1; fi
           if cargo tree --duplicates --depth 0 | grep -Eq '^gpui( |$)'; then echo 'duplicate gpui detected' >&2; exit 1; fi
 
+      - name: Release script tests
+        run: python3 -m unittest scripts/test_bump_version.py
+
 # Performance gate jobs are intentionally local-only: their machine-specific baseline
 # JSON files are kept out of Git. Run scripts/*_gate.sh on the fixed baseline machine.
