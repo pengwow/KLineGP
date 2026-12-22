@@ -6,7 +6,7 @@ KLineGP 是使用 Rust 编写的桌面金融 K 线图表组件：`klinegp-core` 
 
 它是可嵌入桌面应用的 Rust 库。同仓 Demo 用同一套 Rust/GPUI 代码渲染图表：`demo/preview-web/` 是 GPUI Web（`wasm32-unknown-unknown`）静态预览，在浏览器中运行；`demo/preview-desktop/` 是用 gpui-kit 构建窗口外壳的原生桌面预览。它们本身都不抓取行情、不连接交易接口，也不包含完整交易终端。宿主负责提供 `Bar`/`Tick`/成交额数据，并通过 `Series`、`DataLoader` 与 `Tick` 注入图表。
 
-当前 workspace 版本为 `0.1.0`，许可证为 Apache-2.0。
+当前发布版本为 `0.1.0`，许可证为 Apache-2.0。
 
 ## 界面预览
 
@@ -106,6 +106,16 @@ demo/
 - `p17-present-probe`：可选的 present/vsync/帧间隔诊断探针，默认关闭且不用于性能门禁。
 
 ## 快速开始
+
+从 [crates.io](https://crates.io/crates/klinegp) 安装（`0.1.0`）：
+
+```toml
+[dependencies]
+klinegp = "0.1.0"
+gpui = "=0.3.0"
+```
+
+只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.1.0"`。API 文档见 [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 工具链由 [rust-toolchain.toml](rust-toolchain.toml) 固定为 Rust `1.100.0`（edition 2024，含 rustfmt/clippy）。宿主直接依赖图表库时，需使用与 `klinegp-gpui` 一致的 `gpui 0.3.0`。真实窗口示例需要可用的桌面会话，性能基线以 macOS arm64 固定机为准。
 
@@ -207,9 +217,11 @@ bash scripts/fullview_gate.sh
 
 P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工作 P95，P10 是 1M 全览真实窗口帧工作 P95；后两者要求固定机器与已登录、未锁屏的 GUI 会话，不能拿托管 runner 的数值直接与本地基线比较。回归阈值为超过对应 P95 基线 15%，门禁不会自动放宽阈值。
 
-**最近一次本地验证记录（预览接入自定义指标，2026-12-22）**：`cargo test --manifest-path demo/preview-data/Cargo.toml` 13 项、`cargo test --manifest-path demo/preview-desktop/Cargo.toml` 10 项通过；`cargo check` 通过（桌面预览，以及 `demo/preview-web` + `wasm32-unknown-unknown`）；三个 preview workspace 的 `cargo fmt --all -- --check` 与 `git diff --check` 通过。桌面 driver 实测默认图例 `CHANNEL(20) UPPER LOWER MID`，指标弹层可取消并重新勾选 CHANNEL，参数从 20 改为 30 生效后图例为 `CHANNEL(30)`；Web 未做浏览器点击实测（本机没有 Trunk / wasm-bindgen CLI）。三个 preview crate 的 clippy 仍有既有 warning，本轮未改无关代码；本轮未重跑根 workspace 测试与 P7/P8/P10 性能门禁。
+**最近一次本地验证记录（0.1.0 发布准备，2026-12-22）**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo clippy -p klinegp-gpui --features gpui-test-support --all-targets -- -D warnings` 与 CI 依赖守卫通过；`cargo test --workspace --all-targets` 561 项、CI 同口径的 `gpui-test-support` 测试 70 项通过；`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p klinegp` 通过。`cargo package --workspace --no-verify --allow-dirty` 成功生成三个包，`cargo publish --dry-run --allow-dirty -p klinegp-core` 通过；`klinegp-gpui` 的 publish dry-run 在 `klinegp-core` 尚未上传前按预期无法解析依赖。crates.io 实际发布仍需配置 `cargo login` 凭据；本轮未重跑 P7/P8/P10 性能门禁。
 
-**上一轮本地验证记录（自定义指标，2026-12-21）**：`cargo test --workspace --all-targets` 561 项测试（84 个测试结果条目，含 doc-tests）通过，`cargo test -p klinegp-gpui --features gpui-test-support --tests` 143 项测试（31 个测试结果条目）通过；fmt、两套严格 clippy 与 `git diff --check` 通过；`custom_indicator` 示例通过 `cargo check`。本轮未重跑 P7/P8/P10 性能门禁，没有新的性能结论。
+**上一轮本地验证记录（预览接入自定义指标，2026-12-22）**：`cargo test --manifest-path demo/preview-data/Cargo.toml` 13 项、`cargo test --manifest-path demo/preview-desktop/Cargo.toml` 10 项通过；`cargo check` 通过（桌面预览，以及 `demo/preview-web` + `wasm32-unknown-unknown`）；三个 preview workspace 的 `cargo fmt --all -- --check` 与 `git diff --check` 通过。桌面 driver 实测默认图例 `CHANNEL(20) UPPER LOWER MID`，指标弹层可取消并重新勾选 CHANNEL，参数从 20 改为 30 生效后图例为 `CHANNEL(30)`；Web 未做浏览器点击实测（本机没有 Trunk / wasm-bindgen CLI）。三个 preview crate 的 clippy 仍有既有 warning，本轮未改无关代码；本轮未重跑根 workspace 测试与 P7/P8/P10 性能门禁。
+
+**更早本地验证记录（自定义指标，2026-12-21）**：`cargo test --workspace --all-targets` 561 项测试（84 个测试结果条目，含 doc-tests）通过，`cargo test -p klinegp-gpui --features gpui-test-support --tests` 143 项测试（31 个测试结果条目）通过；fmt、两套严格 clippy 与 `git diff --check` 通过；`custom_indicator` 示例通过 `cargo check`。本轮未重跑 P7/P8/P10 性能门禁，没有新的性能结论。
 
 **P41 本地验证记录（2026-12-20）**：workspace 552 项测试（81 个测试二进制）与 GPUI feature 140 项测试（30 个二进制）通过，fmt、两套严格 clippy 与 `git diff --check` 通过。本地门禁未全绿：P7 首跑/复跑分别 FAIL 54.709/58.375 µs（+96.56%/+109.73%）；P8/P10 需要未锁屏桌面，本轮桌面会话锁定时未启动，均无结果。未改基线、阈值或固定 workload，不能宣称性能保持或门禁通过。
 
@@ -224,6 +236,7 @@ P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工�
 
 ## 文档索引
 
+- [变更日志](CHANGELOG.md)：各版本的主要变更与兼容范围。
 - [性能基线说明](docs/benchmark.md)：P7–P17 口径、环境、历史基线与本地复跑命令。
 - [Web 预览站说明](demo/preview-web/README.md)：静态 GPUI Web 预览的运行、构建与部署。
 - [桌面预览说明](demo/preview-desktop/README.md)：原生 gpui-kit 桌面预览的运行与界面说明。

@@ -4,6 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "GPUI 0.3 rendering, text, input, and event adapter for KLineGP candlestick charts."
+documentation = "https://docs.rs/klinegp-gpui"
+readme = "README.md"
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [lints]
 workspace = true
@@ -17,7 +24,7 @@ gpui-test-support = ["gpui/test-support"]
 p17-present-probe = ["gpui/profiler"]
 
 [dependencies]
-klinegp-core = { path = "../klinegp-core" }
+klinegp-core = { version = "0.1.0", path = "../klinegp-core" }
 gpui = "=0.3.0"
 
 # wasm32-unknown-unknown 的 std::time::Instant 在浏览器中会 panic（"time not implemented on this

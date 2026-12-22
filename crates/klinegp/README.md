@@ -1,0 +1,60 @@
+# klinegp
+
+`klinegp` is the facade for **KLineGP**, an embeddable desktop candlestick chart component for Rust applications built on [GPUI 0.3](https://crates.io/crates/gpui). It re-exports the pure-computation `klinegp-core` API and the `klinegp-gpui` rendering adapter, and adds versioned Overlay JSON persistence through `overlay_store`.
+
+> Pre-1.0: the API may change in minor releases. This release is tested with Rust 1.100.0 and GPUI 0.3.0 on macOS arm64.
+
+## Installation
+
+```toml
+[dependencies]
+klinegp = "0.1.0"
+gpui = "=0.3.0"
+```
+
+The host must use the same `gpui` version as `klinegp-gpui`. For data, indicators, overlays and scene construction without GPUI, depend on `klinegp-core = "0.1.0"` instead.
+
+- API documentation: <https://docs.rs/klinegp>
+- Guide, previews and examples: <https://github.com/pengwow/KLineGP>
+- Changelog: <https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md>
+
+## Features
+
+- 27 built-in indicators plus compile-time Rust custom indicators (`IndicatorDefinition` / `IndicatorState`)
+- 18 built-in overlays with editing, snapping, styles, persistent JSON storage and optional grouped toolbars
+- Candlestick, OHLC and area chart styles; multiple panes and independent Y axes
+- Incremental ticks, forming bars, asynchronous data loading and 100k-bar-friendly level of detail
+- Keyboard and pointer input, crosshair, hotkeys, localized UI and light/dark themes
+- Chart events, custom axis tick/tooltip formatters, and SVG scene export
+
+## Minimal mounting
+
+```rust
+use gpui::{Context, Entity, Render, Window, div, prelude::*};
+use klinegp::{ChartConfig, KLineChartView, Series, Theme};
+
+struct ChartHost {
+    chart: Entity<KLineChartView>,
+}
+
+impl ChartHost {
+    fn new(series: Series, cx: &mut Context<Self>) -> Self {
+        let chart = cx.new(|cx| {
+            KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
+        });
+        Self { chart }
+    }
+}
+
+impl Render for ChartHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.chart.clone())
+    }
+}
+```
+
+KLineGP does not fetch market data. The host supplies `Bar`/`Tick` data through `Series`, `DataLoader`, and `Tick` updates.
+
+## License
+
+Apache-2.0. See <https://github.com/pengwow/KLineGP/blob/main/LICENSE>.

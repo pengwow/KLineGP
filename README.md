@@ -6,7 +6,7 @@ KLineGP is a desktop financial candlestick charting component written in Rust: `
 
 It is a Rust library intended for embedding in desktop applications. In-repo demos render the same Rust/GPUI code: `demo/preview-web/` is a static GPUI Web (`wasm32-unknown-unknown`) preview in the browser, and `demo/preview-desktop/` is a native desktop preview whose window shell is built with gpui-kit. Neither fetches market data, connects to trading interfaces, or includes a full trading terminal. The host supplies `Bar`/`Tick`/turnover data and injects it into the chart through `Series`, `DataLoader`, and `Tick`.
 
-The current workspace version is `0.1.0`, released under the Apache-2.0 license.
+The current release is `0.1.0`, licensed under Apache-2.0.
 
 ## UI Preview
 
@@ -106,6 +106,16 @@ Internal design records, ADRs, research notes, and machine-specific baseline JSO
 - `p17-present-probe`: optional present/vsync/frame-interval diagnostic probe, disabled by default and not used by performance gates.
 
 ## Quick Start
+
+Install from [crates.io](https://crates.io/crates/klinegp) (`0.1.0`):
+
+```toml
+[dependencies]
+klinegp = "0.1.0"
+gpui = "=0.3.0"
+```
+
+For data, indicators and scene construction without GPUI, depend on `klinegp-core = "0.1.0"` alone. See the API documentation at [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core), and [CHANGELOG.md](CHANGELOG.md) for version history.
 
 [rust-toolchain.toml](rust-toolchain.toml) pins the toolchain to Rust `1.100.0` (edition 2024, including rustfmt/clippy). A host that directly depends on the chart library must use the same `gpui 0.3.0` as `klinegp-gpui`. Real-window examples require an available desktop session; performance baselines use a fixed macOS arm64 machine.
 
@@ -207,9 +217,11 @@ bash scripts/fullview_gate.sh
 
 P7 is the offline P95 for pure core scene construction, P8 is the real-window frame work P95 for 100k data, and P10 is the real-window frame work P95 for a 1M full view; the latter two require a fixed machine and a logged-in, unlocked GUI session, and hosted-runner numbers cannot be compared directly with local baselines. The regression threshold is 15% above the corresponding P95 baseline, and gates never relax thresholds automatically.
 
-**Latest local verification record (preview custom-indicator integration, 2026-12-22)**: `cargo test --manifest-path demo/preview-data/Cargo.toml` passed 13 tests, and `cargo test --manifest-path demo/preview-desktop/Cargo.toml` passed 10 tests; `cargo check` passed for the desktop preview and for `demo/preview-web` on `wasm32-unknown-unknown`; `cargo fmt --all -- --check` passed for all three preview workspaces, and `git diff --check` passed. The desktop driver verified the default `CHANNEL(20) UPPER LOWER MID` legend, toggling CHANNEL off and back on in the indicator sheet, and a window edit from 20 to 30 that changed the legend to `CHANNEL(30)`. The Web preview was not clicked in a browser (no Trunk / wasm-bindgen CLI on this machine). Clippy still reports pre-existing warnings in the three preview crates (unchanged unrelated code); the root workspace tests and P7/P8/P10 performance gates were not rerun in this round.
+**Latest local verification record (0.1.0 release preparation, 2026-12-22)**: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy -p klinegp-gpui --features gpui-test-support --all-targets -- -D warnings`, and the CI dependency guards passed; `cargo test --workspace --all-targets` passed 561 tests and the CI-equivalent `gpui-test-support` test selection passed 70 tests; `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p klinegp` passed. `cargo package --workspace --no-verify --allow-dirty` produced all three packages and `cargo publish --dry-run --allow-dirty -p klinegp-core` passed; the `klinegp-gpui` publish dry-run cannot resolve the not-yet-published `klinegp-core` dependency, as expected. Actual crates.io publication still requires `cargo login` credentials. P7/P8/P10 performance gates were not rerun.
 
-**Previous local verification record (custom indicators, 2026-12-21)**: `cargo test --workspace --all-targets` passed 561 tests (84 test result entries, including doc-tests) and `cargo test -p klinegp-gpui --features gpui-test-support --tests` passed 143 tests (31 test result entries); fmt, both strict clippy runs, and `git diff --check` passed; the `custom_indicator` example passed `cargo check`. P7/P8/P10 performance gates were not rerun in this round, so there is no new performance conclusion.
+**Previous local verification record (preview custom-indicator integration, 2026-12-22)**: `cargo test --manifest-path demo/preview-data/Cargo.toml` passed 13 tests, and `cargo test --manifest-path demo/preview-desktop/Cargo.toml` passed 10 tests; `cargo check` passed for the desktop preview and for `demo/preview-web` on `wasm32-unknown-unknown`; `cargo fmt --all -- --check` passed for all three preview workspaces, and `git diff --check` passed. The desktop driver verified the default `CHANNEL(20) UPPER LOWER MID` legend, toggling CHANNEL off and back on in the indicator sheet, and a window edit from 20 to 30 that changed the legend to `CHANNEL(30)`. The Web preview was not clicked in a browser (no Trunk / wasm-bindgen CLI on this machine). Clippy still reports pre-existing warnings in the three preview crates (unchanged unrelated code); the root workspace tests and P7/P8/P10 performance gates were not rerun in this round.
+
+**Earlier local verification record (custom indicators, 2026-12-21)**: `cargo test --workspace --all-targets` passed 561 tests (84 test result entries, including doc-tests) and `cargo test -p klinegp-gpui --features gpui-test-support --tests` passed 143 tests (31 test result entries); fmt, both strict clippy runs, and `git diff --check` passed; the `custom_indicator` example passed `cargo check`. P7/P8/P10 performance gates were not rerun in this round, so there is no new performance conclusion.
 
 **P41 local verification record (2026-12-20)**: the workspace suite passed 552 tests (81 test binaries) and the GPUI feature suite passed 140 tests (30 binaries); fmt, both strict clippy runs, and `git diff --check` passed. Local gates were not all green: P7 first run/rerun FAILed at 54.709/58.375 µs (+96.56%/+109.73%); P8/P10 require an unlocked desktop and were not launched while the desktop session was locked in that round, so they have no result. Baselines, thresholds, and fixed workloads were unchanged; no claim of maintained performance or passing gates is made.
 
@@ -224,6 +236,7 @@ P7 is the offline P95 for pure core scene construction, P8 is the real-window fr
 
 ## Documentation Index
 
+- [Changelog](CHANGELOG.md): notable changes and compatibility for each release.
 - [Performance benchmark notes](docs/benchmark.md): P7–P17 methodology, environment, historical baselines, and local rerun commands.
 - [Web preview guide](demo/preview-web/README.md): run, build, and deploy the static GPUI Web preview.
 - [Desktop preview guide](demo/preview-desktop/README.md): run and explore the native gpui-kit desktop preview.
