@@ -41,6 +41,8 @@ const MARKET_PANEL_PADDING: f32 = 12.0;
 const RECENT_TRADES_VISIBLE: usize = 3;
 const MARKET_BID: u32 = 0x3fb950;
 const MARKET_ASK: u32 = 0xf85149;
+/// 顶栏 GitHub 入口打开的仓库地址。
+const GITHUB_URL: &str = "https://github.com/pengwow/KLineGP";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
@@ -1906,6 +1908,14 @@ impl PreviewApp {
             .text_color(rgb(0x9fb3cc))
             .child(self.both("Synthetic data", "合成数据"));
 
+        let github_link = action_button("preview-github-link", "GitHub ↗", false)
+            .role(Role::Link)
+            .aria_label(self.both(
+                "Open the KLineGP project on GitHub",
+                "在 GitHub 打开 KLineGP 仓库",
+            ))
+            .on_click(cx.listener(|_, _, _, cx| cx.open_url(GITHUB_URL)));
+
         let top_theme_label = if self.state.light_theme {
             self.both("Theme: Light", "主题：浅色")
         } else {
@@ -1927,7 +1937,8 @@ impl PreviewApp {
             .items_center()
             .gap(px(10.))
             .child(synthetic_badge)
-            .child(language_switch);
+            .child(language_switch)
+            .child(github_link);
         if self.view == ViewMode::Matrix {
             top_right = top_right.child(top_theme);
         }
