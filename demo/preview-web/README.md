@@ -4,7 +4,7 @@
 
 单图工作台默认还加载一个共享的编译期 Rust 自定义指标 `CHANNEL`（最高最低通道，默认窗口 20），定义在 [custom_indicator.rs](../preview-data/src/custom_indicator.rs)，与桌面预览共用同一实现；性能矩阵不加载它。
 
-在线预览：[https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/)，由 GitHub Actions 部署到 GitHub Pages。
+在线预览：[https://pengwow.github.io/KLineGP/preview-web/](https://pengwow.github.io/KLineGP/preview-web/)，由 GitHub Actions 部署到 GitHub Pages；双语文档中心位于 [https://pengwow.github.io/KLineGP/](https://pengwow.github.io/KLineGP/)。
 
 ![KLineGP Preview Web：KLINE-DEMO 1m 在 1× Tick 模拟播放中，蓝色最新价虚线位于 68.85，右侧是动态盘口与最近成交](assets/readme-overview.jpg)
 
@@ -30,6 +30,7 @@ demo/preview-web/
   Trunk.toml                # dist、本地 dev server、watch 路径
   index.html                # 静态壳、加载占位、favicon；Trunk 注入 WASM 入口
   src/main.rs               # web_init、单线程 Application、注册字体、run_embedded
+  src/embed.rs              # 内嵌 URL 解析、klinegp-preview v1 协议与 postMessage 桥
   src/preview.rs            # PreviewApp：双行顶部导航（含 Chart / Matrix 切换）、Tick 播放条、盘口面板、弹层、PNG 导出与全屏；内嵌单图 KLineChartView 实体（含 CHANNEL 注册）
   src/matrix.rs             # Web 性能矩阵：多实体网格、配置控件、FrameStats HUD、rAF 采样、JSON 导出
   ../preview-data/          # 共享 klinegp-preview-data：3 标的 × 9 周期、36 码矩阵序列/tick feed、纯统计 matrix_metrics、CHANNEL 自定义指标
@@ -48,20 +49,37 @@ cargo install trunk --version 0.22.2 --locked
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
 cd demo/preview-web
-trunk serve                 # http://127.0.0.1:8080
+trunk serve                 # http://127.0.0.1:8080，单独开发完整 Demo
 ```
 
-发布构建（GitHub Pages 项目站点，基路径为 `/KLineGP/`）：
+`trunk serve` 适合单独开发完整 Demo（此时是根路径）；要验证文档中心主页、同源 iframe 与 `/preview-web/` 前缀，请使用下面的合并站点流程，不要同时起 VitePress 与 Trunk 两个开发服务器。
+
+发布构建（GitHub Pages 项目站点，预览基路径为 `/KLineGP/preview-web/`）：
 
 ```sh
-trunk build --release --public-url /KLineGP/
+trunk build --release --public-url /KLineGP/preview-web/
 # 产物在 demo/preview-web/dist/，不提交到 git
 ```
 
-需要自定义域名时，把 `--public-url` 改为 `/`（或在仓库变量 `PREVIEW_PUBLIC_URL` 中覆盖）。
+GitHub Pages 只维护一份站点 base：统一工作流把 `SITE_BASE_PATH` 规范为前后都带 `/` 的单个值（默认 `/KLineGP/`），再由它派生预览的 public URL `<base>preview-web/`。自定义域名时把 `SITE_BASE_PATH` 设为 `/`，派生出的预览 public URL 就是 `/preview-web/`；VitePress 与 Trunk 都使用这一份 base。
+
+### 本地合并站点（文档中心 + 预览）
+
+在仓库根目录安装 `docs/site` 的锁定依赖，构建两个产物，再用 `docs/site` 的脚本合并并以同一前缀提供：
+
+```sh
+npm --prefix docs/site ci
+npm --prefix docs/site run docs:build
+(cd demo/preview-web && trunk build --release --public-url /KLineGP/preview-web/)
+npm --prefix docs/site run assemble
+node docs/site/tests/serve-merged.mjs    # http://127.0.0.1:4173/KLineGP/
+```
+
+`assemble` 把 VitePress 产物放到 `_site/` 根、把预览产物放到 `_site/preview-web/`；`serve-merged.mjs` 用同一个 `/KLineGP/` 前缀提供 `_site`（端口可用 `PORT` 覆盖）。合并站点是本地验证 `/preview-web/` 前缀、同源 iframe 与内嵌协议的方式；不要用两个不同端口的开发服务器代替。
 
 ## 页面行为
 
+- 以下行为针对完整 Demo（未带 `embed=1`）；内嵌模式的差异见下文「内嵌模式与宿主协议」。
 - 启动：`web_init` → 单线程 `WebPlatform`（`CanvasFontFallback::EmojiAndCjk`）`run_embedded(...)` → 注册字体 → 打开单个 GPUI 顶层窗口；`ApplicationHandle` 保存在 `thread_local` 中直到页面结束。
 - 首帧：GPUI 的 canvas 被追加到 `body`；`PreviewApp` 第一帧渲染时移除 `#boot` 加载占位。
 - **默认图表**：宿主用显式 `ChartConfig`（自定义 Pane / IndicatorBinding）构建 `KLineChartView`：深色主题、主图 + VOL + MACD(12,26,9) + RSI(6,12,24) 四窗格，主图叠加 MA(5/10/30/60)。单图工作台创建图表后还向该 View 注册并创建共享的 `CHANNEL` 自定义指标（默认窗口 20，UPPER / LOWER / MID 三输出），所以默认图例在主图一侧显示 `CHANNEL(20) UPPER LOWER MID 参数`。保留图表自带的分组 Overlay 工具栏、样式编辑面板与指标参数弹窗；图表内置主题切换按钮在预览配置中关闭，主题统一由宿主控制。
@@ -77,6 +95,76 @@ trunk build --release --public-url /KLineGP/
 - **全屏**：Fullscreen 对 `documentElement` 请求 Fullscreen API，已全屏时再次点击退出；是否允许全屏与退出方式由浏览器决定（Chromium 中可用同一按钮退出）。
 - **语言**：默认英语。切换 English / 中文 后，宿主按钮、状态、设置弹层与盘口面板（最新价、买卖一、价差、买卖力度、订单簿列名与方向、最近成交）以及图表工具栏、图例、菜单、指标参数弹窗随 `KLineChartView::set_locale` 立即翻译，并同步 `<html lang>` 与页面标题（`KLineGP 预览 — GPUI Web`）。语言依赖浏览器 CJK 字体回退；语言、Tick 播放状态、盘口设置以及所有预览状态均不持久化，刷新后恢复默认（英文、KLINE-DEMO、1m、深色、Candles Solid、Linear、UTC、默认指标、Tick Ready/0 ticks、盘口面板 On / 8 档 / 最近成交 On）。
 - **调试参数**：`?backend=webgl` 强制 WebGL2、`?backend=webgpu` 强制 WebGPU；不传时使用 GPUI 的 Auto（WebGPU 优先，失败回退 WebGL2）。矩阵入口、自动采样和 JSON 下载参数见下文「性能矩阵（Web）」。
+
+## 内嵌模式与宿主协议
+
+完整 Demo（`/preview-web/`）保留原有顶栏（含 Tick 状态条）与全部控件，只有 URL 查询串明确带 `embed=1` 时才进入内嵌模式。文档中心主页的终端用 `/preview-web/?embed=1&lang=en|zh` 加载内嵌预览。
+
+### 内嵌 URL 与视图
+
+- `?embed=1&lang=en|zh` 开启内嵌模式；`lang` 只接受 `en` 或 `zh`，缺失、未知或其他值都回退为 `en`。没有 `embed=1`（包括 `embed=0`）时保持完整 Demo。
+- 在第一个窗口打开前，语言写入 `<html lang>`，并设置 `data-klinegp-embed` 与 `data-klinegp-embed-view="chart"`；内嵌模式从第一帧布局起就不生成 GPUI 顶栏（含 Tick 状态条），强制单图 Chart 视图，并忽略 `matrix` 参数。
+- 逻辑视口固定为 1280×596（完整 Demo 为 1280×720）。`backend=webgl|webgpu` 调试参数照常保留并生效；其余预览 URL 参数不改变内嵌视图。
+- 完整 Demo 不会自动进入内嵌模式，只有查询串带 `embed=1` 才启用。
+
+### 消息协议（`klinegp-preview`，version 1）
+
+消息是 JSON 对象（`protocol` 为 `klinegp-preview`，`version` 为 `1`），用 `postMessage(object, window.location.origin)` 发送。桥在 [src/embed.rs](src/embed.rs) 中实现，`PreviewApp` 的渲染钩子发布真实快照；所有状态都读自 iframe 的真实应用状态。
+
+iframe → host：
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "ready", "state": { "playing": false, "theme": "dark", "period": "1m", "speed": "1x" } }
+```
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "state", "requestId": 3, "state": { "playing": true, "theme": "light", "period": "5m", "speed": "4x" } }
+```
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "state", "state": { "playing": false, "theme": "dark", "period": "15m", "speed": "1x" } }
+```
+
+host → iframe：
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "setPlaying", "requestId": 1, "playing": true }
+```
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "setTheme", "requestId": 2, "theme": "light" }
+```
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "setPeriod", "requestId": 3, "period": "5m" }
+```
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "setSpeed", "requestId": 4, "speed": "4x" }
+```
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "reset", "requestId": 5 }
+```
+
+`ready` 在首帧渲染后只发送一次，不带 `requestId`，携带当时的真实快照。`state` 在快照变化时发送：命令回复带触发它的 `requestId`，只有与唯一待确认命令匹配时才生效；非命令引起的变化不带 `requestId`。快照字段：
+
+| 字段 | 类型 | 合法值 |
+| --- | --- | --- |
+| `playing` | boolean | `true` / `false` |
+| `theme` | string | `dark` / `light` |
+| `period` | string | `1m`、`5m`、`15m`、`30m`、`1h`、`4h`、`1d`、`1w`、`1M` |
+| `speed` | string | `1x`、`4x`、`16x` |
+
+`setPlaying`、`setTheme`、`setPeriod`、`setSpeed` 都是目标值（target value），不是相对切换；`reset` 重新加载数据，保持暂停，并保留当前的速度、周期和主题。`reset` 不更换 iframe；POWER 关闭后再打开（以及重试）会丢弃旧 iframe、创建全新会话。宿主每个会话的 `requestId` 从 1 开始，每条命令递增 1，同一时间只允许一条待确认命令。命令确认超时为 2 秒，启动超时为 20 秒（从开始加载到收到 `ready`）；超时会进入不可用状态。
+
+### 校验与生命周期
+
+- 双向同源：iframe 只接受 `event.origin === window.location.origin` 且 `event.source === window.parent` 的消息；host 只接受 `event.origin === window.location.origin` 且 `event.source === iframe.contentWindow`（当前 iframe 窗口）的消息。发送方只传当前精确 origin 作为 `targetOrigin`，宿主绝不把 `targetOrigin` 设为通配符 `"*"`。
+- 精确白名单：只接受上面列出的精确字段；缺字段、额外字段、类型错误、`protocol`/`version` 不符、未知 `type`、非法枚举或非正整数的 `requestId` 都会被静默拒绝，不更新读数、不回显，也不写入 HTML。
+- 消息只按 JSON 严格解析，不使用 `eval`，也不把消息内容插入 HTML。
+- 收到 `ready` 之前、iframe 已销毁或切换、或者 `requestId` 不匹配时，消息不会被当成有效确认；迟到的旧会话消息不会影响当前会话。
+- 主页终端在等待确认期间禁用 PLAY/PAUSE、THEME、RESET、TIME、SPEED 五个实时控件；POWER 与 FULL DEMO 始终可用。读数和后续状态只采用 iframe 返回的真实快照，不做乐观本地更新。
 
 ## 性能矩阵（Web）
 
@@ -114,12 +202,14 @@ HUD 只展示以下真实观测，不做通过/失败判定，也不与 native �
 
 ## GitHub Pages 发布
 
-`.github/workflows/preview-web.yml`：
+`.github/workflows/pages.yml` 是唯一的 Pages 工作流：文档中心与 Web 预览在同一次运行中原子发布，要么一起上线，要么都不上线。
 
-- `push` 到 `main` / `workflow_dispatch`：构建并部署 Pages artifact；PR 只构建不部署。
-- 触发路径：`demo/preview-web/**`、`crates/klinegp/**`、`.github/workflows/preview-web.yml`。
+- 触发：`push` 到 `main`、相关路径的 `pull_request`，以及 `workflow_dispatch`。
+- `base` job 规范化唯一的站点 base（`SITE_BASE_PATH`，默认 `/KLineGP/`，可由同名仓库变量覆盖）并输出给后续 job；预览 public URL 由它派生为 `<base>preview-web/`。
+- `build-docs`（Node 22，在 `docs/site` 中 `npm ci` 后 `npm run docs:build`）与 `build-preview-web`（Rust `1.100.0`、`wasm32-unknown-unknown`、固定 Trunk `0.22.2` 与 wasm-bindgen-cli `0.2.130`、release 构建）在 `base` 之后并行执行，并各自上传普通 Actions artifact。
+- `bundle` 校验并合并两个产物：文档在 `_site` 根，预览在 `_site/preview-web/`。
+- 只有 `main` 的 `push` 或 `main` 上的手动 `workflow_dispatch` 才上传唯一的 Pages artifact 并运行唯一的 `deploy` job；`pull_request` 只构建与校验，不部署。
 - 首次启用：仓库 Settings → Pages → Build and deployment → Source 选 **GitHub Actions**（`pengwow/KLineGP` 已完成；fork 或重建仓库时需自行设置）。
-- 可选仓库变量 `PREVIEW_PUBLIC_URL`（默认 `/KLineGP/`）。
 
 ## 已知边界
 
