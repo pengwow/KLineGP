@@ -1,6 +1,7 @@
 //! 预览宿主：顶栏控制、合成标的/周期切换、指标/时区/设置弹层，以及 KLineGP 图表实体。
 
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -15,7 +16,7 @@ use klinegp::{
 };
 use wasm_bindgen::JsCast;
 
-use crate::embed::EmbedMode;
+use crate::embed::{BridgeState, EmbedBridge, EmbedMode, HostCommand, PeriodId, SpeedId, ThemeId};
 use crate::matrix::MatrixView;
 
 use klinegp_preview_data::{self as data, SYMBOLS, TIMEFRAMES};
@@ -249,6 +250,7 @@ pub struct PreviewApp {
     matrix: Option<Entity<MatrixView>>,
     view: ViewMode,
     embed_mode: Option<EmbedMode>,
+    embed_bridge: Option<Rc<EmbedBridge>>,
     boot_hidden: bool,
     state: DemoState,
     panel: Option<Panel>,
@@ -257,7 +259,7 @@ pub struct PreviewApp {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlaybackSpeed {
+pub(crate) enum PlaybackSpeed {
     One,
     Four,
     Sixteen,
@@ -797,7 +799,12 @@ impl DemoState {
 }
 
 impl PreviewApp {
-    pub fn new(series: Series, embed_mode: Option<EmbedMode>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        series: Series,
+        embed_mode: Option<EmbedMode>,
+        embed_bridge: Option<Rc<EmbedBridge>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut state = DemoState::default();
         if let Some(mode) = embed_mode {
             state.locale = mode.lang.locale();
@@ -823,6 +830,7 @@ impl PreviewApp {
             matrix,
             view,
             embed_mode,
+            embed_bridge,
             boot_hidden: false,
             state,
             panel: None,
@@ -833,6 +841,72 @@ impl PreviewApp {
 
     fn both(&self, en: &'static str, zh: &'static str) -> &'static str {
         localized(self.state.locale, en, zh)
+    }
+
+    /// 当前真实预览状态；桥接的 ready/state/reply 都从这里读取。
+    pub(crate) fn bridge_state(&self) -> BridgeState {
+        BridgeState {
+            playing: self.playback.playing,
+            theme: ThemeId::from_light(self.state.light_theme),
+            period: PeriodId::from_period(self.state.period),
+            speed: SpeedId::from_speed(self.playback.speed),
+        }
+    }
+
+    /// 把一条已严格解析的宿主命令应用到真实应用状态，并回复实际操作后的快照。
+    pub(crate) fn apply_host_command(&mut self, command: HostCommand, cx: &mut Context<Self>) {
+        match command {
+            HostCommand::SetPlaying { playing, .. } => {
+                if self.playback.playing != playing {
+                    self.toggle_playback(cx);
+                }
+            }
+            HostCommand::SetTheme { theme, .. } => {
+                let light = theme.is_light();
+                if self.state.light_theme != light {
+                    self.set_theme(light, cx);
+                }
+            }
+            HostCommand::SetPeriod { period, .. } => {
+                let period = period.period();
+                if self.state.period != period {
+                    self.select_period(period, cx);
+                }
+            }
+            HostCommand::SetSpeed { speed, .. } => {
+                let speed = speed.playback_speed();
+                if self.playback.speed != speed {
+                    self.set_playback_speed(speed, cx);
+                }
+            }
+            HostCommand::Reset { .. } => {
+                self.reload_data(cx);
+            }
+        }
+        if let Some(bridge) = self.embed_bridge.as_ref() {
+            bridge.reply(self.bridge_state(), command.request_id());
+        }
+    }
+
+    /// 渲染驱动桥接：第一帧后安排一次 ready；此后每次渲染尝试发布真实快照。
+    fn sync_embed_bridge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(bridge) = self.embed_bridge.as_ref().cloned() else {
+            return;
+        };
+        if bridge.ready() {
+            bridge.publish_state(self.bridge_state());
+            return;
+        }
+        if bridge.ready_scheduled() {
+            return;
+        }
+        bridge.mark_ready_scheduled();
+        cx.on_next_frame(window, |view, _window, _cx| {
+            let Some(bridge) = view.embed_bridge.as_ref().cloned() else {
+                return;
+            };
+            bridge.announce_ready(view.bridge_state());
+        });
     }
 
     fn show_matrix(&mut self, cx: &mut Context<Self>) {
@@ -2630,10 +2704,11 @@ fn section_block(label: &'static str, content: AnyElement) -> AnyElement {
 }
 
 impl Render for PreviewApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.boot_hidden {
             self.hide_boot_placeholder();
         }
+        self.sync_embed_bridge(window, cx);
         // 嵌入模式从第一帧起就不生成顶栏（含 Tick 状态条）；完整 Demo 保持原样。
         let header = if self.embed_mode.is_none() {
             Some(self.render_header(cx))

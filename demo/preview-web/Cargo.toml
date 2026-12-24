@@ -19,6 +19,7 @@ gpui_platform = { version = "=0.3.0", default-features = false }
 gpui_platform_web = { version = "=0.3.0", default-features = false }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 web-time = "1.1.0"
-web-sys = { version = "0.3", features = ["Blob", "BlobPropertyBag", "console", "Document", "Element", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlElement", "Location", "Navigator", "Url", "VisibilityState", "Window"] }
+web-sys = { version = "0.3", features = ["Blob", "BlobPropertyBag", "console", "Document", "Element", "EventTarget", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlElement", "Location", "MessageEvent", "Navigator", "Url", "VisibilityState", "Window"] }

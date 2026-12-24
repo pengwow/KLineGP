@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use embed::EmbedBridge;
 use gpui::prelude::*;
 use gpui::{
     Application, ApplicationHandle, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size,
@@ -24,7 +25,7 @@ const FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/IBMPlexSans-Bold.ttf");
 
 thread_local! {
     // wasm 的平台事件循环由浏览器驱动；必须持有 ApplicationHandle，否则 App 会随返回值被释放。
-    static APPLICATION: RefCell<Option<ApplicationHandle>> = const { RefCell::new(None) };
+    static APPLICATION: RefCell<Option<Rc<ApplicationHandle>>> = const { RefCell::new(None) };
 }
 
 fn log_error(message: &str) {
@@ -84,6 +85,8 @@ fn main() {
         }
     };
 
+    let embed_bridge = embed_mode.map(|_| EmbedBridge::new());
+
     let handle = web_application(&search).run_embedded(move |cx| {
         // Web 端 GPUI 没有系统字体；KLineGP 默认的 .SystemUIFont 映射到 IBM Plex Sans，
         // 因此在创建首个窗口前必须注册随 WASM 内置的字体。
@@ -108,11 +111,24 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            move |_window, cx| cx.new(|cx| PreviewApp::new(series, embed_mode, cx)),
+            move |_window, cx| {
+                let entity =
+                    cx.new(|cx| PreviewApp::new(series, embed_mode, embed_bridge.clone(), cx));
+                // Web 平台在异步图形初始化后才创建窗口；此时线程局部已持有同一个
+                // Rc<ApplicationHandle>，实体一出现就可以安装消息监听器。
+                if let (Some(bridge), Some(handle)) = (
+                    embed_bridge.as_ref(),
+                    APPLICATION.with(|slot| slot.borrow().clone()),
+                ) {
+                    EmbedBridge::install(bridge, handle, entity.clone());
+                }
+                entity
+            },
         )
         .detach_and_log_err(cx);
         cx.activate(true);
     });
 
-    APPLICATION.with(|slot| *slot.borrow_mut() = Some(handle));
+    let handle = Rc::new(handle);
+    APPLICATION.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&handle)));
 }

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KLineGP embed bridge host</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #050a0f;
+      }
+
+      iframe {
+        display: block;
+        width: 1280px;
+        height: 596px;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      // Record only same-origin message payloads, before the iframe exists.
+      window.__messages = [];
+      window.addEventListener('message', (event) => {
+        if (event.origin !== window.location.origin) return;
+        window.__messages.push(event.data);
+      });
+
+      const frame = document.createElement('iframe');
+      frame.id = 'frame';
+      frame.title = 'KLineGP preview';
+      frame.src = '../preview-web/?embed=1&lang=en&backend=webgl';
+      document.body.appendChild(frame);
+    </script>
+  </body>
+</html>
