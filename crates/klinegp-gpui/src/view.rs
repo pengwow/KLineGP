@@ -23,10 +23,14 @@ use klinegp_core::indicator::{
     IndicatorId, IndicatorKey, IndicatorRegistry, IndicatorSpec,
 };
 use klinegp_core::input::OverlayInteractionContext;
+use klinegp_core::marker::{
+    ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, layout_marker_frame, validate_markers,
+};
 use klinegp_core::overlay::{
     DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayError, OverlayHit, OverlayId,
     OverlayKind, OverlayStyle, hit_test_overlay, overlay_screen_points,
 };
+use klinegp_core::scene::build_markers;
 use klinegp_core::{
     AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters, ChartLayout, ChartState,
     ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO,
@@ -405,6 +409,11 @@ struct SceneCacheKey {
     gap_bits: u64,
     load_status: LoadStatus,
     load_generation: u64,
+    markers_revision: u64,
+    hovered_marker: Option<MarkerId>,
+    active_marker: Option<MarkerId>,
+    /// 参数弹窗、Overlay 样式面板/分组菜单等浮层打开时暂不显示标记详情卡。
+    marker_cards_allowed: bool,
 }
 
 struct SceneCache {
@@ -421,6 +430,9 @@ struct SceneCache {
     axis_overflows: usize,
     indicator_prims: usize,
     load_banner: Option<LoadBannerLayout>,
+    /// 本帧标记布局（命中矩形与卡片矩形）；T7 的输入层读取。
+    #[allow(dead_code)]
+    marker_layout: MarkerFrameLayout,
 }
 
 /// P4 多 pane 视图：Series、core 图表状态/交互状态机、指标集合、主题、配置与跨帧缓存。
@@ -482,6 +494,14 @@ pub struct KLineChartView {
     event_listener: ChartEventListener,
     /// 最近一次派发后的公开状态快照；安装监听器时以当前状态初始化。
     last_event_snapshot: Option<EventSnapshot>,
+    /// 宿主传入的只读事件标记，顺序即碰撞优先级；不进入 ChartState/overlay_store。
+    markers: Vec<ChartMarker>,
+    /// 标记列表每次实际变化的修订号；用于场景缓存与 MarkersChanged 事件。
+    markers_revision: u64,
+    /// 当前悬停的可交互标记（临时，active 存在时必须为 None）。
+    hovered_marker: Option<MarkerId>,
+    /// 当前点击固定的标记（优先于 hover，显示完整详情卡）。
+    active_marker: Option<MarkerId>,
 }
 
 /// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
@@ -565,6 +585,10 @@ impl KLineChartView {
             auto_load_older_armed: true,
             event_listener: ChartEventListener::new(),
             last_event_snapshot: None,
+            markers: Vec::new(),
+            markers_revision: 0,
+            hovered_marker: None,
+            active_marker: None,
         }
     }
 
@@ -1447,6 +1471,89 @@ impl KLineChartView {
     /// 当前选中的 Overlay id；未选中时为 None。
     pub fn selected_overlay(&self) -> Option<OverlayId> {
         self.state.selected_overlay()
+    }
+
+    /// 当前事件标记（宿主传入顺序，不重排）；未调用过 replace_markers 时为空。
+    pub fn markers(&self) -> &[ChartMarker] {
+        &self.markers
+    }
+
+    /// 全量替换事件标记。先校验全部条目，失败时旧标记、交互状态、缓存与事件均不变；
+    /// 与当前列表完全相同时不重绘。成功后 markers_revision 递增（wrapping），
+    /// hovered/active 仅在对应 id 仍存在且有 detail 时保留；active 存在时 hovered 清空。
+    pub fn replace_markers(
+        &mut self,
+        markers: Vec<ChartMarker>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), MarkerError> {
+        validate_markers(&markers)?;
+        if self.markers == markers {
+            return Ok(());
+        }
+        self.markers = markers;
+        self.markers_revision = self.markers_revision.wrapping_add(1);
+        let markers = &self.markers;
+        let has_detail = |id: MarkerId| {
+            markers
+                .iter()
+                .any(|marker| marker.id == id && marker.detail.is_some())
+        };
+        self.active_marker = self.active_marker.filter(|id| has_detail(*id));
+        self.hovered_marker = self.hovered_marker.filter(|id| has_detail(*id));
+        if self.active_marker.is_some() {
+            self.hovered_marker = None;
+        }
+        self.after_marker_state_change(cx);
+        Ok(())
+    }
+
+    /// 清空全部事件标记与悬停/固定状态；已是空列表时返回 false。
+    pub fn clear_markers(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.markers.is_empty() {
+            return false;
+        }
+        self.markers.clear();
+        self.markers_revision = self.markers_revision.wrapping_add(1);
+        self.hovered_marker = None;
+        self.active_marker = None;
+        self.after_marker_state_change(cx);
+        true
+    }
+
+    /// 当前悬停预览的标记 id；active 存在时必为 None。
+    pub fn hovered_marker(&self) -> Option<MarkerId> {
+        self.hovered_marker
+    }
+
+    /// 当前点击固定详情的标记 id。
+    pub fn active_marker(&self) -> Option<MarkerId> {
+        self.active_marker
+    }
+
+    /// 只关闭固定详情卡（active -> None），不改 markers 也不主动设置 hovered；
+    /// 无 active 时返回 false。成功时使场景缓存失效、请求重绘并派发事件。
+    pub fn dismiss_marker_detail(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.active_marker.take().is_none() {
+            return false;
+        }
+        self.after_marker_state_change(cx);
+        true
+    }
+
+    /// 标记列表或悬停/固定状态变化后的统一收尾：失效场景缓存、递增 ui_revision、
+    /// 请求重绘并走现有事件派发。调用方只在真实变化时调用，避免双 bump。
+    /// 当前是否允许产出标记详情卡：参数弹窗、Overlay 样式面板或分组菜单打开时暂隐。
+    fn marker_cards_allowed(&self) -> bool {
+        self.param_dialog.is_none()
+            && self.open_overlay_toolbar_group.is_none()
+            && self.overlay_style_editor_layout().is_none()
+    }
+
+    fn after_marker_state_change(&mut self, cx: &mut Context<Self>) {
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
     }
 
     /// 当前活动画线工具；None 表示选择模式。
@@ -3461,6 +3568,7 @@ impl KLineChartView {
             &self.indicators,
             Some(self.config.price_scale_mode),
         );
+        let marker_cards_allowed = self.marker_cards_allowed();
         let key = SceneCacheKey {
             series_revision: self.series.revision(),
             series_len: self.series.len(),
@@ -3487,6 +3595,10 @@ impl KLineChartView {
             gap_bits: self.layout.gap.to_bits(),
             load_status: load_status.clone(),
             load_generation,
+            markers_revision: self.markers_revision,
+            hovered_marker: self.hovered_marker,
+            active_marker: self.active_marker,
+            marker_cards_allowed,
         };
         let needs_rebuild = match self.scene_cache.as_ref() {
             Some(cache) => cache.key != key,
@@ -3512,6 +3624,10 @@ impl KLineChartView {
                 &self.config.tick_formatters,
                 &self.config.tooltip_formatter,
                 self.config.show_last_price_line,
+                &self.markers,
+                self.hovered_marker,
+                self.active_marker,
+                marker_cards_allowed,
             );
             self.scene_cache = Some(SceneCache {
                 key,
@@ -3526,6 +3642,7 @@ impl KLineChartView {
                 axis_overflows: built.axis_overflows,
                 indicator_prims: built.indicator_prims,
                 load_banner: built.load_banner,
+                marker_layout: built.marker_layout,
             });
         }
         self.scene_build_us = duration_us(prepaint_started);
@@ -4123,6 +4240,7 @@ struct BuiltSceneData {
     axis_overflows: usize,
     indicator_prims: usize,
     load_banner: Option<LoadBannerLayout>,
+    marker_layout: MarkerFrameLayout,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4145,6 +4263,10 @@ fn build_scene_data(
     tick_formatters: &AxisTickFormatters,
     tooltip_formatter: &TooltipFormatter,
     show_last_price_line: bool,
+    markers: &[ChartMarker],
+    hovered_marker: Option<MarkerId>,
+    active_marker: Option<MarkerId>,
+    marker_cards_allowed: bool,
 ) -> BuiltSceneData {
     let pane_axes = solve_y_axes(chart_layout, solved);
     let primary_plot = solved.panes.first().map(|pane| pane.plot);
@@ -4399,6 +4521,7 @@ fn build_scene_data(
         theme,
         locale,
     );
+    let mut marker_layout = MarkerFrameLayout::default();
     if let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
         let overlay_context = OverlayRenderContext {
             price_axis: primary_price_axis,
@@ -4426,7 +4549,28 @@ fn build_scene_data(
                 display_options,
             );
         }
+        // 浮层打开时只暂不产出详情卡（hovered 数据也隐藏），气泡照常绘制；active 状态保留在 View。
+        let card_hovered = marker_cards_allowed.then_some(hovered_marker).flatten();
+        let card_active = marker_cards_allowed.then_some(active_marker).flatten();
+        marker_layout = layout_marker_frame(
+            series,
+            viewport,
+            plot,
+            price_scale,
+            markers,
+            card_hovered,
+            card_active,
+        );
+        let _ = build_markers(&mut builder, &marker_layout, markers, plot, theme);
     }
+    // 标记详情卡（hover/active）显示时只抑制 OHLC tooltip 文本框：复用现有 formatter
+    // 的空行回调，不改宿主配置；十字线与轴气泡照常绘制。
+    let suppressed_tooltip_formatter = TooltipFormatter::new().with_lines(|_, _| Vec::new());
+    let active_tooltip_formatter = if marker_layout.card.is_some() {
+        &suppressed_tooltip_formatter
+    } else {
+        tooltip_formatter
+    };
     let _ = build_pane_crosshair_with_options_and_tooltip_formatter(
         &mut builder,
         series,
@@ -4436,7 +4580,7 @@ fn build_scene_data(
         theme,
         crosshair,
         display_options,
-        tooltip_formatter,
+        active_tooltip_formatter,
     );
     let dialog_layout =
         dialog.map(|dialog| build_param_dialog(&mut builder, solved.available, dialog, theme));
@@ -4452,6 +4596,7 @@ fn build_scene_data(
         axis_overflows,
         indicator_prims,
         load_banner,
+        marker_layout,
     }
 }
 
