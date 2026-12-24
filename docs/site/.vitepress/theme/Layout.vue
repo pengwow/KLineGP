@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import { useData } from 'vitepress';
 import DefaultTheme from 'vitepress/theme-without-fonts';
 import LangSwitch from './components/LangSwitch.vue';
+import HomePage from './components/HomePage.vue';
 
 // theme-without-fonts keeps the default fonts.css (and any remote font load) out.
 const Layout = DefaultTheme.Layout;
+const { frontmatter } = useData();
+const isHome = computed(() => frontmatter.value.layout === 'home');
 </script>
 
 <template>
@@ -20,7 +25,10 @@ const Layout = DefaultTheme.Layout;
     <template #page-top><slot name="page-top" /></template>
     <template #page-bottom><slot name="page-bottom" /></template>
     <template #not-found><slot name="not-found" /></template>
-    <template #home-hero-before><slot name="home-hero-before" /></template>
+    <template #home-hero-before>
+      <HomePage v-if="isHome" />
+      <slot name="home-hero-before" />
+    </template>
     <template #home-hero-info-before><slot name="home-hero-info-before" /></template>
     <template #home-hero-info><slot name="home-hero-info" /></template>
     <template #home-hero-info-after><slot name="home-hero-info-after" /></template>
