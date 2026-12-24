@@ -515,6 +515,9 @@ struct EventSnapshot {
     overlays: Vec<Overlay>,
     selected: Option<OverlayId>,
     tool: Option<OverlayKind>,
+    markers_revision: u64,
+    hovered_marker: Option<MarkerId>,
+    active_marker: Option<MarkerId>,
 }
 
 impl KLineChartView {
@@ -1305,6 +1308,9 @@ impl KLineChartView {
             overlays: self.state.overlays().to_vec(),
             selected: self.state.selected_overlay(),
             tool: self.state.active_overlay_tool(),
+            markers_revision: self.markers_revision,
+            hovered_marker: self.hovered_marker,
+            active_marker: self.active_marker,
         }
     }
 
@@ -1353,6 +1359,21 @@ impl KLineChartView {
         if previous.tool != tool {
             events.push(ChartEvent::OverlayToolChanged { tool });
         }
+        let markers_revision = self.markers_revision;
+        let hovered_marker = self.hovered_marker;
+        let active_marker = self.active_marker;
+        if previous.markers_revision != markers_revision {
+            // 只有真正要发 MarkersChanged 时才复制一次完整列表。
+            let markers = self.markers.clone();
+            previous.markers_revision = markers_revision;
+            events.push(ChartEvent::MarkersChanged { markers });
+        }
+        if previous.hovered_marker != hovered_marker || previous.active_marker != active_marker {
+            events.push(ChartEvent::MarkerInteractionChanged {
+                hovered_marker,
+                active_marker,
+            });
+        }
         previous.viewport = viewport;
         previous.auto_follow = auto_follow;
         previous.range = range;
@@ -1360,6 +1381,8 @@ impl KLineChartView {
         previous.crosshair = crosshair;
         previous.selected = selected;
         previous.tool = tool;
+        previous.hovered_marker = hovered_marker;
+        previous.active_marker = active_marker;
         self.last_event_snapshot = Some(previous);
         if events.is_empty() {
             return;

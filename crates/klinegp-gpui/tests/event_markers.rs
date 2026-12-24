@@ -1,14 +1,14 @@
 #![cfg(feature = "gpui-test-support")]
 //! 事件标记的 View 存储、公开 API、事务性替换与场景缓存接线。
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use klinegp_core::{
     Bar, ChartMarker, Layer, MarkerAnchor, MarkerDetail, MarkerError, MarkerId, MarkerSide,
     MarkerStyle, Period, Prim, Scene, Series, SymbolId, Theme,
 };
-use klinegp_gpui::{ChartConfig, KLineChartView};
+use klinegp_gpui::{ChartConfig, ChartEvent, KLineChartView};
 
 const BASE_TS: i64 = 1_704_067_200_000;
 const STEP_MS: i64 = 60_000;
@@ -260,6 +260,135 @@ fn replacing_markers_updates_scene_cache_bubbles_and_clear_removes_them(cx: &mut
     let scene_cleared = scene(&mut cx, &view);
     assert_eq!(marker_prims(&scene_cleared), 0);
     assert_eq!(view_scene_texts(&scene_cleared), 0);
+}
+
+type EventLog = Arc<Mutex<Vec<ChartEvent>>>;
+
+fn subscribe(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> EventLog {
+    let log: EventLog = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&log);
+    cx.update(|_, cx| {
+        view.update(cx, |view, _| {
+            let _ = view.subscribe_chart_events(move |event| {
+                sink.lock().expect("event log").push(event.clone());
+            });
+        });
+    });
+    log
+}
+
+fn take_events(log: &EventLog) -> Vec<ChartEvent> {
+    std::mem::take(&mut *log.lock().expect("event log"))
+}
+
+#[gpui::test]
+fn marker_list_events_are_emitted_only_on_actual_replacement(cx: &mut TestAppContext) {
+    let (view, mut cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(
+            make_series(80),
+            ChartConfig::single_pane(),
+            Theme::dark(),
+            cx,
+        )
+    });
+    let log = subscribe(&mut cx, &view);
+    assert!(
+        take_events(&log).is_empty(),
+        "installing a listener is not an event"
+    );
+
+    let first = vec![
+        marker(1, 65, MarkerSide::Above, "事件 A", true),
+        marker(2, 72, MarkerSide::Below, "事件 B", false),
+    ];
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.replace_markers(first.clone(), cx)
+                .expect("valid markers");
+        });
+    });
+    assert_eq!(
+        take_events(&log),
+        vec![ChartEvent::MarkersChanged {
+            markers: first.clone()
+        }]
+    );
+
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.replace_markers(first.clone(), cx).expect("no-op");
+            assert_eq!(view.replace_markers(first.clone(), cx), Ok(()));
+        });
+    });
+    assert!(take_events(&log).is_empty(), "same list is not an event");
+
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            assert!(view.clear_markers(cx));
+        });
+    });
+    assert_eq!(
+        take_events(&log),
+        vec![ChartEvent::MarkersChanged {
+            markers: Vec::new()
+        }]
+    );
+
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            assert!(!view.clear_markers(cx));
+            let invalid = ChartMarker {
+                id: MarkerId(9),
+                anchor: anchor(60, MarkerSide::Above),
+                label: String::new(),
+                style: MarkerStyle { color_index: 0 },
+                detail: None,
+            };
+            assert!(view.replace_markers(vec![invalid], cx).is_err());
+        });
+    });
+    assert!(take_events(&log).is_empty(), "failed replace emits nothing");
+}
+
+#[gpui::test]
+fn new_listener_baseline_is_current_state_and_does_not_replay_history(cx: &mut TestAppContext) {
+    let (view, mut cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(
+            make_series(80),
+            ChartConfig::single_pane(),
+            Theme::dark(),
+            cx,
+        )
+    });
+    let first = vec![marker(1, 65, MarkerSide::Above, "事件 A", true)];
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.replace_markers(first.clone(), cx)
+                .expect("valid markers");
+        });
+    });
+    let log = subscribe(&mut cx, &view);
+    assert!(
+        take_events(&log).is_empty(),
+        "history before subscribe is not replayed"
+    );
+
+    let second = vec![
+        marker(2, 68, MarkerSide::Above, "事件 C", true),
+        marker(3, 71, MarkerSide::Below, "事件 D", false),
+    ];
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.replace_markers(second.clone(), cx)
+                .expect("valid markers");
+        });
+    });
+    assert_eq!(
+        take_events(&log),
+        vec![ChartEvent::MarkersChanged {
+            markers: second.clone()
+        }]
+    );
 }
 
 fn view_scene_texts(scene: &Scene) -> usize {

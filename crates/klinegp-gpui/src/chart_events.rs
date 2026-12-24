@@ -10,13 +10,16 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-use klinegp_core::{CrosshairState, Overlay, OverlayId, OverlayKind, Viewport};
+use klinegp_core::{
+    ChartMarker, CrosshairState, MarkerId, Overlay, OverlayId, OverlayKind, Viewport,
+};
 
 /// 图表公开状态变化事件；只携带变化后的值，不携带 Entity 或可变引用。
 ///
 /// 单次操作可能同时产生多个事件（例如新增 Overlay 同时改变对象列表与选择）；
 /// View 按 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、
-/// `SelectionChanged`、`OverlayToolChanged` 的固定顺序派发。
+/// `SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、
+/// `MarkerInteractionChanged` 的固定顺序派发。
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChartEvent {
     /// 视口、自动跟随、主图可见数据范围或序列长度发生变化。
@@ -55,6 +58,18 @@ pub enum ChartEvent {
     OverlayToolChanged {
         /// 变化后的活动工具；`None` 表示选择模式。
         tool: Option<OverlayKind>,
+    },
+    /// 事件标记列表实际变化（replace_markers / clear_markers）。
+    MarkersChanged {
+        /// 变化后的全部标记副本（宿主传入顺序）。
+        markers: Vec<ChartMarker>,
+    },
+    /// 标记悬停预览或点击固定状态变化（含清理）。
+    MarkerInteractionChanged {
+        /// 变化后的悬停标记 id；`None` 表示没有悬停。
+        hovered_marker: Option<MarkerId>,
+        /// 变化后的固定标记 id；`None` 表示没有固定详情。
+        active_marker: Option<MarkerId>,
     },
 }
 
