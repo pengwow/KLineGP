@@ -56,6 +56,14 @@
   text-decoration: none;
 }
 
+.mt-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 /*
  * The stage labels above the chassis and the notes row below it sit on the
  * page surface, not in the hardware. They follow the active document text
@@ -180,6 +188,7 @@
 
 .mt-screen {
   position: relative;
+  isolation: isolate;
   aspect-ratio: 1280 / 596;
   width: 100%;
   overflow: hidden;
@@ -194,6 +203,7 @@
 .mt-poster {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -202,12 +212,35 @@
   pointer-events: none;
 }
 
+/* The iframe keeps a 1280x596 logical viewport; only the host scales it. */
+.mt-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: block;
+  width: 1280px;
+  height: 596px;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: #05090d;
+  transform-origin: top left;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.mt-frame--live {
+  visibility: visible;
+  pointer-events: auto;
+}
+
 /* Very low-contrast scanlines and a bottom gradient; never interactive. */
 .mt-screen::before {
   content: '';
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   pointer-events: none;
   background: repeating-linear-gradient(
     180deg,
@@ -220,20 +253,34 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   pointer-events: none;
   background: linear-gradient(180deg, rgba(3, 9, 12, 0.02) 45%, rgba(3, 9, 12, 0.52) 100%);
+}
+
+/* Live data must stay readable underneath the screen texture. */
+.market-terminal[data-phase='live'] .mt-screen::before {
+  opacity: 0.4;
+}
+
+.market-terminal[data-phase='live'] .mt-screen::after {
+  opacity: 0.3;
 }
 
 .mt-gate {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   padding: 0 16px 26px;
   pointer-events: none;
+}
+
+.mt-gate[data-mode='unavailable'] {
+  align-items: center;
+  padding-bottom: 26px;
 }
 
 /* Static shell: the launch control is a normal anchor to the full Web demo. */
@@ -243,6 +290,8 @@
   gap: 11px;
   max-width: 100%;
   padding: 7px 18px 7px 8px;
+  appearance: none;
+  font: inherit;
   border: 1px solid rgba(144, 247, 222, 0.56);
   border-radius: 4px;
   background: rgba(5, 16, 20, 0.8);
@@ -262,11 +311,29 @@
     transform 0.2s ease;
 }
 
-.mt-launch:hover {
+.mt-launch:hover:not(:disabled) {
   border-color: var(--mt-mint);
   background: rgba(7, 25, 27, 0.92);
   color: #effffb;
   transform: translateY(-1px);
+}
+
+.mt-launch:disabled {
+  cursor: default;
+  border-color: rgba(255, 200, 102, 0.5);
+  background: rgba(5, 16, 20, 0.86);
+  color: #effffb;
+  transform: none;
+}
+
+.mt-launch:disabled .mt-launch__icon {
+  background: var(--mt-amber);
+  color: #1a1306;
+  box-shadow: 0 0 18px rgba(255, 200, 102, 0.22);
+}
+
+.mt-launch__icon--loading {
+  animation: mt-breathe 1.25s ease-in-out infinite;
 }
 
 .mt-launch:focus-visible {
@@ -289,6 +356,16 @@
 
 .mt-launch__icon svg {
   display: block;
+}
+
+@keyframes mt-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .mt-launch__copy {
@@ -328,8 +405,118 @@
 .mt-deck {
   display: flex;
   align-items: flex-end;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 12px;
+  margin-top: 9px;
+  padding: 9px 6px 4px;
+  border-top: 1px solid var(--mt-line);
+}
+
+.mt-readout {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 4px 3px 3px;
+}
+
+.mt-led {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #556469;
+}
+
+.mt-readout__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mt-status {
+  color: #c4d4d2;
+  font-family: var(--mt-mono);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.mt-meta {
+  color: #6f858a;
+  font-family: var(--mt-mono);
+  font-size: 7px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.mt-readout[data-tone='playing'] .mt-led {
+  background: var(--mt-mint);
+  box-shadow: 0 0 8px var(--mt-mint);
+}
+
+.mt-readout[data-tone='playing'] .mt-status {
+  color: var(--mt-mint);
+}
+
+.mt-readout[data-tone='paused'] .mt-led,
+.mt-readout[data-tone='loading'] .mt-led {
+  background: var(--mt-amber);
+  box-shadow: 0 0 8px rgba(255, 200, 102, 0.55);
+}
+
+.mt-readout[data-tone='paused'] .mt-status,
+.mt-readout[data-tone='loading'] .mt-status {
+  color: var(--mt-amber);
+}
+
+.mt-readout[data-tone='loading'] .mt-led {
+  animation: mt-breathe 1.25s ease-in-out infinite;
+}
+
+.mt-readout[data-tone='error'] .mt-led {
+  background: var(--mt-coral);
+  box-shadow: 0 0 8px rgba(255, 107, 121, 0.55);
+}
+
+.mt-readout[data-tone='error'] .mt-status {
+  color: var(--mt-coral);
+}
+
+.mt-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 107, 121, 0.45);
+  border-radius: 4px;
+  background: rgba(15, 8, 11, 0.86);
+  color: #ffd9dd;
+  font-family: var(--mt-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42);
+}
+
+.mt-error__text {
+  margin: 0;
+}
+
+.mt-static-keys {
+  display: flex;
+  justify-content: flex-end;
   margin-top: 9px;
   padding: 9px 6px 4px;
   border-top: 1px solid var(--mt-line);
@@ -546,7 +733,6 @@
   .market-terminal *::before,
   .market-terminal *::after {
     transition-duration: 0.001ms !important;
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
+    animation: none !important;
   }
 }

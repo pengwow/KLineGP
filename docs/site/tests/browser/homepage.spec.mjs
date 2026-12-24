@@ -119,6 +119,26 @@ async function expectNoLiveUi(page) {
   await expect(page.locator('#market-terminal button')).toHaveCount(0);
 }
 
+async function expectInteractiveOff(page, language) {
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.locator('#terminal-keys')).toBeVisible();
+  await expect(page.locator('#terminal-status')).toHaveText(
+    language === 'zh' ? '待机' : 'STANDBY'
+  );
+  await expect(page.locator('#terminal-meta')).toHaveText(
+    language === 'zh' ? '尚未加载预览' : 'PREVIEW NOT LOADED'
+  );
+  for (const control of ['play', 'theme', 'reset', 'time', 'speed']) {
+    await expect(page.locator('#terminal-' + control)).toBeDisabled();
+  }
+  await expect(page.locator('#terminal-power')).toBeEnabled();
+  await expect(page.locator('#terminal-time .mt-key__val')).toHaveText('—');
+  await expect(page.locator('#terminal-speed .mt-key__val')).toHaveText('—');
+  await expect(page.locator('#terminal-launch')).toBeVisible();
+  await expect(page.locator('#terminal-launch')).toBeEnabled();
+  await expect(page.locator('#terminal-keys #terminal-full-demo')).toHaveCount(1);
+}
+
 async function expectPoster(page, language) {
   const poster = page.locator('#market-terminal img');
   await expect(poster).toHaveCount(1);
@@ -218,17 +238,17 @@ test('English home renders the Deep Tape copy, poster and docs rail without load
     expect(await terminal.evaluate((element) => element.tagName)).toBe('SECTION');
     await expect(terminal).toHaveClass(/\bmarket-terminal\b/);
     await expect(terminal).toHaveAttribute('data-phase', 'off');
-    await expect(terminal).toHaveAttribute('data-can-embed', 'false');
-    await expectNoLiveUi(page);
+    await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+    await expectInteractiveOff(page, 'en');
 
     const launch = page.locator('#terminal-launch');
     await expect(launch).toBeVisible();
-    expect(await launch.evaluate((element) => element.tagName)).toBe('A');
-    await expect(launch).toHaveAttribute('href', PREVIEW);
-    await expect(launch).toHaveAttribute('target', '_blank');
-    await expect(launch).toHaveAttribute('rel', /noopener/);
-    await expect(launch).toHaveAttribute('aria-label', 'Open the full KLineGP Web demo');
-    await expect(launch).toContainText('Open the full KLineGP Web demo');
+    expect(await launch.evaluate((element) => element.tagName)).toBe('BUTTON');
+    await expect(launch).toHaveAttribute('type', 'button');
+    await expect(launch).toHaveAttribute('aria-label', 'Launch live preview');
+    await expect(launch.locator('.mt-launch__label')).toHaveText('Launch live preview');
+    await expect(launch.locator('.mt-launch__hint')).toHaveText('WEBGPU / WEBGL2 · LOADS ON DEMAND');
+    expect(await launch.getAttribute('href')).toBeNull();
 
     const fullDemo = page.locator('#terminal-full-demo');
     await expect(fullDemo).toBeVisible();
@@ -336,28 +356,26 @@ test('Chinese home localizes every functional label and links to the Chinese gui
 
     const terminal = page.locator('#market-terminal');
     await expect(terminal).toHaveAttribute('data-phase', 'off');
-    await expect(terminal).toHaveAttribute('data-can-embed', 'false');
+    await expect(terminal).toHaveAttribute('data-can-embed', 'true');
     await expect(page.locator('.mt-topline')).toContainText('行情显示 / WEB');
     await expect(page.locator('.mt-topline')).toContainText('01 — KLINE-DEMO');
     await expect(page.locator('.mt-rail')).toContainText('价格界面 · 合成行情');
+    await expectInteractiveOff(page, 'zh');
 
     const launch = page.locator('#terminal-launch');
     await expect(launch).toBeVisible();
-    await expect(launch).toHaveAttribute('aria-label', '打开完整的 KLineGP Web Demo');
-    await expect(launch).toContainText('打开完整的 KLineGP Web Demo');
-    await expect(launch).toHaveAttribute('href', PREVIEW);
-    await expect(launch).toHaveAttribute('target', '_blank');
-    await expect(launch).toHaveAttribute('rel', /noopener/);
-    await expect(page.locator('.mt-launch__hint')).toHaveText(
-      'WebGPU / WebGL2 · 互动预览需要桌面指针'
-    );
+    expect(await launch.evaluate((element) => element.tagName)).toBe('BUTTON');
+    await expect(launch).toHaveAttribute('aria-label', '启动实时预览');
+    await expect(launch.locator('.mt-launch__label')).toHaveText('启动实时预览');
+    expect(await launch.getAttribute('href')).toBeNull();
+    await expect(page.locator('.mt-launch__hint')).toHaveText('WEBGPU / WEBGL2 · 按需加载');
 
     const fullDemo = page.locator('#terminal-full-demo');
     await expect(fullDemo).toContainText('完整 Demo');
     await expect(fullDemo).toHaveAttribute('aria-label', '在新标签页打开完整的 KLineGP Web Demo');
     await expect(fullDemo).toHaveAttribute('href', PREVIEW);
 
-    await expect(page.locator('.mt-notes')).toContainText('待机 · 尚未加载预览');
+    await expect(page.locator('.mt-notes')).toContainText('启动后播放合成行情');
     await expect(page.locator('.mt-notes')).toContainText('合成数据 · 非真实市场行情');
 
     await expectPoster(page, 'zh');
@@ -384,7 +402,7 @@ test('at 1024 the copy stacks above the terminal and at 390 the poster and ancho
     await expect(page.locator('.dt-hero__copy')).toBeVisible();
     await expect(page.locator('#market-terminal')).toBeVisible();
     await expectPoster(page, 'en');
-    await expectNoLiveUi(page);
+    await expectInteractiveOff(page, 'en');
   });
 
   await withHome(browser, { viewport: MOBILE }, async ({ page }) => {
