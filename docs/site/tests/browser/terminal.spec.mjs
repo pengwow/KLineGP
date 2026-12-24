@@ -131,6 +131,18 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
 
     const htmlClassBefore = await page.locator('html').getAttribute('class');
 
+    // Hold the WASM response until the loading assertions have run. A warm module
+    // cache can otherwise satisfy it mid-assertion and make the loading window flaky.
+    // The app, the 20s startup timer and the deferred response are unchanged.
+    let releaseWasm;
+    const wasmGate = new Promise((resolve) => {
+      releaseWasm = resolve;
+    });
+    await page.route(/\.wasm(\?|$)/, async (route) => {
+      await wasmGate;
+      await route.continue();
+    });
+
     // Launch: loading is honest, the hidden iframe is present but not interactive.
     await page.locator('#terminal-launch').click();
     await expect(terminal).toHaveAttribute('data-phase', 'loading');
@@ -154,6 +166,8 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     expect(loadingBox, 'loading iframe must keep a measurable layout box').not.toBeNull();
     expect(loadingBox.width).toBeGreaterThan(100);
     expect(loadingBox.height).toBeGreaterThan(100);
+
+    releaseWasm();
 
     // The real WASM app becomes ready and the host completes its paused handshake.
     await expect(terminal).toHaveAttribute('data-phase', 'live', { timeout: STARTUP_MS });
