@@ -30,13 +30,15 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 
 ## Install
 
+Install from [crates.io](https://crates.io/crates/klinegp) (`0.1.0`):
+
 ```toml
 [dependencies]
 klinegp = "0.1.0"
 gpui = "=0.3.0"
 ```
 
-Install from [crates.io](https://crates.io/crates/klinegp). For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.1.0"` alone. API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). A host that directly depends on the chart library must use the same `gpui 0.3.0`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
+For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.1.0"` alone. API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). A host that directly depends on the chart library must use the same `gpui 0.3.0`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
 
 ## Documentation
 

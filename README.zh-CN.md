@@ -6,7 +6,7 @@ KLineGP 是面向 GPUI 桌面应用的 Rust 原生金融 K 线图表库。`kline
 
 这个库用于嵌入宿主应用：窗口由宿主创建，行情通过 `Series`、`DataLoader` 与 `Tick` 注入。仓库内的 Web 与桌面预览渲染同一套 Rust/GPUI 图表代码，只使用确定性合成数据；两者都不连接行情源，也不包含完整交易终端。
 
-当前版本 `0.1.0`，以 Apache-2.0 许可发布。
+当前发布版本为 `0.1.0`，以 Apache-2.0 许可发布。
 
 **文档中心（站点根路径）：** [中文文档](https://pengwow.github.io/KLineGP/zh/) · [English docs](https://pengwow.github.io/KLineGP/)
 
@@ -30,13 +30,15 @@ Web 预览是基于 GPUI Web/WebAssembly 的静态构建，面向支持 WebGPU �
 
 ## 安装
 
+从 [crates.io](https://crates.io/crates/klinegp) 安装（`0.1.0`）：
+
 ```toml
 [dependencies]
 klinegp = "0.1.0"
 gpui = "=0.3.0"
 ```
 
-从 [crates.io](https://crates.io/crates/klinegp) 安装。只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.1.0"`。API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。宿主直接依赖图表库时，需使用与 `klinegp-gpui` 一致的 `gpui 0.3.0`。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
+只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.1.0"`。API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。宿主直接依赖图表库时，需使用与 `klinegp-gpui` 一致的 `gpui 0.3.0`。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
 
 ## 文档
 
