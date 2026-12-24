@@ -12,7 +12,7 @@ use std::time::Instant;
 use web_time::Instant;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId,
+    AnyElement, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton as GpuiMouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Role,
     ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
@@ -63,6 +63,7 @@ use crate::event::{
     mouse_up_core, scroll_core,
 };
 use crate::hotkeys::{HotkeyAction, HotkeyBindings, HotkeyKey};
+use crate::marker_input::{MarkerClickOutcome, resolve_hover, resolve_left_click};
 use crate::overlay_style::{
     OverlayStyleEditorAction, OverlayStyleEditorLayout, apply_style_action,
     overlay_style_editor_layout,
@@ -430,8 +431,7 @@ struct SceneCache {
     axis_overflows: usize,
     indicator_prims: usize,
     load_banner: Option<LoadBannerLayout>,
-    /// 本帧标记布局（命中矩形与卡片矩形）；T7 的输入层读取。
-    #[allow(dead_code)]
+    /// 本帧标记布局（命中矩形与卡片矩形）；输入层与命中直接读取。
     marker_layout: MarkerFrameLayout,
 }
 
@@ -1565,6 +1565,86 @@ impl KLineChartView {
 
     /// 标记列表或悬停/固定状态变化后的统一收尾：失效场景缓存、递增 ui_revision、
     /// 请求重绘并走现有事件派发。调用方只在真实变化时调用，避免双 bump。
+    /// 指定标记当前是否带 detail（只有带 detail 的标记可悬停/点击）。
+    fn marker_has_detail(&self, id: MarkerId) -> bool {
+        self.markers
+            .iter()
+            .any(|marker| marker.id == id && marker.detail.is_some())
+    }
+
+    /// 无 active 时，指针所在位置是否满足 §7.2 的让位门禁。
+    fn marker_hover_allowed(&self, point: CorePoint) -> bool {
+        self.state.active_overlay_tool().is_none()
+            && !self.machine.has_active_pointer_session()
+            && !self.divider.is_dragging()
+            && self.param_dialog.is_none()
+            && self.open_overlay_toolbar_group.is_none()
+            && self.overlay_style_editor_layout().is_none()
+            && self.overlay_hit_at(point).is_none()
+    }
+
+    /// 无 active 时，左键位置对应的可交互气泡 id；不满足门禁或未命中返回 None。
+    fn marker_click_target(&self, point: CorePoint) -> Option<MarkerId> {
+        if !self.marker_hover_allowed(point) {
+            return None;
+        }
+        let layout = &self.scene_cache.as_ref()?.marker_layout;
+        match resolve_left_click(layout, point, None, |id| self.marker_has_detail(id)) {
+            MarkerClickOutcome::Activate(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// prepaint 布局后清理不可绘制的 hovered/active（离屏、被碰撞跳过、失去 detail）。
+    ///
+    /// 只改交互状态：失效缓存语义已由本次重建吸收；递增 ui_revision 并请求重绘，
+    /// 事件由 prepaint 随后统一 emit_chart_events 派发，不重复发。陈旧 id 不在 bubbles
+    /// 中，布局本就不会为其产出卡片，因此当前缓存场景与清理后的状态一致。
+    fn prune_invalid_marker_interaction(&mut self, cx: &mut Context<Self>) {
+        let Some(cache) = self.scene_cache.as_ref() else {
+            return;
+        };
+        let bubble_ids: Vec<MarkerId> = cache
+            .marker_layout
+            .bubbles
+            .iter()
+            .map(|bubble| bubble.id)
+            .collect();
+        let valid = |id: MarkerId| bubble_ids.contains(&id) && self.marker_has_detail(id);
+        let hovered = self.hovered_marker.filter(|id| valid(*id));
+        let active = self.active_marker.filter(|id| valid(*id));
+        let hovered = if active.is_some() { None } else { hovered };
+        if hovered == self.hovered_marker && active == self.active_marker {
+            return;
+        }
+        self.hovered_marker = hovered;
+        self.active_marker = active;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        if let Some(cache) = self.scene_cache.as_mut() {
+            cache.key.hovered_marker = self.hovered_marker;
+            cache.key.active_marker = self.active_marker;
+            cache.key.ui_revision = self.ui_revision;
+        }
+    }
+
+    /// 同步设置 hovered/active；真实变化时统一失效缓存、bump ui_revision、重绘与发事件。
+    fn set_marker_interaction(
+        &mut self,
+        hovered: Option<MarkerId>,
+        active: Option<MarkerId>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let hovered = if active.is_some() { None } else { hovered };
+        if self.hovered_marker == hovered && self.active_marker == active {
+            return false;
+        }
+        self.hovered_marker = hovered;
+        self.active_marker = active;
+        self.after_marker_state_change(cx);
+        true
+    }
+
     /// 当前是否允许产出标记详情卡：参数弹窗、Overlay 样式面板或分组菜单打开时暂隐。
     fn marker_cards_allowed(&self) -> bool {
         self.param_dialog.is_none()
@@ -1591,9 +1671,20 @@ impl KLineChartView {
                 self.machine.interaction(),
                 Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
             );
+        let clears_marker_state =
+            tool.is_some() && (self.hovered_marker.is_some() || self.active_marker.is_some());
+        if clears_marker_state {
+            self.hovered_marker = None;
+            self.active_marker = None;
+            self.scene_cache = None;
+        }
         let changed = self.state.apply(Action::SetOverlayTool(tool));
         if changed || cancels_session {
             self.after_overlay_change(cx);
+            return true;
+        }
+        if clears_marker_state {
+            self.after_marker_state_change(cx);
             return true;
         }
         changed
@@ -2631,6 +2722,15 @@ impl KLineChartView {
             .and_then(|cache| cache.axis_scales.first())
             .and_then(PaneAxisScales::primary)
             .map(|axis| axis.scale);
+        if matches!(event, InputEvent::Leave | InputEvent::FocusLost)
+            && self.hovered_marker.is_some()
+        {
+            // 离开图表或失焦只清 hovered；active 保留（参数弹窗/浮层关闭后恢复）。
+            self.hovered_marker = None;
+            self.scene_cache = None;
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+            cx.notify();
+        }
         let outcome = match overlay_price_scale {
             Some(price_scale) => {
                 let overlay_context = OverlayInteractionContext {
@@ -3179,6 +3279,37 @@ impl KLineChartView {
         if self.overlay_popup_contains(window_position) {
             return;
         }
+        // 已有 active 时，左键优先按标记层处理：卡片内消费、另一个气泡切换、
+        // 当前气泡取消固定回悬停、其他任何位置关闭并吞掉（不穿透到 Overlay/图表）。
+        if event.button == GpuiMouseButton::Left {
+            if let Some(active) = self.active_marker {
+                let outcome = self
+                    .scene_cache
+                    .as_ref()
+                    .map(|cache| {
+                        resolve_left_click(&cache.marker_layout, position, Some(active), |id| {
+                            self.marker_has_detail(id)
+                        })
+                    })
+                    .unwrap_or(MarkerClickOutcome::Dismiss);
+                match outcome {
+                    MarkerClickOutcome::ConsumeCard => {}
+                    MarkerClickOutcome::Switch(id) => {
+                        self.set_marker_interaction(None, Some(id), cx);
+                    }
+                    MarkerClickOutcome::UnpinToHover(id) => {
+                        self.set_marker_interaction(Some(id), None, cx);
+                    }
+                    MarkerClickOutcome::Dismiss
+                    | MarkerClickOutcome::Activate(_)
+                    | MarkerClickOutcome::PassThrough => {
+                        self.set_marker_interaction(None, None, cx);
+                    }
+                }
+                window.focus(&self.focus_handle, cx);
+                return;
+            }
+        }
         let overlay_session = matches!(
             self.machine.interaction(),
             Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
@@ -3230,11 +3361,27 @@ impl KLineChartView {
                 if self.divider.begin(index, position.y, &solved) {
                     self.machine.reset();
                     let _ = self.state.apply(Action::SetCrosshair(None));
+                    let had_hovered = self.hovered_marker.take().is_some();
+                    if had_hovered {
+                        self.scene_cache = None;
+                    }
                     self.ui_revision = self.ui_revision.wrapping_add(1);
                     window.focus(&self.focus_handle, cx);
                     window.capture_pointer(hitbox_id);
                     cx.notify();
+                    if had_hovered {
+                        self.emit_chart_events();
+                    }
                 }
+                return;
+            }
+        }
+        // 无 active 的气泡命中在 retry/legend/divider 之后、常规图表输入之前；
+        // 消费时只聚焦，不启动任何 pointer session/capture。
+        if event.button == GpuiMouseButton::Left {
+            if let Some(target) = self.marker_click_target(position) {
+                self.set_marker_interaction(None, Some(target), cx);
+                window.focus(&self.focus_handle, cx);
                 return;
             }
         }
@@ -3281,6 +3428,24 @@ impl KLineChartView {
         } else {
             self.handle_input_event(InputEvent::Leave, cx)
         };
+        // 悬停更新放在状态机处理之后：清场景缓存后再调用 handle_input_event 会让
+        // input_solved_layout 回退到零宽布局并丢失同一次移动的十字光标。状态机读完
+        // 本轮布局后这里再失效缓存；本次 emit 捕获到的新十字状态会与 marker 事件
+        // 按既有顺序一起派发。
+        if self.active_marker.is_none() && (hovered || press_left) {
+            let allowed = self.marker_hover_allowed(position);
+            let target = match self.scene_cache.as_ref() {
+                Some(cache) => resolve_hover(
+                    &cache.marker_layout,
+                    position,
+                    self.active_marker,
+                    allowed,
+                    |id| self.marker_has_detail(id),
+                ),
+                None => None,
+            };
+            self.set_marker_interaction(target, None, cx);
+        }
         if had_pointer_session && !self.machine.has_active_pointer_session() {
             window.release_pointer();
         }
@@ -3445,6 +3610,15 @@ impl KLineChartView {
                 _ => {}
             }
         }
+        if self.active_marker.is_some()
+            && HotkeyKey::from_keystroke(&event.keystroke) == Some(HotkeyKey::Escape)
+            && modifiers_to_core(&event.keystroke.modifiers) == Modifiers::default()
+        {
+            // 有 fixed 详情时 Esc 只关闭 active 并吞掉，不设置 hovered、不跑原热键。
+            self.dismiss_marker_detail(cx);
+            cx.stop_propagation();
+            return true;
+        }
         if let Some(key) = HotkeyKey::from_keystroke(&event.keystroke) {
             let modifiers = modifiers_to_core(&event.keystroke.modifiers);
             if let Some(action) = self.config.hotkeys.action_for(key, modifiers) {
@@ -3538,7 +3712,7 @@ impl KLineChartView {
         &mut self,
         bounds: Bounds<Pixels>,
         window: &mut Window,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) -> KLineChartPrepaint {
         let prepaint_started = Instant::now();
         let dirty_consumed = self.dirty.take();
@@ -3668,6 +3842,9 @@ impl KLineChartView {
                 marker_layout: built.marker_layout,
             });
         }
+        // 布局后回收：离屏、被碰撞跳过或失去 detail 的 hover/active 不再合法。
+        // 该路径只改交互状态，不 bump markers_revision；清理后与本次刚构建的场景对齐。
+        self.prune_invalid_marker_interaction(cx);
         self.scene_build_us = duration_us(prepaint_started);
 
         let (scene, cached_solved) = match self.scene_cache.as_ref() {
