@@ -2,9 +2,9 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
-## [0.2.0] - Unreleased
+## [Unreleased] — 0.2.0 (next release target)
 
-Next release target; this version has not been published and no release tag has been created.
+This is the next release target; version 0.2.0 has not been published and no release tag has been created. The heading stays `[Unreleased]` so `scripts/bump_version.py` can insert the dated 0.2.0 section at release time.
 
 ### Added
 

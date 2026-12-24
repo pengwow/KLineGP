@@ -74,16 +74,10 @@ pub enum MarkerAnchor {
 }
 
 /// 标记样式；第一版只支持主题 8 色 series_palette 的下标。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MarkerStyle {
     /// 主题 `series_palette` 的下标，必须在 0..8。
     pub color_index: u8,
-}
-
-impl Default for MarkerStyle {
-    fn default() -> Self {
-        Self { color_index: 0 }
-    }
 }
 
 /// 悬停摘要与点击固定后展开的结构化纯文本。

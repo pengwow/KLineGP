@@ -917,8 +917,8 @@ mod tests {
         let marker = marker_with_detail("L", detail(None, None, &["第一行"]));
         let hover = layout_marker_card(
             PLOT,
-            &[marker.clone()],
-            &[bubble.clone()],
+            std::slice::from_ref(&marker),
+            std::slice::from_ref(&bubble),
             Some(MarkerId(1)),
             None,
         )
@@ -927,8 +927,8 @@ mod tests {
         assert_eq!(hover.lines, vec!["L", "第一行"]);
         let active = layout_marker_card(
             PLOT,
-            &[marker.clone()],
-            &[bubble.clone()],
+            std::slice::from_ref(&marker),
+            std::slice::from_ref(&bubble),
             None,
             Some(MarkerId(1)),
         )
@@ -943,16 +943,21 @@ mod tests {
         let framed = marker_with_detail("L", detail(Some("标题"), Some("摘要"), &["行1", "行2"]));
         let hover = layout_marker_card(
             PLOT,
-            &[framed.clone()],
-            &[bubble.clone()],
+            std::slice::from_ref(&framed),
+            std::slice::from_ref(&bubble),
             Some(MarkerId(1)),
             None,
         )
         .unwrap();
         assert_eq!(hover.lines, vec!["标题", "摘要"]);
-        let active =
-            layout_marker_card(PLOT, &[framed], &[bubble.clone()], None, Some(MarkerId(1)))
-                .unwrap();
+        let active = layout_marker_card(
+            PLOT,
+            &[framed],
+            std::slice::from_ref(&bubble),
+            None,
+            Some(MarkerId(1)),
+        )
+        .unwrap();
         assert_eq!(active.lines, vec!["标题", "摘要", "行1", "行2"]);
 
         let no_detail = bar_marker(1, 2, MarkerSide::Above, "L");
@@ -1052,7 +1057,7 @@ mod tests {
         let right_bubble = fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0));
         let right = layout_marker_card(
             PLOT,
-            &[marker.clone()],
+            std::slice::from_ref(&marker),
             &[right_bubble],
             Some(MarkerId(1)),
             None,
@@ -1064,7 +1069,7 @@ mod tests {
         let left_bubble = fake_bubble(1, Rect::new(370.0, 100.0, 30.0, 22.0));
         let left = layout_marker_card(
             PLOT,
-            &[marker.clone()],
+            std::slice::from_ref(&marker),
             &[left_bubble],
             Some(MarkerId(1)),
             None,
@@ -1075,7 +1080,7 @@ mod tests {
         let wide_bubble = fake_bubble(1, Rect::new(30.0, 100.0, 330.0, 22.0));
         let clamped = layout_marker_card(
             PLOT,
-            &[marker.clone()],
+            std::slice::from_ref(&marker),
             &[wide_bubble],
             Some(MarkerId(1)),
             None,
@@ -1097,8 +1102,8 @@ mod tests {
         assert!(
             layout_marker_card(
                 Rect::new(0.0, 0.0, 20.0, 300.0),
-                &[marker.clone()],
-                &[bubble.clone()],
+                std::slice::from_ref(&marker),
+                std::slice::from_ref(&bubble),
                 Some(MarkerId(1)),
                 None
             )
@@ -1107,8 +1112,8 @@ mod tests {
         assert!(
             layout_marker_card(
                 Rect::new(0.0, 0.0, 400.0, 20.0),
-                &[marker.clone()],
-                &[bubble.clone()],
+                std::slice::from_ref(&marker),
+                std::slice::from_ref(&bubble),
                 Some(MarkerId(1)),
                 None
             )

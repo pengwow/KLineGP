@@ -91,58 +91,57 @@ pub fn build_markers(
         }
     }
 
-    if let Some(card) = layout.card.as_ref() {
-        if let Some(color) = theme
+    if let Some(card) = layout.card.as_ref()
+        && let Some(color) = theme
             .series_palette
             .get(usize::from(card.color_index))
             .copied()
-        {
+    {
+        builder.push(
+            Layer::Tooltip,
+            None,
+            Prim::Quad {
+                rect: card.rect,
+                color: theme.tooltip_bg,
+                corner_radius: TOOLTIP_CORNER_RADIUS,
+            },
+        );
+        builder.push(
+            Layer::Tooltip,
+            None,
+            Prim::Quad {
+                rect: Rect::new(
+                    card.rect.left(),
+                    card.rect.top(),
+                    MARKER_CARD_ACCENT_WIDTH,
+                    card.rect.height,
+                ),
+                color,
+                corner_radius: 0.0,
+            },
+        );
+        if card.kind == MarkerCardKind::Active {
+            push_border(builder, card.rect, color);
+        }
+        let text_x = card.rect.left() + MARKER_CARD_ACCENT_WIDTH + TOOLTIP_PAD_X;
+        for (line_index, line) in card.lines.iter().enumerate() {
             builder.push(
                 Layer::Tooltip,
                 None,
-                Prim::Quad {
-                    rect: card.rect,
-                    color: theme.tooltip_bg,
-                    corner_radius: TOOLTIP_CORNER_RADIUS,
-                },
-            );
-            builder.push(
-                Layer::Tooltip,
-                None,
-                Prim::Quad {
-                    rect: Rect::new(
-                        card.rect.left(),
-                        card.rect.top(),
-                        MARKER_CARD_ACCENT_WIDTH,
-                        card.rect.height,
-                    ),
-                    color,
-                    corner_radius: 0.0,
-                },
-            );
-            if card.kind == MarkerCardKind::Active {
-                push_border(builder, card.rect, color);
-            }
-            let text_x = card.rect.left() + MARKER_CARD_ACCENT_WIDTH + TOOLTIP_PAD_X;
-            for (line_index, line) in card.lines.iter().enumerate() {
-                builder.push(
-                    Layer::Tooltip,
-                    None,
-                    Prim::Text {
-                        pos: Point {
-                            x: text_x,
-                            y: card.rect.top()
-                                + TOOLTIP_PAD_Y
-                                + line_index as f64 * TOOLTIP_LINE_HEIGHT,
-                        },
-                        text: line.clone().into(),
-                        size: MARKER_FONT_SIZE,
-                        color: theme.tooltip_text,
-                        align: TextAlign::Left,
-                        baseline: TextBaseline::Top,
+                Prim::Text {
+                    pos: Point {
+                        x: text_x,
+                        y: card.rect.top()
+                            + TOOLTIP_PAD_Y
+                            + line_index as f64 * TOOLTIP_LINE_HEIGHT,
                     },
-                );
-            }
+                    text: line.clone().into(),
+                    size: MARKER_FONT_SIZE,
+                    color: theme.tooltip_text,
+                    align: TextAlign::Left,
+                    baseline: TextBaseline::Top,
+                },
+            );
         }
     }
 
