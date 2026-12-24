@@ -26,6 +26,7 @@ pub mod chart_events;
 pub mod element;
 pub mod event;
 pub mod hotkeys;
+mod marker_input;
 pub mod overlay_style;
 pub mod overlay_toolbar_groups;
 pub mod painter;

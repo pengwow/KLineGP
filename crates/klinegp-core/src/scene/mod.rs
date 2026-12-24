@@ -11,6 +11,7 @@ mod layer;
 pub mod legend;
 pub mod load_status;
 mod lod;
+pub mod marker;
 pub mod overlay;
 pub mod pane;
 mod prim;
@@ -46,6 +47,7 @@ pub use load_status::{
     build_load_banner, build_load_banner_with_locale,
 };
 pub use lod::{LodLevel, decide_lod};
+pub use marker::build_markers;
 pub use overlay::{OverlayRenderContext, build_overlays, build_overlays_with_context};
 pub use pane::{
     build_last_price_line, build_pane_axes, build_pane_axes_with_y_axis_ticks,
