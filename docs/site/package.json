@@ -1,0 +1,17 @@
+{
+  "name": "klinegp-docs-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs:build": "vitepress build",
+    "docs:dev": "vitepress dev",
+    "docs:preview": "vitepress preview",
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "vitepress": "1.6.4",
+    "vue": "3.5.13"
+  }
+}

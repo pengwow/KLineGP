@@ -14,3 +14,5 @@ __pycache__/
 !/docs/images/analysis-dark.webp
 !/docs/images/overlays-dark.webp
 !/docs/images/overlays-light.webp
+
+/_site/
