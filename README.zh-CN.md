@@ -66,12 +66,20 @@ Web 预览还有一个独立的「**性能矩阵**」视图，用于在浏览器
 - 18 个内置 Overlay：`TrendLine`、`Ray`、`HorizontalLine`、`VerticalLine`、`Rect`、`Fibonacci`、`FibRetracement`、`HorizontalRay`、`HorizontalSegment`、`VerticalRay`、`VerticalSegment`、`StraightLine`、`PriceLine`、`ParallelChannel`、`ParallelStraightLine`、`Brush`、`SimpleAnnotation`、`SimpleTag`。
 - Overlay 使用数据坐标锚点，支持创建、命中、选择、整体拖动、锚点编辑、吸附、锁定、显隐、运行时样式修改与可配置工具栏。`ParallelChannel`/`ParallelStraightLine` 需要依次放置 3 个锚点：前两个确定方向，第三个确定同方向的另一条线；通道在 `style.fill = true` 时以半透明带填充裁剪到主图，`fill = false` 时只画两条边界。`Brush` 是按住拖动采样的自由笔画，保留 1..=1024 个连续时间、原始价格锚点，默认不做 OHLC/整数吸附；整条笔画是一个对象，可整体拖动/锁定/显隐/删除，无逐点手柄，实线绘为开放折线、虚线逐段绘制且忽略填充。`SimpleAnnotation`/`SimpleTag` 是单锚点文本类，`text` 必须为非空单行且不超过 160 个字符：单击创建后使用占位 `"Text"`，宿主可用 `Overlay::with_text` 构造或 `KLineChartView::set_overlay_text` 原子改文；标注为调色板色圆点、引线与无背景文字，标签额外使用调色板色圆角底和 `theme.bg` 文字，布局夹在主图内。`klinegp::overlay_store` 提供带格式版本号的 JSON 序列化/反序列化、未知版本拒绝与重复 id 校验；旧固定工具 JSON 省略 `text`，文本类内容在同一 v1 信封中保存。
 
+### 事件标记
+
+- 可选的只读事件标记层把宿主拥有的 `ChartMarker` 数据绘制在主价格窗格：文本气泡可贴靠某根 K 线的最高/最低点（`MarkerAnchor::Bar`），或锚定到精确的时间/价格点（`MarkerAnchor::Point`），方向取 `Above` 或 `Below`。同一侧的气泡按宿主顺序确定性避让：后出现的标记向外移动，没有可用位置时仅本帧跳过；找不到精确 bar、锚点落在 plot 外或气泡宽于 plot 时同样只在本帧跳过，不修改宿主列表。
+- 宿主用 `KLineChartView::replace_markers` 全量提交列表（经 `ChartMarker::validate` / `validate_markers` 事务式校验，列表相同时为 no-op），用 `clear_markers` 撤回；`markers()` 返回宿主传入顺序。标记是纯展示数据，与 `Overlay`、画线工具栏和 `overlay_store` 完全分离，不内置买卖、订单或策略语义。
+- 带 `MarkerDetail` 的标记悬停时显示摘要卡；左键点击固定并展开完整标题/摘要/逐行详情。点击另一个气泡切换固定对象，点击当前活动气泡取消固定并回到悬停，点击卡片内消费该次点击，点击外部或按 Escape 关闭详情。卡片可见时抑制 OHLC tooltip（十字光标线、标签与轴气泡仍在），关闭后恢复原 `TooltipFormatter` 行为。
+- 标记交互让位给活动画线工具、Overlay 对象/手柄、绘制或拖动会话、分隔条拖动、参数弹窗、Overlay 样式面板与展开的分组菜单。指针离开或失焦只清悬停、保留固定详情；标记被移除、失去 detail 或无法绘制时清理失效的悬停/固定状态，不改写宿主列表。没有 detail 的标记不可交互。
+- 新类型、常量与布局/命中辅助函数通过 `klinegp::core` 导出，并在 `klinegp` 门面根重导出。preview-web 单图工作台提供合成示例标记（“示例标记，非策略信号”）。
+
 ### 坐标轴、显示与宿主集成
 
 - 同一 pane 可定义多条独立 Y 轴，支持左右位置、反向、固定范围、按轴绑定指标、独立自缩放及按轴坐标换算。
 - 支持中/英文界面文案（`Locale`）、深/浅主题、`ThemeOverrides` 局部 token 覆盖与重置、显示精度/千分位/时区偏移选项。
 - 可注入 `AxisTickFormatters`（价格轴、时间轴刻度）与 `TooltipFormatter`（OHLC tooltip 内容回调），并有运行时轴尺寸/窗格间距选项 `AxisLayoutOptions`。
-- `ChartEvent`、`ChartEventListener` 订阅五类状态变化：可见范围、十字光标、Overlay 列表、当前选择、活动画线工具。
+- `ChartEvent`、`ChartEventListener` 订阅七类状态变化：可见范围、十字光标、Overlay 列表、当前选择、活动画线工具、标记列表（`MarkersChanged`）与标记交互（`MarkerInteractionChanged`）。原有五类事件的相对顺序不变，两个标记事件按该顺序追加在 `OverlayToolChanged` 之后；监听器安装时以当前状态为基线，不追溯历史。
 - `HotkeyKey`、`HotkeyAction`、`HotkeyBinding`、`HotkeyBindings` 支持焦点内键位覆盖、禁用内置键和执行预定义图表动作；`ChartConfig.hotkeys` 设默认值，`hotkeys()`/`set_hotkeys()` 运行时替换。
 - 当前通过 `KLineChartView::export_svg` 将已求解场景导出为 SVG 字符串；不依赖窗口截图。
 - 基础无障碍支持：Tab 可聚焦、键盘操作与 `accessibility_summary()` 摘要文本。
@@ -232,7 +240,8 @@ P7 是纯 core 场景构建的离线 P95，P8 是 100k 数据真实窗口帧工�
 - Overlay：目前 18 个内置种类，路线列出的内置类型均有对应实现；已提供默认关闭的可选选中样式面板（`ChartConfig::overlay_style_editor`，主题 8 色、实线/虚线、1.5/3/6 px、填充、百分比标签、重置，316×132 浮层，图表区不足 332×148 或参数弹窗时隐藏）。另有默认关闭的可选分组工具栏（`ChartConfig::overlay_toolbar_groups`，顶层选择/线条/水平垂直/形态/文本/删除/锁定/可选主题，共 7/8 个按钮，四组下拉菜单覆盖全部 18 种画线工具；600px 含主题为 1 行 30px，300px 为 2 行 60px，同组再点/Escape/菜单外点击收起，菜单已展开时悬停其他分组按钮可切换菜单（菜单关闭时悬停不展开；悬停切换后的首次点击固定为正常展开、再次点击才收起）；菜单展开且图表聚焦时，无修饰键方向键/Home/End 或 Tab/Shift+Tab 在菜单内循环移动待确认高亮（焦点保留图表包装层），Enter/Space 提交高亮工具，Escape 收起，无高亮时 Enter/Space 不提交，鼠标点击分组或菜单项后焦点回图表）。默认平铺固定工具栏仍为 21/22 个按钮并在 600px 下换为 3 行。仍无自定义 Overlay 注册、自定义分组/重排/搜索、菜单关闭时的悬停自动展开、子菜单、滚动或对所有子控件/编程聚焦的通用焦点陷阱；样式面板无任意 RGB/透明度、任意线宽输入、多选、样式复制或撤销栈。文本类仍无画布内输入/弹窗编辑器、输入法组合编辑、字体/字号/多行/富文本或旋转，仅支持单行纯文本、固定 12px 字号与主题配色、最多 160 字符，内容由宿主在创建或运行时 API 设置。自由画笔最多 1024 个点，暂无按距离节流、平滑、压感、橡皮擦或撤销栈。新工具、样式面板与分组工具栏均未纳入性能门禁 workload。
 - 扩展面：已提供 View 级 Rust 自定义指标定义注册表和创建/参数 API（见“编译期 Rust 自定义指标”）。自定义指标仍是编译期实现，不支持脚本/DSL/Python、动态库、热加载、自定义图元、跨标的/周期或第三方序列化协议。尚未提供自定义 Overlay/图元注册；快捷键目前映射预定义动作，不提供任意回调注册或全局快捷键。
 - 导出（库 API）：目前仅有场景级 SVG 字符串导出，库本身未提供 PNG/JPEG/BMP 位图导出、剪贴板复制或设备倍率控制；Web 预览的 PNG 按钮导出当前宿主画布快照，不属于库 API。
-- 集成：`ChartEventListener` 支持共享多回调的注册顺序同步广播、订阅 ID 移除与清空，View 提供带基线语义的动态订阅 API；仍覆盖五类状态事件，尚未提供更细的交互/主题/指标事件域或优先级/条件过滤/异步队列；时区仅支持固定 UTC 偏移，不解析 IANA 时区或夏令时。
+- 事件标记：第一版只读、只在主价格窗格绘制。不支持标记的创建/编辑/拖动/删除、图标或图片、自定义形状、任意 RGB、富文本、指标窗格标记、标记级键盘逐项导航/Tab 聚焦/无障碍语义、动画、程序化打开或选择，也不写入 `overlay_store`。气泡只避让其他气泡（可能盖住蜡烛、指标线、价格轴刻度或图例）；高密度标记在主图边缘可能被跳过。卡片文字按估算宽度折行/截断，不支持滚动。`Series` 变化后宿主必须按时间语义重新提交标记；失效锚点只在本帧跳过，失效的悬停/固定状态会被清理，但不改写宿主列表。
+- 集成：`ChartEventListener` 支持共享多回调的注册顺序同步广播、订阅 ID 移除与清空，View 提供带基线语义的动态订阅 API；覆盖七类状态事件（原有五类加 `MarkersChanged` 与 `MarkerInteractionChanged`），尚未提供更细的交互/主题/指标事件域或优先级/条件过滤/异步队列；时区仅支持固定 UTC 偏移，不解析 IANA 时区或夏令时。
 - 数据：项目不内置真实行情源或实时订阅生命周期，需宿主自行接入并调用加载器/tick 推送。
 
 ## 文档索引
