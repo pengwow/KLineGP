@@ -244,12 +244,22 @@ fn markers_render_leaders_bubbles_and_hover_card_from_layout_only() {
         .iter()
         .find(|item| {
             item.layer == Layer::Tooltip
-                && matches!(item.prim, Prim::Quad { rect, .. } if rect.left() == card.rect.left() && rect.width == MARKER_CARD_ACCENT_WIDTH)
+                && matches!(item.prim, Prim::Quad { rect, .. } if rect.left() == card.rect.left() + 1.0 && rect.top() == card.rect.top() + 1.0 && rect.width == MARKER_CARD_ACCENT_WIDTH && rect.height == card.rect.height - 2.0)
         })
         .expect("accent bar");
     assert_eq!(accent.clip, None);
     match &accent.prim {
-        Prim::Quad { color, .. } => assert_eq!(*color, card_color),
+        Prim::Quad {
+            color,
+            corner_radius,
+            ..
+        } => {
+            assert_eq!(*color, card_color);
+            assert!(
+                *corner_radius > 0.0,
+                "accent is drawn inset with rounded corners so it does not cover the card corner"
+            );
+        }
         _ => unreachable!(),
     }
     assert_eq!(
@@ -424,4 +434,46 @@ fn unknown_marker_id_or_invalid_palette_index_is_skipped_without_panic() {
         }),
         "bubble without matching host marker is skipped"
     );
+}
+
+#[test]
+fn single_bar_series_keeps_point_anchor_beyond_the_bar_timestamp() {
+    // time_to_float_index maps any finite time to index 0 for a single-bar series;
+    // the visibility prefilter must not drop a point whose time differs from the bar ts.
+    let series = Series::from_closed(
+        SymbolId("SINGLE-BAR".to_owned()),
+        Period::Min1,
+        [Bar {
+            ts: BASE_TS,
+            open: 100.0,
+            high: 110.0,
+            low: 90.0,
+            close: 105.0,
+            volume: 100.0,
+        }],
+    )
+    .expect("valid single-bar series");
+    let marker = ChartMarker::new(
+        MarkerId(1),
+        MarkerAnchor::Point {
+            time_ms: bar_time(0) + 30_000.0,
+            price: 100.0,
+            side: MarkerSide::Above,
+        },
+        "点位",
+    )
+    .expect("valid point marker");
+    let viewport = Viewport {
+        right: 0.5,
+        bar_width: 25.0,
+        right_padding_ratio: 0.0,
+    };
+    let frame = layout_marker_frame(&series, &viewport, PLOT, &scale(), &[marker], None, None);
+    assert_eq!(
+        frame.bubbles.len(),
+        1,
+        "single-bar point anchor must be laid out, not prefiltered away"
+    );
+    let expected_x = PLOT.right() - 0.5 * 25.0;
+    assert!((frame.bubbles[0].anchor.x - expected_x).abs() < 1e-9);
 }

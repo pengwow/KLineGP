@@ -14,6 +14,9 @@ use crate::marker::{
 };
 use crate::theme::Theme;
 
+/// 强调条相对卡片边缘的内缩量，配合圆角避免盖住卡片圆角。
+const MARKER_CARD_ACCENT_INSET: f64 = 1.0;
+
 /// 把一帧标记布局转成场景图元并返回实际 push 的图元数。
 ///
 /// 引线追加到 `Layer::Overlay`（裁剪到主图 plot），气泡与文字在 `Layer::Marker`
@@ -106,18 +109,19 @@ pub fn build_markers(
                 corner_radius: TOOLTIP_CORNER_RADIUS,
             },
         );
+        // 3px 强调条以 1px 内缩 + 圆角绘制，避免方块盖住卡片左侧圆角。
         builder.push(
             Layer::Tooltip,
             None,
             Prim::Quad {
                 rect: Rect::new(
-                    card.rect.left(),
-                    card.rect.top(),
+                    card.rect.left() + MARKER_CARD_ACCENT_INSET,
+                    card.rect.top() + MARKER_CARD_ACCENT_INSET,
                     MARKER_CARD_ACCENT_WIDTH,
-                    card.rect.height,
+                    card.rect.height - 2.0 * MARKER_CARD_ACCENT_INSET,
                 ),
                 color,
-                corner_radius: 0.0,
+                corner_radius: 1.5,
             },
         );
         if card.kind == MarkerCardKind::Active {

@@ -295,12 +295,10 @@ impl ChartMarker {
 
 /// 校验一批标记：逐个 validate，并要求 MarkerId 唯一；遇到第一个错误返回。
 pub fn validate_markers(markers: &[ChartMarker]) -> Result<(), MarkerError> {
-    for (index, marker) in markers.iter().enumerate() {
+    let mut seen_ids = std::collections::HashSet::with_capacity(markers.len());
+    for marker in markers {
         marker.validate()?;
-        if markers[..index]
-            .iter()
-            .any(|earlier| earlier.id == marker.id)
-        {
+        if !seen_ids.insert(marker.id) {
             return Err(MarkerError::DuplicateId { id: marker.id });
         }
     }

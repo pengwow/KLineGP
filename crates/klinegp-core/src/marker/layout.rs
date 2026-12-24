@@ -87,7 +87,7 @@ fn resolve_anchor(
     price_scale: &PriceScale,
     anchor: &MarkerAnchor,
 ) -> Option<Point> {
-    let (time_ms, x, price) = match *anchor {
+    let (x, price) = match *anchor {
         MarkerAnchor::Bar { time_ms, side } => {
             let index = exact_bar_index(series, time_ms)?;
             let bar = series.get(index)?;
@@ -95,14 +95,13 @@ fn resolve_anchor(
                 MarkerSide::Above => bar.high,
                 MarkerSide::Below => bar.low,
             };
-            (time_ms, index_to_x(viewport, index as f64, plot), price)
+            (index_to_x(viewport, index as f64, plot), price)
         }
         MarkerAnchor::Point { time_ms, price, .. } => {
             let index = series.time_to_float_index(time_ms)?;
-            (time_ms, index_to_x(viewport, index, plot), price)
+            (index_to_x(viewport, index, plot), price)
         }
     };
-    let _ = time_ms;
     let y = price_to_y(price_scale, price, plot);
     let point = Point { x, y };
     point_in_plot(plot, point).then_some(point)
@@ -114,6 +113,11 @@ fn visible_time_window(
     plot: Rect,
     max_bubble_width: f64,
 ) -> Option<(f64, f64)> {
+    // 单根 bar 的 float_index_to_time 恒为首 bar 时间，无法反推可见时间窗；
+    // 而 time_to_float_index 对任意有限时间都映射到 0，故跳过时间预筛选。
+    if series.len() <= 1 {
+        return None;
+    }
     let left_x = plot.left() - max_bubble_width;
     let right_x = plot.right() + max_bubble_width;
     let left_index = x_to_index(viewport, left_x, plot);
