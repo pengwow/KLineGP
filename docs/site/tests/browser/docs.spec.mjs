@@ -199,6 +199,16 @@ test('Embedding documents the ChartHost mount, configuration, data, events and p
     'OverlaysChanged',
     'SelectionChanged',
     'OverlayToolChanged',
+    'MarkersChanged',
+    'MarkerInteractionChanged',
+    'ChartMarker',
+    'MarkerAnchor::Bar',
+    'MarkerAnchor::Point',
+    'MarkerSide::Above',
+    'MarkerSide::Below',
+    'MarkerDetail',
+    'replace_markers',
+    'clear_markers',
     'overlay_store',
     'serialize_overlays',
     'deserialize_overlays',
@@ -271,13 +281,16 @@ test('Capabilities covers the capability groups, names and compile-time boundary
   const overlays = ['TrendLine', 'Ray', 'HorizontalLine', 'VerticalLine', 'Rect', 'Fibonacci', 'FibRetracement', 'HorizontalRay', 'HorizontalSegment', 'VerticalRay', 'VerticalSegment', 'StraightLine', 'PriceLine', 'ParallelChannel', 'ParallelStraightLine', 'Brush', 'SimpleAnnotation', 'SimpleTag'];
   const styles = ['CandleSolid', 'CandleStroke', 'CandleUpStroke', 'CandleDownStroke', 'Ohlc', 'Area'];
   const periods = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M'];
-  const events = ['VisibleRangeChanged', 'CrosshairChanged', 'OverlaysChanged', 'SelectionChanged', 'OverlayToolChanged'];
+  const events = ['VisibleRangeChanged', 'CrosshairChanged', 'OverlaysChanged', 'SelectionChanged', 'OverlayToolChanged', 'MarkersChanged', 'MarkerInteractionChanged'];
   const tokens = [
     'Series', 'Period', 'DataLoader', 'push_tick', 'ChartConfig::default()',
     'ChartConfig::single_pane()', 'ChartConfig::show_last_price_line',
     'ChartConfig::overlay_style_editor', 'ChartConfig::overlay_toolbar_groups',
     'ChartEvent', 'ChartEventListener', 'ThemeOverrides', 'AxisTickFormatters',
     'TooltipFormatter', 'AxisLayoutOptions', 'HotkeyKey', 'HotkeyAction',
+    'ChartMarker', 'MarkerAnchor::Bar', 'MarkerAnchor::Point', 'MarkerSide::Above',
+    'MarkerSide::Below', 'MarkerDetail', 'replace_markers', 'clear_markers',
+    'ChartMarker::validate', 'validate_markers', 'markers()',
     'HotkeyBinding', 'HotkeyBindings', 'export_svg', 'accessibility_summary',
     'IndicatorDefinition', 'IndicatorRegistry', 'Indicator', 'IndicatorState',
     'register_indicator', 'create_registered_indicator',
@@ -300,7 +313,11 @@ test('Capabilities covers the capability groups, names and compile-time boundary
       'Custom Overlay/graphic registration is unavailable',
       'scene-level SVG string',
       'PNG/JPEG/BMP',
-      'five kinds of state events',
+      'seven kinds of state events',
+      'Event markers (unreleased, 0.2.0 target)',
+      'read-only and draws only on the main price pane',
+      'per-marker keyboard navigation',
+      'dense markers may be skipped at the plot edge',
       'synchronously in registration order'
     ],
     'zh/': [
@@ -317,7 +334,11 @@ test('Capabilities covers the capability groups, names and compile-time boundary
       '自定义 Overlay/图元注册',
       '场景级 SVG',
       'PNG/JPEG/BMP',
-      '五类状态事件',
+      '七类状态事件',
+      '事件标记（未发布，目标 0.2.0）',
+      '第一版只读，只在主价格窗格绘制',
+      '标记级键盘逐项导航',
+      '高密度标记在主图边缘可能被跳过',
       '同步广播'
     ]
   };
@@ -353,7 +374,7 @@ test('Capabilities covers the capability groups, names and compile-time boundary
   }
 });
 
-+test('Performance distinguishes P7, P8 and P10 and states the baseline rules and caveats', async ({ page }) => {
+test('Performance distinguishes P7, P8 and P10 and states the baseline rules and caveats', async ({ page }) => {
   const required = {
     '': [
       'offline pure-core scene construction',

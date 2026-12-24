@@ -66,7 +66,9 @@ The `Theme` argument chooses the chart palette: `Theme::dark()` or `Theme::light
 
 ## Chart events
 
-`ChartEvent` and `ChartEventListener` cover five kinds of state changes: visible range (`VisibleRangeChanged`), crosshair (`CrosshairChanged`), the Overlay list (`OverlaysChanged`), the current selection (`SelectionChanged`), and the active drawing tool (`OverlayToolChanged`). A listener supports shared multi-callback synchronous broadcast in registration order, subscription-ID removal, and clearing; the view exposes dynamic subscription APIs with baseline semantics.
+`ChartEvent` and `ChartEventListener` cover seven kinds of state changes: visible range (`VisibleRangeChanged`), crosshair (`CrosshairChanged`), the Overlay list (`OverlaysChanged`), the current selection (`SelectionChanged`), the active drawing tool (`OverlayToolChanged`), the marker list (`MarkersChanged`), and marker interaction (`MarkerInteractionChanged`). The original five keep their relative order; the two marker events are appended after `OverlayToolChanged`, and a new listener's baseline is the current state (history is not replayed). A listener supports shared multi-callback synchronous broadcast in registration order, subscription-ID removal, and clearing; the view exposes dynamic subscription APIs with baseline semantics.
+
+On `main` for the next 0.2.0 release (unreleased), the view also accepts a read-only event-marker layer on the main price pane. Call `KLineChartView::replace_markers` with a complete list of `ChartMarker` values (transactional validation via `ChartMarker::validate` / `validate_markers`; an identical list is a no-op), `clear_markers` to withdraw it, and `markers()` to read it back in host order. Markers use `MarkerAnchor::Bar` or `MarkerAnchor::Point` with `MarkerSide::Above` / `MarkerSide::Below`; an optional `MarkerDetail` adds a hover summary and a click-pinned detail card, and an open marker card suppresses the OHLC tooltip until it closes. Markers are display-only and separate from `Overlay`, the drawing toolbar, and `overlay_store`; see [Capabilities](capabilities.md) for the full behavior and limits.
 
 ## Overlay persistence
 

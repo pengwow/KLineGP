@@ -23,6 +23,7 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 ## Highlights
 
 - **Charting:** four-pane analysis or single-pane layout, six main-chart styles, 27 built-in indicators, compile-time Rust custom indicators, and 18 built-in Overlays with creation, editing, locking, visibility, and styling.
+- **Event markers (unreleased, 0.2.0 target):** a read-only, host-owned marker layer on the main price pane — `ChartMarker` bubbles with bar or point anchors, hover and pinned detail cards, and separate `MarkersChanged` / `MarkerInteractionChanged` chart events. Not part of `Overlay` or `overlay_store`; see the Capabilities guide for behavior and limits.
 - **Host integration:** multiple independent Y axes, English/Chinese UI, dark/light themes, injectable tick and tooltip formatters, chart events, hotkeys, and SVG export of the solved scene.
 - **Data and scale:** closed and forming bars, asynchronous history loading through `DataLoader`, tick merging through `push_tick`, four LOD levels, and 64-bar block summaries for large series.
 - **Persistence:** versioned `overlay_store` JSON for Overlays, rejecting unknown versions and duplicate ids.

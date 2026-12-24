@@ -66,7 +66,9 @@ impl Render for ChartHost {
 
 ## 图表事件
 
-`ChartEvent` 与 `ChartEventListener` 覆盖五类状态变化：可见范围（`VisibleRangeChanged`）、十字光标（`CrosshairChanged`）、Overlay 列表（`OverlaysChanged`）、当前选择（`SelectionChanged`）与活动画线工具（`OverlayToolChanged`）。监听器支持多回调共享、按注册顺序同步广播、按订阅 ID 移除与清空；视图提供带基线语义的动态订阅 API。
+`ChartEvent` 与 `ChartEventListener` 覆盖七类状态变化：可见范围（`VisibleRangeChanged`）、十字光标（`CrosshairChanged`）、Overlay 列表（`OverlaysChanged`）、当前选择（`SelectionChanged`）、活动画线工具（`OverlayToolChanged`）、标记列表（`MarkersChanged`）与标记交互（`MarkerInteractionChanged`）。原有五类保持相对顺序，两个标记事件追加在 `OverlayToolChanged` 之后；监听器安装时以当前状态为基线，不追溯历史。监听器支持多回调共享、按注册顺序同步广播、按订阅 ID 移除与清空；视图提供带基线语义的动态订阅 API。
+
+位于 `main`、面向下一个 0.2.0 版本（尚未发布）的视图还接受主价格窗格上的只读事件标记层。用 `KLineChartView::replace_markers` 全量提交 `ChartMarker` 列表（经 `ChartMarker::validate` / `validate_markers` 事务式校验；相同列表为 no-op），用 `clear_markers` 撤回，并用 `markers()` 按宿主顺序读回。标记使用 `MarkerAnchor::Bar` 或 `MarkerAnchor::Point` 与 `MarkerSide::Above` / `MarkerSide::Below`；可选的 `MarkerDetail` 提供悬停摘要与点击固定的详情卡片，标记卡片打开时会抑制 OHLC tooltip 直到卡片关闭。标记是展示数据，与 `Overlay`、画线和 `overlay_store` 分离；完整行为与限制见[能力](capabilities.md)。
 
 ## Overlay 持久化
 

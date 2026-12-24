@@ -5,7 +5,7 @@ description: KLineGP 0.1.0 的数据加载、图表形态、指标、画线、�
 
 # 能力
 
-本页说明 KLineGP `0.1.0` 的公开能力。安装与第一个窗口见[快速开始](getting-started.md)，宿主接入细节见[嵌入](embedding.md)。
+本页说明 KLineGP `0.1.0` 的公开能力，以及位于 `main`、面向下一个 0.2.0 版本（尚未发布到 crates.io）的只读事件标记层。安装与第一个窗口见[快速开始](getting-started.md)，宿主接入细节见[嵌入](embedding.md)。
 
 ## 数据与加载
 
@@ -31,7 +31,9 @@ description: KLineGP 0.1.0 的数据加载、图表形态、指标、画线、�
 - 同一窗格可定义多条独立 Y 轴，支持左右放置、反向、固定范围、按轴绑定指标、独立自缩放与按轴坐标换算。
 - 支持中/英文界面文案（`Locale`）、深/浅主题、`ThemeOverrides` 局部 token 覆盖与重置，以及显示精度、千分位分组与时区偏移选项。
 - 可注入价格轴与时间轴的刻度格式化器 `AxisTickFormatters` 与 OHLC tooltip 内容回调 `TooltipFormatter`，并提供运行时的轴尺寸与窗格间距选项 `AxisLayoutOptions`。
-- `ChartEvent` 与 `ChartEventListener` 覆盖五类状态变化：可见范围（`VisibleRangeChanged`）、十字光标（`CrosshairChanged`）、Overlay 列表（`OverlaysChanged`）、当前选择（`SelectionChanged`）与活动画线工具（`OverlayToolChanged`）。
+- **事件标记（未发布，目标 0.2.0）**：可选的只读标记层把宿主拥有的 `ChartMarker` 数据绘制在主价格窗格。`MarkerAnchor::Bar` 把文本气泡贴靠到某根 K 线的最高/最低点（`MarkerSide::Above` 或 `MarkerSide::Below` 侧），`MarkerAnchor::Point` 锚定到精确的时间/价格点。同一侧的气泡按宿主顺序确定性避让，没有可用位置时仅本帧跳过。
+- 宿主用 `KLineChartView::replace_markers` 全量提交列表（经 `ChartMarker::validate` / `validate_markers` 事务式校验，列表相同时为 no-op），用 `clear_markers` 撤回，并用 `markers()` 按宿主顺序读回。带 `MarkerDetail` 的标记悬停显示摘要卡片，左键固定并展开完整详情卡片，点击外部或按 Escape 关闭。标记卡片可见时 OHLC tooltip 被抑制，卡片关闭后恢复原有 `TooltipFormatter` 行为。标记是纯展示数据，与 `Overlay`、画线工具栏和 `overlay_store` 完全分离，不内置买卖、订单或策略语义。新增类型与辅助函数从 `klinegp::core` 导出并在 `klinegp` 门面根重导出。
+- `ChartEvent` 与 `ChartEventListener` 覆盖七类状态变化：可见范围（`VisibleRangeChanged`）、十字光标（`CrosshairChanged`）、Overlay 列表（`OverlaysChanged`）、当前选择（`SelectionChanged`）、活动画线工具（`OverlayToolChanged`）、标记列表（`MarkersChanged`）与标记交互（`MarkerInteractionChanged`）。原有五类保持相对顺序，两个标记事件按该顺序追加在 `OverlayToolChanged` 之后；监听器安装时以当前状态为基线，不追溯历史。
 - `HotkeyKey`、`HotkeyAction`、`HotkeyBinding` 与 `HotkeyBindings` 支持在获得焦点的图表内覆盖按键、禁用内置键并执行预定义图表动作；`ChartConfig.hotkeys` 提供默认值，`hotkeys()` 与 `set_hotkeys()` 在运行时替换绑定。
 - `KLineChartView::export_svg` 把已求解场景导出为 SVG 字符串，不依赖窗口截图。
 - 基础无障碍支持：Tab 焦点遍历、键盘操作与 `accessibility_summary()` 摘要文本。
@@ -70,5 +72,6 @@ let id = chart.update(cx, |view, cx| {
 - **数据**：不内置真实行情源，也不提供实时订阅生命周期；宿主需自行接入并调用加载器与 tick 推送 API。
 - **扩展性**：自定义指标仅支持编译期实现。不支持 script/DSL/Python、动态库、热加载、自定义图元、跨标的或跨周期，也不支持第三方序列化协议。暂不支持自定义 Overlay/图元注册。快捷键只映射预定义动作，不支持任意回调注册或全局快捷键；可选分组工具栏不提供自定义分组、重排或搜索。
 - **导出**：库仅通过 `export_svg` 导出场景级 SVG 字符串，不提供 PNG/JPEG/BMP 位图导出、剪贴板复制或设备倍率控制。Web 预览的 PNG 按钮截取宿主画布，属于预览宿主的界面行为，不是库 API。
-- **事件**：`ChartEventListener` 只覆盖五类状态事件；不支持更细的交互、主题或指标事件域，也没有优先级、条件过滤或异步队列。监听器按注册顺序同步广播。
+- **事件**：`ChartEventListener` 覆盖七类状态事件（原有五类加 `MarkersChanged` 与 `MarkerInteractionChanged`）；不支持更细的交互、主题或指标事件域，也没有优先级、条件过滤或异步队列。监听器按注册顺序同步广播。
+- **事件标记（未发布，目标 0.2.0）**：第一版只读，只在主价格窗格绘制。不支持标记的创建/编辑/拖动/删除、图标或图片、自定义形状、任意 RGB、富文本、指标窗格标记、标记级键盘逐项导航/Tab 聚焦/无障碍语义、动画、程序化打开或选择，也不写入 `overlay_store`。气泡只避让其他气泡（可能盖住蜡烛、指标线、价格轴刻度或图例）；高密度标记在主图边缘可能被跳过。卡片文字按估算宽度折行/截断，不支持滚动。`Series` 变化后宿主必须按时间语义重新提交标记；失效锚点只在本帧跳过，失效的悬停/固定状态会被清理，但不改写宿主列表。
 - **Overlay 编辑限制**：样式面板提供主题色、实线/虚线、预设线宽、填充、百分比标签与重置；不支持任意 RGB/透明度、任意线宽、多选、样式复制或撤销栈。文本工具仅支持单行纯文本、固定 12px 字号（最多 160 个字符），没有画布内编辑器、输入法组合、字体或字号控制、富文本或旋转。`Brush` 最多保存 1024 个锚点，没有逐点手柄、压感、橡皮擦或撤销栈。
