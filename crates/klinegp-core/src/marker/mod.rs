@@ -5,6 +5,10 @@
 
 use thiserror::Error;
 
+pub mod layout;
+
+pub use layout::{MarkerBubbleLayout, layout_marker_bubbles};
+
 /// 标记气泡字号，逻辑 px。
 pub const MARKER_FONT_SIZE: f64 = 12.0;
 /// 标记气泡高度，逻辑 px。
@@ -22,7 +26,7 @@ pub const MARKER_EDGE_MARGIN: f64 = 4.0;
 /// 标记引线宽度，逻辑 px。
 pub const MARKER_LEADER_WIDTH: f64 = 1.0;
 
-const MARKER_LABEL_MAX_CHARS: usize = 32;
+pub(crate) const MARKER_LABEL_MAX_CHARS: usize = 32;
 const MARKER_TITLE_MAX_CHARS: usize = 64;
 const MARKER_SUMMARY_MAX_CHARS: usize = 120;
 const MARKER_DETAIL_LINE_MAX_CHARS: usize = 160;
