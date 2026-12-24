@@ -1,0 +1,188 @@
+name: Docs & Preview Web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/site/**"
+      - "demo/preview-web/**"
+      - "demo/preview-data/**"
+      - "crates/klinegp-core/**"
+      - "crates/klinegp-gpui/**"
+      - "crates/klinegp/**"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "docs/site/**"
+      - "demo/preview-web/**"
+      - "demo/preview-data/**"
+      - "crates/klinegp-core/**"
+      - "crates/klinegp-gpui/**"
+      - "crates/klinegp/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SITE_BASE_PATH: ${{ vars.SITE_BASE_PATH || '/KLineGP/' }}
+
+jobs:
+  base:
+    name: Normalize site base
+    runs-on: ubuntu-latest
+    outputs:
+      site: ${{ steps.site.outputs.site }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Normalize SITE_BASE_PATH
+        id: site
+        run: |
+          set -euo pipefail
+          base="$(node docs/site/scripts/site-base.mjs "$SITE_BASE_PATH")"
+          echo "site=${base}" >> "$GITHUB_OUTPUT"
+
+  build-docs:
+    name: Build docs
+    needs: base
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+
+      - name: Install dependencies
+        working-directory: docs/site
+        run: npm ci
+
+      - name: Build docs
+        working-directory: docs/site
+        env:
+          SITE_BASE_PATH: ${{ needs.base.outputs.site }}
+        run: npm run docs:build
+
+      - name: Upload docs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: docs-dist
+          path: docs/site/.vitepress/dist
+          if-no-files-found: error
+
+  build-preview-web:
+    name: Build preview web
+    needs: base
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.100.0 with wasm32 target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: demo/preview-web
+
+      - name: Install pinned Trunk and wasm-bindgen-cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C "$HOME/.local/bin"
+          mkdir -p /tmp/wasm-bindgen
+          curl -fsSL --retry 3 https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C /tmp/wasm-bindgen --strip-components=1
+          install -m 755 /tmp/wasm-bindgen/wasm-bindgen "$HOME/.local/bin/wasm-bindgen"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/trunk" --version
+          "$HOME/.local/bin/wasm-bindgen" --version
+
+      - name: Build preview web (release)
+        working-directory: demo/preview-web
+        run: trunk build --release --public-url "${{ needs.base.outputs.site }}preview-web/"
+
+      - name: Upload preview web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-web-dist
+          path: demo/preview-web/dist
+          if-no-files-found: error
+
+  bundle:
+    name: Bundle and validate site
+    needs: [base, build-docs, build-preview-web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download docs artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: docs-dist
+          path: _staging/docs
+
+      - name: Download preview web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: preview-web-dist
+          path: _staging/preview
+
+      - name: Assemble merged site
+        run: node docs/site/scripts/assemble-site.mjs --docs _staging/docs --preview _staging/preview --out _site --base "${{ needs.base.outputs.site }}"
+
+      - name: Check merged site
+        run: node docs/site/scripts/check-site.mjs _site --base "${{ needs.base.outputs.site }}"
+
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: bundle
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
