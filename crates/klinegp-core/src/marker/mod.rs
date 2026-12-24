@@ -5,9 +5,15 @@
 
 use thiserror::Error;
 
+pub mod hit;
 pub mod layout;
 
-pub use layout::{MarkerBubbleLayout, layout_marker_bubbles};
+pub use hit::{hit_marker_bubble, hit_marker_card};
+pub use layout::{
+    MARKER_CARD_ACCENT_WIDTH, MARKER_CARD_MAX_WIDTH, MarkerBubbleLayout, MarkerCardKind,
+    MarkerCardLayout, MarkerFrameLayout, layout_marker_bubbles, layout_marker_card,
+    layout_marker_frame,
+};
 
 /// 标记气泡字号，逻辑 px。
 pub const MARKER_FONT_SIZE: f64 = 12.0;

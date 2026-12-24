@@ -7,6 +7,9 @@ use crate::data::Series;
 use crate::geometry::{Point, Rect};
 use crate::overlay::text::text_width;
 use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, x_to_index};
+use crate::scene::{
+    TOOLTIP_EDGE_MARGIN, TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y,
+};
 
 use super::{
     ChartMarker, MARKER_ANCHOR_GAP, MARKER_BUBBLE_HEIGHT, MARKER_BUBBLE_PAD_X, MARKER_EDGE_MARGIN,
@@ -292,6 +295,279 @@ pub fn layout_marker_bubbles(
         });
     }
     output
+}
+
+/// 详情卡的展示态：悬停摘要（Hover）或点击固定后的完整卡（Active）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkerCardKind {
+    /// 悬停摘要卡。
+    Hover,
+    /// 点击固定后的完整卡。
+    Active,
+}
+
+/// 已经排版好的详情卡；lines 是最终展示文本（已折行/截断）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkerCardLayout {
+    /// 卡片所属标记 id。
+    pub marker_id: MarkerId,
+    /// 悬停摘要或固定完整卡。
+    pub kind: MarkerCardKind,
+    /// 卡片矩形（也是命中矩形）。
+    pub rect: Rect,
+    /// 从上到下展示的逐行最终文本。
+    pub lines: Vec<String>,
+    /// 标记调色板色，用于强调条与固定态边框。
+    pub color_index: u8,
+}
+
+/// 一帧标记布局结果：气泡、可选的唯一一张详情卡。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarkerFrameLayout {
+    /// 已放置的气泡，按宿主列表顺序。
+    pub bubbles: Vec<MarkerBubbleLayout>,
+    /// 当前可见的唯一一张详情卡（没有可画卡片时为 None）。
+    pub card: Option<MarkerCardLayout>,
+}
+
+/// 卡片左侧强调条的宽度，逻辑 px；scene 绘制与文本排版共用。
+pub const MARKER_CARD_ACCENT_WIDTH: f64 = 3.0;
+/// 卡片的最大宽度，逻辑 px（还受 plot 宽减两侧 6px 边距约束）。
+pub const MARKER_CARD_MAX_WIDTH: f64 = 320.0;
+
+const CARD_CHROME_WIDTH: f64 = MARKER_CARD_ACCENT_WIDTH + 2.0 * TOOLTIP_PAD_X;
+
+fn char_width(ch: char) -> f64 {
+    let mut buffer = [0u8; 4];
+    text_width(ch.encode_utf8(&mut buffer))
+}
+
+/// 把文本限制在单行内，超宽时用 … 截断；max_width 必须至少容纳一个字符。
+fn truncate_single_line(text: &str, max_width: f64) -> String {
+    if text_width(text) <= max_width + 1e-9 {
+        return text.to_owned();
+    }
+    append_ellipsis(text, max_width)
+}
+
+/// 在不超过 max_width 的前提下保留尽量多的字符，并在末尾追加 …。
+fn append_ellipsis(text: &str, max_width: f64) -> String {
+    let ellipsis_width = char_width('…');
+    let mut kept = String::new();
+    let mut width = 0.0;
+    for ch in text.chars() {
+        let ch_width = char_width(ch);
+        if width + ch_width + ellipsis_width > max_width + 1e-9 {
+            break;
+        }
+        kept.push(ch);
+        width += ch_width;
+    }
+    kept.push('…');
+    kept
+}
+
+/// 逐字符/按空白折行（不添加省略号）：英文尽量在空白后断行，长单词才逐字符断开。
+fn wrap_text(text: &str, max_width: f64) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut current_width = 0.0_f64;
+    let mut last_break: Option<usize> = None; // current 内空白之后的字节下标
+
+    for ch in text.chars() {
+        let ch_width = char_width(ch);
+
+        while !current.is_empty() && current_width + ch_width > max_width + 1e-9 {
+            if let Some(break_index) = last_break {
+                let head = current[..break_index].trim_end().to_owned();
+                let rest = current[break_index..].trim_start().to_owned();
+                if !head.is_empty() {
+                    lines.push(head);
+                }
+                current = rest;
+                current_width = text_width(&current);
+                last_break = None;
+            } else {
+                let head = current.trim_end().to_owned();
+                if !head.is_empty() {
+                    lines.push(head);
+                }
+                current.clear();
+                current_width = 0.0;
+                last_break = None;
+            }
+        }
+
+        if ch.is_whitespace() {
+            if current.is_empty() {
+                continue;
+            }
+            current.push(ch);
+            current_width += ch_width;
+            last_break = Some(current.len());
+        } else {
+            current.push(ch);
+            current_width += ch_width;
+        }
+    }
+    let tail = current.trim_end();
+    if !tail.is_empty() {
+        lines.push(tail.to_owned());
+    }
+    lines
+}
+
+fn collect_card_lines(marker: &ChartMarker, kind: MarkerCardKind, max_width: f64) -> Vec<String> {
+    let Some(detail) = marker.detail.as_ref() else {
+        return Vec::new();
+    };
+    let title = detail.title.as_deref().unwrap_or(&marker.label);
+    let mut lines = vec![truncate_single_line(title, max_width)];
+    match kind {
+        MarkerCardKind::Hover => {
+            let summary = detail
+                .summary
+                .as_deref()
+                .or_else(|| detail.lines.first().map(String::as_str));
+            if let Some(summary) = summary {
+                lines.push(truncate_single_line(summary, max_width));
+            }
+        }
+        MarkerCardKind::Active => {
+            if let Some(summary) = detail.summary.as_deref() {
+                lines.extend(wrap_text(summary, max_width));
+            }
+            for line in &detail.lines {
+                lines.extend(wrap_text(line, max_width));
+            }
+        }
+    }
+    lines
+}
+
+fn content_natural_width(marker: &ChartMarker, kind: MarkerCardKind) -> f64 {
+    let Some(detail) = marker.detail.as_ref() else {
+        return 0.0;
+    };
+    let title = detail.title.as_deref().unwrap_or(&marker.label);
+    let mut width = text_width(title);
+    match kind {
+        MarkerCardKind::Hover => {
+            let summary = detail
+                .summary
+                .as_deref()
+                .or_else(|| detail.lines.first().map(String::as_str));
+            if let Some(summary) = summary {
+                width = width.max(text_width(summary));
+            }
+        }
+        MarkerCardKind::Active => {
+            if let Some(summary) = detail.summary.as_deref() {
+                width = width.max(text_width(summary));
+            }
+            for line in &detail.lines {
+                width = width.max(text_width(line));
+            }
+        }
+    }
+    width
+}
+
+/// 根据当前 hovered/active（互斥，active 优先）求解最多一张详情卡。
+///
+/// bubbles 必须是同一帧 layout_marker_bubbles 的结果；卡片矩形与行文本一起返回，
+/// 调用方不得再次测量或重排。没有 detail、对应气泡不在 bubbles 中，或可用区域
+/// 连一行卡片都容不下时返回 None（不改变调用方状态）。
+pub fn layout_marker_card(
+    plot: Rect,
+    markers: &[ChartMarker],
+    bubbles: &[MarkerBubbleLayout],
+    hovered: Option<MarkerId>,
+    active: Option<MarkerId>,
+) -> Option<MarkerCardLayout> {
+    let (marker_id, kind) = match (active, hovered) {
+        (Some(id), _) => (id, MarkerCardKind::Active),
+        (None, Some(id)) => (id, MarkerCardKind::Hover),
+        (None, None) => return None,
+    };
+    let marker = markers.iter().find(|marker| marker.id == marker_id)?;
+    marker.detail.as_ref()?;
+    let bubble = bubbles.iter().find(|bubble| bubble.id == marker_id)?;
+    if !plot.is_valid() {
+        return None;
+    }
+
+    let max_card_width = MARKER_CARD_MAX_WIDTH.min(plot.width - 2.0 * TOOLTIP_EDGE_MARGIN);
+    let max_text_width = max_card_width - CARD_CHROME_WIDTH;
+    let available_height = plot.height - 2.0 * TOOLTIP_EDGE_MARGIN;
+    if max_card_width <= 0.0
+        || max_text_width < MARKER_FONT_SIZE
+        || available_height < 2.0 * TOOLTIP_PAD_Y + TOOLTIP_LINE_HEIGHT
+    {
+        return None;
+    }
+
+    let natural_width = content_natural_width(marker, kind);
+    let text_width_limit = natural_width.min(max_text_width);
+    let card_width = text_width_limit + CARD_CHROME_WIDTH;
+    let mut lines = collect_card_lines(marker, kind, text_width_limit);
+    let max_lines =
+        ((available_height - 2.0 * TOOLTIP_PAD_Y) / TOOLTIP_LINE_HEIGHT).floor() as usize;
+    if max_lines == 0 || lines.is_empty() {
+        return None;
+    }
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
+        if let Some(last) = lines.last_mut() {
+            *last = append_ellipsis(last, text_width_limit);
+        }
+    }
+
+    let card_height = 2.0 * TOOLTIP_PAD_Y + lines.len() as f64 * TOOLTIP_LINE_HEIGHT;
+    let inner_left = plot.left() + TOOLTIP_EDGE_MARGIN;
+    let inner_right = plot.right() - TOOLTIP_EDGE_MARGIN;
+    let inner_top = plot.top() + TOOLTIP_EDGE_MARGIN;
+    let inner_bottom = plot.bottom() - TOOLTIP_EDGE_MARGIN;
+
+    let right_x = bubble.bubble_rect.right() + TOOLTIP_GAP;
+    let left_x = bubble.bubble_rect.left() - TOOLTIP_GAP - card_width;
+    let x = if right_x + card_width <= inner_right + 1e-9 {
+        right_x
+    } else if left_x >= inner_left - 1e-9 {
+        left_x
+    } else {
+        right_x.clamp(inner_left, inner_right - card_width)
+    };
+    let top = bubble
+        .bubble_rect
+        .top()
+        .clamp(inner_top, inner_bottom - card_height);
+
+    Some(MarkerCardLayout {
+        marker_id,
+        kind,
+        rect: Rect::new(x, top, card_width, card_height),
+        lines,
+        color_index: marker.style.color_index,
+    })
+}
+
+/// 一次求解气泡布局与该帧唯一详情卡（active 优先于 hovered）。
+pub fn layout_marker_frame(
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    price_scale: &PriceScale,
+    markers: &[ChartMarker],
+    hovered: Option<MarkerId>,
+    active: Option<MarkerId>,
+) -> MarkerFrameLayout {
+    let bubbles = layout_marker_bubbles(series, viewport, plot, price_scale, markers);
+    let card = layout_marker_card(plot, markers, &bubbles, hovered, active);
+    MarkerFrameLayout { bubbles, card }
 }
 
 #[cfg(test)]
@@ -601,5 +877,259 @@ mod tests {
             vec![0, 2],
             "far point excluded; host order restored"
         );
+    }
+
+    fn detail(title: Option<&str>, summary: Option<&str>, lines: &[&str]) -> crate::MarkerDetail {
+        crate::MarkerDetail {
+            title: title.map(str::to_owned),
+            summary: summary.map(str::to_owned),
+            lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        }
+    }
+
+    fn marker_with_detail(label: &str, detail: crate::MarkerDetail) -> ChartMarker {
+        bar_marker(1, 2, MarkerSide::Above, label).with_detail(detail)
+    }
+
+    fn fake_bubble(id: u64, rect: Rect) -> MarkerBubbleLayout {
+        MarkerBubbleLayout {
+            id: MarkerId(id),
+            anchor: Point {
+                x: rect.left() + rect.width / 2.0,
+                y: rect.bottom(),
+            },
+            bubble_rect: rect,
+            leader_end: Point {
+                x: rect.left() + rect.width / 2.0,
+                y: rect.top(),
+            },
+            color_index: 0,
+        }
+    }
+
+    fn content_limit() -> f64 {
+        MARKER_CARD_MAX_WIDTH - (MARKER_CARD_ACCENT_WIDTH + 2.0 * TOOLTIP_PAD_X)
+    }
+
+    #[test]
+    fn card_content_uses_title_summary_and_lines_fallbacks_without_duplication() {
+        let bubble = fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0));
+        let marker = marker_with_detail("L", detail(None, None, &["第一行"]));
+        let hover = layout_marker_card(
+            PLOT,
+            &[marker.clone()],
+            &[bubble.clone()],
+            Some(MarkerId(1)),
+            None,
+        )
+        .expect("hover card");
+        assert_eq!(hover.kind, MarkerCardKind::Hover);
+        assert_eq!(hover.lines, vec!["L", "第一行"]);
+        let active = layout_marker_card(
+            PLOT,
+            &[marker.clone()],
+            &[bubble.clone()],
+            None,
+            Some(MarkerId(1)),
+        )
+        .expect("active card");
+        assert_eq!(active.kind, MarkerCardKind::Active);
+        assert_eq!(
+            active.lines,
+            vec!["L", "第一行"],
+            "lines[0] is not duplicated"
+        );
+
+        let framed = marker_with_detail("L", detail(Some("标题"), Some("摘要"), &["行1", "行2"]));
+        let hover = layout_marker_card(
+            PLOT,
+            &[framed.clone()],
+            &[bubble.clone()],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        assert_eq!(hover.lines, vec!["标题", "摘要"]);
+        let active =
+            layout_marker_card(PLOT, &[framed], &[bubble.clone()], None, Some(MarkerId(1)))
+                .unwrap();
+        assert_eq!(active.lines, vec!["标题", "摘要", "行1", "行2"]);
+
+        let no_detail = bar_marker(1, 2, MarkerSide::Above, "L");
+        assert!(
+            layout_marker_card(PLOT, &[no_detail], &[bubble], Some(MarkerId(1)), None).is_none()
+        );
+        let only_summary = marker_with_detail("L", detail(None, Some("摘要"), &[]));
+        let active = layout_marker_card(
+            PLOT,
+            &[only_summary],
+            &[fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0))],
+            None,
+            Some(MarkerId(1)),
+        )
+        .unwrap();
+        assert_eq!(active.lines, vec!["L", "摘要"]);
+    }
+
+    #[test]
+    fn card_text_wraps_to_max_width_and_title_is_single_line_ellipsis() {
+        let long = "长".repeat(80);
+        let marker = marker_with_detail("L", detail(None, Some(&long), &[]));
+        let bubble = fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0));
+        let card = layout_marker_card(PLOT, &[marker], &[bubble], None, Some(MarkerId(1))).unwrap();
+        assert_eq!(card.rect.width, MARKER_CARD_MAX_WIDTH);
+        assert!(card.lines.len() > 2);
+        for line in &card.lines {
+            assert!(text_width(line) <= content_limit() + 1e-9, "{line:?}");
+        }
+
+        let title = "标".repeat(60);
+        let marker = marker_with_detail("L", detail(Some(&title), None, &[]));
+        let card = layout_marker_card(
+            PLOT,
+            &[marker],
+            &[fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0))],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        assert_eq!(card.lines.len(), 1);
+        assert!(card.lines[0].ends_with('…'));
+        assert!(text_width(&card.lines[0]) <= content_limit() + 1e-9);
+
+        let marker = marker_with_detail("L", detail(Some("T"), Some("ab"), &[]));
+        let card = layout_marker_card(
+            PLOT,
+            &[marker],
+            &[fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0))],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        assert!(card.rect.width < MARKER_CARD_MAX_WIDTH);
+    }
+
+    #[test]
+    fn card_width_respects_plot_margin_and_height_truncates_to_available_area() {
+        let long = "长".repeat(80);
+        let marker = marker_with_detail("L", detail(None, Some(&long), &[]));
+        let narrow = Rect::new(0.0, 0.0, 200.0, 300.0);
+        let card = layout_marker_card(
+            narrow,
+            &[marker],
+            &[fake_bubble(1, Rect::new(50.0, 100.0, 30.0, 22.0))],
+            None,
+            Some(MarkerId(1)),
+        )
+        .unwrap();
+        assert!(card.rect.width <= 200.0 - 12.0 + 1e-9);
+        assert!(card.rect.left() >= 6.0 - 1e-9 && card.rect.right() <= 194.0 + 1e-9);
+
+        let text_line = "长".repeat(160);
+        let marker = marker_with_detail("L", detail(None, Some("摘要"), &[text_line.as_str(); 8]));
+        let card = layout_marker_card(
+            PLOT,
+            &[marker],
+            &[fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0))],
+            None,
+            Some(MarkerId(1)),
+        )
+        .unwrap();
+        let max_lines =
+            ((PLOT.height - 12.0 - 2.0 * TOOLTIP_PAD_Y) / TOOLTIP_LINE_HEIGHT).floor() as usize;
+        assert_eq!(card.lines.len(), max_lines);
+        assert!(card.lines.last().unwrap().ends_with('…'));
+        for line in &card.lines {
+            assert!(text_width(line) <= content_limit() + 1e-9);
+        }
+        assert!(card.rect.bottom() <= PLOT.bottom() - 6.0 + 1e-9);
+        assert!(card.rect.top() >= 6.0 - 1e-9);
+    }
+
+    #[test]
+    fn card_position_prefers_right_then_left_then_clamps_and_clamps_vertically() {
+        let marker = marker_with_detail("L", detail(Some("T"), None, &[]));
+        let right_bubble = fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0));
+        let right = layout_marker_card(
+            PLOT,
+            &[marker.clone()],
+            &[right_bubble],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        close(right.rect.left(), 130.0 + TOOLTIP_GAP);
+        close(right.rect.top(), 100.0);
+
+        let left_bubble = fake_bubble(1, Rect::new(370.0, 100.0, 30.0, 22.0));
+        let left = layout_marker_card(
+            PLOT,
+            &[marker.clone()],
+            &[left_bubble],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        close(left.rect.right(), 370.0 - TOOLTIP_GAP);
+
+        let wide_bubble = fake_bubble(1, Rect::new(30.0, 100.0, 330.0, 22.0));
+        let clamped = layout_marker_card(
+            PLOT,
+            &[marker.clone()],
+            &[wide_bubble],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        assert!(clamped.rect.left() >= 6.0 - 1e-9);
+        assert!(clamped.rect.right() <= 394.0 + 1e-9);
+
+        let bottom_bubble = fake_bubble(1, Rect::new(100.0, 290.0, 30.0, 22.0));
+        let bottom =
+            layout_marker_card(PLOT, &[marker], &[bottom_bubble], Some(MarkerId(1)), None).unwrap();
+        close(bottom.rect.bottom(), 300.0 - 6.0);
+    }
+
+    #[test]
+    fn card_is_skipped_when_no_room_for_even_one_line() {
+        let marker = marker_with_detail("L", detail(Some("T"), None, &[]));
+        let bubble = fake_bubble(1, Rect::new(10.0, 50.0, 20.0, 22.0));
+        assert!(
+            layout_marker_card(
+                Rect::new(0.0, 0.0, 20.0, 300.0),
+                &[marker.clone()],
+                &[bubble.clone()],
+                Some(MarkerId(1)),
+                None
+            )
+            .is_none()
+        );
+        assert!(
+            layout_marker_card(
+                Rect::new(0.0, 0.0, 400.0, 20.0),
+                &[marker.clone()],
+                &[bubble.clone()],
+                Some(MarkerId(1)),
+                None
+            )
+            .is_none()
+        );
+        assert!(layout_marker_card(PLOT, &[marker], &[bubble], Some(MarkerId(1)), None).is_some());
+    }
+
+    #[test]
+    fn frame_applies_active_priority_over_hovered() {
+        let marker = marker_with_detail("L", detail(Some("T"), None, &[]));
+        let frame = layout_marker_frame(
+            &series(),
+            &viewport(),
+            PLOT,
+            &scale(),
+            &[marker],
+            Some(MarkerId(1)),
+            Some(MarkerId(1)),
+        );
+        assert_eq!(frame.card.expect("card").kind, MarkerCardKind::Active);
+        assert_eq!(frame.bubbles.len(), 1);
     }
 }
