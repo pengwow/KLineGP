@@ -1,1 +1,46 @@
+---
+title: Web Demo
+description: Explore the KLineGP Web Demo and the homepage terminal controls for the embedded preview.
+next: false
+---
+
 # Web Demo
+
+The full Demo is at `/KLineGP/preview-web/`: a static, browser-based preview built from the same Rust/GPUI chart code as the library. Open the <a href="../preview-web/" target="_blank" rel="noopener">full Web Demo</a> in a new tab, or start it from the homepage terminal for a guided, embedded session.
+
+## What you can explore
+
+- **A four-pane Rust/GPUI chart** — interact with the main chart and its indicator panes, pan, zoom, and use the chart drawing tools.
+- **Nine periods and multiple synthetic symbols** — switch among `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `1d`, `1w`, and `1M`, and among the synthetic `KLINE-DEMO`, `ALPHA`, and `BETA` symbols.
+- **Indicators, including the compile-time Rust CHANNEL indicator** — choose MA, EMA, BOLL, VOL, MACD, RSI, KDJ, WR, and `CHANNEL`; the CHANNEL indicator is defined in Rust and compiled into the preview.
+- **Tick playback and the latest-price line** — play synthetic ticks at 1×, 4×, or 16× and watch the latest-price line follow the latest close.
+- **Synthetic order book and recent trades** — follow the simulated order book and recent trades beside the chart.
+- **Controls and views** — switch the theme, export the current canvas as PNG, enter fullscreen, change the language, and open the separate Matrix view for browser-side performance observation.
+
+## Requirements and data
+
+The Demo is designed for desktop browsers and requires WebGPU or WebGL2. All market data is deterministic synthetic data generated for the preview: it is not a real market-data feed and not a real matching engine. The page needs no backend and no API key.
+
+## Homepage terminal controls
+
+On the homepage, the terminal drives an embedded copy of the Demo. The control deck uses these captions; the Chinese UI names are shown after the slash.
+
+| Control | What it does |
+| --- | --- |
+| POWER / 电源 | Loads the embedded preview, cancels a pending start, or turns the terminal off; switching it back on opens a fresh session. |
+| PLAY/PAUSE / 播放/暂停 | Sets the playback target for the embedded app. |
+| THEME / 主题 | Switches only the preview between dark and light; it does not change the documentation theme. |
+| TIME / 周期 | Cycles through 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w, and 1M. Changing the period pauses playback. |
+| SPEED / 速度 | Cycles through 1×, 4×, and 16× and preserves the current play state. |
+| RESET / 重置 | Restarts the data paused while retaining the current period, speed, and theme. |
+| FULL DEMO / 完整 Demo | Opens the complete, unembedded Demo in a new tab. |
+
+Readouts come from the real embedded app, not from optimistic local guesses, and each command waits for confirmation before the live controls settle. If startup or a command times out, the terminal shows the localized "Preview unavailable" error with **Retry** and **Open full demo** actions (Chinese: "预览不可用", **重试**, **打开完整 Demo**).
+
+## Narrow screens and fallbacks
+
+The embedded session is designed for desktop. At 959 px or narrower, with a coarse pointer, or without JavaScript, the page shows the poster and a direct link to the full Demo instead; no control deck is rendered and no iframe is created. Between 960 and 1180 px wide, the desktop terminal remains interactive in one column.
+
+## Embedded URL
+
+The homepage embeds the preview at `/preview-web/?embed=1&lang=en|zh` (`en` for the English site, `zh` for Chinese), while the full Demo stays at `/preview-web/`. The embedded URL hides the preview header and forces Chart view. For build steps, embed behavior, and protocol details, see the [Web preview guide](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) for maintainers.

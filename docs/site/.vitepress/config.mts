@@ -98,6 +98,48 @@ const chineseSearchTranslations = {
   }
 };
 
+// VitePress local search uses MiniSearch's default whitespace/punctuation
+// tokenizer, which treats a whole Chinese phrase as one token. Index CJK text
+// as unigrams and bigrams (and keep Latin words whole) so localized queries
+// such as "盘口" match. This function must stay self-contained: VitePress
+// serializes it into the client bundle for query-time tokenization.
+const tokenizeLocalSearch = (text: string) => {
+  const cjk = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+  const word = /[\p{L}\p{N}]/u;
+  const tokens: string[] = [];
+  let latin = '';
+  let han = '';
+  const flushLatin = () => {
+    if (latin) {
+      tokens.push(latin);
+      latin = '';
+    }
+  };
+  const flushHan = () => {
+    if (!han) return;
+    for (let index = 0; index < han.length; index += 1) {
+      tokens.push(han[index]);
+      if (index + 1 < han.length) tokens.push(han.slice(index, index + 2));
+    }
+    han = '';
+  };
+  for (const char of String(text).toLowerCase()) {
+    if (cjk.test(char)) {
+      flushLatin();
+      han += char;
+    } else if (word.test(char)) {
+      flushHan();
+      latin += char;
+    } else {
+      flushLatin();
+      flushHan();
+    }
+  }
+  flushLatin();
+  flushHan();
+  return tokens;
+};
+
 const base = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const englishDescription = 'Documentation and live Web demo for KLineGP, a Rust-native K-line chart engine for GPUI.';
 const chineseDescription = 'KLineGP 文档中心与实时 Web 演示：面向 GPUI 的 Rust 原生 K 线图表引擎。';
@@ -133,6 +175,11 @@ export default defineConfig({
     search: {
       provider: 'local',
       options: {
+        miniSearch: {
+          options: {
+            tokenize: tokenizeLocalSearch
+          }
+        },
         locales: {
           zh: { translations: chineseSearchTranslations }
         }
