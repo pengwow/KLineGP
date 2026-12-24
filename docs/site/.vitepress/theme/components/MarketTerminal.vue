@@ -70,6 +70,8 @@ const COPY = {
     speedAriaIdle: 'Playback speed',
     frameTitle: 'KLineGP live market preview',
     previewUnavailable: 'Preview unavailable',
+    retry: 'Retry',
+    openFullDemo: 'Open full demo',
     noteOff: 'LAUNCH TO STREAM SYNTHETIC TICKS',
     noteLoading: 'CONNECTING TO THE PREVIEW…',
     notePlaying: 'STREAMING SYNTHETIC TICKS',
@@ -123,6 +125,8 @@ const COPY = {
     speedAriaIdle: '播放速度',
     frameTitle: 'KLineGP 实时行情预览',
     previewUnavailable: '预览不可用',
+    retry: '重试',
+    openFullDemo: '打开完整 Demo',
     noteOff: '启动后播放合成行情',
     noteLoading: '正在连接预览…',
     notePlaying: '正在播放合成行情',
@@ -589,7 +593,7 @@ onBeforeUnmount(() => {
             :aria-label="copy.launchStaticAria"
           >
             <span class="mt-launch__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" focusable="false">
                 <use href="#mt-icon-play" />
               </svg>
             </span>
@@ -608,7 +612,7 @@ onBeforeUnmount(() => {
             @click="start"
           >
             <span class="mt-launch__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" focusable="false">
                 <use href="#mt-icon-play" />
               </svg>
             </span>
@@ -627,7 +631,7 @@ onBeforeUnmount(() => {
             aria-disabled="true"
           >
             <span class="mt-launch__icon mt-launch__icon--loading" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" focusable="false">
                 <use href="#mt-icon-play" />
               </svg>
             </span>
@@ -637,7 +641,27 @@ onBeforeUnmount(() => {
             </span>
           </button>
           <div v-else-if="phase === 'unavailable'" class="mt-error">
-            <p id="terminal-error" class="mt-error__text">{{ copy.previewUnavailable }}</p>
+            <p
+              id="terminal-error"
+              class="mt-error__text"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >{{ copy.previewUnavailable }}</p>
+            <div class="mt-error__actions">
+              <button
+                id="terminal-retry"
+                type="button"
+                class="mt-error__action mt-error__action--retry"
+                @click="start"
+              >{{ copy.retry }}</button>
+              <a
+                class="mt-error__action mt-error__action--demo mt-error__demo"
+                :href="fullDemoHref"
+                target="_blank"
+                rel="noopener"
+              >{{ copy.openFullDemo }}</a>
+            </div>
           </div>
           </template>
         </div>
@@ -662,7 +686,7 @@ onBeforeUnmount(() => {
             @click="onPower"
           >
             <span class="mt-key__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
                 <use href="#mt-icon-power" />
               </svg>
             </span>
@@ -679,7 +703,7 @@ onBeforeUnmount(() => {
             @click="togglePlay"
           >
             <span class="mt-key__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
                 <use v-if="isPlaying" href="#mt-icon-pause" />
                 <use v-else href="#mt-icon-play" />
               </svg>
@@ -698,7 +722,7 @@ onBeforeUnmount(() => {
             @click="cycleTheme"
           >
             <span class="mt-key__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
                 <use v-if="isLightTheme" href="#mt-icon-sun" />
                 <use v-else href="#mt-icon-moon" />
               </svg>
@@ -715,7 +739,7 @@ onBeforeUnmount(() => {
             @click="resetPreview"
           >
             <span class="mt-key__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
                 <use href="#mt-icon-reset" />
               </svg>
             </span>
@@ -755,7 +779,7 @@ onBeforeUnmount(() => {
             :aria-label="copy.fullDemoAria"
           >
             <span class="mt-key__icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
                 <use href="#mt-icon-arrow" />
               </svg>
             </span>
@@ -774,7 +798,7 @@ onBeforeUnmount(() => {
           :aria-label="copy.fullDemoAria"
         >
           <span class="mt-key__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
               <use href="#mt-icon-arrow" />
             </svg>
           </span>
