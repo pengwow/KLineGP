@@ -68,9 +68,12 @@ pub use loader::{
 };
 pub use marker::{
     ChartMarker, MARKER_ANCHOR_GAP, MARKER_BUBBLE_HEIGHT, MARKER_BUBBLE_PAD_X,
-    MARKER_BUBBLE_RADIUS, MARKER_EDGE_MARGIN, MARKER_FONT_SIZE, MARKER_LEADER_WIDTH,
-    MARKER_STACK_GAP, MarkerAnchor, MarkerAnchorField, MarkerDetail, MarkerError, MarkerId,
-    MarkerSide, MarkerStyle, MarkerTextField, validate_markers,
+    MARKER_BUBBLE_RADIUS, MARKER_CARD_ACCENT_WIDTH, MARKER_CARD_MAX_WIDTH, MARKER_EDGE_MARGIN,
+    MARKER_FONT_SIZE, MARKER_LEADER_WIDTH, MARKER_STACK_GAP, MarkerAnchor, MarkerAnchorField,
+    MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout, MarkerDetail, MarkerError,
+    MarkerFrameLayout, MarkerId, MarkerSide, MarkerStyle, MarkerTextField, hit_marker_bubble,
+    hit_marker_card, layout_marker_bubbles, layout_marker_card, layout_marker_frame,
+    validate_markers,
 };
 pub use overlay::{
     DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, OVERLAY_BRUSH_MAX_ANCHORS,
@@ -104,12 +107,12 @@ pub use scene::{
     build_indicator_circles_with_blocks, build_indicator_histogram,
     build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_last_price_line, build_legends,
-    build_legends_with_locale, build_load_banner, build_load_banner_with_locale, build_overlays,
-    build_overlays_with_context, build_pane_axes, build_pane_axes_with_y_axis_ticks,
-    build_pane_background, build_pane_crosshair, build_pane_crosshair_with_options,
-    build_pane_crosshair_with_options_and_tooltip_formatter, build_pane_grid, build_param_dialog,
-    build_price_axis, build_time_axis, decide_lod, last_price_tag_geometry, layout_param_dialog,
-    legend_hit, price_tick_text_overlaps_bubble,
+    build_legends_with_locale, build_load_banner, build_load_banner_with_locale, build_markers,
+    build_overlays, build_overlays_with_context, build_pane_axes,
+    build_pane_axes_with_y_axis_ticks, build_pane_background, build_pane_crosshair,
+    build_pane_crosshair_with_options, build_pane_crosshair_with_options_and_tooltip_formatter,
+    build_pane_grid, build_param_dialog, build_price_axis, build_time_axis, decide_lod,
+    last_price_tag_geometry, layout_param_dialog, legend_hit, price_tick_text_overlaps_bubble,
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme, ThemeOverrides};

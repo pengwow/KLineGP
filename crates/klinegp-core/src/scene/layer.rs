@@ -15,6 +15,8 @@ pub enum Layer {
     Axis,
     /// 画线 overlay。
     Overlay,
+    /// 图表事件标记气泡及引线（位于 Overlay 之上、十字光标之下）。
+    Marker,
     /// 十字光标。
     Crosshair,
     /// tooltip。
