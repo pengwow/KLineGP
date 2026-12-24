@@ -1,0 +1,213 @@
+/*
+ * Deep Tape document tokens.
+ *
+ * :root is the cool-silver light theme; .dark is VitePress's default appearance
+ * and carries the obsidian terminal palette. The --vp-* aliases below are
+ * resolved lazily, so every VitePress component follows the active theme.
+ * No warm paper colors, gold accents, serif faces or remote fonts live here.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Deep Tape palette — light document theme */
+  --dt-bg: #edf3f3;
+  --dt-bg-alt: #f7fbfb;
+  --dt-bg-soft: #e3eeee;
+  --dt-bg-elevated: #ffffff;
+  --dt-text-1: #0b2023;
+  --dt-text-2: #52696b;
+  --dt-text-3: #587074;
+  --dt-divider: rgba(11, 32, 35, 0.14);
+  --dt-border: rgba(11, 32, 35, 0.22);
+  --dt-brand-1: #087a6b;
+  --dt-brand-2: #0d65b0;
+  --dt-brand-3: #087a6b;
+  --dt-brand-soft: rgba(8, 122, 107, 0.11);
+  --dt-accent-line: rgba(8, 122, 107, 0.32);
+  --dt-on-brand: #ffffff;
+  --dt-default-1: #b9cbcd;
+  --dt-default-2: #cfdcdd;
+  --dt-default-3: #dbe6e7;
+  --dt-default-soft: rgba(11, 32, 35, 0.06);
+  --dt-success-1: #087a6b;
+  --dt-success-2: #0a6c65;
+  --dt-success-3: #0d65b0;
+  --dt-success-soft: rgba(8, 122, 107, 0.1);
+  --dt-important-1: #0d65b0;
+  --dt-important-2: #0a5b9e;
+  --dt-important-3: #084f8c;
+  --dt-important-soft: rgba(13, 101, 176, 0.1);
+  --dt-warning-1: #8a5a00;
+  --dt-warning-2: #a06a00;
+  --dt-warning-3: #b47c1c;
+  --dt-warning-soft: rgba(176, 112, 0, 0.12);
+  --dt-danger-1: #b32636;
+  --dt-danger-2: #c63244;
+  --dt-danger-3: #d24957;
+  --dt-danger-soft: rgba(179, 38, 54, 0.1);
+  --dt-code-bg: #07181c;
+  --dt-code-text: #dbe9e6;
+  --dt-code-border: rgba(11, 32, 35, 0.24);
+  --dt-inline-code-bg: rgba(8, 122, 107, 0.08);
+  --dt-inline-code-fg: #075f54;
+  --dt-selection-bg: rgba(8, 122, 107, 0.18);
+  --dt-focus: #087a6b;
+  --dt-quote-bg: rgba(8, 122, 107, 0.05);
+  --dt-coral: #b32636;
+  --dt-amber: #8a5a00;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Deep Tape palette — obsidian dark document theme (default appearance) */
+  --dt-bg: #050a0f;
+  --dt-bg-alt: #081118;
+  --dt-bg-soft: #0a141b;
+  --dt-bg-elevated: #0d1b24;
+  --dt-text-1: #e4efec;
+  --dt-text-2: #91a5a9;
+  --dt-text-3: #5f7379;
+  --dt-divider: rgba(143, 183, 189, 0.16);
+  --dt-border: rgba(143, 183, 189, 0.24);
+  --dt-brand-1: #78f4d2;
+  --dt-brand-2: #67c7ff;
+  --dt-brand-3: #78f4d2;
+  --dt-brand-soft: rgba(120, 244, 210, 0.11);
+  --dt-accent-line: rgba(116, 239, 210, 0.34);
+  --dt-on-brand: #03140f;
+  --dt-default-1: #3a4c52;
+  --dt-default-2: #2c3d43;
+  --dt-default-3: #21313a;
+  --dt-default-soft: rgba(143, 183, 189, 0.12);
+  --dt-success-1: #7ce3c4;
+  --dt-success-2: #62cdae;
+  --dt-success-3: #48b195;
+  --dt-success-soft: rgba(120, 244, 210, 0.11);
+  --dt-important-1: #67c7ff;
+  --dt-important-2: #4bb2ee;
+  --dt-important-3: #3797d1;
+  --dt-important-soft: rgba(103, 199, 255, 0.12);
+  --dt-warning-1: #ffc866;
+  --dt-warning-2: #f0b655;
+  --dt-warning-3: #d49a38;
+  --dt-warning-soft: rgba(255, 200, 102, 0.12);
+  --dt-danger-1: #ff8b96;
+  --dt-danger-2: #ff6b79;
+  --dt-danger-3: #e25a6a;
+  --dt-danger-soft: rgba(255, 107, 121, 0.12);
+  --dt-code-bg: #081118;
+  --dt-code-text: #dbe9e6;
+  --dt-code-border: rgba(143, 183, 189, 0.16);
+  --dt-inline-code-bg: rgba(120, 244, 210, 0.08);
+  --dt-inline-code-fg: #9bf8de;
+  --dt-selection-bg: rgba(120, 244, 210, 0.22);
+  --dt-focus: #78f4d2;
+  --dt-quote-bg: rgba(120, 244, 210, 0.05);
+  --dt-coral: #ff6b79;
+  --dt-amber: #ffc866;
+}
+
+/* Map the values above onto the variables VitePress components consume. */
+:root,
+.dark {
+  --vp-c-bg: var(--dt-bg);
+  --vp-c-bg-alt: var(--dt-bg-alt);
+  --vp-c-bg-soft: var(--dt-bg-soft);
+  --vp-c-bg-elv: var(--dt-bg-elevated);
+  --vp-c-text-1: var(--dt-text-1);
+  --vp-c-text-2: var(--dt-text-2);
+  --vp-c-text-3: var(--dt-text-3);
+  --vp-c-divider: var(--dt-divider);
+  --vp-c-border: var(--dt-border);
+  --vp-c-gutter: var(--dt-bg);
+  --vp-c-neutral: var(--dt-text-1);
+  --vp-c-neutral-inverse: var(--dt-on-brand);
+
+  --vp-c-brand-1: var(--dt-brand-1);
+  --vp-c-brand-2: var(--dt-brand-2);
+  --vp-c-brand-3: var(--dt-brand-3);
+  --vp-c-brand-soft: var(--dt-brand-soft);
+  --vp-c-brand: var(--vp-c-brand-1);
+
+  --vp-c-default-1: var(--dt-default-1);
+  --vp-c-default-2: var(--dt-default-2);
+  --vp-c-default-3: var(--dt-default-3);
+  --vp-c-default-soft: var(--dt-default-soft);
+
+  --vp-c-tip-1: var(--dt-brand-1);
+  --vp-c-tip-2: var(--dt-brand-2);
+  --vp-c-tip-3: var(--dt-brand-3);
+  --vp-c-tip-soft: var(--dt-brand-soft);
+  --vp-c-note-1: var(--dt-brand-1);
+  --vp-c-note-2: var(--dt-brand-2);
+  --vp-c-note-3: var(--dt-brand-3);
+  --vp-c-note-soft: var(--dt-brand-soft);
+
+  --vp-c-success-1: var(--dt-success-1);
+  --vp-c-success-2: var(--dt-success-2);
+  --vp-c-success-3: var(--dt-success-3);
+  --vp-c-success-soft: var(--dt-success-soft);
+  --vp-c-important-1: var(--dt-important-1);
+  --vp-c-important-2: var(--dt-important-2);
+  --vp-c-important-3: var(--dt-important-3);
+  --vp-c-important-soft: var(--dt-important-soft);
+  --vp-c-warning-1: var(--dt-warning-1);
+  --vp-c-warning-2: var(--dt-warning-2);
+  --vp-c-warning-3: var(--dt-warning-3);
+  --vp-c-warning-soft: var(--dt-warning-soft);
+  --vp-c-danger-1: var(--dt-danger-1);
+  --vp-c-danger-2: var(--dt-danger-2);
+  --vp-c-danger-3: var(--dt-danger-3);
+  --vp-c-danger-soft: var(--dt-danger-soft);
+  --vp-c-caution-1: var(--dt-danger-1);
+  --vp-c-caution-2: var(--dt-danger-2);
+  --vp-c-caution-3: var(--dt-danger-3);
+  --vp-c-caution-soft: var(--dt-danger-soft);
+
+  /* Typography: system lookup names only — never @font-face or remote CSS. */
+  --vp-font-family-base: 'Avenir Next', 'Helvetica Neue', Inter, ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Code */
+  --vp-code-color: var(--dt-inline-code-fg);
+  --vp-code-bg: var(--dt-inline-code-bg);
+  --vp-code-block-bg: var(--dt-code-bg);
+  --vp-code-block-color: var(--dt-code-text);
+  --vp-code-block-divider-color: var(--dt-code-border);
+  --vp-code-link-color: var(--dt-brand-1);
+  --vp-code-link-hover-color: var(--dt-brand-2);
+
+  /* Buttons: the dark mint brand needs dark ink, not white text. */
+  --vp-button-brand-text: var(--dt-on-brand);
+  --vp-button-brand-bg: var(--dt-brand-3);
+  --vp-button-brand-hover-text: var(--dt-on-brand);
+  --vp-button-brand-hover-bg: var(--dt-brand-2);
+  --vp-button-brand-active-text: var(--dt-on-brand);
+  --vp-button-brand-active-bg: var(--dt-brand-1);
+
+  /* Chrome surfaces and layout. */
+  --vp-nav-height: 64px;
+  --vp-nav-bg-color: var(--dt-bg);
+  --vp-nav-screen-bg-color: var(--dt-bg);
+  --vp-nav-logo-height: 30px;
+  --vp-sidebar-bg-color: var(--dt-bg-alt);
+  --vp-local-nav-bg-color: var(--dt-bg);
+  --vp-backdrop-bg-color: rgba(2, 8, 12, 0.72);
+
+  /* Local search follows the document tokens. */
+  --vp-local-search-bg: var(--dt-bg-elevated);
+  --vp-local-search-result-bg: var(--dt-bg-elevated);
+  --vp-local-search-result-border: var(--dt-divider);
+  --vp-local-search-result-selected-bg: var(--dt-bg-soft);
+  --vp-local-search-result-selected-border: var(--dt-brand-1);
+  --vp-local-search-highlight-bg: var(--dt-brand-1);
+  --vp-local-search-highlight-text: var(--dt-on-brand);
+}
+
+/* Chinese pages keep the same system stack as the rest of the site. */
+:root:lang(zh) {
+  --vp-font-family-base: 'Avenir Next', 'Helvetica Neue', Inter, ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+}

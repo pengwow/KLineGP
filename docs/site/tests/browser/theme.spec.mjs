@@ -1,0 +1,445 @@
+import { test, expect } from '@playwright/test';
+import { normalizeBase } from '../../scripts/site-base.mjs';
+
+const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
+const GUIDE = 'guide/getting-started.html';
+const EN_GUIDE_PATH = BASE + GUIDE;
+const ZH_GUIDE_PATH = BASE + 'zh/' + GUIDE;
+const DESKTOP = { width: 1280, height: 800 };
+const TABLET = { width: 1024, height: 768 };
+const MOBILE = { width: 390, height: 844 };
+const ENGLISH_TOPICS = ['Getting Started', 'Embedding', 'Capabilities', 'Performance', 'Web Demo'];
+const CHINESE_TOPICS = ['快速开始', '嵌入', '能力', '性能', 'Web 演示'];
+
+// Each test gets its own pristine context: VitePress stores the appearance choice in
+// localStorage and the theme switch must never leak between assertions or tests.
+async function withFreshPage(browser, viewport, run) {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  const requests = [];
+  page.on('request', (request) => requests.push(request.url()));
+  try {
+    await run(page, requests);
+  } finally {
+    await context.close();
+  }
+}
+
+function parseRgb(color) {
+  const match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(color);
+  if (!match) throw new Error('Cannot parse color: ' + color);
+  return match.slice(1, 4).map(Number);
+}
+
+function channelLuminance(value) {
+  const channel = value / 255;
+  return channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+}
+
+function luminance(rgb) {
+  return (
+    0.2126 * channelLuminance(rgb[0]) +
+    0.7152 * channelLuminance(rgb[1]) +
+    0.0722 * channelLuminance(rgb[2])
+  );
+}
+
+function contrastRatio(foreground, background) {
+  const lighter = Math.max(luminance(foreground), luminance(background));
+  const darker = Math.min(luminance(foreground), luminance(background));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+// Resolve custom properties through a temporary element so var() chains and
+// whatever color syntax the tokens use come out as concrete rgb() values.
+async function tokenContrast(page, foregroundVariable, backgroundVariable) {
+  const colors = await page.evaluate(
+    ({ foregroundVariable, backgroundVariable }) => {
+      const probe = document.createElement('div');
+      probe.setAttribute('aria-hidden', 'true');
+      probe.style.cssText =
+        'position:fixed;left:-10px;top:-10px;width:1px;height:1px;pointer-events:none;';
+      probe.style.color = 'var(' + foregroundVariable + ')';
+      probe.style.backgroundColor = 'var(' + backgroundVariable + ')';
+      document.body.appendChild(probe);
+      const styles = getComputedStyle(probe);
+      const result = { foreground: styles.color, background: styles.backgroundColor };
+      probe.remove();
+      return result;
+    },
+    { foregroundVariable, backgroundVariable }
+  );
+  return contrastRatio(parseRgb(colors.foreground), parseRgb(colors.background));
+}
+
+async function expectTokenContrast(page) {
+  for (const variable of ['--vp-c-text-1', '--vp-c-brand-1']) {
+    const ratio = await tokenContrast(page, variable, '--vp-c-bg');
+    expect(ratio, variable + ' on --vp-c-bg must reach WCAG AA').toBeGreaterThanOrEqual(4.5);
+  }
+}
+
+async function readThemeSnapshot(page) {
+  return page.evaluate(() => {
+    const style = (selector) => {
+      const element = document.querySelector(selector);
+      return element ? getComputedStyle(element) : null;
+    };
+    const body = getComputedStyle(document.body);
+    const sidebar = style('.VPSidebar');
+    const sidebarLink = style('.VPSidebar a');
+    const navLink = style('.VPNavBarMenu a');
+    const heading = style('.vp-doc h1');
+    return {
+      bodyBg: body.backgroundColor,
+      bodyColor: body.color,
+      sidebarBg: sidebar ? sidebar.backgroundColor : null,
+      sidebarLinkColor: sidebarLink ? sidebarLink.color : null,
+      navLinkColor: navLink ? navLink.color : null,
+      headingFontFamily: heading ? heading.fontFamily : null,
+    };
+  });
+}
+
+function fontFamilies(stack) {
+  return stack
+    .split(',')
+    .map((family) => family.trim().replace(/^["']|["']$/g, '').toLowerCase())
+    .filter(Boolean);
+}
+
+async function expectNoHorizontalOverflow(page) {
+  const metrics = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(metrics.scrollWidth, 'document must not scroll sideways').toBeLessThanOrEqual(
+    metrics.innerWidth
+  );
+}
+
+// Visible top-level nav cells must stay inside the viewport and never overlap.
+async function expectCleanNavGeometry(page, viewportWidth) {
+  const cells = await page.evaluate(() => {
+    const nodes = [
+      document.querySelector('.VPNavBarTitle'),
+      ...document.querySelectorAll('.VPNavBar .content-body > *'),
+    ].filter(Boolean);
+    return nodes.map((element) => {
+      const styles = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return {
+        name: String(element.className || element.tagName),
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        visible:
+          styles.display !== 'none' &&
+          styles.visibility !== 'hidden' &&
+          rect.width > 0 &&
+          rect.height > 0,
+      };
+    });
+  });
+  const visible = cells.filter((cell) => cell.visible);
+  for (const cell of visible) {
+    expect(cell.x, cell.name + ' must start inside the viewport').toBeGreaterThanOrEqual(-0.5);
+    expect(
+      cell.x + cell.width,
+      cell.name + ' must end inside the viewport'
+    ).toBeLessThanOrEqual(viewportWidth + 0.5);
+  }
+  for (let first = 0; first < visible.length; first += 1) {
+    for (let second = first + 1; second < visible.length; second += 1) {
+      const a = visible[first];
+      const b = visible[second];
+      const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+      const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+      expect(
+        overlapX > 1 && overlapY > 1,
+        a.name + ' overlaps ' + b.name
+      ).toBe(false);
+    }
+  }
+}
+
+test('default shell is Deep Tape dark with branded nav, local search and guide sidebar', async ({
+  browser,
+}) => {
+  await withFreshPage(browser, DESKTOP, async (page, requests) => {
+    await page.goto(GUIDE, { waitUntil: 'networkidle' });
+    await expect(page.locator('.DocSearch-Button')).toBeVisible();
+
+    // Default appearance and document identity.
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
+    await expect(page).toHaveTitle(/KLineGP/);
+    const backgrounds = await page.evaluate(() => ({
+      body: getComputedStyle(document.body).backgroundColor,
+      html: getComputedStyle(document.documentElement).backgroundColor,
+    }));
+    expect(backgrounds.body).toBe('rgb(5, 10, 15)');
+    expect(backgrounds.html).toBe('rgb(5, 10, 15)');
+
+    // No remote or bundled web fonts: system stacks only.
+    const fontRequests = requests.filter((url) =>
+      /fonts\.(googleapis|gstatic)\.com/i.test(url)
+    );
+    expect(fontRequests, 'remote font requests').toEqual([]);
+    const remoteStyleSheets = await page.evaluate(() =>
+      [...document.querySelectorAll('link[rel~="stylesheet"]')]
+        .map((link) => link.getAttribute('href') || '')
+        .filter((href) => /fonts\.(googleapis|gstatic)\.com/i.test(href))
+    );
+    expect(remoteStyleSheets, 'remote font stylesheets').toEqual([]);
+    const fontFaceRules = await page.evaluate(() => {
+      let count = 0;
+      for (const sheet of document.styleSheets) {
+        let rules;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue;
+        }
+        for (const rule of rules) {
+          if (rule.constructor && rule.constructor.name === 'CSSFontFaceRule') count += 1;
+        }
+      }
+      return count;
+    });
+    expect(fontFaceRules, '@font-face rules').toBe(0);
+
+    // Brand mark, wordmark and GP emphasis.
+    const logo = page.locator('.VPNavBarTitle img');
+    await expect(logo).toBeVisible();
+    await expect(logo).toHaveAttribute('src', /\/brand-mark\.svg$/);
+    await expect(logo).toHaveAttribute('alt', 'KLineGP');
+    await expect
+      .poll(() => logo.evaluate((image) => image.naturalWidth), {
+        message: 'brand mark must decode',
+      })
+      .toBeGreaterThan(0);
+    const logoBox = await logo.boundingBox();
+    expect(logoBox).not.toBeNull();
+    expect(logoBox.height).toBeGreaterThanOrEqual(28);
+    expect(logoBox.height).toBeLessThanOrEqual(32);
+    const wordmark = page.locator('.VPNavBarTitle em');
+    await expect(wordmark).toHaveText('GP');
+    const emphasis = await wordmark.evaluate((element) => {
+      const styles = getComputedStyle(element);
+      return { fontStyle: styles.fontStyle, color: styles.color };
+    });
+    expect(emphasis.fontStyle, 'GP must be upright').toBe('normal');
+    expect(emphasis.color, 'GP mint accent').toBe('rgb(120, 244, 210)');
+
+    // Localized default navigation with static guide targets.
+    const nav = page.locator('.VPNavBarMenu');
+    await expect(nav).toBeVisible();
+    const documentation = nav.getByRole('link', { name: /documentation/i });
+    const demo = nav.getByRole('link', { name: /demo/i });
+    const github = nav.getByRole('link', { name: /github/i });
+    await expect(documentation).toBeVisible();
+    await expect(demo).toBeVisible();
+    await expect(github).toBeVisible();
+    await expect(documentation).toHaveAttribute('href', EN_GUIDE_PATH);
+    await expect(demo).toHaveAttribute('href', BASE + 'preview-web/');
+    await expect(demo).toHaveAttribute('target', '_blank');
+    await expect(demo).toHaveAttribute('rel', /noopener/);
+    await expect(github).toHaveAttribute('target', '_blank');
+    await expect(github).toHaveAttribute('rel', /noopener/);
+
+    // The default search button survives and the menu is moved left of it by CSS.
+    const searchButton = page.locator('.VPNavBarSearch .DocSearch-Button');
+    await expect(searchButton).toBeVisible();
+    await expect(page.locator('.VPNavBarTranslations')).toBeHidden();
+    const menuBox = await nav.boundingBox();
+    const searchBox = await searchButton.boundingBox();
+    expect(menuBox, 'menu box').not.toBeNull();
+    expect(searchBox, 'search box').not.toBeNull();
+    expect(menuBox.x, 'menu x must be left of the search control').toBeLessThan(searchBox.x);
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(searchBox.x + 1);
+
+    // Guide sidebar: five topic links plus the localized external Project group.
+    const sidebar = page.locator('.VPSidebar');
+    await expect(sidebar).toBeVisible();
+    const topicAnchors = sidebar.locator('a[href^="' + BASE + 'guide/"]');
+    await expect(topicAnchors).toHaveCount(5);
+    expect((await topicAnchors.allTextContents()).map((text) => text.trim())).toEqual(
+      ENGLISH_TOPICS
+    );
+    await expect(sidebar.getByText('Project', { exact: true })).toBeVisible();
+    await expect(
+      sidebar.getByRole('link', { name: 'Performance benchmark notes' })
+    ).toHaveAttribute('href', /github\.com\/pengwow\/KLineGP\/blob\/main\/docs\/benchmark\.md$/);
+  });
+});
+
+test('appearance toggle switches to the cool light tokens with AA contrast', async ({ browser }) => {
+  await withFreshPage(browser, DESKTOP, async (page) => {
+    await page.goto(GUIDE, { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(page.locator('.VPNavBarAppearance button')).toBeVisible();
+    await expectTokenContrast(page);
+    const dark = await readThemeSnapshot(page);
+    expect(dark.bodyBg).toBe('rgb(5, 10, 15)');
+    expect(dark.bodyColor).toBe('rgb(228, 239, 236)');
+    expect(dark.sidebarBg).toBe('rgb(8, 17, 24)');
+
+    const headingFamilies = fontFamilies(dark.headingFontFamily || '');
+    expect(headingFamilies, 'H1 system sans stack').toContain('avenir next');
+    expect(headingFamilies).toContain('helvetica neue');
+    expect(headingFamilies).toContain('system-ui');
+    expect(headingFamilies).toContain('sans-serif');
+    expect(headingFamilies).not.toContain('serif');
+    expect(headingFamilies).not.toContain('georgia');
+
+    await page.locator('.VPNavBarAppearance button').click();
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .toBe('rgb(237, 243, 243)');
+    const light = await readThemeSnapshot(page);
+    expect(light.bodyBg).toBe('rgb(237, 243, 243)');
+    expect(light.bodyColor).toBe('rgb(11, 32, 35)');
+    expect(light.sidebarBg).toBe('rgb(247, 251, 251)');
+    expect(light.bodyColor).not.toBe(dark.bodyColor);
+    expect(light.sidebarBg).not.toBe(dark.sidebarBg);
+    expect(light.sidebarLinkColor).not.toBe(dark.sidebarLinkColor);
+    expect(light.navLinkColor).not.toBe(dark.navLinkColor);
+    await expectTokenContrast(page);
+  });
+});
+
+test('language switch maps the same guide between EN and 中文', async ({ browser }) => {
+  await withFreshPage(browser, DESKTOP, async (page) => {
+    await page.goto(GUIDE, { waitUntil: 'networkidle' });
+    const switcher = page.locator('.dt-lang-switch');
+    await expect(switcher).toBeVisible();
+    const english = switcher.locator('a[data-locale="en"]');
+    const chinese = switcher.locator('a[data-locale="zh"]');
+    await expect(english).toHaveText('EN');
+    await expect(chinese).toHaveText('中文');
+    await expect(english).toHaveAttribute('lang', 'en-US');
+    await expect(chinese).toHaveAttribute('lang', 'zh-CN');
+    await expect(english).toHaveAttribute('aria-current', 'page');
+    await expect(chinese).not.toHaveAttribute('aria-current', 'page');
+    await expect(english).toHaveAttribute('href', EN_GUIDE_PATH);
+    await expect(chinese).toHaveAttribute('href', ZH_GUIDE_PATH);
+    expect((await chinese.getAttribute('href')).endsWith('/zh/guide/getting-started.html')).toBe(
+      true
+    );
+
+    await chinese.click();
+    await page.waitForURL((url) => url.pathname === ZH_GUIDE_PATH);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(page.locator('.vp-doc h1')).toHaveText('快速开始');
+    // Built-in theme chrome follows the locale too, not only our own labels.
+    await expect(page.locator('.VPNavBarSearch .DocSearch-Button')).toHaveAttribute(
+      'aria-label',
+      '搜索'
+    );
+    await expect(page.locator('.VPDocFooter')).toContainText('下一页');
+    const chineseSwitcher = page.locator('.dt-lang-switch');
+    await expect(chineseSwitcher.locator('a[data-locale="zh"]')).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    const englishBack = chineseSwitcher.locator('a[data-locale="en"]');
+    await expect(englishBack).toHaveAttribute('href', EN_GUIDE_PATH);
+    expect((await englishBack.getAttribute('href')).endsWith('/guide/getting-started.html')).toBe(
+      true
+    );
+    const chineseSidebar = page.locator('.VPSidebar');
+    const chineseTopics = chineseSidebar.locator('a[href^="' + BASE + 'zh/guide/"]');
+    await expect(chineseTopics).toHaveCount(5);
+    expect((await chineseTopics.allTextContents()).map((text) => text.trim())).toEqual(
+      CHINESE_TOPICS
+    );
+    await expect(chineseSidebar.getByText('项目', { exact: true })).toBeVisible();
+
+    await englishBack.click();
+    await page.waitForURL((url) => url.pathname === EN_GUIDE_PATH);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
+    await expect(page.locator('.vp-doc h1')).toHaveText('Getting Started');
+    await expect(page.locator('.dt-lang-switch a[data-locale="en"]')).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+  });
+});
+
+test('language switch maps the home routes / and /zh/', async ({ browser }) => {
+  await withFreshPage(browser, DESKTOP, async (page) => {
+    await page.goto(BASE, { waitUntil: 'networkidle' });
+    const switcher = page.locator('.dt-lang-switch');
+    await expect(switcher).toBeVisible();
+    const english = switcher.locator('a[data-locale="en"]');
+    const chinese = switcher.locator('a[data-locale="zh"]');
+    await expect(english).toHaveAttribute('aria-current', 'page');
+    await expect(english).toHaveAttribute('href', BASE);
+    await expect(chinese).toHaveAttribute('href', BASE + 'zh/');
+    await chinese.click();
+    await page.waitForURL((url) => url.pathname === BASE + 'zh/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(page.locator('.dt-lang-switch a[data-locale="zh"]')).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    await expect(page.locator('.dt-lang-switch a[data-locale="en"]')).toHaveAttribute(
+      'href',
+      BASE
+    );
+    await page.locator('.dt-lang-switch a[data-locale="en"]').click();
+    await page.waitForURL((url) => url.pathname === BASE);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
+  });
+});
+
+test('1024px keeps the menu left of search and the language switch visible without overflow', async ({
+  browser,
+}) => {
+  await withFreshPage(browser, TABLET, async (page) => {
+    await page.goto(GUIDE, { waitUntil: 'networkidle' });
+    await expect(page.locator('.DocSearch-Button')).toBeVisible();
+    const menu = page.locator('.VPNavBarMenu');
+    await expect(menu).toBeVisible();
+    await expect(page.locator('.dt-lang-switch')).toBeVisible();
+    const menuBox = await menu.boundingBox();
+    const searchBox = await page.locator('.DocSearch-Button').boundingBox();
+    const languageBox = await page.locator('.dt-lang-switch').boundingBox();
+    expect(menuBox, 'menu box').not.toBeNull();
+    expect(searchBox, 'search box').not.toBeNull();
+    expect(languageBox, 'language switch box').not.toBeNull();
+    expect(menuBox.x, 'menu x').toBeLessThan(searchBox.x);
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(searchBox.x + 1);
+    expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(languageBox.x + 1);
+    await expectCleanNavGeometry(page, TABLET.width);
+    await expectNoHorizontalOverflow(page);
+  });
+});
+
+test('390px keeps the compact language switch usable with no nav collisions', async ({ browser }) => {
+  await withFreshPage(browser, MOBILE, async (page) => {
+    await page.goto(GUIDE, { waitUntil: 'networkidle' });
+    await expect(page.locator('.DocSearch-Button')).toBeVisible();
+    await expect(page.locator('.VPNavBarHamburger')).toBeVisible();
+    await expect(page.locator('.VPNavBarMenu')).toBeHidden();
+    const switcher = page.locator('.dt-lang-switch');
+    await expect(switcher).toBeVisible();
+    const chinese = switcher.locator('a[data-locale="zh"]');
+    await expect(chinese).toBeVisible();
+    await expectCleanNavGeometry(page, MOBILE.width);
+    await expectNoHorizontalOverflow(page);
+
+    await chinese.click();
+    await page.waitForURL((url) => url.pathname === ZH_GUIDE_PATH);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(page.locator('.vp-doc h1')).toHaveText('快速开始');
+    await expect(page.locator('.dt-lang-switch')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    expect(
+      (await page.locator('.dt-lang-switch a[data-locale="en"]').getAttribute('href')) || ''
+    ).toBe(EN_GUIDE_PATH);
+  });
+});

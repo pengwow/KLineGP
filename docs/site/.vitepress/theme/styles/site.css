@@ -1,0 +1,359 @@
+/*
+ * Deep Tape passive document shell.
+ *
+ * Layout geometry (article, sidebar and outline columns) stays VitePress's
+ * default; this file only refines palette, type, chrome and interactive
+ * surfaces so docs match the obsidian terminal without warm paper or serif.
+ */
+
+html {
+  background-color: var(--vp-c-bg);
+}
+
+body {
+  background-color: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+}
+
+::selection {
+  background-color: var(--dt-selection-bg);
+  color: var(--dt-text-1);
+}
+
+/* 2px keyboard focus rings, never removed. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--dt-focus);
+  outline-offset: 2px;
+}
+
+.DocSearch-Button:focus-visible {
+  outline: 2px solid var(--dt-focus);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+ * Navigation bar
+ * ------------------------------------------------------------------------ */
+
+.VPNavBar {
+  color: var(--vp-c-text-1);
+}
+
+.VPNavBar .divider-line {
+  background-color: var(--vp-c-divider);
+}
+
+.VPNavBarTitle .title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--vp-c-text-1);
+}
+
+/* The wordmark is KLine<em>GP</em>: GP stays upright and wears the mint accent. */
+.VPNavBarTitle .title em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--vp-c-brand-1);
+}
+
+.VPNavBarTitle .logo {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  margin-right: 10px;
+  border-radius: 6px;
+}
+
+/* Reorder the existing cells with flexbox order only; search stays functional. */
+.VPNavBar .content-body > .VPNavBarMenu { order: 1; }
+.VPNavBar .content-body > .VPNavBarSearch {
+  order: 2;
+  flex-grow: 1;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.VPNavBar .content-body > .VPNavBarAppearance { order: 3; }
+.VPNavBar .content-body > .dt-lang-switch { order: 4; }
+.VPNavBar .content-body > .VPNavBarExtra { order: 5; }
+.VPNavBar .content-body > .VPNavBarSocialLinks { order: 5; }
+.VPNavBar .content-body > .VPNavBarHamburger { order: 6; }
+
+/* LangSwitch replaces the default translations flyout and its duplicate in Extra. */
+.VPNavBar .content-body > .VPNavBarTranslations {
+  display: none !important;
+}
+.VPNavBarExtra .group.translations {
+  display: none;
+}
+
+.VPNavBarMenu {
+  gap: 2px;
+}
+
+.VPNavBarMenu .VPNavBarMenuLink {
+  padding: 0 11px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--vp-c-text-2);
+}
+
+.VPNavBarMenu .VPNavBarMenuLink:hover {
+  color: var(--vp-c-brand-1);
+}
+
+.VPNavBarMenu .VPNavBarMenuLink.active {
+  color: var(--vp-c-brand-1);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 6px;
+}
+
+@media (min-width: 768px) {
+  .VPNavBar .content-body {
+    column-gap: 2px;
+  }
+
+  .VPNavBar .content-body > .VPNavBarSearch {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .VPNavBarSearch #local-search {
+    width: 216px;
+    max-width: 100%;
+  }
+
+  .VPNavBarSearch .DocSearch-Button {
+    height: 36px;
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 6px;
+    background-color: var(--vp-c-bg-alt);
+  }
+
+  .VPNavBarSearch .DocSearch-Button:hover {
+    border-color: var(--vp-c-brand-1);
+    background-color: var(--vp-c-bg-soft);
+  }
+
+  .VPNavBarSearch .DocSearch-Button-Placeholder {
+    color: var(--vp-c-text-2);
+    font-family: var(--vp-font-family-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+
+  .VPNavBarSearch .DocSearch-Button-Key {
+    border-color: var(--vp-c-divider);
+    color: var(--vp-c-text-3);
+    font-family: var(--vp-font-family-mono);
+  }
+}
+
+/* Between 768 and 1100px the search collapses to its icon to keep the nav calm. */
+@media (min-width: 768px) and (max-width: 1100px) {
+  .VPNavBarSearch #local-search {
+    width: 44px;
+  }
+
+  .VPNavBarSearch .DocSearch-Button {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+
+  .VPNavBarSearch .DocSearch-Button-Placeholder,
+  .VPNavBarSearch .DocSearch-Button-Keys {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .VPNavBar .wrapper {
+    padding-right: 6px;
+    padding-left: 16px;
+  }
+
+  .VPNavBarTitle .title {
+    font-size: 16px;
+  }
+
+  .VPNavBarTitle .logo {
+    margin-right: 7px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Language switch (EN / 中文)
+ * ------------------------------------------------------------------------ */
+
+.dt-lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 10px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.dt-lang-switch a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 2px;
+  color: var(--vp-c-text-2);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.dt-lang-switch a:hover {
+  color: var(--vp-c-brand-1);
+}
+
+.dt-lang-switch a[aria-current='page'] {
+  color: var(--vp-c-brand-1);
+}
+
+.dt-lang-switch .dt-lang-switch__sep {
+  color: var(--vp-c-text-3);
+  user-select: none;
+}
+
+@media (max-width: 420px) {
+  .dt-lang-switch {
+    gap: 3px;
+    padding-left: 4px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Sidebar
+ * ------------------------------------------------------------------------ */
+
+.VPSidebar {
+  background-color: var(--vp-sidebar-bg-color);
+}
+
+@media (min-width: 960px) {
+  .VPSidebar {
+    border-right: 1px solid var(--vp-c-divider);
+  }
+}
+
+.VPSidebarItem.is-active > .item > .indicator {
+  background-color: var(--vp-c-brand-1);
+}
+
+.VPSidebarItem.level-0 > .item > .text {
+  letter-spacing: 0.01em;
+}
+
+.VPSidebarItem.is-link > .item > .link:hover .text,
+.VPSidebarItem.is-link > .item > .link:focus-visible .text {
+  color: var(--vp-c-brand-1);
+}
+
+/* --------------------------------------------------------------------------
+ * Article
+ * ------------------------------------------------------------------------ */
+
+.vp-doc {
+  color: var(--vp-c-text-1);
+}
+
+.vp-doc h1 {
+  letter-spacing: -0.03em;
+}
+
+.vp-doc h1,
+.vp-doc h2,
+.vp-doc h3,
+.vp-doc h4,
+.vp-doc h5,
+.vp-doc h6 {
+  color: var(--vp-c-text-1);
+}
+
+.vp-doc h2 {
+  border-top-color: var(--vp-c-divider);
+}
+
+.vp-doc a {
+  color: var(--vp-c-brand-1);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.vp-doc a:hover {
+  color: var(--vp-c-brand-2);
+}
+
+.vp-doc blockquote {
+  border-left-color: var(--vp-c-brand-1);
+  border-radius: 0 4px 4px 0;
+  padding: 2px 16px;
+  background-color: var(--dt-quote-bg);
+  color: var(--vp-c-text-2);
+}
+
+.vp-doc :not(pre) > code {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 4px;
+  background-color: var(--vp-code-bg);
+  color: var(--vp-code-color);
+}
+
+.vp-doc div[class*='language-'] {
+  border: 1px solid var(--dt-code-border);
+  border-radius: 8px;
+  background-color: var(--vp-code-block-bg);
+}
+
+.vp-doc [class*='language-'] code {
+  color: var(--vp-code-block-color);
+}
+
+.vp-doc table {
+  border: 1px solid var(--vp-c-divider);
+}
+
+.vp-doc th {
+  background-color: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+
+.vp-doc th,
+.vp-doc td {
+  border-color: var(--vp-c-divider);
+}
+
+.vp-doc tr:nth-child(2n) {
+  background-color: var(--vp-c-bg-alt);
+}
+
+.VPDocFooter .pager-link {
+  border-color: var(--vp-c-divider);
+  transition: border-color 0.25s ease, background-color 0.25s ease;
+}
+
+.VPDocFooter .pager-link:hover {
+  border-color: var(--vp-c-brand-1);
+  background-color: var(--vp-c-bg-alt);
+}
+
+.VPDocAsideOutline .outline-link:hover,
+.VPDocAsideOutline .outline-link.active {
+  color: var(--vp-c-brand-1);
+}

@@ -66,7 +66,36 @@ const englishTheme = {
 
 const chineseTheme = {
   nav: chineseNav,
-  sidebar: { '/zh/guide/': guideSidebar('/zh/guide/', 'zh') }
+  sidebar: { '/zh/guide/': guideSidebar('/zh/guide/', 'zh') },
+  // VitePress keeps its built-in chrome labels in English unless a locale says otherwise.
+  outline: { label: '本页目录' },
+  docFooter: { prev: '上一页', next: '下一页' },
+  darkModeSwitchLabel: '外观',
+  lightModeSwitchTitle: '切换到浅色主题',
+  darkModeSwitchTitle: '切换到深色主题',
+  sidebarMenuLabel: '菜单',
+  returnToTopLabel: '返回顶部',
+  langMenuLabel: '切换语言',
+  skipToContentLabel: '跳到正文'
+};
+
+const chineseSearchTranslations = {
+  button: { buttonText: '搜索', buttonAriaLabel: '搜索' },
+  modal: {
+    displayDetails: '显示详细列表',
+    resetButtonTitle: '重置搜索',
+    backButtonTitle: '关闭搜索',
+    noResultsText: '没有找到结果',
+    footer: {
+      selectText: '选择',
+      selectKeyAriaLabel: '回车',
+      navigateText: '切换',
+      navigateUpKeyAriaLabel: '上箭头',
+      navigateDownKeyAriaLabel: '下箭头',
+      closeText: '关闭',
+      closeKeyAriaLabel: 'Esc'
+    }
+  }
 };
 
 const base = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
@@ -98,6 +127,16 @@ export default defineConfig({
   },
   themeConfig: {
     ...englishTheme,
-    localSearch: { provider: 'local' }
+    siteTitle: 'KLine<em>GP</em>',
+    logo: { src: '/brand-mark.svg', alt: 'KLineGP' },
+    // VitePress 1.6 reads themeConfig.search.provider (localSearch is ignored).
+    search: {
+      provider: 'local',
+      options: {
+        locales: {
+          zh: { translations: chineseSearchTranslations }
+        }
+      }
+    }
   }
 });
