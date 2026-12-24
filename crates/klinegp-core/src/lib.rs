@@ -15,6 +15,7 @@ pub mod indicator;
 pub mod input;
 pub mod layout;
 pub mod loader;
+pub mod marker;
 pub mod overlay;
 pub mod realtime;
 pub mod scale;
@@ -64,6 +65,12 @@ pub use layout::{
 pub use loader::{
     BoxFuture, DEFAULT_LOAD_LIMIT, DataLoader, DataLoaderController, LoadApply, LoadError,
     LoadKind, LoadRequest, LoadResponse, LoadStatus, RequestTicket,
+};
+pub use marker::{
+    ChartMarker, MARKER_ANCHOR_GAP, MARKER_BUBBLE_HEIGHT, MARKER_BUBBLE_PAD_X,
+    MARKER_BUBBLE_RADIUS, MARKER_EDGE_MARGIN, MARKER_FONT_SIZE, MARKER_LEADER_WIDTH,
+    MARKER_STACK_GAP, MarkerAnchor, MarkerAnchorField, MarkerDetail, MarkerError, MarkerId,
+    MarkerSide, MarkerStyle, MarkerTextField, validate_markers,
 };
 pub use overlay::{
     DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, OVERLAY_BRUSH_MAX_ANCHORS,
