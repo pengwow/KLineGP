@@ -9,9 +9,10 @@ use gpui::{
     Role, SharedString, Stateful, Styled, Task, Window, div, px, rgb,
 };
 use klinegp::{
-    ChartConfig, ChartLayout, ChartStyle, DisplayOptions, IndicatorBinding, IndicatorId,
-    IndicatorKey, KLineChartView, Locale, Pane, PaneId, PaneKind, Period, PriceScaleMode, Series,
-    Theme, TickOutcome, TimeZoneOffset, YAxis,
+    ChartConfig, ChartLayout, ChartMarker, ChartStyle, DisplayOptions, IndicatorBinding,
+    IndicatorId, IndicatorKey, KLineChartView, Locale, MarkerAnchor, MarkerDetail, MarkerId,
+    MarkerSide, MarkerStyle, Pane, PaneId, PaneKind, Period, PriceScaleMode, Series, Theme,
+    TickOutcome, TimeZoneOffset, YAxis,
 };
 use wasm_bindgen::JsCast;
 
@@ -625,6 +626,117 @@ pub(crate) fn build_layout_and_indicators(
     (layout, bindings)
 }
 
+/// 为单图工作台示例生成只读事件标记。
+///
+/// 只读取 `Series` 公开的已收盘 bar 数据，锚点全部来自当前 symbol/period 的确定性
+/// 合成行情时间戳与实际价格；不硬编码像素或刻度。示例同时覆盖 Bar 锚点、Point
+/// 锚点、Above/Below 以及与 `示例 A` 同根同侧的气泡避让。文案只表示“示例”，
+/// 不是策略结论或买卖建议；数据只属于 preview-web 宿主，不进入 overlay_store。
+fn demo_markers(series: &Series) -> Vec<ChartMarker> {
+    let bars = series.closed();
+    let count = bars.len();
+    if count < 80 {
+        return Vec::new();
+    }
+    let same_side_bar = &bars[count - 72];
+    let below_bar = &bars[count - 52];
+    let point_bar = &bars[count - 34];
+    let range = (point_bar.high - point_bar.low).abs();
+    let point_price = if range > 0.0 && range.is_finite() {
+        point_bar.high + range * 0.5
+    } else {
+        point_bar.high
+    };
+    let mut markers = Vec::with_capacity(4);
+
+    let same_side_anchor = MarkerAnchor::Bar {
+        time_ms: same_side_bar.ts as f64,
+        side: MarkerSide::Above,
+    };
+    let first = ChartMarker::new(MarkerId(1), same_side_anchor, "示例 A")
+        .expect("demo marker A must be valid")
+        .with_style(MarkerStyle { color_index: 0 })
+        .with_detail(MarkerDetail {
+            title: Some("示例 A · 合成事件".to_owned()),
+            summary: Some("悬停摘要：示例标记，仅用于演示，不代表策略信号。".to_owned()),
+            lines: vec![
+                "示例标记，由 preview-web 宿主基于合成行情生成。".to_owned(),
+                "锚点：Bar 锚点，贴靠该根 K 线的最高点上方。".to_owned(),
+                "悬停显示摘要，点击固定展开；按 Esc 或点击外部关闭。".to_owned(),
+            ],
+        });
+    first
+        .validate()
+        .expect("demo marker A detail must be valid");
+    markers.push(first);
+
+    let second = ChartMarker::new(MarkerId(2), same_side_anchor, "示例 B")
+        .expect("demo marker B must be valid")
+        .with_style(MarkerStyle { color_index: 1 })
+        .with_detail(MarkerDetail {
+            title: Some("示例 B · 同侧避让".to_owned()),
+            summary: Some("悬停摘要：与示例 A 同根同侧的示例气泡。".to_owned()),
+            lines: vec![
+                "示例标记，非策略信号。".to_owned(),
+                "与示例 A 位于同一根 K 线的上方一侧，布局自动错开避免重叠。".to_owned(),
+            ],
+        });
+    second
+        .validate()
+        .expect("demo marker B detail must be valid");
+    markers.push(second);
+
+    let third = ChartMarker::new(
+        MarkerId(3),
+        MarkerAnchor::Bar {
+            time_ms: below_bar.ts as f64,
+            side: MarkerSide::Below,
+        },
+        "示例 C",
+    )
+    .expect("demo marker C must be valid")
+    .with_style(MarkerStyle { color_index: 2 })
+    .with_detail(MarkerDetail {
+        title: Some("示例 C · Bar 锚点下方".to_owned()),
+        summary: Some("悬停摘要：示例 C，位于该根 K 线最低点下方。".to_owned()),
+        lines: vec![
+            "示例标记，非策略信号。".to_owned(),
+            "锚点：Bar 锚点 Below，贴靠该根 K 线的最低点。".to_owned(),
+        ],
+    });
+    third
+        .validate()
+        .expect("demo marker C detail must be valid");
+    markers.push(third);
+
+    let fourth = ChartMarker::new(
+        MarkerId(4),
+        MarkerAnchor::Point {
+            time_ms: point_bar.ts as f64,
+            price: point_price,
+            side: MarkerSide::Above,
+        },
+        "示例 D",
+    )
+    .expect("demo marker D must be valid")
+    .with_style(MarkerStyle { color_index: 3 })
+    .with_detail(MarkerDetail {
+        title: Some("示例 D · Point 锚点".to_owned()),
+        summary: Some("悬停摘要：示例 D，使用时间与价格构成的精确点。".to_owned()),
+        lines: vec![
+            "示例标记，非策略信号。".to_owned(),
+            "锚点：Point 锚点，时间取该根 K 线时间，价格取该根 K 线高点上方。".to_owned(),
+            "价格偏移由该根 K 线自身振幅得出，不依赖像素或刻度。".to_owned(),
+        ],
+    });
+    fourth
+        .validate()
+        .expect("demo marker D detail must be valid");
+    markers.push(fourth);
+
+    markers
+}
+
 /// 创建单图工作台用的 `KLineChartView`；可选地在创建后向该 View 注册并创建
 /// 编译期 Rust 自定义 CHANNEL。矩阵格子不调用此入口，保持固定负载不变。
 fn new_workbench_chart(
@@ -634,7 +746,12 @@ fn new_workbench_chart(
     show_channel: bool,
     cx: &mut Context<PreviewApp>,
 ) -> Entity<KLineChartView> {
+    let markers = demo_markers(&series);
     let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
+    chart.update(cx, |view, cx| {
+        view.replace_markers(markers, cx)
+            .expect("bundled demo markers must be valid");
+    });
     if show_channel {
         chart.update(cx, |view, cx| {
             view.register_indicator(data::custom_indicator::channel_definition())
@@ -909,8 +1026,14 @@ impl PreviewApp {
                 let mut playback = PlaybackState::new(&self.state, &series);
                 playback.speed = speed;
                 self.playback = playback;
-                self.chart
-                    .update(cx, |chart, cx| chart.set_data(series, cx));
+                // 新系列的时间戳与价格都变了，示例标记必须按新数据重新生成并替换。
+                let markers = demo_markers(&series);
+                self.chart.update(cx, |chart, cx| {
+                    chart.set_data(series, cx);
+                    chart
+                        .replace_markers(markers, cx)
+                        .expect("bundled demo markers must be valid");
+                });
                 cx.notify();
             }
             Err(error) => {
@@ -1908,6 +2031,23 @@ impl PreviewApp {
             .text_color(rgb(0x9fb3cc))
             .child(self.both("Synthetic data", "合成数据"));
 
+        // 只给单图工作台加示例标记说明；Matrix 保持原样，不显示标记也不加徽章。
+        let marker_badge = div()
+            .h(px(24.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .bg(rgb(0x162231))
+            .border_1()
+            .border_color(rgb(0x24354a))
+            .text_size(px(11.))
+            .text_color(rgb(0x9fb3cc))
+            .child(self.both(
+                "Example markers · not strategy signals",
+                "示例标记，非策略信号",
+            ));
+
         let github_link = action_button("preview-github-link", "GitHub ↗", false)
             .role(Role::Link)
             .aria_label(self.both(
@@ -1936,9 +2076,11 @@ impl PreviewApp {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(synthetic_badge)
-            .child(language_switch)
-            .child(github_link);
+            .child(synthetic_badge);
+        if self.view == ViewMode::Chart {
+            top_right = top_right.child(marker_badge);
+        }
+        top_right = top_right.child(language_switch).child(github_link);
         if self.view == ViewMode::Matrix {
             top_right = top_right.child(top_theme);
         }
