@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="klinegp-favicon-tile" x1="5" y1="2" x2="27" y2="30" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#114c46"/>
+      <stop offset="0.55" stop-color="#0a2e33"/>
+      <stop offset="1" stop-color="#06171d"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="28" height="28" rx="6" fill="url(#klinegp-favicon-tile)" stroke="#2b6b63" stroke-opacity="0.55"/>
+  <rect x="8.2" y="16.8" width="3.5" height="7.5" rx="1.1" fill="#78f4d2"/>
+  <rect x="14.25" y="12.3" width="3.5" height="12" rx="1.1" fill="#78f4d2"/>
+  <rect x="20.3" y="7.9" width="3.5" height="16.4" rx="1.1" fill="#67c7ff"/>
+</svg>

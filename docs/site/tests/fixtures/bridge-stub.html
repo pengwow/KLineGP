@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KLineGP bridge stub — host-state test double</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #070d12;
+        color: #cfe4e0;
+        font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      main {
+        padding: 24px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        color: #78f4d2;
+        font-size: 18px;
+      }
+
+      p {
+        margin: 4px 0;
+      }
+
+      code {
+        color: #ffc866;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>KLineGP bridge stub</h1>
+      <p>Host-state test double. Not shipped and not production code.</p>
+      <p>state: <code id="stub-state">boot</code></p>
+    </main>
+    <script id="bridge-stub">
+      (() => {
+        'use strict';
+
+        // A small, self-contained host-side protocol subset. The real Rust
+        // bridge is covered by the embed-protocol spec and the real iframe
+        // specs; this page only exercises host state transitions.
+        const PROTOCOL = 'klinegp-preview';
+        const VERSION = 1;
+        const THEMES = ['dark', 'light'];
+        const PERIODS = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M'];
+        const SPEEDS = ['1x', '4x', '16x'];
+        const DEFAULT_STATE = Object.freeze({
+          playing: false,
+          theme: 'dark',
+          period: '1m',
+          speed: '1x'
+        });
+        const baseConfig = Object.assign(
+          {
+            readyDelay: 0,
+            ackDelay: 20,
+            ignoreAcks: false,
+            replyOverrides: null
+          },
+          window.__stubConfig || {}
+        );
+        const config = {
+          readyDelay: Math.max(0, Number(baseConfig.readyDelay) || 0),
+          ackDelay: Math.max(0, Number(baseConfig.ackDelay) || 0),
+          ignoreAcks: baseConfig.ignoreAcks === true,
+          replyOverrides:
+            baseConfig.replyOverrides && typeof baseConfig.replyOverrides === 'object'
+              ? Object.assign({}, baseConfig.replyOverrides)
+              : null
+        };
+
+        const requestedReady = Object.assign({}, DEFAULT_STATE, baseConfig.readyState || {});
+        const validReady =
+          typeof requestedReady.playing === 'boolean' &&
+          THEMES.includes(requestedReady.theme) &&
+          PERIODS.includes(requestedReady.period) &&
+          SPEEDS.includes(requestedReady.speed);
+        let state = validReady
+          ? {
+              playing: requestedReady.playing,
+              theme: requestedReady.theme,
+              period: requestedReady.period,
+              speed: requestedReady.speed
+            }
+          : Object.assign({}, DEFAULT_STATE);
+
+        window.__received = [];
+        window.__invalidReceived = [];
+        const receivedTimeline = [];
+        let readyAt = null;
+        let messageCount = 0;
+
+        function isRecord(value) {
+          return typeof value === 'object' && value !== null && !Array.isArray(value);
+        }
+
+        function hasExactKeys(object, expectedKeys) {
+          const keys = Object.keys(object);
+          if (keys.length !== expectedKeys.length) return false;
+          for (const key of expectedKeys) {
+            if (!Object.prototype.hasOwnProperty.call(object, key)) return false;
+          }
+          return true;
+        }
+
+        function isValidRequestId(value) {
+          return (
+            typeof value === 'number' &&
+            Number.isSafeInteger(value) &&
+            value >= 1 &&
+            value <= 4294967295
+          );
+        }
+
+        function parseCommand(data) {
+          if (!isRecord(data)) return null;
+          if (data.protocol !== PROTOCOL || data.version !== VERSION) return null;
+          if (!isValidRequestId(data.requestId)) return null;
+
+          switch (data.type) {
+            case 'setPlaying':
+              if (!hasExactKeys(data, ['protocol', 'version', 'type', 'requestId', 'playing'])) {
+                return null;
+              }
+              if (typeof data.playing !== 'boolean') return null;
+              return {
+                type: 'setPlaying',
+                requestId: data.requestId,
+                payload: { playing: data.playing }
+              };
+            case 'setTheme':
+              if (!hasExactKeys(data, ['protocol', 'version', 'type', 'requestId', 'theme'])) {
+                return null;
+              }
+              if (!THEMES.includes(data.theme)) return null;
+              return {
+                type: 'setTheme',
+                requestId: data.requestId,
+                payload: { theme: data.theme }
+              };
+            case 'setPeriod':
+              if (!hasExactKeys(data, ['protocol', 'version', 'type', 'requestId', 'period'])) {
+                return null;
+              }
+              if (!PERIODS.includes(data.period)) return null;
+              return {
+                type: 'setPeriod',
+                requestId: data.requestId,
+                payload: { period: data.period }
+              };
+            case 'setSpeed':
+              if (!hasExactKeys(data, ['protocol', 'version', 'type', 'requestId', 'speed'])) {
+                return null;
+              }
+              if (!SPEEDS.includes(data.speed)) return null;
+              return {
+                type: 'setSpeed',
+                requestId: data.requestId,
+                payload: { speed: data.speed }
+              };
+            case 'reset':
+              if (!hasExactKeys(data, ['protocol', 'version', 'type', 'requestId'])) {
+                return null;
+              }
+              return { type: 'reset', requestId: data.requestId, payload: {} };
+            default:
+              return null;
+          }
+        }
+
+        function applyCommand(command) {
+          switch (command.type) {
+            case 'setPlaying':
+              state.playing = command.payload.playing;
+              break;
+            case 'setTheme':
+              state.theme = command.payload.theme;
+              break;
+            case 'setPeriod':
+              state.period = command.payload.period;
+              state.playing = false;
+              break;
+            case 'setSpeed':
+              state.speed = command.payload.speed;
+              break;
+            case 'reset':
+              state = {
+                playing: false,
+                theme: state.theme,
+                period: state.period,
+                speed: state.speed
+              };
+              break;
+            default:
+              break;
+          }
+        }
+
+        function replyState() {
+          const reply = Object.assign({}, state);
+          if (config.replyOverrides) Object.assign(reply, config.replyOverrides);
+          return reply;
+        }
+
+        function post(envelope) {
+          if (window.parent === window) return;
+          window.parent.postMessage(envelope, window.location.origin);
+        }
+
+        function postReady() {
+          readyAt = Date.now();
+          post({
+            protocol: PROTOCOL,
+            version: VERSION,
+            type: 'ready',
+            state: Object.assign({}, state)
+          });
+          renderState();
+        }
+
+        function renderState() {
+          const node = document.getElementById('stub-state');
+          if (node) {
+            node.textContent =
+              state.period + ' · ' + state.speed + ' · ' + state.theme + ' · ' +
+              (state.playing ? 'playing' : 'paused');
+          }
+        }
+
+        window.addEventListener('message', (event) => {
+          if (event.origin !== window.location.origin) return;
+          if (event.source !== window.parent) return;
+          messageCount += 1;
+          const command = parseCommand(event.data);
+          if (!command) {
+            window.__invalidReceived.push({
+              type: event.data && event.data.type,
+              requestId: event.data && event.data.requestId
+            });
+            return;
+          }
+
+          window.__received.push({
+            type: command.type,
+            requestId: command.requestId,
+            payload: Object.assign({}, command.payload)
+          });
+          receivedTimeline.push({ type: command.type, at: Date.now() });
+          applyCommand(command);
+          renderState();
+
+          if (config.ignoreAcks) return;
+          const reply = replyState();
+          const requestId = command.requestId;
+          const delay = config.ackDelay;
+          window.setTimeout(() => {
+            if (config.ignoreAcks) return;
+            post({
+              protocol: PROTOCOL,
+              version: VERSION,
+              type: 'state',
+              requestId,
+              state: reply
+            });
+          }, delay);
+        });
+
+        function clone(value) {
+          return JSON.parse(JSON.stringify(value));
+        }
+
+        window.__stub = {
+          version: 1,
+          setAckDelay(ms) {
+            config.ackDelay = Math.max(0, Number(ms) || 0);
+          },
+          setIgnoreAcks(value) {
+            config.ignoreAcks = value === true;
+          },
+          setReplyOverrides(overrides) {
+            config.replyOverrides =
+              overrides && typeof overrides === 'object' ? Object.assign({}, overrides) : null;
+          },
+          sendRaw(envelope) {
+            post(envelope);
+          },
+          getReceived() {
+            return clone(window.__received);
+          },
+          getState() {
+            return clone(state);
+          },
+          getTimeline() {
+            return { readyAt, messageCount, receivedAt: clone(receivedTimeline) };
+          }
+        };
+
+        window.addEventListener('load', () => {
+          window.setTimeout(postReady, config.readyDelay);
+        }, { once: true });
+      })();
+    </script>
+  </body>
+</html>

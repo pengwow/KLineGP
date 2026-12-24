@@ -1,6 +1,7 @@
 //! 预览宿主：顶栏控制、合成标的/周期切换、指标/时区/设置弹层，以及 KLineGP 图表实体。
 
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -16,6 +17,7 @@ use klinegp::{
 };
 use wasm_bindgen::JsCast;
 
+use crate::embed::{BridgeState, EmbedBridge, EmbedMode, HostCommand, PeriodId, SpeedId, ThemeId};
 use crate::matrix::MatrixView;
 
 use klinegp_preview_data::{self as data, SYMBOLS, TIMEFRAMES};
@@ -248,6 +250,8 @@ pub struct PreviewApp {
     chart: Entity<KLineChartView>,
     matrix: Option<Entity<MatrixView>>,
     view: ViewMode,
+    embed_mode: Option<EmbedMode>,
+    embed_bridge: Option<Rc<EmbedBridge>>,
     boot_hidden: bool,
     state: DemoState,
     panel: Option<Panel>,
@@ -256,7 +260,7 @@ pub struct PreviewApp {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlaybackSpeed {
+pub(crate) enum PlaybackSpeed {
     One,
     Four,
     Sixteen,
@@ -971,8 +975,16 @@ impl DemoState {
 }
 
 impl PreviewApp {
-    pub fn new(series: Series, cx: &mut Context<Self>) -> Self {
-        let state = DemoState::default();
+    pub fn new(
+        series: Series,
+        embed_mode: Option<EmbedMode>,
+        embed_bridge: Option<Rc<EmbedBridge>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut state = DemoState::default();
+        if let Some(mode) = embed_mode {
+            state.locale = mode.lang.locale();
+        }
         let config = state.chart_config();
         let theme = state.theme();
         let playback = PlaybackState::new(&state, &series);
@@ -984,7 +996,8 @@ impl PreviewApp {
             state.indicators.channel,
             cx,
         );
-        let matrix_requested = crate::matrix::url_requests_matrix();
+        // 嵌入模式强制单图 Chart：不初始化矩阵，也不受 matrix 查询参数影响。
+        let matrix_requested = embed_mode.is_none() && crate::matrix::url_requests_matrix();
         let matrix = matrix_requested
             .then(|| cx.new(|cx| MatrixView::new_from_url(state.locale, state.light_theme, cx)));
         let view = if matrix.is_some() {
@@ -992,10 +1005,15 @@ impl PreviewApp {
         } else {
             ViewMode::Chart
         };
+        if embed_mode.is_some() {
+            sync_document_language(state.locale);
+        }
         Self {
             chart,
             matrix,
             view,
+            embed_mode,
+            embed_bridge,
             boot_hidden: false,
             state,
             panel: None,
@@ -1008,8 +1026,74 @@ impl PreviewApp {
         localized(self.state.locale, en, zh)
     }
 
+    /// 当前真实预览状态；桥接的 ready/state/reply 都从这里读取。
+    pub(crate) fn bridge_state(&self) -> BridgeState {
+        BridgeState {
+            playing: self.playback.playing,
+            theme: ThemeId::from_light(self.state.light_theme),
+            period: PeriodId::from_period(self.state.period),
+            speed: SpeedId::from_speed(self.playback.speed),
+        }
+    }
+
+    /// 把一条已严格解析的宿主命令应用到真实应用状态，并回复实际操作后的快照。
+    pub(crate) fn apply_host_command(&mut self, command: HostCommand, cx: &mut Context<Self>) {
+        match command {
+            HostCommand::SetPlaying { playing, .. } => {
+                if self.playback.playing != playing {
+                    self.toggle_playback(cx);
+                }
+            }
+            HostCommand::SetTheme { theme, .. } => {
+                let light = theme.is_light();
+                if self.state.light_theme != light {
+                    self.set_theme(light, cx);
+                }
+            }
+            HostCommand::SetPeriod { period, .. } => {
+                let period = period.period();
+                if self.state.period != period {
+                    self.select_period(period, cx);
+                }
+            }
+            HostCommand::SetSpeed { speed, .. } => {
+                let speed = speed.playback_speed();
+                if self.playback.speed != speed {
+                    self.set_playback_speed(speed, cx);
+                }
+            }
+            HostCommand::Reset { .. } => {
+                self.reload_data(cx);
+            }
+        }
+        if let Some(bridge) = self.embed_bridge.as_ref() {
+            bridge.reply(self.bridge_state(), command.request_id());
+        }
+    }
+
+    /// 渲染驱动桥接：第一帧后安排一次 ready；此后每次渲染尝试发布真实快照。
+    fn sync_embed_bridge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(bridge) = self.embed_bridge.as_ref().cloned() else {
+            return;
+        };
+        if bridge.ready() {
+            bridge.publish_state(self.bridge_state());
+            return;
+        }
+        if bridge.ready_scheduled() {
+            return;
+        }
+        bridge.mark_ready_scheduled();
+        cx.on_next_frame(window, |view, _window, _cx| {
+            let Some(bridge) = view.embed_bridge.as_ref().cloned() else {
+                return;
+            };
+            bridge.announce_ready(view.bridge_state());
+        });
+    }
+
     fn show_matrix(&mut self, cx: &mut Context<Self>) {
-        if self.view == ViewMode::Matrix {
+        if self.view == ViewMode::Matrix || self.embed_mode.is_some() {
             return;
         }
         // The matrix and single-chart tick playback must not compete for the
@@ -2837,11 +2921,17 @@ fn section_block(label: &'static str, content: AnyElement) -> AnyElement {
 }
 
 impl Render for PreviewApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.boot_hidden {
             self.hide_boot_placeholder();
         }
-        let header = self.render_header(cx);
+        self.sync_embed_bridge(window, cx);
+        // 嵌入模式从第一帧起就不生成顶栏（含 Tick 状态条）；完整 Demo 保持原样。
+        let header = if self.embed_mode.is_none() {
+            Some(self.render_header(cx))
+        } else {
+            None
+        };
         if self.view == ViewMode::Matrix {
             let Some(matrix) = self.matrix.as_ref().cloned() else {
                 return div().size_full().bg(rgb(BG)).into_any_element();
@@ -2852,7 +2942,7 @@ impl Render for PreviewApp {
                 .flex()
                 .flex_col()
                 .bg(rgb(BG))
-                .child(header)
+                .children(header)
                 .child(div().flex_1().min_h(px(0.)).w_full().child(matrix))
                 .into_any_element();
         }
@@ -2868,7 +2958,7 @@ impl Render for PreviewApp {
             .flex()
             .flex_col()
             .bg(rgb(BG))
-            .child(header)
+            .children(header)
             .child(
                 div()
                     .flex_1()

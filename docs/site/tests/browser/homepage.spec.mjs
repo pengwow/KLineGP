@@ -1,0 +1,611 @@
+import { test, expect } from '@playwright/test';
+import { normalizeBase } from '../../scripts/site-base.mjs';
+
+const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
+const EN_HOME = BASE;
+const ZH_HOME = BASE + 'zh/';
+const PREVIEW = BASE + 'preview-web/';
+const EN_GUIDE = BASE + 'guide/';
+const ZH_GUIDE = BASE + 'zh/guide/';
+
+const DESKTOP = { width: 1440, height: 980 };
+const TABLET = { width: 1024, height: 800 };
+const MOBILE = { width: 390, height: 844 };
+
+const EN_SPECS = [
+  ['01', 'Core without UI', 'Pure computation core with no GPUI dependency'],
+  ['02', 'GPUI native surface', 'Charts, text, themes and HiDPI'],
+  ['03', 'Market primitives', 'Indicators, overlays, tick replay and market depth'],
+  ['04', 'Compile-time indicators', 'Bring custom indicator logic in Rust']
+];
+
+const ZH_SPECS = [
+  ['01', '无 UI 的纯计算核心', '纯计算核心，不依赖 GPUI'],
+  ['02', 'GPUI 原生渲染面', '图表、文本、主题与 HiDPI'],
+  ['03', '行情基础原语', '指标、覆盖层、Tick 回放与盘口'],
+  ['04', '编译期自定义指标', '用 Rust 提供自己的指标逻辑']
+];
+
+const EN_TOPICS = [
+  ['Getting started ↗', 'guide/getting-started.html'],
+  ['Embedding ↗', 'guide/embedding.html'],
+  ['Capabilities ↗', 'guide/capabilities.html'],
+  ['Performance ↗', 'guide/performance.html'],
+  ['All docs →', 'guide/getting-started.html']
+].map(([text, path]) => ({ text, href: BASE + path }));
+
+const ZH_TOPICS = [
+  ['快速开始 ↗', 'guide/getting-started.html'],
+  ['嵌入 ↗', 'guide/embedding.html'],
+  ['能力 ↗', 'guide/capabilities.html'],
+  ['性能 ↗', 'guide/performance.html'],
+  ['全部文档 →', 'guide/getting-started.html']
+].map(([text, path]) => ({ text, href: BASE + 'zh/' + path }));
+
+const ZH_LEFTOVERS = [
+  'Read the docs',
+  'OPEN THE QUICKSTART',
+  'DOCUMENTATION',
+  'Getting started',
+  'Embedding',
+  'Capabilities',
+  'Performance',
+  'All docs',
+  'Copy install command',
+  'SYNTHETIC DATA',
+  'STANDBY',
+  'PREVIEW NOT LOADED',
+  'Open the full KLineGP Web demo',
+  'FULL DEMO'
+];
+
+const EN_LEFTOVERS = [
+  '阅读文档',
+  '复制安装命令',
+  '打开快速开始',
+  '无 UI 的纯计算核心',
+  '行情基础原语',
+  '打开完整的 KLineGP Web Demo',
+  '待机 · 尚未加载预览',
+  '合成数据 · 非真实市场行情'
+];
+
+async function withHome(browser, options, run) {
+  const { viewport = DESKTOP, path = EN_HOME, ...contextOptions } = options;
+  const context = await browser.newContext({ viewport, ...contextOptions });
+  const page = await context.newPage();
+  const requests = [];
+  page.on('request', (request) => requests.push(request.url()));
+  try {
+    await page.goto(path, { waitUntil: 'networkidle' });
+    await run({ page, context, requests });
+  } finally {
+    await context.close();
+  }
+}
+
+async function expectNoHorizontalOverflow(page) {
+  const metrics = await page.evaluate(() => ({
+    documentScrollWidth: document.documentElement.scrollWidth,
+    bodyScrollWidth: document.body.scrollWidth,
+    innerWidth: window.innerWidth
+  }));
+  expect(
+    Math.max(metrics.documentScrollWidth, metrics.bodyScrollWidth),
+    'document must not scroll sideways'
+  ).toBeLessThanOrEqual(metrics.innerWidth);
+}
+
+async function expectNoPreviewRequests(requests) {
+  const preview = requests.filter((url) => {
+    try {
+      return new URL(url).pathname.includes('/preview-web/');
+    } catch {
+      return url.includes('/preview-web/');
+    }
+  });
+  expect(preview, 'preview requests before any launch click').toEqual([]);
+  expect(
+    requests.filter((url) => /\.wasm(\?|$)/i.test(url)),
+    'WASM requests before any launch click'
+  ).toEqual([]);
+}
+
+async function expectNoLiveUi(page) {
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(
+    page.locator('#terminal-keys, #terminal-telemetry, #terminal-status, #terminal-meta')
+  ).toHaveCount(0);
+  await expect(page.locator('#market-terminal button')).toHaveCount(0);
+}
+
+async function expectInteractiveOff(page, language) {
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page.locator('#terminal-keys')).toBeVisible();
+  await expect(page.locator('#terminal-status')).toHaveText(
+    language === 'zh' ? '待机' : 'STANDBY'
+  );
+  await expect(page.locator('#terminal-meta')).toHaveText(
+    language === 'zh' ? '尚未加载预览' : 'PREVIEW NOT LOADED'
+  );
+  for (const control of ['play', 'theme', 'reset', 'time', 'speed']) {
+    await expect(page.locator('#terminal-' + control)).toBeDisabled();
+  }
+  await expect(page.locator('#terminal-power')).toBeEnabled();
+  await expect(page.locator('#terminal-time .mt-key__val')).toHaveText('—');
+  await expect(page.locator('#terminal-speed .mt-key__val')).toHaveText('—');
+  await expect(page.locator('#terminal-launch')).toBeVisible();
+  await expect(page.locator('#terminal-launch')).toBeEnabled();
+  await expect(page.locator('#terminal-keys #terminal-full-demo')).toHaveCount(1);
+}
+
+async function expectPoster(page, language) {
+  const poster = page.locator('#market-terminal img');
+  await expect(poster).toHaveCount(1);
+  await expect(poster).toBeVisible();
+  await expect(poster).toHaveAttribute('width', '1280');
+  await expect(poster).toHaveAttribute('height', '596');
+  await expect(poster).toHaveAttribute('loading', 'eager');
+  await expect(poster).toHaveAttribute('src', BASE + 'deep-tape-poster.png');
+  const alt = ((await poster.getAttribute('alt')) || '').trim();
+  expect(alt.length, 'poster alt text').toBeGreaterThan(10);
+  if (language === 'zh') {
+    expect(alt, 'Chinese poster alt').toMatch(/[\u4e00-\u9fff]/);
+  } else {
+    expect(alt, 'English poster alt must not contain Chinese').not.toMatch(/[\u4e00-\u9fff]/);
+  }
+  await expect
+    .poll(
+      () =>
+        poster.evaluate(
+          (image) =>
+            image.complete &&
+            image.naturalWidth === 1280 &&
+            image.naturalHeight === 596,
+        ),
+      { message: 'poster must decode at 1280x596' }
+    )
+    .toBe(true);
+}
+
+async function readBoxes(page) {
+  const copyBox = await page.locator('.dt-hero__copy').boundingBox();
+  const terminalBox = await page.locator('#market-terminal').boundingBox();
+  expect(copyBox, 'copy block bounding box').not.toBeNull();
+  expect(terminalBox, 'terminal bounding box').not.toBeNull();
+  return { copyBox, terminalBox };
+}
+
+async function readSpecs(page, expected) {
+  const specs = page.locator('.dt-spec');
+  await expect(specs).toHaveCount(4);
+  for (let index = 0; index < expected.length; index += 1) {
+    const spec = specs.nth(index);
+    await expect(spec.locator('.dt-spec__index')).toHaveText(expected[index][0]);
+    await expect(spec.locator('h3')).toHaveText(expected[index][1]);
+    await expect(spec.locator('p')).toHaveText(expected[index][2]);
+  }
+}
+
+async function readRailLinks(page) {
+  return page.locator('.dt-rail a').evaluateAll((links) =>
+    links.map((link) => ({
+      text: (link.textContent || '').replace(/\s+/g, ' ').trim(),
+      href: link.getAttribute('href')
+    }))
+  );
+}
+
+test('English home renders the Deep Tape copy, poster and docs rail without loading the preview', async ({
+  browser
+}) => {
+  await withHome(browser, {}, async ({ page, requests }) => {
+    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / MARKET CHART ENGINE');
+
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText(/The market,\s+rendered in Rust\./);
+    await expect(page.locator('.dt-hero__line--accent')).toHaveText('rendered in Rust.');
+
+    await expect(page.locator('.dt-lead')).toHaveText(
+      'KLineGP is a Rust-native K-line chart engine for GPUI. You own the host and the data; it handles the scene, indicators, drawing and interaction.'
+    );
+    await expect(page.locator('.dt-lead strong')).toHaveText('You own the host and the data;');
+
+    const docs = page.getByRole('link', { name: /Read the docs/ });
+    await expect(docs).toBeVisible();
+    await expect(docs).toHaveText(/Read the docs\s*→/);
+    await expect(docs).toHaveAttribute('href', EN_GUIDE + 'getting-started.html');
+    const quickstart = page.locator('.dt-quickstart');
+    await expect(quickstart).toHaveText(/OPEN THE QUICKSTART\s*→/);
+    await expect(quickstart).toHaveAttribute('href', EN_GUIDE + 'getting-started.html');
+
+    await expect(page.locator('.dt-install')).toContainText('$');
+    await expect(page.locator('.dt-install__command')).toHaveText('cargo add klinegp');
+    const copy = page.getByRole('button', { name: 'Copy install command', exact: true });
+    await expect(copy).toBeVisible();
+    await expect(copy).toHaveText('COPY');
+
+    await readSpecs(page, EN_SPECS);
+
+    const rail = page.locator('.dt-rail');
+    await expect(rail.locator('.dt-rail__kicker')).toHaveText('DOCUMENTATION');
+    await expect(rail.locator('.dt-rail__summary')).toHaveText('Five topics · EN / 中文');
+    await expect(rail.locator('a')).toHaveCount(5);
+    expect(await readRailLinks(page)).toEqual(EN_TOPICS);
+
+    const terminal = page.locator('#market-terminal');
+    await expect(terminal).toHaveCount(1);
+    expect(await terminal.evaluate((element) => element.tagName)).toBe('SECTION');
+    await expect(terminal).toHaveClass(/\bmarket-terminal\b/);
+    await expect(terminal).toHaveAttribute('data-phase', 'off');
+    await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+    await expectInteractiveOff(page, 'en');
+
+    const launch = page.locator('#terminal-launch');
+    await expect(launch).toBeVisible();
+    expect(await launch.evaluate((element) => element.tagName)).toBe('BUTTON');
+    await expect(launch).toHaveAttribute('type', 'button');
+    await expect(launch).toHaveAttribute('aria-label', 'Launch live preview');
+    await expect(launch.locator('.mt-launch__label')).toHaveText('Launch live preview');
+    await expect(launch.locator('.mt-launch__hint')).toHaveText('WEBGPU / WEBGL2 · LOADS ON DEMAND');
+    expect(await launch.getAttribute('href')).toBeNull();
+
+    const fullDemo = page.locator('#terminal-full-demo');
+    await expect(fullDemo).toBeVisible();
+    await expect(fullDemo).toHaveAttribute('href', PREVIEW);
+    await expect(fullDemo).toHaveAttribute('target', '_blank');
+    await expect(fullDemo).toHaveAttribute('rel', /noopener/);
+
+    await expectPoster(page, 'en');
+    await expectNoPreviewRequests(requests);
+    await expectNoHorizontalOverflow(page);
+
+    const bodyText = await page.locator('body').innerText();
+    for (const banned of ['Concept', 'simulated', 'ROUND 02', 'Deep Tape', 'mock']) {
+      expect(bodyText.toLowerCase()).not.toContain(banned.toLowerCase());
+    }
+    for (const leftover of EN_LEFTOVERS) {
+      expect(bodyText, 'Chinese leftover in English home: ' + leftover).not.toContain(leftover);
+    }
+
+    const { copyBox, terminalBox } = await readBoxes(page);
+    expect(copyBox.x + copyBox.width, 'copy must sit left of the terminal').toBeLessThanOrEqual(
+      terminalBox.x + 1
+    );
+    for (const [name, box] of [
+      ['copy', copyBox],
+      ['terminal', terminalBox]
+    ]) {
+      expect(box.x, name + ' must start inside the viewport').toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, name + ' must end inside the viewport').toBeLessThanOrEqual(
+        DESKTOP.width + 0.5
+      );
+      expect(box.y, name + ' must not be hidden under the nav').toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, name + ' must fit vertically').toBeLessThanOrEqual(
+        DESKTOP.height + 0.5
+      );
+    }
+
+    // The default VPHome bottom margin must be gone and the slot starts right below the nav.
+    const chrome = await page.evaluate(() => {
+      const home = document.querySelector('.dt-home');
+      const nav = document.querySelector('.VPNav');
+      const hero = document.querySelector('.VPHome');
+      return {
+        homeTop: home ? home.getBoundingClientRect().top : null,
+        navBottom: nav ? nav.getBoundingClientRect().bottom : null,
+        vpHomeMarginBottom: hero ? getComputedStyle(hero).marginBottom : null
+      };
+    });
+    expect(chrome.homeTop).not.toBeNull();
+    expect(chrome.navBottom).not.toBeNull();
+    expect(chrome.homeTop - chrome.navBottom).toBeLessThanOrEqual(2);
+    expect(chrome.homeTop - chrome.navBottom).toBeGreaterThanOrEqual(-2);
+    expect(chrome.vpHomeMarginBottom).toBe('0px');
+
+    // At 1440 the nav container and the home content edges line up horizontally.
+    const alignment = await page.evaluate(() => {
+      const home = document.querySelector('.dt-home');
+      const nav = document.querySelector('.VPNavBar .container');
+      if (!home || !nav) return null;
+      const homeRect = home.getBoundingClientRect();
+      const homeStyle = getComputedStyle(home);
+      const navRect = nav.getBoundingClientRect();
+      return {
+        homeLeft: homeRect.left + parseFloat(homeStyle.paddingLeft),
+        homeRight: homeRect.right - parseFloat(homeStyle.paddingRight),
+        navLeft: navRect.left,
+        navRight: navRect.right
+      };
+    });
+    expect(alignment, 'nav and home geometry').not.toBeNull();
+    expect(Math.abs(alignment.homeLeft - alignment.navLeft)).toBeLessThanOrEqual(1);
+    expect(Math.abs(alignment.homeRight - alignment.navRight)).toBeLessThanOrEqual(1);
+  });
+});
+
+test('Chinese home localizes every functional label and links to the Chinese guide', async ({
+  browser
+}) => {
+  await withHome(browser, { path: ZH_HOME }, async ({ page, requests }) => {
+    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / 行情图表引擎');
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText(/行情，\s+用 Rust 渲染。/);
+    await expect(page.locator('.dt-lead')).toHaveText(
+      'KLineGP 是面向 GPUI 的 Rust 原生 K 线图表引擎。宿主掌握窗口与数据；场景、指标、绘制和交互由 KLineGP 负责。'
+    );
+    await expect(page.locator('.dt-lead strong')).toHaveText('宿主掌握窗口与数据；');
+
+    const docs = page.getByRole('link', { name: /阅读文档/ });
+    await expect(docs).toHaveText(/阅读文档\s*→/);
+    await expect(docs).toHaveAttribute('href', ZH_GUIDE + 'getting-started.html');
+    const quickstart = page.locator('.dt-quickstart');
+    await expect(quickstart).toHaveText(/打开快速开始\s*→/);
+    await expect(quickstart).toHaveAttribute('href', ZH_GUIDE + 'getting-started.html');
+
+    await expect(page.locator('.dt-install__command')).toHaveText('cargo add klinegp');
+    const copy = page.getByRole('button', { name: '复制安装命令', exact: true });
+    await expect(copy).toHaveText('复制');
+    await readSpecs(page, ZH_SPECS);
+
+    const rail = page.locator('.dt-rail');
+    await expect(rail.locator('.dt-rail__kicker')).toHaveText('文档');
+    await expect(rail.locator('.dt-rail__summary')).toHaveText('五个主题 · EN / 中文');
+    await expect(rail.locator('a')).toHaveCount(5);
+    expect(await readRailLinks(page)).toEqual(ZH_TOPICS);
+
+    const terminal = page.locator('#market-terminal');
+    await expect(terminal).toHaveAttribute('data-phase', 'off');
+    await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+    await expect(page.locator('.mt-topline')).toContainText('行情显示 / WEB');
+    await expect(page.locator('.mt-topline')).toContainText('01 — KLINE-DEMO');
+    await expect(page.locator('.mt-rail')).toContainText('价格界面 · 合成行情');
+    await expectInteractiveOff(page, 'zh');
+
+    const launch = page.locator('#terminal-launch');
+    await expect(launch).toBeVisible();
+    expect(await launch.evaluate((element) => element.tagName)).toBe('BUTTON');
+    await expect(launch).toHaveAttribute('aria-label', '启动实时预览');
+    await expect(launch.locator('.mt-launch__label')).toHaveText('启动实时预览');
+    expect(await launch.getAttribute('href')).toBeNull();
+    await expect(page.locator('.mt-launch__hint')).toHaveText('WEBGPU / WEBGL2 · 按需加载');
+
+    const fullDemo = page.locator('#terminal-full-demo');
+    await expect(fullDemo).toContainText('完整 Demo');
+    await expect(fullDemo).toHaveAttribute('aria-label', '在新标签页打开完整的 KLineGP Web Demo');
+    await expect(fullDemo).toHaveAttribute('href', PREVIEW);
+
+    await expect(page.locator('.mt-notes')).toContainText('启动后播放合成行情');
+    await expect(page.locator('.mt-notes')).toContainText('合成数据 · 非真实市场行情');
+
+    await expectPoster(page, 'zh');
+    await expectNoPreviewRequests(requests);
+    await expectNoHorizontalOverflow(page);
+
+    const bodyText = await page.locator('body').innerText();
+    for (const leftover of ZH_LEFTOVERS) {
+      expect(bodyText, 'English leftover in Chinese home: ' + leftover).not.toContain(leftover);
+    }
+  });
+});
+
+test('at 1024 the copy stacks above the terminal and at 390 the poster and anchor layout still holds', async ({
+  browser
+}) => {
+  await withHome(browser, { viewport: TABLET }, async ({ page }) => {
+    await expectNoHorizontalOverflow(page);
+    const { copyBox, terminalBox } = await readBoxes(page);
+    expect(copyBox.y + copyBox.height, 'copy must sit above the terminal').toBeLessThanOrEqual(
+      terminalBox.y + 1
+    );
+    expect(terminalBox.width, 'tablet terminal cap').toBeLessThanOrEqual(850.5);
+    await expect(page.locator('.dt-hero__copy')).toBeVisible();
+    await expect(page.locator('#market-terminal')).toBeVisible();
+    await expectPoster(page, 'en');
+    await expectInteractiveOff(page, 'en');
+  });
+
+  await withHome(browser, { viewport: MOBILE }, async ({ page }) => {
+    await expectNoHorizontalOverflow(page);
+    const { copyBox, terminalBox } = await readBoxes(page);
+    expect(copyBox.y + copyBox.height, 'copy must sit above the terminal at 390px').toBeLessThanOrEqual(
+      terminalBox.y + 1
+    );
+    await expectPoster(page, 'en');
+    await expectNoLiveUi(page);
+
+    const launch = page.locator('#terminal-launch');
+    await expect(launch).toBeVisible();
+    expect(await launch.evaluate((element) => element.tagName)).toBe('A');
+    const href = await launch.getAttribute('href');
+    expect(href, 'launch href').not.toBeNull();
+    const path = new URL(href, page.url()).pathname;
+    expect(path.startsWith(BASE), 'launch must stay under the site base').toBe(true);
+    expect(path.endsWith('/preview-web/'), 'launch must point at the full demo').toBe(true);
+    expect(path).toBe(PREVIEW);
+    await expect(launch).toHaveAttribute('target', '_blank');
+    await expect(launch).toHaveAttribute('rel', /noopener/);
+    const box = await launch.boundingBox();
+    expect(box, 'launch box').not.toBeNull();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(MOBILE.width + 0.5);
+
+    const posterBox = await page.locator('#market-terminal img').boundingBox();
+    expect(posterBox, 'poster box').not.toBeNull();
+    expect(posterBox.width).toBeGreaterThan(200);
+    expect(posterBox.x).toBeGreaterThanOrEqual(0);
+    expect(posterBox.x + posterBox.width).toBeLessThanOrEqual(MOBILE.width + 0.5);
+  });
+});
+
+test('with JavaScript disabled the server-rendered home still has copy, poster and full-demo anchors only', async ({
+  browser
+}) => {
+  const context = await browser.newContext({ viewport: DESKTOP, javaScriptEnabled: false });
+  const page = await context.newPage();
+  const requests = [];
+  page.on('request', (request) => requests.push(request.url()));
+  try {
+    await page.goto(EN_HOME, { waitUntil: 'load' });
+    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / MARKET CHART ENGINE');
+    await expect(page.locator('.dt-hero__title')).toHaveText(/The market,\s+rendered in Rust\./);
+    await expect(page.locator('.dt-lead strong')).toHaveText('You own the host and the data;');
+    await expect(page.getByRole('link', { name: /Read the docs/ })).toHaveAttribute(
+      'href',
+      EN_GUIDE + 'getting-started.html'
+    );
+    await expect(page.locator('.dt-install__command')).toHaveText('cargo add klinegp');
+    await expect(page.getByRole('button', { name: 'Copy install command', exact: true })).toHaveText(
+      'COPY'
+    );
+    await readSpecs(page, EN_SPECS);
+    expect(await readRailLinks(page)).toEqual(EN_TOPICS);
+    await expectNoLiveUi(page);
+
+    const launch = page.locator('#terminal-launch');
+    await expect(launch).toBeVisible();
+    expect(await launch.evaluate((element) => element.tagName)).toBe('A');
+    await expect(launch).toHaveAttribute('href', PREVIEW);
+    await expect(launch).toHaveAttribute('target', '_blank');
+    await expect(launch).toHaveAttribute('rel', /noopener/);
+    const fullDemo = page.locator('#terminal-full-demo');
+    await expect(fullDemo).toHaveAttribute('href', PREVIEW);
+    await expect(fullDemo).toHaveAttribute('target', '_blank');
+    await expect(fullDemo).toHaveAttribute('rel', /noopener/);
+
+    const poster = page.locator('#market-terminal img');
+    await expect(poster).toBeVisible();
+    const image = await poster.evaluate((img) => ({
+      complete: img.complete,
+      naturalWidth: img.naturalWidth,
+      naturalHeight: img.naturalHeight,
+      alt: img.alt
+    }));
+    expect(image.complete).toBe(true);
+    expect(image.naturalWidth).toBe(1280);
+    expect(image.naturalHeight).toBe(596);
+    expect(image.alt.trim().length).toBeGreaterThan(10);
+
+    await expectNoPreviewRequests(requests);
+  } finally {
+    await context.close();
+  }
+});
+
+test('COPY writes cargo add klinegp, shows COPIED briefly and reports no error', async ({
+  browser
+}) => {
+  await withHome(
+    browser,
+    { permissions: ['clipboard-read', 'clipboard-write'] },
+    async ({ page }) => {
+      const copy = page.getByRole('button', { name: 'Copy install command', exact: true });
+      await expect(copy).toHaveText('COPY');
+      await expect(copy).toHaveAttribute('data-copy-state', 'idle');
+
+      await copy.click();
+      await expect(copy).toHaveText('COPIED');
+      await expect(copy).toHaveAttribute('data-copy-state', 'copied');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('cargo add klinegp');
+      await expect(page.locator('.dt-copy-status')).toHaveText('Copied cargo add klinegp to the clipboard.');
+      expect((await page.locator('.dt-copy-status').innerText()).toLowerCase()).not.toContain(
+        'failed'
+      );
+
+      await expect(copy).toHaveText('COPY', { timeout: 4000 });
+      await expect(copy).toHaveAttribute('data-copy-state', 'idle');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('cargo add klinegp');
+    }
+  );
+});
+
+test('a rejected clipboard write keeps COPY and announces a localized failure', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: DESKTOP });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: () => Promise.reject(new Error('clipboard denied')),
+        readText: () => Promise.resolve('')
+      }
+    });
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(EN_HOME, { waitUntil: 'networkidle' });
+    const copy = page.getByRole('button', { name: 'Copy install command', exact: true });
+    await copy.click();
+    await expect(copy).toHaveAttribute('data-copy-state', 'failed');
+    await expect(copy).toHaveText('COPY');
+    await expect(page.locator('.dt-copy-status')).toContainText('Copy failed');
+    await expect(page.locator('.dt-copy-status')).toHaveAttribute('role', 'status');
+  } finally {
+    await context.close();
+  }
+});
+
+test('the light document theme keeps the terminal hardware obsidian and recolors the headline gradient', async ({
+  browser
+}) => {
+  await withHome(browser, {}, async ({ page }) => {
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    const read = () =>
+      page.evaluate(() => {
+        const style = (selector) => getComputedStyle(document.querySelector(selector));
+        return {
+          bodyBackground: getComputedStyle(document.body).backgroundColor,
+          chassisBackground: style('.mt-chassis').backgroundImage,
+          screenBackground: style('.mt-screen').backgroundColor,
+          accentBackground: style('.dt-hero__line--accent').backgroundImage,
+          accentColor: style('.dt-hero__line--accent').color,
+          titleFont: style('.dt-hero__title').fontFamily,
+          ctaBackground: style('.dt-cta').backgroundColor,
+          ctaColor: style('.dt-cta').color,
+          leadColor: style('.dt-lead').color,
+          terminalColor: style('.market-terminal').color,
+          toplineRight: style('.mt-topline__right').color,
+          toplineLeft: style('.mt-topline__left').color,
+          notesColor: style('.mt-notes').color,
+          syntheticColor: style('.mt-notes__synthetic').color
+        };
+      });
+    const dark = await read();
+    await page.locator('.VPNavBarAppearance button').click();
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .toBe('rgb(237, 243, 243)');
+    const light = await read();
+
+    expect(light.bodyBackground).toBe('rgb(237, 243, 243)');
+    expect(light.screenBackground).toBe('rgb(5, 9, 13)');
+    expect(light.chassisBackground).toBe(dark.chassisBackground);
+    expect(light.chassisBackground).toContain('rgb(21, 35, 43)');
+    expect(light.chassisBackground).toContain('rgb(9, 18, 24)');
+    expect(light.terminalColor).toBe('rgb(228, 239, 236)');
+    expect(light.accentBackground).toContain('rgb(8, 122, 107)');
+    expect(light.accentBackground).not.toContain('rgb(120, 244, 210)');
+    expect(light.accentColor).toBe('rgba(0, 0, 0, 0)');
+    expect(light.ctaBackground).toBe('rgb(8, 122, 107)');
+    expect(light.ctaColor).toBe('rgb(255, 255, 255)');
+    expect(light.leadColor).not.toBe(dark.leadColor);
+    // Stage labels and footer notes sit on the page surface and follow the light tokens.
+    expect(dark.toplineRight).toBe('rgb(120, 244, 210)');
+    expect(light.toplineRight).toBe('rgb(8, 122, 107)');
+    expect(light.toplineLeft).toBe('rgb(82, 105, 107)');
+    expect(light.notesColor).toBe('rgb(88, 112, 116)');
+    expect(light.syntheticColor).toBe('rgb(82, 105, 107)');
+
+    const families = light.titleFont
+      .split(',')
+      .map((family) => family.trim().replace(/^["']|["']$/g, '').toLowerCase());
+    expect(families).toContain('avenir next');
+    expect(families).toContain('system-ui');
+    expect(families).toContain('sans-serif');
+    expect(families).not.toContain('serif');
+    expect(families).not.toContain('georgia');
+
+    await expectNoHorizontalOverflow(page);
+    await expectPoster(page, 'en');
+  });
+});
