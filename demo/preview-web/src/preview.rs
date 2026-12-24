@@ -15,6 +15,7 @@ use klinegp::{
 };
 use wasm_bindgen::JsCast;
 
+use crate::embed::EmbedMode;
 use crate::matrix::MatrixView;
 
 use klinegp_preview_data::{self as data, SYMBOLS, TIMEFRAMES};
@@ -247,6 +248,7 @@ pub struct PreviewApp {
     chart: Entity<KLineChartView>,
     matrix: Option<Entity<MatrixView>>,
     view: ViewMode,
+    embed_mode: Option<EmbedMode>,
     boot_hidden: bool,
     state: DemoState,
     panel: Option<Panel>,
@@ -795,13 +797,17 @@ impl DemoState {
 }
 
 impl PreviewApp {
-    pub fn new(series: Series, cx: &mut Context<Self>) -> Self {
-        let state = DemoState::default();
+    pub fn new(series: Series, embed_mode: Option<EmbedMode>, cx: &mut Context<Self>) -> Self {
+        let mut state = DemoState::default();
+        if let Some(mode) = embed_mode {
+            state.locale = mode.lang.locale();
+        }
         let config = state.chart_config();
         let theme = state.theme();
         let playback = PlaybackState::new(&state, &series);
         let chart = new_workbench_chart(series, config, theme, state.indicators.channel, cx);
-        let matrix_requested = crate::matrix::url_requests_matrix();
+        // 嵌入模式强制单图 Chart：不初始化矩阵，也不受 matrix 查询参数影响。
+        let matrix_requested = embed_mode.is_none() && crate::matrix::url_requests_matrix();
         let matrix = matrix_requested
             .then(|| cx.new(|cx| MatrixView::new_from_url(state.locale, state.light_theme, cx)));
         let view = if matrix.is_some() {
@@ -809,10 +815,14 @@ impl PreviewApp {
         } else {
             ViewMode::Chart
         };
+        if embed_mode.is_some() {
+            sync_document_language(state.locale);
+        }
         Self {
             chart,
             matrix,
             view,
+            embed_mode,
             boot_hidden: false,
             state,
             panel: None,
@@ -826,7 +836,7 @@ impl PreviewApp {
     }
 
     fn show_matrix(&mut self, cx: &mut Context<Self>) {
-        if self.view == ViewMode::Matrix {
+        if self.view == ViewMode::Matrix || self.embed_mode.is_some() {
             return;
         }
         // The matrix and single-chart tick playback must not compete for the
@@ -2624,7 +2634,12 @@ impl Render for PreviewApp {
         if !self.boot_hidden {
             self.hide_boot_placeholder();
         }
-        let header = self.render_header(cx);
+        // 嵌入模式从第一帧起就不生成顶栏（含 Tick 状态条）；完整 Demo 保持原样。
+        let header = if self.embed_mode.is_none() {
+            Some(self.render_header(cx))
+        } else {
+            None
+        };
         if self.view == ViewMode::Matrix {
             let Some(matrix) = self.matrix.as_ref().cloned() else {
                 return div().size_full().bg(rgb(BG)).into_any_element();
@@ -2635,7 +2650,7 @@ impl Render for PreviewApp {
                 .flex()
                 .flex_col()
                 .bg(rgb(BG))
-                .child(header)
+                .children(header)
                 .child(div().flex_1().min_h(px(0.)).w_full().child(matrix))
                 .into_any_element();
         }
@@ -2651,7 +2666,7 @@ impl Render for PreviewApp {
             .flex()
             .flex_col()
             .bg(rgb(BG))
-            .child(header)
+            .children(header)
             .child(
                 div()
                     .flex_1()
