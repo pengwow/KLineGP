@@ -4,7 +4,7 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 
 ## [Unreleased] — 0.2.0 (next release target)
 
-This is the next release target; version 0.2.0 has not been published and no release tag has been created. The heading stays `[Unreleased]` so `scripts/bump_version.py` can insert the dated 0.2.0 section at release time.
+This is the next release target; version 0.2.0 has not been published and no release tag has been created. Keep the heading as `[Unreleased]` so `scripts/bump_version.py` can insert the dated 0.2.0 section when releasing; at that time, remove this pre-release block manually (the script inserts a new section, it does not replace this one).
 
 ### Added
 
