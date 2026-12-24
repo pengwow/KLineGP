@@ -1,0 +1,1144 @@
+//! 标记锚点解析、气泡几何与同侧碰撞布局。
+//!
+//! 所有输入坐标均为 scene-local 逻辑 px；只处理主图 plot 与主价格比例尺，
+//! 输出按宿主列表顺序排列的最终气泡矩形，供绘制与命中共同使用。
+
+use crate::data::Series;
+use crate::geometry::{Point, Rect};
+use crate::overlay::text::text_width;
+use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, x_to_index};
+use crate::scene::{
+    TOOLTIP_EDGE_MARGIN, TOOLTIP_GAP, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y,
+};
+
+use super::{
+    ChartMarker, MARKER_ANCHOR_GAP, MARKER_BUBBLE_HEIGHT, MARKER_BUBBLE_PAD_X, MARKER_EDGE_MARGIN,
+    MARKER_FONT_SIZE, MARKER_LABEL_MAX_CHARS, MARKER_STACK_GAP, MarkerAnchor, MarkerId, MarkerSide,
+};
+
+/// 最终布局成功的一个标记气泡。
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkerBubbleLayout {
+    /// 宿主指定的标记 id。
+    pub id: MarkerId,
+    /// 锚点投影（bar 中心 + high/low，或 Point 的连续映射结果）。
+    pub anchor: Point,
+    /// 已做水平 clamp 与同侧避让后的气泡矩形（也是命中矩形）。
+    pub bubble_rect: Rect,
+    /// 引线从锚点连到气泡矩形的最近点。
+    pub leader_end: Point,
+    /// 主题 series_palette 的颜色下标。
+    pub color_index: u8,
+}
+
+fn anchor_time(anchor: &MarkerAnchor) -> f64 {
+    match *anchor {
+        MarkerAnchor::Bar { time_ms, .. } | MarkerAnchor::Point { time_ms, .. } => time_ms,
+    }
+}
+
+fn point_in_plot(plot: Rect, point: Point) -> bool {
+    point.x.is_finite()
+        && point.y.is_finite()
+        && point.x >= plot.left()
+        && point.x <= plot.right()
+        && point.y >= plot.top()
+        && point.y <= plot.bottom()
+}
+
+fn rect_inside(outer: Rect, rect: Rect) -> bool {
+    rect.x.is_finite()
+        && rect.y.is_finite()
+        && rect.width.is_finite()
+        && rect.height.is_finite()
+        && rect.left() >= outer.left()
+        && rect.right() <= outer.right()
+        && rect.top() >= outer.top()
+        && rect.bottom() <= outer.bottom()
+}
+
+fn rects_intersect(a: Rect, b: Rect) -> bool {
+    a.left() < b.right() && b.left() < a.right() && a.top() < b.bottom() && b.top() < a.bottom()
+}
+
+fn exact_bar_index(series: &Series, time_ms: f64) -> Option<usize> {
+    if !time_ms.is_finite() {
+        return None;
+    }
+    let mut low = 0usize;
+    let mut high = series.len();
+    while low < high {
+        let mid = low + (high - low) / 2;
+        let ts = series.get(mid)?.ts as f64;
+        if ts < time_ms {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    let bar = series.get(low)?;
+    (bar.ts as f64 == time_ms).then_some(low)
+}
+
+fn resolve_anchor(
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    price_scale: &PriceScale,
+    anchor: &MarkerAnchor,
+) -> Option<Point> {
+    let (x, price) = match *anchor {
+        MarkerAnchor::Bar { time_ms, side } => {
+            let index = exact_bar_index(series, time_ms)?;
+            let bar = series.get(index)?;
+            let price = match side {
+                MarkerSide::Above => bar.high,
+                MarkerSide::Below => bar.low,
+            };
+            (index_to_x(viewport, index as f64, plot), price)
+        }
+        MarkerAnchor::Point { time_ms, price, .. } => {
+            let index = series.time_to_float_index(time_ms)?;
+            (index_to_x(viewport, index, plot), price)
+        }
+    };
+    let y = price_to_y(price_scale, price, plot);
+    let point = Point { x, y };
+    point_in_plot(plot, point).then_some(point)
+}
+
+fn visible_time_window(
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    max_bubble_width: f64,
+) -> Option<(f64, f64)> {
+    // 单根 bar 的 float_index_to_time 恒为首 bar 时间，无法反推可见时间窗；
+    // 而 time_to_float_index 对任意有限时间都映射到 0，故跳过时间预筛选。
+    if series.len() <= 1 {
+        return None;
+    }
+    let left_x = plot.left() - max_bubble_width;
+    let right_x = plot.right() + max_bubble_width;
+    let left_index = x_to_index(viewport, left_x, plot);
+    let right_index = x_to_index(viewport, right_x, plot);
+    let left_time = series.float_index_to_time(left_index)?;
+    let right_time = series.float_index_to_time(right_index)?;
+    (left_time.is_finite() && right_time.is_finite() && left_time <= right_time)
+        .then_some((left_time, right_time))
+}
+
+/// 按锚点时间排序后二分找出可能落在可见区（含最大气泡宽度余量）的宿主下标，
+/// 再恢复宿主顺序。这里只做候选裁剪，不含命中/锚点是否合法的判定。
+fn visible_candidate_indices(
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    markers: &[ChartMarker],
+) -> Vec<usize> {
+    let mut by_time: Vec<(f64, usize)> = markers
+        .iter()
+        .enumerate()
+        .filter_map(|(index, marker)| {
+            let time = anchor_time(&marker.anchor);
+            time.is_finite().then_some((time, index))
+        })
+        .collect();
+    by_time.sort_by(|left, right| {
+        left.0
+            .total_cmp(&right.0)
+            .then_with(|| left.1.cmp(&right.1))
+    });
+    let max_bubble_width =
+        MARKER_FONT_SIZE * MARKER_LABEL_MAX_CHARS as f64 + 2.0 * MARKER_BUBBLE_PAD_X;
+    let Some((left_time, right_time)) =
+        visible_time_window(series, viewport, plot, max_bubble_width)
+    else {
+        let mut indices: Vec<usize> = by_time.iter().map(|&(_, index)| index).collect();
+        indices.sort_unstable();
+        return indices;
+    };
+    let start = by_time.partition_point(|(time, _)| *time < left_time);
+    let end = by_time.partition_point(|(time, _)| *time <= right_time);
+    let mut indices: Vec<usize> = by_time[start..end]
+        .iter()
+        .map(|&(_, index)| index)
+        .collect();
+    indices.sort_unstable();
+    indices
+}
+
+fn base_bubble_rect(anchor: Point, side: MarkerSide, width: f64, plot: Rect) -> Option<Rect> {
+    let inner = Rect::new(
+        plot.left() + MARKER_EDGE_MARGIN,
+        plot.top() + MARKER_EDGE_MARGIN,
+        plot.width - 2.0 * MARKER_EDGE_MARGIN,
+        plot.height - 2.0 * MARKER_EDGE_MARGIN,
+    );
+    if !inner.is_valid() || !width.is_finite() || width > inner.width {
+        return None;
+    }
+    let max_left = inner.right() - width;
+    if max_left < inner.left() {
+        return None;
+    }
+    let x = (anchor.x - width / 2.0).clamp(inner.left(), max_left);
+    let top = match side {
+        MarkerSide::Above => anchor.y - MARKER_ANCHOR_GAP - MARKER_BUBBLE_HEIGHT,
+        MarkerSide::Below => anchor.y + MARKER_ANCHOR_GAP,
+    };
+    Some(Rect::new(x, top, width, MARKER_BUBBLE_HEIGHT))
+}
+
+fn nearest_point_on_rect(rect: Rect, point: Point) -> Point {
+    Point {
+        x: point.x.clamp(rect.left(), rect.right()),
+        y: point.y.clamp(rect.top(), rect.bottom()),
+    }
+}
+
+/// 对当前 series/viewport/plot/price_scale 求解全部可绘制标记的气泡布局。
+///
+/// 输入 markers 不必已排序；输出按宿主列表顺序排列，同名 id 不在此处再次校验。
+/// 缺少精确 bar、锚点出 plot、气泡过宽或无同侧避让空间时该标记被跳过（不产生输出）。
+pub fn layout_marker_bubbles(
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    price_scale: &PriceScale,
+    markers: &[ChartMarker],
+) -> Vec<MarkerBubbleLayout> {
+    if markers.is_empty()
+        || series.is_empty()
+        || !plot.is_valid()
+        || !viewport.bar_width.is_finite()
+        || viewport.bar_width <= 0.0
+        || !viewport.right.is_finite()
+    {
+        return Vec::new();
+    }
+    let candidates = visible_candidate_indices(series, viewport, plot, markers);
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let inner = Rect::new(
+        plot.left() + MARKER_EDGE_MARGIN,
+        plot.top() + MARKER_EDGE_MARGIN,
+        plot.width - 2.0 * MARKER_EDGE_MARGIN,
+        plot.height - 2.0 * MARKER_EDGE_MARGIN,
+    );
+    let mut placed_above: Vec<Rect> = Vec::new();
+    let mut placed_below: Vec<Rect> = Vec::new();
+    let mut output = Vec::new();
+
+    for index in candidates {
+        let marker = &markers[index];
+        let (side, _price) = match marker.anchor {
+            MarkerAnchor::Bar { side, .. } | MarkerAnchor::Point { side, .. } => (side, 0.0),
+        };
+        let Some(anchor) = resolve_anchor(series, viewport, plot, price_scale, &marker.anchor)
+        else {
+            continue;
+        };
+        let width = text_width(&marker.label) + 2.0 * MARKER_BUBBLE_PAD_X;
+        let Some(mut rect) = base_bubble_rect(anchor, side, width, plot) else {
+            continue;
+        };
+
+        let placed = match side {
+            MarkerSide::Above => &mut placed_above,
+            MarkerSide::Below => &mut placed_below,
+        };
+        let mut fits = true;
+        loop {
+            let next_top = match side {
+                MarkerSide::Above => {
+                    let blocker_top = placed
+                        .iter()
+                        .filter(|other| rects_intersect(rect, **other))
+                        .map(|other| other.top())
+                        .fold(f64::INFINITY, f64::min);
+                    if !blocker_top.is_finite() {
+                        None
+                    } else {
+                        Some(blocker_top - MARKER_STACK_GAP - MARKER_BUBBLE_HEIGHT)
+                    }
+                }
+                MarkerSide::Below => {
+                    let blocker_bottom = placed
+                        .iter()
+                        .filter(|other| rects_intersect(rect, **other))
+                        .map(|other| other.bottom())
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    if !blocker_bottom.is_finite() {
+                        None
+                    } else {
+                        Some(blocker_bottom + MARKER_STACK_GAP)
+                    }
+                }
+            };
+            let Some(next_top) = next_top else {
+                break;
+            };
+            rect.y = next_top;
+            if !rect_inside(inner, rect) {
+                fits = false;
+                break;
+            }
+        }
+        if !fits || !rect_inside(inner, rect) {
+            continue;
+        }
+        placed.push(rect);
+        output.push(MarkerBubbleLayout {
+            id: marker.id,
+            anchor,
+            bubble_rect: rect,
+            leader_end: nearest_point_on_rect(rect, anchor),
+            color_index: marker.style.color_index,
+        });
+    }
+    output
+}
+
+/// 详情卡的展示态：悬停摘要（Hover）或点击固定后的完整卡（Active）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkerCardKind {
+    /// 悬停摘要卡。
+    Hover,
+    /// 点击固定后的完整卡。
+    Active,
+}
+
+/// 已经排版好的详情卡；lines 是最终展示文本（已折行/截断）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkerCardLayout {
+    /// 卡片所属标记 id。
+    pub marker_id: MarkerId,
+    /// 悬停摘要或固定完整卡。
+    pub kind: MarkerCardKind,
+    /// 卡片矩形（也是命中矩形）。
+    pub rect: Rect,
+    /// 从上到下展示的逐行最终文本。
+    pub lines: Vec<String>,
+    /// 标记调色板色，用于强调条与固定态边框。
+    pub color_index: u8,
+}
+
+/// 一帧标记布局结果：气泡、可选的唯一一张详情卡。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarkerFrameLayout {
+    /// 已放置的气泡，按宿主列表顺序。
+    pub bubbles: Vec<MarkerBubbleLayout>,
+    /// 当前可见的唯一一张详情卡（没有可画卡片时为 None）。
+    pub card: Option<MarkerCardLayout>,
+}
+
+/// 卡片左侧强调条的宽度，逻辑 px；scene 绘制与文本排版共用。
+pub const MARKER_CARD_ACCENT_WIDTH: f64 = 3.0;
+/// 卡片的最大宽度，逻辑 px（还受 plot 宽减两侧 6px 边距约束）。
+pub const MARKER_CARD_MAX_WIDTH: f64 = 320.0;
+
+const CARD_CHROME_WIDTH: f64 = MARKER_CARD_ACCENT_WIDTH + 2.0 * TOOLTIP_PAD_X;
+
+fn char_width(ch: char) -> f64 {
+    let mut buffer = [0u8; 4];
+    text_width(ch.encode_utf8(&mut buffer))
+}
+
+/// 把文本限制在单行内，超宽时用 … 截断；max_width 必须至少容纳一个字符。
+fn truncate_single_line(text: &str, max_width: f64) -> String {
+    if text_width(text) <= max_width + 1e-9 {
+        return text.to_owned();
+    }
+    append_ellipsis(text, max_width)
+}
+
+/// 在不超过 max_width 的前提下保留尽量多的字符，并在末尾追加 …。
+fn append_ellipsis(text: &str, max_width: f64) -> String {
+    let ellipsis_width = char_width('…');
+    let mut kept = String::new();
+    let mut width = 0.0;
+    for ch in text.chars() {
+        let ch_width = char_width(ch);
+        if width + ch_width + ellipsis_width > max_width + 1e-9 {
+            break;
+        }
+        kept.push(ch);
+        width += ch_width;
+    }
+    kept.push('…');
+    kept
+}
+
+/// 逐字符/按空白折行（不添加省略号）：英文尽量在空白后断行，长单词才逐字符断开。
+fn wrap_text(text: &str, max_width: f64) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut current_width = 0.0_f64;
+    let mut last_break: Option<usize> = None; // current 内空白之后的字节下标
+
+    for ch in text.chars() {
+        let ch_width = char_width(ch);
+
+        while !current.is_empty() && current_width + ch_width > max_width + 1e-9 {
+            if let Some(break_index) = last_break {
+                let head = current[..break_index].trim_end().to_owned();
+                let rest = current[break_index..].trim_start().to_owned();
+                if !head.is_empty() {
+                    lines.push(head);
+                }
+                current = rest;
+                current_width = text_width(&current);
+                last_break = None;
+            } else {
+                let head = current.trim_end().to_owned();
+                if !head.is_empty() {
+                    lines.push(head);
+                }
+                current.clear();
+                current_width = 0.0;
+                last_break = None;
+            }
+        }
+
+        if ch.is_whitespace() {
+            if current.is_empty() {
+                continue;
+            }
+            current.push(ch);
+            current_width += ch_width;
+            last_break = Some(current.len());
+        } else {
+            current.push(ch);
+            current_width += ch_width;
+        }
+    }
+    let tail = current.trim_end();
+    if !tail.is_empty() {
+        lines.push(tail.to_owned());
+    }
+    lines
+}
+
+fn collect_card_lines(marker: &ChartMarker, kind: MarkerCardKind, max_width: f64) -> Vec<String> {
+    let Some(detail) = marker.detail.as_ref() else {
+        return Vec::new();
+    };
+    let title = detail.title.as_deref().unwrap_or(&marker.label);
+    let mut lines = vec![truncate_single_line(title, max_width)];
+    match kind {
+        MarkerCardKind::Hover => {
+            let summary = detail
+                .summary
+                .as_deref()
+                .or_else(|| detail.lines.first().map(String::as_str));
+            if let Some(summary) = summary {
+                lines.push(truncate_single_line(summary, max_width));
+            }
+        }
+        MarkerCardKind::Active => {
+            if let Some(summary) = detail.summary.as_deref() {
+                lines.extend(wrap_text(summary, max_width));
+            }
+            for line in &detail.lines {
+                lines.extend(wrap_text(line, max_width));
+            }
+        }
+    }
+    lines
+}
+
+fn content_natural_width(marker: &ChartMarker, kind: MarkerCardKind) -> f64 {
+    let Some(detail) = marker.detail.as_ref() else {
+        return 0.0;
+    };
+    let title = detail.title.as_deref().unwrap_or(&marker.label);
+    let mut width = text_width(title);
+    match kind {
+        MarkerCardKind::Hover => {
+            let summary = detail
+                .summary
+                .as_deref()
+                .or_else(|| detail.lines.first().map(String::as_str));
+            if let Some(summary) = summary {
+                width = width.max(text_width(summary));
+            }
+        }
+        MarkerCardKind::Active => {
+            if let Some(summary) = detail.summary.as_deref() {
+                width = width.max(text_width(summary));
+            }
+            for line in &detail.lines {
+                width = width.max(text_width(line));
+            }
+        }
+    }
+    width
+}
+
+/// 根据当前 hovered/active（互斥，active 优先）求解最多一张详情卡。
+///
+/// bubbles 必须是同一帧 layout_marker_bubbles 的结果；卡片矩形与行文本一起返回，
+/// 调用方不得再次测量或重排。没有 detail、对应气泡不在 bubbles 中，或可用区域
+/// 连一行卡片都容不下时返回 None（不改变调用方状态）。
+pub fn layout_marker_card(
+    plot: Rect,
+    markers: &[ChartMarker],
+    bubbles: &[MarkerBubbleLayout],
+    hovered: Option<MarkerId>,
+    active: Option<MarkerId>,
+) -> Option<MarkerCardLayout> {
+    let (marker_id, kind) = match (active, hovered) {
+        (Some(id), _) => (id, MarkerCardKind::Active),
+        (None, Some(id)) => (id, MarkerCardKind::Hover),
+        (None, None) => return None,
+    };
+    let marker = markers.iter().find(|marker| marker.id == marker_id)?;
+    marker.detail.as_ref()?;
+    let bubble = bubbles.iter().find(|bubble| bubble.id == marker_id)?;
+    if !plot.is_valid() {
+        return None;
+    }
+
+    let max_card_width = MARKER_CARD_MAX_WIDTH.min(plot.width - 2.0 * TOOLTIP_EDGE_MARGIN);
+    let max_text_width = max_card_width - CARD_CHROME_WIDTH;
+    let available_height = plot.height - 2.0 * TOOLTIP_EDGE_MARGIN;
+    if max_card_width <= 0.0
+        || max_text_width < MARKER_FONT_SIZE
+        || available_height < 2.0 * TOOLTIP_PAD_Y + TOOLTIP_LINE_HEIGHT
+    {
+        return None;
+    }
+
+    let natural_width = content_natural_width(marker, kind);
+    let text_width_limit = natural_width.min(max_text_width);
+    let card_width = text_width_limit + CARD_CHROME_WIDTH;
+    let mut lines = collect_card_lines(marker, kind, text_width_limit);
+    let max_lines =
+        ((available_height - 2.0 * TOOLTIP_PAD_Y) / TOOLTIP_LINE_HEIGHT).floor() as usize;
+    if max_lines == 0 || lines.is_empty() {
+        return None;
+    }
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
+        if let Some(last) = lines.last_mut() {
+            *last = append_ellipsis(last, text_width_limit);
+        }
+    }
+
+    let card_height = 2.0 * TOOLTIP_PAD_Y + lines.len() as f64 * TOOLTIP_LINE_HEIGHT;
+    let inner_left = plot.left() + TOOLTIP_EDGE_MARGIN;
+    let inner_right = plot.right() - TOOLTIP_EDGE_MARGIN;
+    let inner_top = plot.top() + TOOLTIP_EDGE_MARGIN;
+    let inner_bottom = plot.bottom() - TOOLTIP_EDGE_MARGIN;
+
+    let right_x = bubble.bubble_rect.right() + TOOLTIP_GAP;
+    let left_x = bubble.bubble_rect.left() - TOOLTIP_GAP - card_width;
+    let x = if right_x + card_width <= inner_right + 1e-9 {
+        right_x
+    } else if left_x >= inner_left - 1e-9 {
+        left_x
+    } else {
+        right_x.clamp(inner_left, inner_right - card_width)
+    };
+    let top = bubble
+        .bubble_rect
+        .top()
+        .clamp(inner_top, inner_bottom - card_height);
+
+    Some(MarkerCardLayout {
+        marker_id,
+        kind,
+        rect: Rect::new(x, top, card_width, card_height),
+        lines,
+        color_index: marker.style.color_index,
+    })
+}
+
+/// 一次求解气泡布局与该帧唯一详情卡（active 优先于 hovered）。
+pub fn layout_marker_frame(
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    price_scale: &PriceScale,
+    markers: &[ChartMarker],
+    hovered: Option<MarkerId>,
+    active: Option<MarkerId>,
+) -> MarkerFrameLayout {
+    let bubbles = layout_marker_bubbles(series, viewport, plot, price_scale, markers);
+    let card = layout_marker_card(plot, markers, &bubbles, hovered, active);
+    MarkerFrameLayout { bubbles, card }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::{Bar, Period, SymbolId};
+    use crate::scale::PriceScaleMode;
+
+    const BASE_TS: i64 = 1_704_067_200_000;
+    const STEP_MS: i64 = 60_000;
+    const PLOT: Rect = Rect::new(0.0, 0.0, 400.0, 300.0);
+    const EPS: f64 = 1e-9;
+
+    fn series() -> Series {
+        let bars: Vec<Bar> = (0..10)
+            .map(|index| Bar {
+                ts: BASE_TS + index * STEP_MS,
+                open: 100.0 + index as f64,
+                high: 110.0 + index as f64,
+                low: 90.0 + index as f64,
+                close: 100.0 + index as f64,
+                volume: 1000.0,
+            })
+            .collect();
+        Series::from_closed(SymbolId("MARKER-LAYOUT".to_owned()), Period::Min1, bars)
+            .expect("valid test series")
+    }
+
+    fn scale() -> PriceScale {
+        PriceScale {
+            mode: PriceScaleMode::Linear,
+            min: 0.0,
+            max: 200.0,
+            top_pad_ratio: 0.0,
+            bottom_pad_ratio: 0.0,
+            reference_price: None,
+            reverse: false,
+        }
+    }
+
+    fn viewport() -> Viewport {
+        Viewport {
+            right: 9.0,
+            bar_width: 30.0,
+            right_padding_ratio: 0.08,
+        }
+    }
+
+    fn bar_time(index: usize) -> f64 {
+        (BASE_TS + index as i64 * STEP_MS) as f64
+    }
+
+    fn bar_marker(id: u64, index: usize, side: MarkerSide, label: &str) -> ChartMarker {
+        ChartMarker::new(
+            MarkerId(id),
+            MarkerAnchor::Bar {
+                time_ms: bar_time(index),
+                side,
+            },
+            label,
+        )
+        .expect("valid marker")
+    }
+
+    fn point_marker(id: u64, time_ms: f64, price: f64, side: MarkerSide) -> ChartMarker {
+        ChartMarker::new(
+            MarkerId(id),
+            MarkerAnchor::Point {
+                time_ms,
+                price,
+                side,
+            },
+            "A",
+        )
+        .expect("valid marker")
+    }
+
+    fn layout(markers: &[ChartMarker]) -> Vec<MarkerBubbleLayout> {
+        layout_marker_bubbles(&series(), &viewport(), PLOT, &scale(), markers)
+    }
+
+    fn close(actual: f64, expected: f64) {
+        assert!(
+            (actual - expected).abs() <= EPS,
+            "expected {expected}, got {actual}"
+        );
+    }
+
+    fn bubble_width(label: &str) -> f64 {
+        text_width(label) + 2.0 * MARKER_BUBBLE_PAD_X
+    }
+
+    #[test]
+    fn bar_anchor_requires_exact_ts_and_uses_high_or_low_by_side() {
+        let laid = layout(&[
+            bar_marker(1, 2, MarkerSide::Above, "A"),
+            bar_marker(2, 2, MarkerSide::Below, "A"),
+        ]);
+        assert_eq!(laid.len(), 2);
+        let above = &laid[0];
+        let below = &laid[1];
+        close(above.anchor.x, 190.0);
+        close(above.anchor.y, 132.0);
+        close(above.bubble_rect.y, 102.0);
+        close(above.bubble_rect.x, 190.0 - bubble_width("A") / 2.0);
+        close(above.bubble_rect.width, bubble_width("A"));
+        close(above.bubble_rect.height, MARKER_BUBBLE_HEIGHT);
+        close(below.anchor.y, 162.0);
+        close(below.bubble_rect.y, 170.0);
+        close(above.leader_end.x, 190.0);
+        close(above.leader_end.y, 124.0);
+
+        let mut missing = bar_marker(3, 2, MarkerSide::Above, "A");
+        missing.anchor = MarkerAnchor::Bar {
+            time_ms: bar_time(2) + 1.0,
+            side: MarkerSide::Above,
+        };
+        assert!(
+            layout(&[missing]).is_empty(),
+            "non-exact bar time must skip"
+        );
+    }
+
+    #[test]
+    fn point_anchor_uses_continuous_time_and_price_mapping() {
+        let time = bar_time(1) + STEP_MS as f64 * 0.5;
+        let laid = layout(&[point_marker(1, time, 150.0, MarkerSide::Above)]);
+        assert_eq!(laid.len(), 1);
+        close(laid[0].anchor.x, 175.0);
+        close(laid[0].anchor.y, 75.0);
+        close(laid[0].bubble_rect.y, 45.0);
+        close(laid[0].bubble_rect.x, 175.0 - bubble_width("A") / 2.0);
+    }
+
+    #[test]
+    fn nonfinite_or_outside_anchors_are_skipped() {
+        let mut bad_time = point_marker(1, 1.0, 100.0, MarkerSide::Above);
+        bad_time.anchor = MarkerAnchor::Point {
+            time_ms: f64::NAN,
+            price: 100.0,
+            side: MarkerSide::Above,
+        };
+        assert!(layout(&[bad_time]).is_empty());
+
+        let outside_x = layout_marker_bubbles(
+            &series(),
+            &Viewport {
+                right: 5.0,
+                ..viewport()
+            },
+            PLOT,
+            &scale(),
+            &[bar_marker(1, 9, MarkerSide::Above, "A")],
+        );
+        assert!(outside_x.is_empty());
+
+        let outside_y = layout(&[point_marker(1, bar_time(2), 400.0, MarkerSide::Above)]);
+        assert!(outside_y.is_empty());
+    }
+
+    #[test]
+    fn bubble_clamps_to_edges_and_leader_uses_nearest_rect_point() {
+        let edge_viewport = Viewport {
+            right: 13.3,
+            ..viewport()
+        };
+        let label = "ABCDEFGHIJ";
+        let laid = layout_marker_bubbles(
+            &series(),
+            &edge_viewport,
+            PLOT,
+            &scale(),
+            &[bar_marker(1, 0, MarkerSide::Above, label)],
+        );
+        assert_eq!(laid.len(), 1);
+        let bubble = &laid[0];
+        close(bubble.anchor.x, 1.0);
+        close(bubble.bubble_rect.left(), MARKER_EDGE_MARGIN);
+        close(bubble.bubble_rect.width, bubble_width(label));
+        close(bubble.leader_end.x, MARKER_EDGE_MARGIN);
+        close(bubble.leader_end.y, bubble.bubble_rect.bottom());
+
+        let right_viewport = Viewport {
+            right: 0.0,
+            ..viewport()
+        };
+        let laid = layout_marker_bubbles(
+            &series(),
+            &right_viewport,
+            PLOT,
+            &scale(),
+            &[bar_marker(2, 0, MarkerSide::Above, label)],
+        );
+        assert_eq!(laid.len(), 1);
+        let bubble = &laid[0];
+        close(
+            bubble.bubble_rect.right(),
+            PLOT.right() - MARKER_EDGE_MARGIN,
+        );
+        close(bubble.leader_end.x, bubble.bubble_rect.right());
+    }
+
+    #[test]
+    fn too_wide_or_too_tall_bubbles_skip_without_flipping_side() {
+        let small_plot = Rect::new(0.0, 0.0, 20.0, 300.0);
+        let laid = layout_marker_bubbles(
+            &series(),
+            &Viewport {
+                right: 0.0,
+                bar_width: 10.0,
+                ..viewport()
+            },
+            small_plot,
+            &scale(),
+            &[point_marker(1, bar_time(0), 150.0, MarkerSide::Above)],
+        );
+        assert!(laid.is_empty(), "bubble wider than plot must skip");
+
+        // high 的锚点在压缩高度后 Above 放不下；同一锚点若错翻到 Below 会获得空间。
+        let short = Rect::new(0.0, 0.0, 400.0, 40.0);
+        let laid = layout_marker_bubbles(
+            &series(),
+            &viewport(),
+            short,
+            &scale(),
+            &[bar_marker(1, 2, MarkerSide::Above, "A")],
+        );
+        assert!(laid.is_empty());
+    }
+
+    #[test]
+    fn same_side_collisions_move_outward_in_host_order() {
+        let laid = layout(&[
+            bar_marker(1, 2, MarkerSide::Above, "A"),
+            bar_marker(2, 2, MarkerSide::Above, "A"),
+            bar_marker(3, 2, MarkerSide::Above, "A"),
+        ]);
+        assert_eq!(laid.len(), 3);
+        close(laid[0].bubble_rect.y, 102.0);
+        close(laid[1].bubble_rect.y, 76.0);
+        close(laid[2].bubble_rect.y, 50.0);
+        assert_eq!(
+            laid.iter().map(|b| b.id).collect::<Vec<_>>(),
+            vec![MarkerId(1), MarkerId(2), MarkerId(3)]
+        );
+    }
+
+    #[test]
+    fn below_collisions_move_down_and_above_below_are_independent() {
+        let laid = layout(&[
+            bar_marker(1, 2, MarkerSide::Below, "A"),
+            bar_marker(2, 2, MarkerSide::Below, "A"),
+            bar_marker(3, 2, MarkerSide::Above, "A"),
+        ]);
+        assert_eq!(laid.len(), 3);
+        close(laid[0].bubble_rect.y, 170.0);
+        close(laid[1].bubble_rect.y, 196.0);
+        close(laid[2].bubble_rect.y, 102.0); // above must not be pushed by below
+    }
+
+    #[test]
+    fn collision_priority_follows_host_order_not_time_order() {
+        // Wide labels make bubbles of adjacent bars overlap horizontally.
+        let laid = layout(&[
+            bar_marker(1, 3, MarkerSide::Above, "ABCDEFGHIJ"),
+            bar_marker(2, 2, MarkerSide::Above, "ABCDEFGHIJ"),
+            bar_marker(3, 2, MarkerSide::Above, "ABCDEFGHIJ"),
+        ]);
+        assert_eq!(laid.len(), 3);
+        close(laid[0].bubble_rect.y, 100.5); // first host marker keeps its base position
+        close(laid[1].bubble_rect.y, 74.5);
+        close(laid[2].bubble_rect.y, 48.5);
+    }
+
+    #[test]
+    fn no_space_skips_only_the_later_colliding_marker() {
+        let markers = vec![
+            bar_marker(1, 2, MarkerSide::Above, "A"),
+            bar_marker(2, 2, MarkerSide::Above, "A"),
+            bar_marker(3, 2, MarkerSide::Above, "A"),
+            bar_marker(4, 2, MarkerSide::Above, "A"),
+            bar_marker(5, 2, MarkerSide::Above, "A"),
+        ];
+        let laid = layout(&markers);
+        // inner top = 4; tops are 102, 76, 50, 24, then -2 is outside.
+        assert_eq!(laid.len(), 4);
+        assert_eq!(laid[3].id, MarkerId(4));
+        close(laid[3].bubble_rect.y, 24.0);
+    }
+
+    #[test]
+    fn visible_prefilter_ignores_far_times_and_restores_host_order() {
+        let series = series();
+        let markers = vec![
+            bar_marker(1, 2, MarkerSide::Above, "A"),
+            point_marker(
+                2,
+                bar_time(0) + 1000.0 * STEP_MS as f64,
+                100.0,
+                MarkerSide::Above,
+            ),
+            bar_marker(3, 1, MarkerSide::Above, "A"),
+        ];
+        let indices = visible_candidate_indices(&series, &viewport(), PLOT, &markers);
+        assert_eq!(
+            indices,
+            vec![0, 2],
+            "far point excluded; host order restored"
+        );
+    }
+
+    fn detail(title: Option<&str>, summary: Option<&str>, lines: &[&str]) -> crate::MarkerDetail {
+        crate::MarkerDetail {
+            title: title.map(str::to_owned),
+            summary: summary.map(str::to_owned),
+            lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        }
+    }
+
+    fn marker_with_detail(label: &str, detail: crate::MarkerDetail) -> ChartMarker {
+        bar_marker(1, 2, MarkerSide::Above, label).with_detail(detail)
+    }
+
+    fn fake_bubble(id: u64, rect: Rect) -> MarkerBubbleLayout {
+        MarkerBubbleLayout {
+            id: MarkerId(id),
+            anchor: Point {
+                x: rect.left() + rect.width / 2.0,
+                y: rect.bottom(),
+            },
+            bubble_rect: rect,
+            leader_end: Point {
+                x: rect.left() + rect.width / 2.0,
+                y: rect.top(),
+            },
+            color_index: 0,
+        }
+    }
+
+    fn content_limit() -> f64 {
+        MARKER_CARD_MAX_WIDTH - (MARKER_CARD_ACCENT_WIDTH + 2.0 * TOOLTIP_PAD_X)
+    }
+
+    #[test]
+    fn card_content_uses_title_summary_and_lines_fallbacks_without_duplication() {
+        let bubble = fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0));
+        let marker = marker_with_detail("L", detail(None, None, &["第一行"]));
+        let hover = layout_marker_card(
+            PLOT,
+            std::slice::from_ref(&marker),
+            std::slice::from_ref(&bubble),
+            Some(MarkerId(1)),
+            None,
+        )
+        .expect("hover card");
+        assert_eq!(hover.kind, MarkerCardKind::Hover);
+        assert_eq!(hover.lines, vec!["L", "第一行"]);
+        let active = layout_marker_card(
+            PLOT,
+            std::slice::from_ref(&marker),
+            std::slice::from_ref(&bubble),
+            None,
+            Some(MarkerId(1)),
+        )
+        .expect("active card");
+        assert_eq!(active.kind, MarkerCardKind::Active);
+        assert_eq!(
+            active.lines,
+            vec!["L", "第一行"],
+            "lines[0] is not duplicated"
+        );
+
+        let framed = marker_with_detail("L", detail(Some("标题"), Some("摘要"), &["行1", "行2"]));
+        let hover = layout_marker_card(
+            PLOT,
+            std::slice::from_ref(&framed),
+            std::slice::from_ref(&bubble),
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        assert_eq!(hover.lines, vec!["标题", "摘要"]);
+        let active = layout_marker_card(
+            PLOT,
+            &[framed],
+            std::slice::from_ref(&bubble),
+            None,
+            Some(MarkerId(1)),
+        )
+        .unwrap();
+        assert_eq!(active.lines, vec!["标题", "摘要", "行1", "行2"]);
+
+        let no_detail = bar_marker(1, 2, MarkerSide::Above, "L");
+        assert!(
+            layout_marker_card(PLOT, &[no_detail], &[bubble], Some(MarkerId(1)), None).is_none()
+        );
+        let only_summary = marker_with_detail("L", detail(None, Some("摘要"), &[]));
+        let active = layout_marker_card(
+            PLOT,
+            &[only_summary],
+            &[fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0))],
+            None,
+            Some(MarkerId(1)),
+        )
+        .unwrap();
+        assert_eq!(active.lines, vec!["L", "摘要"]);
+    }
+
+    #[test]
+    fn card_text_wraps_to_max_width_and_title_is_single_line_ellipsis() {
+        let long = "长".repeat(80);
+        let marker = marker_with_detail("L", detail(None, Some(&long), &[]));
+        let bubble = fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0));
+        let card = layout_marker_card(PLOT, &[marker], &[bubble], None, Some(MarkerId(1))).unwrap();
+        assert_eq!(card.rect.width, MARKER_CARD_MAX_WIDTH);
+        assert!(card.lines.len() > 2);
+        for line in &card.lines {
+            assert!(text_width(line) <= content_limit() + 1e-9, "{line:?}");
+        }
+
+        let title = "标".repeat(60);
+        let marker = marker_with_detail("L", detail(Some(&title), None, &[]));
+        let card = layout_marker_card(
+            PLOT,
+            &[marker],
+            &[fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0))],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        assert_eq!(card.lines.len(), 1);
+        assert!(card.lines[0].ends_with('…'));
+        assert!(text_width(&card.lines[0]) <= content_limit() + 1e-9);
+
+        let marker = marker_with_detail("L", detail(Some("T"), Some("ab"), &[]));
+        let card = layout_marker_card(
+            PLOT,
+            &[marker],
+            &[fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0))],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        assert!(card.rect.width < MARKER_CARD_MAX_WIDTH);
+    }
+
+    #[test]
+    fn card_width_respects_plot_margin_and_height_truncates_to_available_area() {
+        let long = "长".repeat(80);
+        let marker = marker_with_detail("L", detail(None, Some(&long), &[]));
+        let narrow = Rect::new(0.0, 0.0, 200.0, 300.0);
+        let card = layout_marker_card(
+            narrow,
+            &[marker],
+            &[fake_bubble(1, Rect::new(50.0, 100.0, 30.0, 22.0))],
+            None,
+            Some(MarkerId(1)),
+        )
+        .unwrap();
+        assert!(card.rect.width <= 200.0 - 12.0 + 1e-9);
+        assert!(card.rect.left() >= 6.0 - 1e-9 && card.rect.right() <= 194.0 + 1e-9);
+
+        let text_line = "长".repeat(160);
+        let marker = marker_with_detail("L", detail(None, Some("摘要"), &[text_line.as_str(); 8]));
+        let card = layout_marker_card(
+            PLOT,
+            &[marker],
+            &[fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0))],
+            None,
+            Some(MarkerId(1)),
+        )
+        .unwrap();
+        let max_lines =
+            ((PLOT.height - 12.0 - 2.0 * TOOLTIP_PAD_Y) / TOOLTIP_LINE_HEIGHT).floor() as usize;
+        assert_eq!(card.lines.len(), max_lines);
+        assert!(card.lines.last().unwrap().ends_with('…'));
+        for line in &card.lines {
+            assert!(text_width(line) <= content_limit() + 1e-9);
+        }
+        assert!(card.rect.bottom() <= PLOT.bottom() - 6.0 + 1e-9);
+        assert!(card.rect.top() >= 6.0 - 1e-9);
+    }
+
+    #[test]
+    fn card_position_prefers_right_then_left_then_clamps_and_clamps_vertically() {
+        let marker = marker_with_detail("L", detail(Some("T"), None, &[]));
+        let right_bubble = fake_bubble(1, Rect::new(100.0, 100.0, 30.0, 22.0));
+        let right = layout_marker_card(
+            PLOT,
+            std::slice::from_ref(&marker),
+            &[right_bubble],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        close(right.rect.left(), 130.0 + TOOLTIP_GAP);
+        close(right.rect.top(), 100.0);
+
+        let left_bubble = fake_bubble(1, Rect::new(370.0, 100.0, 30.0, 22.0));
+        let left = layout_marker_card(
+            PLOT,
+            std::slice::from_ref(&marker),
+            &[left_bubble],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        close(left.rect.right(), 370.0 - TOOLTIP_GAP);
+
+        let wide_bubble = fake_bubble(1, Rect::new(30.0, 100.0, 330.0, 22.0));
+        let clamped = layout_marker_card(
+            PLOT,
+            std::slice::from_ref(&marker),
+            &[wide_bubble],
+            Some(MarkerId(1)),
+            None,
+        )
+        .unwrap();
+        assert!(clamped.rect.left() >= 6.0 - 1e-9);
+        assert!(clamped.rect.right() <= 394.0 + 1e-9);
+
+        let bottom_bubble = fake_bubble(1, Rect::new(100.0, 290.0, 30.0, 22.0));
+        let bottom =
+            layout_marker_card(PLOT, &[marker], &[bottom_bubble], Some(MarkerId(1)), None).unwrap();
+        close(bottom.rect.bottom(), 300.0 - 6.0);
+    }
+
+    #[test]
+    fn card_is_skipped_when_no_room_for_even_one_line() {
+        let marker = marker_with_detail("L", detail(Some("T"), None, &[]));
+        let bubble = fake_bubble(1, Rect::new(10.0, 50.0, 20.0, 22.0));
+        assert!(
+            layout_marker_card(
+                Rect::new(0.0, 0.0, 20.0, 300.0),
+                std::slice::from_ref(&marker),
+                std::slice::from_ref(&bubble),
+                Some(MarkerId(1)),
+                None
+            )
+            .is_none()
+        );
+        assert!(
+            layout_marker_card(
+                Rect::new(0.0, 0.0, 400.0, 20.0),
+                std::slice::from_ref(&marker),
+                std::slice::from_ref(&bubble),
+                Some(MarkerId(1)),
+                None
+            )
+            .is_none()
+        );
+        assert!(layout_marker_card(PLOT, &[marker], &[bubble], Some(MarkerId(1)), None).is_some());
+    }
+
+    #[test]
+    fn frame_applies_active_priority_over_hovered() {
+        let marker = marker_with_detail("L", detail(Some("T"), None, &[]));
+        let frame = layout_marker_frame(
+            &series(),
+            &viewport(),
+            PLOT,
+            &scale(),
+            &[marker],
+            Some(MarkerId(1)),
+            Some(MarkerId(1)),
+        );
+        assert_eq!(frame.card.expect("card").kind, MarkerCardKind::Active);
+        assert_eq!(frame.bubbles.len(), 1);
+    }
+}

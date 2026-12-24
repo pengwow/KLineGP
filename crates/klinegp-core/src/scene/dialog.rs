@@ -95,7 +95,7 @@ fn button_rects(panel: Rect) -> (Rect, Rect) {
     (ok, cancel)
 }
 
-fn push_border(builder: &mut SceneBuilder, rect: Rect, color: crate::theme::Color) {
+pub(crate) fn push_border(builder: &mut SceneBuilder, rect: Rect, color: crate::theme::Color) {
     let left = rect.left();
     let right = rect.right();
     let top = rect.top();
