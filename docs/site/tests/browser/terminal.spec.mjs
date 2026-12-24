@@ -108,6 +108,10 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     const resetButton = page.locator('#terminal-reset');
     const power = page.locator('#terminal-power');
     const demo = page.locator('#terminal-full-demo');
+    const poster = page.locator('#market-terminal img.mt-poster');
+    const posterAlt = (await poster.getAttribute('alt')) || '';
+    expect(posterAlt, 'poster alt text').not.toBe('');
+    const posterInTree = page.getByRole('img', { name: posterAlt, exact: true });
 
     // Off: interactive deck, real disabled buttons, poster only and no preview traffic.
     await expect(terminal).toHaveAttribute('data-phase', 'off');
@@ -128,6 +132,10 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     ).toEqual([]);
     await expectAnchorFullDemo(demo);
     await expect(page.locator('#terminal-keys #terminal-full-demo')).toHaveCount(1);
+    // The poster is the meaningful screen content when not live, so it stays exposed.
+    await expect(poster).toBeVisible();
+    expect(await poster.getAttribute('aria-hidden')).toBeNull();
+    await expect(posterInTree).toHaveCount(1);
 
     const htmlClassBefore = await page.locator('html').getAttribute('class');
 
@@ -151,6 +159,9 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     await expect(meta).toHaveText('PREVIEW NOT LOADED');
     await expect(page.locator('#terminal-launch')).toBeDisabled();
     await expect(page.locator('#terminal-launch')).toContainText('Starting live preview…');
+    await expect(poster).toBeVisible();
+    expect(await poster.getAttribute('aria-hidden')).toBeNull();
+    await expect(posterInTree).toHaveCount(1);
     expect(await frame.getAttribute('src')).toBe(PREVIEW + '?embed=1&lang=en');
     const loadingPresentation = await readFramePresentation(frame);
     expect(loadingPresentation).toMatchObject({
@@ -174,6 +185,9 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     await expect(status).toHaveText('LIVE · PLAYING');
     await expect(meta).toHaveText('KLINE-DEMO · 1m · 1× · DARK');
     await expect(frame).toBeVisible();
+    // Once live, the poster is decorative and must leave the accessibility tree.
+    await expect(poster).toHaveAttribute('aria-hidden', 'true');
+    await expect(posterInTree).toHaveCount(0);
     const livePresentation = await readFramePresentation(frame);
     expect(livePresentation.inert).toBe(false);
     expect(livePresentation.ariaHidden).toBeNull();
@@ -322,6 +336,10 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     expect(await page.evaluate(() => window.__oldPreviewFrame.isConnected)).toBe(false);
     await expectAnchorFullDemo(demo);
     await expect(page.locator('#terminal-keys #terminal-full-demo')).toHaveCount(1);
+    // POWER off restores the poster as the accessible screen content.
+    await expect(poster).toBeVisible();
+    expect(await poster.getAttribute('aria-hidden')).toBeNull();
+    await expect(posterInTree).toHaveCount(1);
 
     // POWER from off starts a fresh default session with a brand-new iframe element.
     await power.click();
@@ -330,6 +348,8 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     await expect(status).toHaveText('LIVE · PLAYING');
     await expect(meta).toHaveText('KLINE-DEMO · 1m · 1× · DARK');
     await expect(frame).toHaveCount(1);
+    await expect(poster).toHaveAttribute('aria-hidden', 'true');
+    await expect(posterInTree).toHaveCount(0);
     expect(
       await page.evaluate(() => {
         const current = document.querySelector('#preview-frame');

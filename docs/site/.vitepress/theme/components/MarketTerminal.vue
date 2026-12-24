@@ -565,6 +565,7 @@ onBeforeUnmount(() => {
           width="1280"
           height="596"
           :alt="copy.posterAlt"
+          :aria-hidden="phase === 'live' ? 'true' : undefined"
           loading="eager"
           decoding="async"
           fetchpriority="high"
