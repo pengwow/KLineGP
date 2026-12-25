@@ -2,6 +2,49 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.2.0] - 2026-12-25
+
+### Changes
+
+- fix(brand): update favicons to the new KLineGP logo (`9b85e16`)
+- feat(brand): use new KLineGP logo in docs and preview-web (`f2fe700`)
+- fix(preview): scale right price axis for narrow viewports (`1aaa915`)
+- fix(preview): follow light theme and keep chart usable on narrow screens (`6009e5c`)
+- fix(readme): keep the release version bump contract (`03a5708`)
+- docs(site): sync event markers into the bilingual docs center (`13b2739`)
+- fix(site): hide live poster from accessibility tree (`855240b`)
+- test(site): stabilize real-WASM loading presentation assertions (`93d2574`)
+- ci: build and deploy docs and preview atomically (`0385d90`)
+- docs: converge READMEs and document embed bridge (`e58493f`)
+- docs(site): complete bilingual guides and verify navigation/search (`b66e114`)
+- docs(site): author getting started, embedding and capabilities (`70dc6f1`)
+- feat(site): harden terminal failures, fallbacks and accessibility (`b06f45d`)
+- feat(site): drive the real preview iframe from terminal controls (`6b8d968`)
+- feat(site): add Deep Tape homepage and real embed poster (`c5b2efc`)
+- ci: avoid duplicate runs on pull request branches (`1fe37df`)
+- ci: pin test runner to macos-15 (`81facd4`)
+- feat(site): add Deep Tape theme shell and language switch (`51f4f61`)
+- feat(preview-web): bridge embed state and host commands (`8d8ee25`)
+- feat(preview-web): add embed mode with chart-only layout (`b2f9ca1`)
+- test(site): add merged build checks and browser harness (`8d6f8eb`)
+- docs(site): scaffold bilingual VitePress project (`1033098`)
+- fix(gpui): keep marker hit layout across redraws and expand marker tests (`f6ad3e2`)
+- fix(preview-web): localize example markers and refresh them on locale change (`6c22dd4`)
+- fix(core): handle single-bar point anchors and rounded marker accents (`d4d9323`)
+- fix(core): satisfy strict clippy for event markers (`b792028`)
+- docs: document event markers and 0.2.0 compatibility (`0e95399`)
+- feat(preview-web): show synthetic example event markers (`6c75543`)
+- feat(gpui): handle marker hover, pin and dismissal input (`1f50e04`)
+- feat(gpui): emit marker list and interaction chart events (`ea77600`)
+- feat(gpui): store markers and wire them into chart scenes (`f912d85`)
+- feat(core): render event markers in a dedicated screen layer (`487b56f`)
+- feat(core): lay out marker detail cards and hit testing (`1dd785a`)
+- feat(core): lay out marker anchors, bubbles and collisions (`65c690d`)
+- feat(core): add chart event marker model and validation (`189ecab`)
+- feat(preview-web): add GitHub repository link (`1074c55`)
+- chore(release): add manual SemVer release workflow (`3a4f49f`)
+- docs: record 0.1.0 crates.io publication (`4505cd3`)
+
 ## [Unreleased] — 0.2.0 (next release target)
 
 This is the next release target; version 0.2.0 has not been published and no release tag has been created. Keep the heading as `[Unreleased]` so `scripts/bump_version.py` can insert the dated 0.2.0 section when releasing; at that time, remove this pre-release block manually (the script inserts a new section, it does not replace this one).
@@ -41,3 +84,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 - KLineGP is a chart component, not a market-data source or trading backend. Custom indicators are compile-time Rust implementations; scripts, hot reload and dynamic libraries are not supported.
 
 [0.1.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.1.0
+[0.2.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.2.0

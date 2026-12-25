@@ -6,7 +6,7 @@ KLineGP is a Rust-native financial candlestick charting library for desktop appl
 
 The library is embedded in a host application that owns the window and supplies market data through `Series`, `DataLoader`, and `Tick`. The in-repo Web and desktop previews render the same Rust/GPUI chart code with deterministic synthetic data; neither connects to a market feed or includes a full trading terminal.
 
-The current release is `0.1.0`, licensed under Apache-2.0.
+The current release is `0.2.0`, licensed under Apache-2.0.
 
 **Documentation center (site root):** [English docs](https://pengwow.github.io/KLineGP/) · [中文文档](https://pengwow.github.io/KLineGP/zh/)
 
@@ -30,15 +30,15 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 
 ## Install
 
-Install from [crates.io](https://crates.io/crates/klinegp) (`0.1.0`):
+Install from [crates.io](https://crates.io/crates/klinegp) (`0.2.0`):
 
 ```toml
 [dependencies]
-klinegp = "0.1.0"
+klinegp = "0.2.0"
 gpui = "=0.3.0"
 ```
 
-For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.1.0"` alone. API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). A host that directly depends on the chart library must use the same `gpui 0.3.0`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
+For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.2.0"` alone. API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). A host that directly depends on the chart library must use the same `gpui 0.3.0`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
 
 ## Documentation
 

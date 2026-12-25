@@ -8,7 +8,7 @@ It provides the data model (`Series`, `Bar`, `Tick`, `Period`), incremental indi
 
 ```toml
 [dependencies]
-klinegp-core = "0.1.0"
+klinegp-core = "0.2.0"
 ```
 
 Most applications that need a chart view should depend on the `klinegp` facade, which re-exports this crate together with the GPUI adapter. Use `klinegp-core` directly when you only need data, indicator computation, layout or scene data.

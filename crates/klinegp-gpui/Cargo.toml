@@ -24,7 +24,7 @@ gpui-test-support = ["gpui/test-support"]
 p17-present-probe = ["gpui/profiler"]
 
 [dependencies]
-klinegp-core = { version = "0.1.0", path = "../klinegp-core" }
+klinegp-core = { version = "0.2.0", path = "../klinegp-core" }
 gpui = "=0.3.0"
 
 # wasm32-unknown-unknown 的 std::time::Instant 在浏览器中会 panic（"time not implemented on this
