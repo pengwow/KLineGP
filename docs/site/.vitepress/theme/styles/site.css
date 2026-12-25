@@ -79,9 +79,21 @@ summary:focus-visible,
   justify-content: flex-end;
   min-width: 0;
 }
-.VPNavBar .content-body > .VPNavBarAppearance { order: 3; }
+/*
+ * Keep the light/dark appearance switch visible next to the language switch at
+ * every width. VitePress hides it below 1280px and repeats it inside the
+ * ellipsis (VPNavBarExtra) and mobile screen menus; those duplicates are hidden
+ * so there is exactly one always-available toggle in the top bar.
+ */
+.VPNavBar .content-body > .VPNavBarAppearance {
+  order: 3;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
 .VPNavBar .content-body > .dt-lang-switch { order: 4; }
-.VPNavBar .content-body > .VPNavBarExtra { order: 5; }
+/* The ellipsis only held the appearance/translations duplicates; hide it entirely. */
+.VPNavBar .content-body > .VPNavBarExtra { display: none !important; }
 .VPNavBar .content-body > .VPNavBarSocialLinks { order: 5; }
 .VPNavBar .content-body > .VPNavBarHamburger { order: 6; }
 
@@ -91,6 +103,9 @@ summary:focus-visible,
 }
 .VPNavBarExtra .group.translations {
   display: none;
+}
+.VPNavScreen .appearance {
+  display: none !important;
 }
 
 .VPNavBarMenu {
@@ -189,6 +204,18 @@ summary:focus-visible,
 
   .VPNavBarTitle .logo {
     margin-right: 7px;
+  }
+}
+
+/* Small screens: the switch stays in the top bar as a compact icon-only control. */
+@media (max-width: 767px) {
+  .VPNavBar .content-body > .VPNavBarAppearance {
+    margin-right: 2px;
+  }
+
+  .VPNavBar .content-body > .VPNavBarAppearance::before {
+    display: none !important;
+    content: none !important;
   }
 }
 

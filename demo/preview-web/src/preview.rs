@@ -42,6 +42,10 @@ const TIMEZONE_OFFSETS: [i32; 6] = [0, -480, -300, 60, 480, 540];
 const MARKET_PANEL_WIDTH: f32 = 252.0;
 const MARKET_PANEL_PADDING: f32 = 12.0;
 const RECENT_TRADES_VISIBLE: usize = 3;
+/// 完整 Demo 在视口窄于该宽度时切换为紧凑布局：盘口不再占用图表行宽，改为可开关的浮层，
+/// 顶栏也改为可换行的紧凑排布。原桌面顶栏在 1280px 以下会横向裁切次要控件，
+/// 因此与站点宽屏断点对齐：1280px 及以上的宽屏保持原桌面布局，嵌入模式不受该阈值影响。
+const COMPACT_LAYOUT_WIDTH: f32 = 1280.0;
 const MARKET_BID: u32 = 0x3fb950;
 const MARKET_ASK: u32 = 0xf85149;
 /// 顶栏 GitHub 入口打开的仓库地址。
@@ -257,6 +261,8 @@ pub struct PreviewApp {
     panel: Option<Panel>,
     playback: PlaybackState,
     playback_task: Option<Task<()>>,
+    /// 紧凑视口下盘口浮层是否展开；宽屏与嵌入模式始终忽略该状态。
+    narrow_market_open: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -370,6 +376,111 @@ fn format_quantity(quantity: f64) -> String {
     format_count(quantity.max(0.0).round() as u64)
 }
 
+/// 盘口面板的明暗两套色板。亮色主题下必须脱离硬编码深色，保证面板背景、文字、
+/// 卡片与深度条和浅色图表一致，并维持小字号文本的可读对比度。
+#[derive(Clone, Copy)]
+struct MarketPalette {
+    panel_bg: u32,
+    border: u32,
+    heading: u32,
+    muted: u32,
+    primary: u32,
+    body: u32,
+    subtle: u32,
+    meta: u32,
+    empty_text: u32,
+    spread_value: u32,
+    status_live: u32,
+    status_paused: u32,
+    status_ready: u32,
+    bid_text: u32,
+    ask_text: u32,
+    bid_bar: u32,
+    ask_bar: u32,
+    bid_card_bg: u32,
+    bid_card_border: u32,
+    bid_card_value: u32,
+    ask_card_bg: u32,
+    ask_card_border: u32,
+    ask_card_value: u32,
+    neutral_card_bg: u32,
+    neutral_card_border: u32,
+    neutral_card_value: u32,
+    spread_border: u32,
+    empty_bg: u32,
+    empty_border: u32,
+}
+
+impl MarketPalette {
+    fn for_theme(light: bool) -> Self {
+        if light {
+            Self {
+                panel_bg: 0xf6f8fa,
+                border: 0xd0d7de,
+                heading: 0x57606a,
+                muted: 0x57606a,
+                primary: 0x1f2328,
+                body: 0x1f2328,
+                subtle: 0x57606a,
+                meta: 0x57606a,
+                empty_text: 0x57606a,
+                spread_value: 0x1f2328,
+                status_live: 0x1a7f37,
+                status_paused: 0x8a5a00,
+                status_ready: 0x57606a,
+                bid_text: 0x1a7f37,
+                ask_text: 0xcf222e,
+                bid_bar: 0x7ccf8e,
+                ask_bar: 0xe88a90,
+                bid_card_bg: 0xe6f6ea,
+                bid_card_border: 0xa6e3b0,
+                bid_card_value: 0x116329,
+                ask_card_bg: 0xffebe9,
+                ask_card_border: 0xffc9c4,
+                ask_card_value: 0xa40e26,
+                neutral_card_bg: 0xffffff,
+                neutral_card_border: 0xd0d7de,
+                neutral_card_value: 0x1f2328,
+                spread_border: 0xd0d7de,
+                empty_bg: 0xffffff,
+                empty_border: 0xd0d7de,
+            }
+        } else {
+            Self {
+                panel_bg: 0x0d141d,
+                border: BORDER,
+                heading: 0x8fa6c2,
+                muted: MUTED,
+                primary: TEXT,
+                body: 0xc6d2e2,
+                subtle: 0x7f8ea3,
+                meta: 0x718298,
+                empty_text: 0x77879a,
+                spread_value: 0xb5c2d3,
+                status_live: 0x3fb950,
+                status_paused: 0xe3b341,
+                status_ready: 0x607089,
+                bid_text: 0x7fc596,
+                ask_text: 0xf08a8f,
+                bid_bar: 0x276240,
+                ask_bar: 0x7a2d36,
+                bid_card_bg: 0x0f1d19,
+                bid_card_border: 0x1d3a2c,
+                bid_card_value: MARKET_BID,
+                ask_card_bg: 0x211517,
+                ask_card_border: 0x47242a,
+                ask_card_value: MARKET_ASK,
+                neutral_card_bg: 0x121b27,
+                neutral_card_border: 0x263447,
+                neutral_card_value: 0xd6deea,
+                spread_border: 0x1a2635,
+                empty_bg: 0x0b1118,
+                empty_border: 0x1a2635,
+            }
+        }
+    }
+}
+
 fn market_book_row(
     price: f64,
     quantity: f64,
@@ -377,6 +488,7 @@ fn market_book_row(
     max_cumulative: f64,
     color: u32,
     bar_color: u32,
+    palette: &MarketPalette,
 ) -> AnyElement {
     let bar_width: f32 = if max_cumulative > 0.0 {
         (((cumulative / max_cumulative) as f32) * 42.0).clamp(2.0, 42.0)
@@ -399,7 +511,7 @@ fn market_book_row(
             div()
                 .w(px(52.))
                 .text_size(px(10.))
-                .text_color(rgb(0xc6d2e2))
+                .text_color(rgb(palette.body))
                 .text_right()
                 .child(format_quantity(quantity)),
         )
@@ -407,7 +519,7 @@ fn market_book_row(
             div()
                 .w(px(52.))
                 .text_size(px(10.))
-                .text_color(rgb(0x7f8ea3))
+                .text_color(rgb(palette.subtle))
                 .text_right()
                 .child(format_quantity(cumulative)),
         )
@@ -429,6 +541,7 @@ fn market_stat_card(
     value_color: u32,
     background: u32,
     border: u32,
+    label_color: u32,
 ) -> AnyElement {
     div()
         .flex_1()
@@ -441,7 +554,12 @@ fn market_stat_card(
         .bg(rgb(background))
         .border_1()
         .border_color(rgb(border))
-        .child(div().text_size(px(9.)).text_color(rgb(MUTED)).child(label))
+        .child(
+            div()
+                .text_size(px(9.))
+                .text_color(rgb(label_color))
+                .child(label),
+        )
         .child(
             div()
                 .text_size(px(12.))
@@ -1019,6 +1137,7 @@ impl PreviewApp {
             panel: None,
             playback,
             playback_task: None,
+            narrow_market_open: false,
         }
     }
 
@@ -1377,7 +1496,7 @@ impl PreviewApp {
         SharedString::from(status)
     }
 
-    fn render_tick_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tick_bar(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let playing = self.playback.playing;
         let play_label = if playing {
             self.both("Pause", "暂停")
@@ -1409,60 +1528,73 @@ impl PreviewApp {
         } else {
             0xe3b341
         };
-        div()
-            .flex_none()
-            .h(px(38.))
-            .w_full()
+        let mut left = div()
             .flex()
             .items_center()
-            .justify_between()
-            .px(px(14.))
+            .gap(px(6.))
+            .child(
+                div()
+                    .mr(px(6.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(0x8fa6c2))
+                    .child(self.both("Tick playback", "Tick 模拟播放")),
+            )
+            .child(play)
+            .child(reset)
+            .child(
+                div()
+                    .ml(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .p(px(2.))
+                    .rounded(px(8.))
+                    .bg(rgb(0x080c12))
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .children(speeds),
+            );
+        if compact {
+            left = left.flex_wrap().gap_y(px(4.));
+        }
+        let status = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().size(px(7.)).rounded(px(999.)).bg(rgb(dot_color)))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(0xb5c2d3))
+                    .child(self.playback_status()),
+            );
+        let mut bar = div()
+            .flex_none()
+            .w_full()
+            .flex()
             .bg(rgb(0x0b1118))
             .border_b_1()
-            .border_color(rgb(BORDER))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .mr(px(6.))
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(0x8fa6c2))
-                            .child(self.both("Tick playback", "Tick 模拟播放")),
-                    )
-                    .child(play)
-                    .child(reset)
-                    .child(
-                        div()
-                            .ml(px(4.))
-                            .flex()
-                            .items_center()
-                            .gap(px(2.))
-                            .p(px(2.))
-                            .rounded(px(8.))
-                            .bg(rgb(0x080c12))
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .children(speeds),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().size(px(7.)).rounded(px(999.)).bg(rgb(dot_color)))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(0xb5c2d3))
-                            .child(self.playback_status()),
-                    ),
-            )
-            .into_any_element()
+            .border_color(rgb(BORDER));
+        if compact {
+            bar = bar
+                .flex_col()
+                .items_start()
+                .gap(px(4.))
+                .px(px(10.))
+                .py(px(6.))
+                .child(left)
+                .child(status);
+        } else {
+            bar = bar
+                .h(px(38.))
+                .items_center()
+                .justify_between()
+                .px(px(14.))
+                .child(left)
+                .child(status);
+        }
+        bar.into_any_element()
     }
 
     fn set_theme(&mut self, light: bool, cx: &mut Context<Self>) {
@@ -1520,6 +1652,9 @@ impl PreviewApp {
             return;
         }
         self.state.market.enabled = enabled;
+        if !enabled {
+            self.narrow_market_open = false;
+        }
         cx.notify();
     }
 
@@ -1529,6 +1664,18 @@ impl PreviewApp {
         }
         self.state.market.depth = depth;
         cx.notify();
+    }
+
+    fn toggle_narrow_market(&mut self, cx: &mut Context<Self>) {
+        self.narrow_market_open = !self.narrow_market_open;
+        cx.notify();
+    }
+
+    fn close_narrow_market(&mut self, cx: &mut Context<Self>) {
+        if self.narrow_market_open {
+            self.narrow_market_open = false;
+            cx.notify();
+        }
     }
 
     fn set_market_recent_trades(&mut self, recent_trades: bool, cx: &mut Context<Self>) {
@@ -1545,6 +1692,7 @@ impl PreviewApp {
         self.state.price_scale_mode = PriceScaleMode::Linear;
         self.state.timezone_minutes = 0;
         self.state.market = MarketDataSettings::default();
+        self.narrow_market_open = false;
         self.rebuild_chart(cx);
         if let Some(matrix) = self.matrix.as_ref() {
             matrix.update(cx, |matrix, cx| matrix.set_theme(false, cx));
@@ -1589,7 +1737,8 @@ impl PreviewApp {
         anchor.click();
     }
 
-    fn render_market_panel(&self) -> AnyElement {
+    fn render_market_panel(&self, overlay: bool, cx: &mut Context<Self>) -> AnyElement {
+        let palette = MarketPalette::for_theme(self.state.light_theme);
         let Some(order_book) = self.playback.order_book.as_ref() else {
             return div().into_any_element();
         };
@@ -1613,20 +1762,24 @@ impl PreviewApp {
             0.0
         };
         let change_color = if change > 0.0 {
-            MARKET_BID
+            palette.bid_text
         } else if change < 0.0 {
-            MARKET_ASK
+            palette.ask_text
         } else {
-            MUTED
+            palette.muted
         };
-        let last_color = if change == 0.0 { TEXT } else { change_color };
+        let last_color = if change == 0.0 {
+            palette.primary
+        } else {
+            change_color
+        };
         let decimals = data::price_decimals(price);
         let (status_label, status_color) = if self.playback.playing {
-            (self.both("LIVE · SIM", "模拟中"), 0x3fb950)
+            (self.both("LIVE · SIM", "模拟中"), palette.status_live)
         } else if self.playback.ticks > 0 {
-            (self.both("PAUSED", "已暂停"), 0xe3b341)
+            (self.both("PAUSED", "已暂停"), palette.status_paused)
         } else {
-            (self.both("READY", "待播放"), 0x607089)
+            (self.both("READY", "待播放"), palette.status_ready)
         };
         let best_bid = snapshot
             .bids
@@ -1660,6 +1813,47 @@ impl PreviewApp {
         let bid_width = (inner_width * bid_ratio as f32).clamp(0.0, inner_width);
         let max_cumulative = visible_bid_total.max(visible_ask_total).max(1.0);
 
+        let mut header_right = div()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .child(div().size(px(6.)).rounded(px(999.)).bg(rgb(status_color)))
+            .child(
+                div()
+                    .text_size(px(9.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(status_color))
+                    .child(status_label),
+            );
+        if overlay {
+            header_right = header_right.child(
+                div()
+                    .id("preview-market-panel-close")
+                    .size(px(20.))
+                    .ml(px(2.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(5.))
+                    .bg(rgb(palette.neutral_card_bg))
+                    .border_1()
+                    .border_color(rgb(palette.border))
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .focusable()
+                    .role(Role::Button)
+                    .aria_label(self.both("Close market depth", "关闭盘口深度"))
+                    .hover(|style| style.bg(rgb(palette.bid_card_bg)))
+                    .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
+                    .on_click(cx.listener(|view, _, _, cx| view.close_narrow_market(cx)))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(rgb(palette.muted))
+                            .child("×"),
+                    ),
+            );
+        }
         let header = div()
             .flex()
             .items_center()
@@ -1668,23 +1862,10 @@ impl PreviewApp {
                 div()
                     .text_size(px(11.))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(0x8fa6c2))
+                    .text_color(rgb(palette.heading))
                     .child(self.both("Market depth", "盘口深度")),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(div().size(px(6.)).rounded(px(999.)).bg(rgb(status_color)))
-                    .child(
-                        div()
-                            .text_size(px(9.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(status_color))
-                            .child(status_label),
-                    ),
-            );
+            .child(header_right);
 
         let last_row = div()
             .mt(px(6.))
@@ -1698,7 +1879,7 @@ impl PreviewApp {
                     .child(
                         div()
                             .text_size(px(10.))
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(palette.muted))
                             .child(self.both("Last price", "最新价")),
                     )
                     .child(
@@ -1737,23 +1918,26 @@ impl PreviewApp {
             .child(market_stat_card(
                 self.both("Best bid", "买一"),
                 format_price(best_bid),
-                MARKET_BID,
-                0x0f1d19,
-                0x1d3a2c,
+                palette.bid_card_value,
+                palette.bid_card_bg,
+                palette.bid_card_border,
+                palette.muted,
             ))
             .child(market_stat_card(
                 self.both("Best ask", "卖一"),
                 format_price(best_ask),
-                MARKET_ASK,
-                0x211517,
-                0x47242a,
+                palette.ask_card_value,
+                palette.ask_card_bg,
+                palette.ask_card_border,
+                palette.muted,
             ))
             .child(market_stat_card(
                 self.both("Spread", "价差"),
                 format!("{:.*}", decimals, snapshot.spread),
-                0xd6deea,
-                0x121b27,
-                0x263447,
+                palette.neutral_card_value,
+                palette.neutral_card_bg,
+                palette.neutral_card_border,
+                palette.muted,
             ));
 
         let bid_label = format!("{} {:.0}%", self.both("Bids", "买盘"), bid_ratio * 100.0);
@@ -1772,9 +1956,9 @@ impl PreviewApp {
                     .flex()
                     .justify_between()
                     .text_size(px(9.))
-                    .text_color(rgb(MUTED))
-                    .child(div().text_color(rgb(0x7fc596)).child(bid_label))
-                    .child(div().text_color(rgb(0xf08a8f)).child(ask_label)),
+                    .text_color(rgb(palette.muted))
+                    .child(div().text_color(rgb(palette.bid_text)).child(bid_label))
+                    .child(div().text_color(rgb(palette.ask_text)).child(ask_label)),
             )
             .child(
                 div()
@@ -1799,13 +1983,13 @@ impl PreviewApp {
                 div()
                     .text_size(px(11.))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(0x8fa6c2))
+                    .text_color(rgb(palette.heading))
                     .child(self.both("Order book", "订单簿")),
             )
             .child(
                 div()
                     .text_size(px(9.))
-                    .text_color(rgb(0x718298))
+                    .text_color(rgb(palette.meta))
                     .child(book_meta),
             );
         let book_columns = div()
@@ -1814,7 +1998,7 @@ impl PreviewApp {
             .items_center()
             .h(px(14.))
             .text_size(px(9.))
-            .text_color(rgb(0x718298))
+            .text_color(rgb(palette.meta))
             .child(div().w(px(72.)).child(self.both("Price", "价格")))
             .child(
                 div()
@@ -1844,8 +2028,9 @@ impl PreviewApp {
                 level.quantity,
                 cumulative,
                 max_cumulative,
-                MARKET_ASK,
-                0x7a2d36,
+                palette.ask_text,
+                palette.ask_bar,
+                &palette,
             ));
         }
         ask_rows.reverse();
@@ -1859,8 +2044,9 @@ impl PreviewApp {
                 level.quantity,
                 cumulative,
                 max_cumulative,
-                MARKET_BID,
-                0x276240,
+                palette.bid_text,
+                palette.bid_bar,
+                &palette,
             ));
         }
 
@@ -1872,17 +2058,17 @@ impl PreviewApp {
             .justify_between()
             .border_t_1()
             .border_b_1()
-            .border_color(rgb(0x1a2635))
+            .border_color(rgb(palette.spread_border))
             .child(
                 div()
                     .text_size(px(9.))
-                    .text_color(rgb(MUTED))
+                    .text_color(rgb(palette.muted))
                     .child(self.both("Spread", "价差")),
             )
             .child(
                 div()
                     .text_size(px(9.))
-                    .text_color(rgb(0xb5c2d3))
+                    .text_color(rgb(palette.spread_value))
                     .child(format!("{:.*}", decimals, snapshot.spread)),
             );
 
@@ -1905,8 +2091,8 @@ impl PreviewApp {
                 .take(RECENT_TRADES_VISIBLE)
             {
                 let (side_label, side_color) = match trade.side {
-                    data::TradeSide::Buy => (self.both("Buy", "买盘"), MARKET_BID),
-                    data::TradeSide::Sell => (self.both("Sell", "卖盘"), MARKET_ASK),
+                    data::TradeSide::Buy => (self.both("Buy", "买盘"), palette.bid_text),
+                    data::TradeSide::Sell => (self.both("Sell", "卖盘"), palette.ask_text),
                 };
                 trade_rows.push(
                     div()
@@ -1927,7 +2113,7 @@ impl PreviewApp {
                             div()
                                 .flex_1()
                                 .text_size(px(10.))
-                                .text_color(rgb(0xc6d2e2))
+                                .text_color(rgb(palette.body))
                                 .text_right()
                                 .child(format_quantity(trade.quantity)),
                         )
@@ -1941,30 +2127,37 @@ impl PreviewApp {
                         ),
                 );
             }
-            let recent_content = if trade_rows.is_empty() {
-                div()
-                    .h(px(48.))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .bg(rgb(0x0b1118))
-                    .border_1()
-                    .border_color(rgb(0x1a2635))
-                    .child(div().text_size(px(10.)).text_color(rgb(0x77879a)).child(
-                        self.both("Play ticks to see recent trades", "播放 Tick 查看最近成交"),
-                    ))
-                    .into_any_element()
-            } else {
-                div()
-                    .w_full()
-                    .min_h(px(48.))
-                    .flex()
-                    .flex_col()
-                    .children(trade_rows)
-                    .into_any_element()
-            };
+            let recent_content =
+                if trade_rows.is_empty() {
+                    div()
+                        .h(px(48.))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
+                        .bg(rgb(palette.empty_bg))
+                        .border_1()
+                        .border_color(rgb(palette.empty_border))
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .text_color(rgb(palette.empty_text))
+                                .child(self.both(
+                                    "Play ticks to see recent trades",
+                                    "播放 Tick 查看最近成交",
+                                )),
+                        )
+                        .into_any_element()
+                } else {
+                    div()
+                        .w_full()
+                        .min_h(px(48.))
+                        .flex()
+                        .flex_col()
+                        .children(trade_rows)
+                        .into_any_element()
+                };
             Some(
                 div()
                     .mt(px(8.))
@@ -1980,13 +2173,13 @@ impl PreviewApp {
                                 div()
                                     .text_size(px(11.))
                                     .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(0x8fa6c2))
+                                    .text_color(rgb(palette.heading))
                                     .child(self.both("Recent trades", "最近成交")),
                             )
                             .child(
                                 div()
                                     .text_size(px(9.))
-                                    .text_color(rgb(0x718298))
+                                    .text_color(rgb(palette.meta))
                                     .child(self.both("Last 3", "最近 3 笔")),
                             ),
                     )
@@ -1997,7 +2190,7 @@ impl PreviewApp {
                             .gap(px(6.))
                             .h(px(14.))
                             .text_size(px(9.))
-                            .text_color(rgb(0x718298))
+                            .text_color(rgb(palette.meta))
                             .child(div().w(px(72.)).child(self.both("Price", "价格")))
                             .child(div().flex_1().text_right().child(self.both("Size", "数量")))
                             .child(
@@ -2023,9 +2216,9 @@ impl PreviewApp {
             .px(px(MARKET_PANEL_PADDING))
             .pt(px(10.))
             .pb(px(8.))
-            .bg(rgb(0x0d141d))
+            .bg(rgb(palette.panel_bg))
             .border_l_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(palette.border))
             .child(header)
             .child(last_row)
             .child(stat_cards)
@@ -2037,7 +2230,7 @@ impl PreviewApp {
         panel.into_any_element()
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_header(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let symbol_code = SYMBOLS
             .get(self.state.symbol_index)
             .map(|symbol| symbol.code)
@@ -2138,7 +2331,7 @@ impl PreviewApp {
                 .on_click(cx.listener(move |view, _, _, cx| view.select_period(period, cx)))
             })
             .collect::<Vec<_>>();
-        let timeframes = div()
+        let mut timeframes = div()
             .flex()
             .items_center()
             .gap(px(2.))
@@ -2148,6 +2341,9 @@ impl PreviewApp {
             .border_1()
             .border_color(rgb(BORDER))
             .children(timeframe_buttons);
+        if compact {
+            timeframes = timeframes.flex_wrap().gap_y(px(2.));
+        }
 
         let language_switch = div()
             .flex()
@@ -2222,40 +2418,74 @@ impl PreviewApp {
         };
         let top_theme = action_button("preview-matrix-theme", top_theme_label, false)
             .on_click(cx.listener(|view, _, _, cx| view.toggle_theme(cx)));
-        let mut top_left = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(brand)
-            .child(view_switch);
-        if self.view == ViewMode::Chart {
-            top_left = top_left.child(symbol_button).child(timeframes);
-        }
-        let mut top_right = div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(synthetic_badge);
-        if self.view == ViewMode::Chart {
-            top_right = top_right.child(marker_badge);
-        }
-        top_right = top_right.child(language_switch).child(github_link);
-        if self.view == ViewMode::Matrix {
-            top_right = top_right.child(top_theme);
-        }
-        let top_row = div()
-            .flex_none()
-            .h(px(46.))
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .px(px(14.))
-            .bg(rgb(CHROME_TOP))
-            .border_b_1()
-            .border_color(rgb(BORDER))
-            .child(top_left)
-            .child(top_right);
+        let top_row = if compact {
+            // 窄屏：不保留一行塞满的桌面排布，而是把主要控件分组换行；
+            // 营销徽章、GitHub 外链与右侧说明在紧凑布局中隐藏，优先保留图表操作。
+            let mut primary = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.))
+                .child(brand)
+                .child(view_switch)
+                .child(language_switch);
+            if self.view == ViewMode::Chart {
+                primary = primary.child(symbol_button);
+            } else {
+                primary = primary.child(top_theme);
+            }
+            let mut row = div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .px(px(10.))
+                .py(px(7.))
+                .bg(rgb(CHROME_TOP))
+                .border_b_1()
+                .border_color(rgb(BORDER))
+                .child(primary);
+            if self.view == ViewMode::Chart {
+                row = row.child(timeframes);
+            }
+            row
+        } else {
+            let mut top_left = div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(brand)
+                .child(view_switch);
+            if self.view == ViewMode::Chart {
+                top_left = top_left.child(symbol_button).child(timeframes);
+            }
+            let mut top_right = div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(synthetic_badge);
+            if self.view == ViewMode::Chart {
+                top_right = top_right.child(marker_badge);
+            }
+            top_right = top_right.child(language_switch).child(github_link);
+            if self.view == ViewMode::Matrix {
+                top_right = top_right.child(top_theme);
+            }
+            div()
+                .flex_none()
+                .h(px(46.))
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px(px(14.))
+                .bg(rgb(CHROME_TOP))
+                .border_b_1()
+                .border_color(rgb(BORDER))
+                .child(top_left)
+                .child(top_right)
+        };
 
         if self.view == ViewMode::Matrix {
             return div()
@@ -2302,38 +2532,68 @@ impl PreviewApp {
             action_button("preview-fullscreen", self.both("Fullscreen", "全屏"), false)
                 .on_click(cx.listener(|_view, _, _, _| toggle_fullscreen()));
 
-        let bottom_row = div()
-            .flex_none()
-            .h(px(40.))
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
-            .px(px(14.))
-            .bg(rgb(CHROME_SUB))
-            .border_b_1()
-            .border_color(rgb(BORDER))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(indicators)
-                    .child(timezone)
-                    .child(settings)
-                    .child(theme)
-                    .child(export)
-                    .child(fullscreen),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(MUTED))
-                    .child(self.both(
-                        "Synthetic data · GPUI Web (WASM)",
-                        "合成数据 · GPUI Web (WASM)",
-                    )),
-            );
+        let mut actions = div().flex().items_center().gap(px(5.));
+        if compact {
+            if self.state.market.enabled {
+                let depth_open = self.narrow_market_open;
+                let depth_label = if depth_open {
+                    self.both("Hide depth", "收起盘口")
+                } else {
+                    self.both("Market depth", "盘口")
+                };
+                actions = actions.child(
+                    action_button("preview-toggle-market-panel", depth_label, depth_open)
+                        .aria_label(self.both(
+                            "Show or hide the market depth panel",
+                            "显示或隐藏盘口深度面板",
+                        ))
+                        .on_click(cx.listener(|view, _, _, cx| view.toggle_narrow_market(cx))),
+                );
+            }
+            actions = actions.flex_wrap().gap_y(px(4.));
+        }
+        actions = actions
+            .child(indicators)
+            .child(timezone)
+            .child(settings)
+            .child(theme)
+            .child(export)
+            .child(fullscreen);
+        let right_note = div()
+            .text_size(px(11.))
+            .text_color(rgb(MUTED))
+            .child(self.both(
+                "Synthetic data · GPUI Web (WASM)",
+                "合成数据 · GPUI Web (WASM)",
+            ));
+        let bottom_row = if compact {
+            div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_start()
+                .px(px(10.))
+                .py(px(6.))
+                .bg(rgb(CHROME_SUB))
+                .border_b_1()
+                .border_color(rgb(BORDER))
+                .child(actions)
+        } else {
+            div()
+                .flex_none()
+                .h(px(40.))
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px(px(14.))
+                .bg(rgb(CHROME_SUB))
+                .border_b_1()
+                .border_color(rgb(BORDER))
+                .child(actions)
+                .child(right_note)
+        };
 
         div()
             .flex_none()
@@ -2342,7 +2602,7 @@ impl PreviewApp {
             .flex_col()
             .child(top_row)
             .child(bottom_row)
-            .child(self.render_tick_bar(cx))
+            .child(self.render_tick_bar(compact, cx))
             .into_any_element()
     }
 
@@ -2854,8 +3114,8 @@ impl PreviewApp {
             .into_any_element()
     }
 
-    fn render_panel(&self, panel: Panel, cx: &mut Context<Self>) -> AnyElement {
-        let (title, width, body) = match panel {
+    fn render_panel(&self, panel: Panel, max_width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let (title, width, body): (&str, f32, AnyElement) = match panel {
             Panel::Symbols => (
                 self.both("Synthetic symbols", "选择合成标的"),
                 420.0,
@@ -2877,6 +3137,8 @@ impl PreviewApp {
                 self.render_settings_body(cx),
             ),
         };
+        // 窄屏下弹层不得超过视口，避免设置/指标面板在手机上被裁切。
+        let width = width.min((max_width - 24.0).max(280.0));
         let card = self.modal_card(title, width, body, cx);
         div()
             .absolute()
@@ -2926,9 +3188,15 @@ impl Render for PreviewApp {
             self.hide_boot_placeholder();
         }
         self.sync_embed_bridge(window, cx);
+        let viewport_width = f32::from(window.viewport_size().width);
+        // 嵌入模式保持固定 1280×596 的受控尺寸；只有完整 Demo 根据真实视口切换紧凑布局。
+        let compact = self.embed_mode.is_none() && viewport_width < COMPACT_LAYOUT_WIDTH;
+        if !compact {
+            self.narrow_market_open = false;
+        }
         // 嵌入模式从第一帧起就不生成顶栏（含 Tick 状态条）；完整 Demo 保持原样。
         let header = if self.embed_mode.is_none() {
-            Some(self.render_header(cx))
+            Some(self.render_header(compact, cx))
         } else {
             None
         };
@@ -2946,9 +3214,17 @@ impl Render for PreviewApp {
                 .child(div().flex_1().min_h(px(0.)).w_full().child(matrix))
                 .into_any_element();
         }
-        let panel = self.panel.map(|panel| self.render_panel(panel, cx));
-        let market_panel = if self.state.market.enabled {
-            Some(self.render_market_panel())
+        let panel = self
+            .panel
+            .map(|panel| self.render_panel(panel, viewport_width, cx));
+        // 宽屏：盘口侧栏与图表并排；紧凑屏：默认收起，展开后覆盖在图表右侧而不挤压图表行宽。
+        let market_inline = if self.state.market.enabled && !compact {
+            Some(self.render_market_panel(false, cx))
+        } else {
+            None
+        };
+        let market_overlay = if compact && self.state.market.enabled && self.narrow_market_open {
+            Some(self.render_market_panel(true, cx))
         } else {
             None
         };
@@ -2963,6 +3239,7 @@ impl Render for PreviewApp {
                 div()
                     .flex_1()
                     .w_full()
+                    .relative()
                     .flex()
                     .child(
                         div()
@@ -2971,7 +3248,17 @@ impl Render for PreviewApp {
                             .h_full()
                             .child(self.chart.clone()),
                     )
-                    .children(market_panel),
+                    .children(market_inline)
+                    .children(market_overlay.map(|panel| {
+                        div()
+                            .absolute()
+                            .top(px(0.))
+                            .right(px(0.))
+                            .bottom(px(0.))
+                            .w(px(MARKET_PANEL_WIDTH))
+                            .occlude()
+                            .child(panel)
+                    })),
             )
             .children(panel)
             .into_any_element()

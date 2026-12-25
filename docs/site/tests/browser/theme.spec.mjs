@@ -443,3 +443,44 @@ test('390px keeps the compact language switch usable with no nav collisions', as
     ).toBe(EN_GUIDE_PATH);
   });
 });
+
+test('appearance toggle stays visible beside the language switch from tablet to mobile widths', async ({
+  browser,
+}) => {
+  for (const viewport of [TABLET, { width: 768, height: 900 }, MOBILE]) {
+    await withFreshPage(browser, viewport, async (page) => {
+      await page.goto(GUIDE, { waitUntil: 'networkidle' });
+      const toggle = page.locator('.VPNavBarAppearance');
+      await expect(toggle, 'appearance toggle at ' + viewport.width + 'px').toBeVisible();
+      await expect(toggle.locator('button')).toBeVisible();
+      await expect(page.locator('.VPNavBarExtra')).toBeHidden();
+      const appearanceBox = await toggle.boundingBox();
+      const languageBox = await page.locator('.dt-lang-switch').boundingBox();
+      expect(appearanceBox, 'appearance box at ' + viewport.width + 'px').not.toBeNull();
+      expect(languageBox, 'language box at ' + viewport.width + 'px').not.toBeNull();
+      // The switch belongs immediately left of the language switch, never hidden in a menu.
+      const gap = languageBox.x - (appearanceBox.x + appearanceBox.width);
+      expect(gap, 'appearance/language gap at ' + viewport.width + 'px').toBeGreaterThanOrEqual(0);
+      expect(gap, 'appearance/language gap at ' + viewport.width + 'px').toBeLessThanOrEqual(16);
+      await expectCleanNavGeometry(page, viewport.width);
+      await expectNoHorizontalOverflow(page);
+
+      if (viewport.width === MOBILE.width) {
+        // The drawer must not offer a second, duplicate appearance switch.
+        await page.locator('.VPNavBarHamburger').click();
+        await expect(page.locator('.VPNavScreen')).toBeVisible();
+        await expect(page.locator('.VPNavScreen .appearance')).toBeHidden();
+        await expect(toggle).toBeVisible();
+        await page.locator('.VPNavBarHamburger').click();
+        await expect(page.locator('.VPNavScreen')).toBeHidden();
+      }
+
+      await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+      await toggle.locator('button').click();
+      await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+      await expect(toggle).toBeVisible();
+      await expectCleanNavGeometry(page, viewport.width);
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+});
