@@ -6,6 +6,12 @@ use crate::scale::PriceScaleMode;
 
 /// 默认右侧价格轴宽度，逻辑 px。
 pub const DEFAULT_PRICE_AXIS_WIDTH: f64 = 76.0;
+/// 紧凑价格轴宽度，逻辑 px（完整 Demo 在窄视口下启用）。
+/// 配合 `PriceAxisStyle::compact` 的 11px 字号/每侧 4px 气泡内边距，
+/// 可容纳 6 字符最新价与十字光标气泡，同时让 7 字符轴刻度放入轴带。
+pub const COMPACT_PRICE_AXIS_WIDTH: f64 = 56.0;
+/// 响应式价格轴断点（视口宽度，逻辑 px）：小于该值使用紧凑价格轴。
+pub const COMPACT_PRICE_AXIS_BREAKPOINT: f64 = 1280.0;
 /// 默认底部时间轴高度，逻辑 px。
 pub const DEFAULT_TIME_AXIS_HEIGHT: f64 = 28.0;
 /// 每个 pane 最小高度，逻辑 px。
