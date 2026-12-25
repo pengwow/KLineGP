@@ -1088,6 +1088,10 @@ impl DemoState {
         config.overlay_style_editor = true;
         config.theme_toggle = false;
         config.show_last_price_line = true;
+        // 完整 Demo：视口 < 1280 时右侧价格轴与最新价气泡跟随紧凑布局收缩；
+        // embed 宿主在 PreviewApp::new / rebuild_chart 中显式关闭，Matrix 轻量格
+        // 使用默认 false，不改变既有尺寸。
+        config.responsive_price_axis = true;
         config
     }
 }
@@ -1103,7 +1107,10 @@ impl PreviewApp {
         if let Some(mode) = embed_mode {
             state.locale = mode.lang.locale();
         }
-        let config = state.chart_config();
+        let mut config = state.chart_config();
+        // 嵌入模式（首页小电视 / 宿主协议）保持既有固定逻辑视口与标准价格轴；
+        // 只有完整 Demo 才跟随浏览器视口启用响应式价格轴。
+        config.responsive_price_axis = embed_mode.is_none();
         let theme = state.theme();
         let playback = PlaybackState::new(&state, &series);
         let chart = new_workbench_chart(
@@ -1347,7 +1354,8 @@ impl PreviewApp {
                 return;
             }
         };
-        let config = self.state.chart_config();
+        let mut config = self.state.chart_config();
+        config.responsive_price_axis = self.embed_mode.is_none();
         let theme = self.state.theme();
         let speed = self.playback.speed;
         let mut playback = PlaybackState::new(&self.state, &series);

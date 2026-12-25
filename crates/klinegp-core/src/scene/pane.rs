@@ -30,6 +30,58 @@ fn chrome_is_usable(solved: &SolvedLayout) -> bool {
     solved.available.is_valid() && !solved.panes.is_empty()
 }
 
+/// 价格轴刻度与价格气泡的样式参数（逻辑 px）。
+///
+/// [`Self::standard`] 逐项等于历史公开常量，保持既有绘制契约；
+/// [`Self::compact`] 供窄视口使用：11px 刻度/气泡文本、6px 轴标签内缩、
+/// 每侧 4px 气泡内边距、18px 气泡高度。气泡宽度仍至少占满当前价格轴宽度，
+/// 轴宽由布局（[`crate::layout::ChartLayout::y_axis_width`]）决定。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PriceAxisStyle {
+    /// 价格轴刻度文本字号。
+    pub label_font_size: f64,
+    /// 外置轴刻度文本距轴带边缘的内缩（内置轴沿用同一值）。
+    pub label_inset: f64,
+    /// 最新价标签与十字光标价格气泡的文本字号。
+    pub bubble_font_size: f64,
+    /// 价格气泡文本距气泡左右边缘的内边距（每侧）。
+    pub bubble_pad_x: f64,
+    /// 价格气泡高度。
+    pub bubble_height: f64,
+}
+
+impl PriceAxisStyle {
+    /// 既有标准样式：12px 刻度/气泡文本、8px 内缩与内边距、20px 气泡高度。
+    pub const fn standard() -> Self {
+        Self {
+            label_font_size: AXIS_LABEL_FONT_SIZE,
+            label_inset: PRICE_AXIS_LABEL_INSET,
+            bubble_font_size: TOOLTIP_FONT_SIZE,
+            bubble_pad_x: AXIS_BUBBLE_PAD_X,
+            bubble_height: AXIS_BUBBLE_HEIGHT,
+        }
+    }
+
+    /// 紧凑样式：11px 刻度/气泡文本、6px 轴标签内缩、每侧 4px 气泡内边距、
+    /// 18px 气泡高度。配合 56px 宽的紧凑价格轴，可容纳 6 字符价格
+    /// （如 `184.23`）的最新价与十字光标气泡，并让 7 字符轴刻度仍能放入轴带。
+    pub const fn compact() -> Self {
+        Self {
+            label_font_size: 11.0,
+            label_inset: 6.0,
+            bubble_font_size: 11.0,
+            bubble_pad_x: 4.0,
+            bubble_height: 18.0,
+        }
+    }
+}
+
+impl Default for PriceAxisStyle {
+    fn default() -> Self {
+        Self::standard()
+    }
+}
+
 /// 追加多 pane 背景：`Layer::Background` 的一个 Quad 填满 `solved.available`。
 ///
 /// `solved.panes` 非空且 `available` 有效时返回 1（颜色 `theme.bg`、无 clip），否则 0。
@@ -317,6 +369,29 @@ pub fn build_pane_axes_with_y_axis_ticks(
     time_ticks: &[TimeTick],
     theme: &Theme,
 ) -> usize {
+    build_pane_axes_with_y_axis_ticks_with_style(
+        builder,
+        solved,
+        pane_axes,
+        pane_axis_ticks,
+        time_ticks,
+        theme,
+        &PriceAxisStyle::standard(),
+    )
+}
+
+/// 与 [`build_pane_axes_with_y_axis_ticks`] 相同，但价格刻度文本字号与内缩取
+/// `style`；底部共享时间轴刻度仍使用 [`AXIS_LABEL_FONT_SIZE`] 与标准内缩。
+/// `style = PriceAxisStyle::standard()` 时与旧函数逐图元等价。
+pub fn build_pane_axes_with_y_axis_ticks_with_style(
+    builder: &mut SceneBuilder,
+    solved: &SolvedLayout,
+    pane_axes: &[PaneYAxisLayout],
+    pane_axis_ticks: &[Vec<Vec<PriceTick>>],
+    time_ticks: &[TimeTick],
+    theme: &Theme,
+    style: &PriceAxisStyle,
+) -> usize {
     if !chrome_is_usable(solved) {
         return 0;
     }
@@ -355,11 +430,11 @@ pub fn build_pane_axes_with_y_axis_ticks(
                     None,
                     Prim::Text {
                         pos: Point {
-                            x: plot.right() + PRICE_AXIS_LABEL_INSET,
+                            x: plot.right() + style.label_inset,
                             y: tick.y,
                         },
                         text: tick.label.clone().into(),
-                        size: AXIS_LABEL_FONT_SIZE,
+                        size: style.label_font_size,
                         color: theme.axis_text,
                         align: TextAlign::Left,
                         baseline: TextBaseline::Middle,
@@ -401,14 +476,10 @@ pub fn build_pane_axes_with_y_axis_ticks(
             );
             count += 1;
             let (text_x, align) = match (axis.side, axis.inside) {
-                (YAxisSide::Right, false) => (rect.x + PRICE_AXIS_LABEL_INSET, TextAlign::Left),
-                (YAxisSide::Left, false) => {
-                    (rect.right() - PRICE_AXIS_LABEL_INSET, TextAlign::Right)
-                }
-                (YAxisSide::Right, true) => {
-                    (rect.right() - PRICE_AXIS_LABEL_INSET, TextAlign::Right)
-                }
-                (YAxisSide::Left, true) => (rect.x + PRICE_AXIS_LABEL_INSET, TextAlign::Left),
+                (YAxisSide::Right, false) => (rect.x + style.label_inset, TextAlign::Left),
+                (YAxisSide::Left, false) => (rect.right() - style.label_inset, TextAlign::Right),
+                (YAxisSide::Right, true) => (rect.right() - style.label_inset, TextAlign::Right),
+                (YAxisSide::Left, true) => (rect.x + style.label_inset, TextAlign::Left),
             };
             let ticks = ticks_by_axis
                 .get(axis_index)
@@ -424,7 +495,7 @@ pub fn build_pane_axes_with_y_axis_ticks(
                             y: tick.y,
                         },
                         text: tick.label.clone().into(),
-                        size: AXIS_LABEL_FONT_SIZE,
+                        size: style.label_font_size,
                         color: theme.axis_text,
                         align,
                         baseline: TextBaseline::Middle,
@@ -526,6 +597,27 @@ pub fn last_price_tag_geometry(
     price_scale: &PriceScale,
     display: &DisplayOptions,
 ) -> Option<(Rect, String)> {
+    last_price_tag_geometry_with_style(
+        plot,
+        price_axis,
+        price,
+        price_scale,
+        display,
+        &PriceAxisStyle::standard(),
+    )
+}
+
+/// 与 [`last_price_tag_geometry`] 相同，但气泡字号、内边距、高度与所需宽度按
+/// `style` 计算；右缘仍贴住 `price_axis` 右缘，宽度取 `price_axis.width.max(needed)`。
+/// 价格轴高度小于 `style.bubble_height` 时返回 `None`。
+pub fn last_price_tag_geometry_with_style(
+    plot: Rect,
+    price_axis: Rect,
+    price: f64,
+    price_scale: &PriceScale,
+    display: &DisplayOptions,
+    style: &PriceAxisStyle,
+) -> Option<(Rect, String)> {
     if !price.is_finite() || !plot.is_valid() {
         return None;
     }
@@ -537,7 +629,7 @@ pub fn last_price_tag_geometry(
         || !price_axis.width.is_finite()
         || !price_axis.height.is_finite()
         || price_axis.width <= 0.0
-        || price_axis.height < AXIS_BUBBLE_HEIGHT
+        || price_axis.height < style.bubble_height
     {
         return None;
     }
@@ -547,13 +639,14 @@ pub fn last_price_tag_geometry(
         ..*display
     };
     let reserve_label = format_price_with_options(price, &reserve);
-    let needed = estimate_text_width(&reserve_label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
+    let needed =
+        estimate_text_width(&reserve_label, style.bubble_font_size) + 2.0 * style.bubble_pad_x;
     if !needed.is_finite() {
         return None;
     }
     // 气泡至少占满整条价格轴；放不下时保持右缘贴轴、向左伸入 plot。
     let width = price_axis.width.max(needed);
-    let half = AXIS_BUBBLE_HEIGHT / 2.0;
+    let half = style.bubble_height / 2.0;
     let center_y = clamp_bounds(y, price_axis.top() + half, price_axis.bottom() - half);
     if !center_y.is_finite() {
         return None;
@@ -563,7 +656,7 @@ pub fn last_price_tag_geometry(
             price_axis.right() - width,
             center_y - half,
             width,
-            AXIS_BUBBLE_HEIGHT,
+            style.bubble_height,
         ),
         label,
     ))
@@ -576,10 +669,20 @@ pub fn last_price_tag_geometry(
 /// 不小于轴宽，总是覆盖整条价格轴带，因此只需按本判定过滤刻度文本（网格线及其它
 /// 图元不受影响）。`tick_y` 非有限或 `bubble` 无效时返回 `false`。
 pub fn price_tick_text_overlaps_bubble(tick_y: f64, bubble: Rect) -> bool {
+    price_tick_text_overlaps_bubble_with_font_size(tick_y, bubble, AXIS_LABEL_FONT_SIZE)
+}
+
+/// 与 [`price_tick_text_overlaps_bubble`] 相同，但刻度文本半高按
+/// `0.75 × label_font_size` 估算；紧凑价格轴刻度使用 11px 字号时调用此函数。
+pub fn price_tick_text_overlaps_bubble_with_font_size(
+    tick_y: f64,
+    bubble: Rect,
+    label_font_size: f64,
+) -> bool {
     if !tick_y.is_finite() || !bubble.is_valid() {
         return false;
     }
-    let half_text = AXIS_LABEL_FONT_SIZE * 0.75;
+    let half_text = label_font_size * 0.75;
     tick_y + half_text > bubble.top() && tick_y - half_text < bubble.bottom()
 }
 
@@ -603,6 +706,31 @@ pub fn build_last_price_line(
     theme: &Theme,
     display: &DisplayOptions,
 ) -> usize {
+    build_last_price_line_with_style(
+        builder,
+        plot,
+        price_axis,
+        price,
+        price_scale,
+        theme,
+        display,
+        &PriceAxisStyle::standard(),
+    )
+}
+
+/// 与 [`build_last_price_line`] 相同，但标签气泡的几何、文本字号与最低轴高按
+/// `style` 计算；虚线本身不变。返回的图元计数与旧函数一致。
+#[allow(clippy::too_many_arguments)]
+pub fn build_last_price_line_with_style(
+    builder: &mut SceneBuilder,
+    plot: Rect,
+    price_axis: Rect,
+    price: f64,
+    price_scale: &PriceScale,
+    theme: &Theme,
+    display: &DisplayOptions,
+    style: &PriceAxisStyle,
+) -> usize {
     if !price.is_finite() || !plot.is_valid() {
         return 0;
     }
@@ -625,7 +753,7 @@ pub fn build_last_price_line(
     );
     let mut count = 1_usize;
     let Some((bubble, label)) =
-        last_price_tag_geometry(plot, price_axis, price, price_scale, display)
+        last_price_tag_geometry_with_style(plot, price_axis, price, price_scale, display, style)
     else {
         return count;
     };
@@ -648,7 +776,7 @@ pub fn build_last_price_line(
                 y: center_y,
             },
             text: label.into(),
-            size: TOOLTIP_FONT_SIZE,
+            size: style.bubble_font_size,
             color: theme.bg,
             align: TextAlign::Center,
             baseline: TextBaseline::Middle,
@@ -725,6 +853,7 @@ pub fn build_pane_crosshair_with_options(
         crosshair,
         options,
         &TooltipFormatter::default(),
+        &PriceAxisStyle::standard(),
     )
 }
 
@@ -746,6 +875,36 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter(
     options: &DisplayOptions,
     tooltip_formatter: &TooltipFormatter,
 ) -> usize {
+    build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
+        builder,
+        series,
+        viewport,
+        solved,
+        price_scales,
+        theme,
+        crosshair,
+        options,
+        tooltip_formatter,
+        &PriceAxisStyle::standard(),
+    )
+}
+
+/// 与 [`build_pane_crosshair_with_options_and_tooltip_formatter`] 相同，但命中 pane
+/// 的价格轴气泡字号、内边距、高度与可容纳宽度按 `style` 计算；时间轴气泡与 OHLC
+/// tooltip 仍使用标准 [`TOOLTIP_FONT_SIZE`] / [`AXIS_BUBBLE_HEIGHT`] 等常量。
+#[allow(clippy::too_many_arguments)]
+pub fn build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    solved: &SolvedLayout,
+    price_scales: &[PriceScale],
+    theme: &Theme,
+    crosshair: Option<CrosshairState>,
+    options: &DisplayOptions,
+    tooltip_formatter: &TooltipFormatter,
+    style: &PriceAxisStyle,
+) -> usize {
     build_pane_crosshair_inner(
         builder,
         series,
@@ -756,6 +915,7 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter(
         crosshair,
         options,
         tooltip_formatter,
+        style,
     )
 }
 
@@ -770,6 +930,7 @@ fn build_pane_crosshair_inner(
     crosshair: Option<CrosshairState>,
     options: &DisplayOptions,
     tooltip_formatter: &TooltipFormatter,
+    style: &PriceAxisStyle,
 ) -> usize {
     if series.is_empty()
         || solved.panes.is_empty()
@@ -851,20 +1012,20 @@ fn build_pane_crosshair_inner(
     let price = y_to_price(scale, y, plot);
     if price.is_finite() {
         let label = format_price_with_options(price, options);
-        let needed = estimate_text_width(&label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
+        let needed = estimate_text_width(&label, style.bubble_font_size) + 2.0 * style.bubble_pad_x;
         let axis = hit_pane.price_axis;
         if axis.width.is_finite()
             && axis.height.is_finite()
             && axis.width >= needed
-            && axis.height >= AXIS_BUBBLE_HEIGHT
+            && axis.height >= style.bubble_height
         {
-            let half = AXIS_BUBBLE_HEIGHT / 2.0;
+            let half = style.bubble_height / 2.0;
             let center_y = clamp_bounds(y, axis.top() + half, axis.bottom() - half);
             builder.push(
                 Layer::Crosshair,
                 None,
                 Prim::Quad {
-                    rect: Rect::new(axis.x, center_y - half, axis.width, AXIS_BUBBLE_HEIGHT),
+                    rect: Rect::new(axis.x, center_y - half, axis.width, style.bubble_height),
                     color: theme.tooltip_bg,
                     corner_radius: AXIS_BUBBLE_CORNER_RADIUS,
                 },
@@ -878,7 +1039,7 @@ fn build_pane_crosshair_inner(
                         y: center_y,
                     },
                     text: label.into(),
-                    size: TOOLTIP_FONT_SIZE,
+                    size: style.bubble_font_size,
                     color: theme.tooltip_text,
                     align: TextAlign::Center,
                     baseline: TextBaseline::Middle,

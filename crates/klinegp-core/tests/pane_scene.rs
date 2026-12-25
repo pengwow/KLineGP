@@ -1,19 +1,27 @@
 //! P4 多 pane chrome 与多 pane 十字光标场景验收测试（计划 §4.1、§8）。
 
 use klinegp_core::DisplayOptions;
-use klinegp_core::axis::{PriceTick, TimeTick, format_time_label, format_tooltip_time};
+use klinegp_core::TooltipFormatter;
+use klinegp_core::axis::{
+    AXIS_LABEL_FONT_SIZE, PRICE_AXIS_LABEL_INSET, PriceTick, TimeTick, format_time_label,
+    format_tooltip_time,
+};
 use klinegp_core::data::{Bar, Period, Series};
 use klinegp_core::geometry::{Point, Rect};
 use klinegp_core::input::CrosshairState;
 use klinegp_core::layout::{
-    ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisId, YAxisSide, solve_layout,
+    COMPACT_PRICE_AXIS_WIDTH, ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisId,
+    YAxisSide, solve_layout, solve_y_axes,
 };
 use klinegp_core::scale::{
     PriceScale, PriceScaleMode, Viewport, index_to_x, price_to_y, y_to_price,
 };
 use klinegp_core::scene::pane::{
-    build_last_price_line, build_pane_axes, build_pane_background, build_pane_crosshair,
-    build_pane_grid, last_price_tag_geometry, price_tick_text_overlaps_bubble,
+    PriceAxisStyle, build_last_price_line, build_last_price_line_with_style, build_pane_axes,
+    build_pane_axes_with_y_axis_ticks_with_style, build_pane_background, build_pane_crosshair,
+    build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
+    last_price_tag_geometry, last_price_tag_geometry_with_style, price_tick_text_overlaps_bubble,
+    price_tick_text_overlaps_bubble_with_font_size,
 };
 use klinegp_core::scene::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, CROSSHAIR_TEXT_WIDTH_FACTOR, Dash, Layer, Prim,
@@ -1994,5 +2002,358 @@ fn price_tick_text_overlaps_bubble_only_inside_bubble_band() {
     assert!(!price_tick_text_overlaps_bubble(
         100.0,
         Rect::new(0.0, 0.0, 0.0, 0.0)
+    ));
+}
+
+#[test]
+fn compact_price_axis_style_shrinks_metrics_and_fits_six_char_last_price_label() {
+    let standard = PriceAxisStyle::standard();
+    assert_eq!(standard.label_font_size, AXIS_LABEL_FONT_SIZE);
+    assert_eq!(standard.label_inset, PRICE_AXIS_LABEL_INSET);
+    assert_eq!(standard.bubble_font_size, TOOLTIP_FONT_SIZE);
+    assert_eq!(standard.bubble_pad_x, AXIS_BUBBLE_PAD_X);
+    assert_eq!(standard.bubble_height, AXIS_BUBBLE_HEIGHT);
+
+    let compact = PriceAxisStyle::compact();
+    assert_eq!(compact.label_font_size, 11.0);
+    assert_eq!(compact.label_inset, 6.0);
+    assert_eq!(compact.bubble_font_size, 11.0);
+    assert_eq!(compact.bubble_pad_x, 4.0);
+    assert_eq!(compact.bubble_height, 18.0);
+    assert_eq!(COMPACT_PRICE_AXIS_WIDTH, 56.0);
+
+    let layout = ChartLayout {
+        y_axis_width: COMPACT_PRICE_AXIS_WIDTH,
+        ..ChartLayout::single_main()
+    };
+    let solved = solve_layout(&layout, AVAILABLE);
+    let plot = solved.panes[0].plot;
+    let axis = solved.panes[0].price_axis;
+    assert_eq!(axis.width, 56.0);
+    let scale = linear_scale(100.0, 200.0);
+    let display = DisplayOptions::default();
+
+    // 默认显示 150（折叠尾零），预留文本 150.00（6 字符）。
+    // 紧凑样式：needed = 6 * 11 * 0.62 + 2 * 4 = 48.92 <= 56，气泡严格占满 56px 轴；
+    // 标准样式在同一 56px 轴上 needed = 6 * 12 * 0.62 + 2 * 8 = 60.64，会向左伸入 plot。
+    let (bubble, label) =
+        last_price_tag_geometry_with_style(plot, axis, 150.0, &scale, &display, &compact)
+            .expect("compact bubble geometry");
+    assert_eq!(label, "150");
+    assert_eq!(bubble.width, 56.0);
+    assert_eq!(bubble.height, 18.0);
+    assert_close(
+        bubble.right(),
+        axis.right(),
+        EPS,
+        "compact bubble right edge",
+    );
+    assert_close(
+        bubble.x,
+        axis.x,
+        EPS,
+        "compact bubble fills the compact axis",
+    );
+
+    let (standard_bubble, standard_label) =
+        last_price_tag_geometry(plot, axis, 150.0, &scale, &display).expect("standard geometry");
+    assert_eq!(standard_label, "150");
+    assert_close(standard_bubble.width, 60.64, 1e-6, "standard needed width");
+    assert_eq!(standard_bubble.height, AXIS_BUBBLE_HEIGHT);
+    assert!(
+        standard_bubble.x < bubble.x,
+        "standard bubble extends further left when axis is only 56px"
+    );
+    assert_close(
+        standard_bubble.right(),
+        axis.right(),
+        EPS,
+        "standard right edge",
+    );
+}
+
+#[test]
+fn styled_last_price_line_uses_compact_bubble_and_font_while_default_stays_standard() {
+    let layout = ChartLayout {
+        y_axis_width: COMPACT_PRICE_AXIS_WIDTH,
+        ..ChartLayout::single_main()
+    };
+    let solved = solve_layout(&layout, AVAILABLE);
+    let plot = solved.panes[0].plot;
+    let axis = solved.panes[0].price_axis;
+    let scale = linear_scale(100.0, 200.0);
+    let theme = Theme::dark();
+    let display = DisplayOptions::default();
+
+    let mut compact_builder = SceneBuilder::new();
+    let count = build_last_price_line_with_style(
+        &mut compact_builder,
+        plot,
+        axis,
+        150.0,
+        &scale,
+        &theme,
+        &display,
+        &PriceAxisStyle::compact(),
+    );
+    assert_eq!(count, 3);
+    let compact_scene = compact_builder.finish();
+    let compact_quad = compact_scene
+        .prims
+        .iter()
+        .find_map(|sp| match &sp.prim {
+            Prim::Quad { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .expect("compact bubble quad");
+    assert_eq!(compact_quad.width, 56.0);
+    assert_eq!(compact_quad.height, 18.0);
+    let compact_text = compact_scene
+        .prims
+        .iter()
+        .find_map(|sp| match &sp.prim {
+            Prim::Text {
+                size, pos, text, ..
+            } => Some((*size, *pos, text.clone())),
+            _ => None,
+        })
+        .expect("compact bubble text");
+    assert_eq!(compact_text.0, 11.0);
+    assert_eq!(compact_text.2.as_str(), "150");
+    assert_close(
+        compact_text.1.x,
+        compact_quad.x + compact_quad.width / 2.0,
+        EPS,
+        "compact text centered",
+    );
+
+    // 旧签名继续使用标准样式：12px 文本、20px 高、60.64px 宽（在 56px 轴上左伸）。
+    let mut standard_builder = SceneBuilder::new();
+    let count = build_last_price_line(
+        &mut standard_builder,
+        plot,
+        axis,
+        150.0,
+        &scale,
+        &theme,
+        &display,
+    );
+    assert_eq!(count, 3);
+    let standard_scene = standard_builder.finish();
+    let standard_quad = standard_scene
+        .prims
+        .iter()
+        .find_map(|sp| match &sp.prim {
+            Prim::Quad { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .expect("standard bubble quad");
+    assert_close(standard_quad.width, 60.64, 1e-6, "standard width");
+    assert_eq!(standard_quad.height, AXIS_BUBBLE_HEIGHT);
+    let standard_size = standard_scene
+        .prims
+        .iter()
+        .find_map(|sp| match &sp.prim {
+            Prim::Text { size, .. } => Some(*size),
+            _ => None,
+        })
+        .expect("standard bubble text");
+    assert_eq!(standard_size, TOOLTIP_FONT_SIZE);
+}
+
+#[test]
+fn styled_price_axis_ticks_use_compact_font_and_inset() {
+    let layout = ChartLayout {
+        y_axis_width: COMPACT_PRICE_AXIS_WIDTH,
+        ..ChartLayout::single_main()
+    };
+    let solved = solve_layout(&layout, AVAILABLE);
+    let axis = solved.panes[0].price_axis;
+    let pane_axes = solve_y_axes(&layout, &solved);
+    let ticks = vec![vec![vec![price_tick(100.0, "150.00")]]];
+    let time_ticks = sample_time_ticks();
+    let theme = Theme::dark();
+
+    let label_geometry = |style: &PriceAxisStyle, legacy: bool| -> (f64, f64, TextAlign) {
+        let mut builder = SceneBuilder::new();
+        if legacy {
+            let _ = klinegp_core::scene::pane::build_pane_axes_with_y_axis_ticks(
+                &mut builder,
+                &solved,
+                &pane_axes,
+                &ticks,
+                &time_ticks,
+                &theme,
+            );
+        } else {
+            let _ = build_pane_axes_with_y_axis_ticks_with_style(
+                &mut builder,
+                &solved,
+                &pane_axes,
+                &ticks,
+                &time_ticks,
+                &theme,
+                style,
+            );
+        }
+        let scene = builder.finish();
+        scene
+            .prims
+            .iter()
+            .find_map(|sp| match &sp.prim {
+                Prim::Text {
+                    text,
+                    size,
+                    pos,
+                    align,
+                    ..
+                } if text.as_str() == "150.00" => Some((*size, pos.x, *align)),
+                _ => None,
+            })
+            .expect("150.00 axis tick label")
+    };
+
+    let (size, x, align) = label_geometry(&PriceAxisStyle::compact(), false);
+    assert_eq!(size, 11.0);
+    assert_close(x, axis.x + 6.0, EPS, "compact tick x");
+    assert_eq!(align, TextAlign::Left);
+
+    let (legacy_size, legacy_x, legacy_align) = label_geometry(&PriceAxisStyle::standard(), true);
+    assert_eq!(legacy_size, AXIS_LABEL_FONT_SIZE);
+    assert_close(
+        legacy_x,
+        axis.x + PRICE_AXIS_LABEL_INSET,
+        EPS,
+        "legacy tick x",
+    );
+    assert_eq!(legacy_align, TextAlign::Left);
+}
+
+#[test]
+fn styled_crosshair_price_bubble_uses_compact_style_and_survives_56px_axis() {
+    let layout = ChartLayout {
+        y_axis_width: COMPACT_PRICE_AXIS_WIDTH,
+        ..ChartLayout::single_main()
+    };
+    let solved = solve_layout(&layout, AVAILABLE);
+    let scale = linear_scale(95.0, 210.0);
+    let options = DisplayOptions {
+        price_precision: Some(2),
+        trim_trailing_zeros: false,
+        ..DisplayOptions::default()
+    };
+    let s = series();
+    let vp = viewport();
+    let theme = Theme::dark();
+    let state = Some(CrosshairState {
+        index: 100,
+        y: 300.0,
+    });
+    let tooltip = TooltipFormatter::default();
+
+    let mut standard_builder = SceneBuilder::new();
+    let standard_count = build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
+        &mut standard_builder,
+        &s,
+        &vp,
+        &solved,
+        std::slice::from_ref(&scale),
+        &theme,
+        state,
+        &options,
+        &tooltip,
+        &PriceAxisStyle::standard(),
+    );
+    let standard_scene = standard_builder.finish();
+
+    let mut compact_builder = SceneBuilder::new();
+    let compact_count = build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
+        &mut compact_builder,
+        &s,
+        &vp,
+        &solved,
+        std::slice::from_ref(&scale),
+        &theme,
+        state,
+        &options,
+        &tooltip,
+        &PriceAxisStyle::compact(),
+    );
+    let compact_scene = compact_builder.finish();
+
+    // 6 字符标签（例如 "158.66"）在标准样式需要 60.64px > 56px，会被跳过；
+    // 紧凑样式需要 48.92px <= 56px，因此比标准样式多出 Quad + Text 两个图元，
+    // 且十字光标层内比标准多一个 11px 文本（价格气泡）。
+    assert_eq!(
+        compact_count,
+        standard_count + 2,
+        "compact style should draw the price bubble on the 56px axis"
+    );
+    let compact_crosshair_texts = compact_scene
+        .prims
+        .iter()
+        .filter(|sp| sp.layer == Layer::Crosshair && matches!(sp.prim, Prim::Text { .. }))
+        .count();
+    let standard_crosshair_texts = standard_scene
+        .prims
+        .iter()
+        .filter(|sp| sp.layer == Layer::Crosshair && matches!(sp.prim, Prim::Text { .. }))
+        .count();
+    assert_eq!(compact_crosshair_texts, standard_crosshair_texts + 1);
+
+    let axis = solved.panes[0].price_axis;
+    let bubble = compact_scene
+        .prims
+        .iter()
+        .find_map(|sp| match &sp.prim {
+            Prim::Quad { rect, .. }
+                if sp.layer == Layer::Crosshair
+                    && (rect.x - axis.x).abs() < EPS
+                    && (rect.width - 56.0).abs() < EPS =>
+            {
+                Some(*rect)
+            }
+            _ => None,
+        })
+        .expect("compact crosshair price bubble quad");
+    assert_eq!(bubble.height, 18.0);
+    let bubble_text = compact_scene
+        .prims
+        .iter()
+        .find_map(|sp| match &sp.prim {
+            Prim::Text {
+                size,
+                pos,
+                text,
+                align,
+                ..
+            } if sp.layer == Layer::Crosshair
+                && *size == 11.0
+                && *align == TextAlign::Center
+                && (pos.x - (axis.x + axis.width / 2.0)).abs() < EPS =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .expect("compact crosshair price bubble text");
+    assert_eq!(bubble_text.chars().count(), 6);
+}
+
+#[test]
+fn price_tick_overlap_uses_compact_label_font_height() {
+    let bubble = Rect::new(352.8, 90.0, 56.0, 18.0); // top 90, bottom 108
+    // 刻度中心位于气泡上沿上方 8.5px：12px 字号半高 9 → 相交；11px 字号半高 8.25 → 不相交。
+    let tick_y = bubble.top() - 8.5;
+    assert!(price_tick_text_overlaps_bubble_with_font_size(
+        tick_y, bubble, 12.0
+    ));
+    assert!(!price_tick_text_overlaps_bubble_with_font_size(
+        tick_y, bubble, 11.0
+    ));
+    assert!(price_tick_text_overlaps_bubble(tick_y, bubble));
+    // 气泡内部刻度仍会被紧凑字号剔除。
+    assert!(price_tick_text_overlaps_bubble_with_font_size(
+        100.0, bubble, 11.0
     ));
 }

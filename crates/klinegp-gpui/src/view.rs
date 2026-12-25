@@ -32,26 +32,28 @@ use klinegp_core::overlay::{
 };
 use klinegp_core::scene::build_markers;
 use klinegp_core::{
-    AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters, ChartLayout, ChartState,
-    ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO,
-    DataLoader, DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
+    AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters,
+    COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartState, ChartStyle,
+    CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader,
+    DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
     DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
     LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
     MIN_TIME_LABEL_SPACING, Modifiers, OutputDraw, OverlayRenderContext, PaneAxisScales, PaneId,
     PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
-    PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, Rect, RequestTicket, Scene,
-    SceneBuilder, Series, SeriesError, SolvedLayout, SvgExportError, SvgExportOptions, SymbolId,
-    Theme, ThemeOverrides, Tick, TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter,
-    Viewport, YAxis, YAxisId, auto_follow_right, build_candles_with_style, build_indicator_circles,
-    build_indicator_circles_with_blocks, build_indicator_histogram,
-    build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks, build_last_price_line, build_legends_with_locale,
-    build_load_banner_with_locale, build_overlays_with_context, build_pane_axes_with_y_axis_ticks,
-    build_pane_background, build_pane_crosshair_with_options_and_tooltip_formatter,
-    build_pane_grid, build_param_dialog, clamp_viewport, compute_axis_scales,
-    default_analysis_indicators, divider_at, export_scene_svg, index_to_x, is_auto_follow,
-    last_price_tag_geometry, legend_hit, price_tick_text_overlaps_bubble, price_ticks_with_options,
+    PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, Rect,
+    RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SvgExportError,
+    SvgExportOptions, SymbolId, Theme, ThemeOverrides, Tick, TickOutcome, TimeLabelContext,
+    TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId, auto_follow_right,
+    build_candles_with_style, build_indicator_circles, build_indicator_circles_with_blocks,
+    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
+    build_indicator_lines_with_blocks, build_last_price_line_with_style, build_legends_with_locale,
+    build_load_banner_with_locale, build_overlays_with_context,
+    build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
+    build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
+    build_param_dialog, clamp_viewport, compute_axis_scales, default_analysis_indicators,
+    divider_at, export_scene_svg, index_to_x, is_auto_follow, last_price_tag_geometry_with_style,
+    legend_hit, price_tick_text_overlaps_bubble_with_font_size, price_ticks_with_options,
     price_to_y, resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options,
     visible_range, x_to_index, y_to_price, zoom_at,
 };
@@ -118,6 +120,13 @@ pub struct ChartConfig {
     /// 不再丢弃标签（宽度按未折叠尾零的预留文本估算，同一数值区间内不随 tick 抖动）。
     /// 与气泡垂直相交的价格轴刻度文本不绘制，避免气泡圆角处漏字或重复读数。
     pub show_last_price_line: bool,
+    /// 为 true 时价格轴随窗口视口宽度响应式切换：视口宽度 `< 1280`（逻辑 px）时
+    /// 使用紧凑价格轴（56px 轴宽、11px 价格刻度/气泡文本、6px 轴标签内缩、18px
+    /// 气泡高度）；否则保持 `layout.y_axis_width` 与标准样式（12px/8px/20px）。
+    /// 仅影响价格轴刻度、最新价标签与十字光标价格气泡；时间轴、OHLC tooltip、网格
+    /// 与其它图元不变。`layout.y_axis_width` 仍作为宽屏基准值，`axis_layout_options()`
+    /// 返回配置值而非当前生效的紧凑宽度。默认 false，保持既有行为。
+    pub responsive_price_axis: bool,
     /// 界面语言；默认 `Locale::ZhCn`，与历史中文文案一致。
     pub locale: Locale,
     /// 可选的价格/时间轴刻度标签格式化器；默认空，沿用内置标签。
@@ -148,6 +157,7 @@ impl Default for ChartConfig {
             overlay_toolbar_groups: false,
             overlay_style_editor: false,
             show_last_price_line: false,
+            responsive_price_axis: false,
             locale: Locale::ZhCn,
             tick_formatters: AxisTickFormatters::default(),
             tooltip_formatter: TooltipFormatter::default(),
@@ -395,6 +405,7 @@ struct SceneCacheKey {
     chart_style: ChartStyle,
     display: DisplayOptions,
     show_last_price_line: bool,
+    price_axis_compact: bool,
     width_bits: u64,
     height_bits: u64,
     scale_factor_bits: u32,
@@ -446,6 +457,8 @@ pub struct KLineChartView {
     theme_revision: u64,
     config: ChartConfig,
     layout: ChartLayout,
+    /// 最近一次 prepaint 按窗口视口宽度决定的紧凑价格轴状态；未开启响应式时恒为 false。
+    price_axis_compact: bool,
     indicators: IndicatorSet,
     /// 宿主注册的 Rust 自定义指标定义；内置指标仍按 IndicatorKey 直接构建，不在此表。
     indicator_registry: IndicatorRegistry,
@@ -554,6 +567,7 @@ impl KLineChartView {
             theme_revision: 0,
             config,
             layout,
+            price_axis_compact: false,
             indicators,
             indicator_registry,
             divider: DividerMachine::new(),
@@ -2322,7 +2336,8 @@ impl KLineChartView {
     fn after_axis_change(&mut self, cx: &mut Context<Self>) {
         if let Some(current) = self.last_solved.as_ref() {
             let available = current.available;
-            let next = solve_layout(&self.layout, available);
+            let layout = self.effective_layout();
+            let next = solve_layout(&layout, available);
             self.last_plot_width = next
                 .panes
                 .first()
@@ -2335,6 +2350,25 @@ impl KLineChartView {
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         self.emit_chart_events();
+    }
+
+    /// 当前生效的布局：紧凑价格轴开启时以 [`COMPACT_PRICE_AXIS_WIDTH`] 覆盖
+    /// `layout.y_axis_width`（宽屏基准值保持不变）；其余字段原样返回。
+    fn effective_layout(&self) -> ChartLayout {
+        let mut layout = self.layout.clone();
+        if self.price_axis_compact {
+            layout.y_axis_width = COMPACT_PRICE_AXIS_WIDTH;
+        }
+        layout
+    }
+
+    /// 当前生效的价格轴样式：与 [`Self::effective_layout`] 的紧凑状态一致。
+    fn effective_price_axis_style(&self) -> PriceAxisStyle {
+        if self.price_axis_compact {
+            PriceAxisStyle::compact()
+        } else {
+            PriceAxisStyle::standard()
+        }
     }
 
     /// 把指标绑定到 pane 的指定轴；未知 id 归一为主轴（None），值未变化或指标未知返回 false。
@@ -3199,7 +3233,10 @@ impl KLineChartView {
     fn input_solved_layout(&self) -> SolvedLayout {
         match self.scene_cache.as_ref() {
             Some(cache) => cache.solved.clone(),
-            None => solve_layout(&self.layout, Rect::new(0.0, 0.0, 0.0, 0.0)),
+            None => {
+                let layout = self.effective_layout();
+                solve_layout(&layout, Rect::new(0.0, 0.0, 0.0, 0.0))
+            }
         }
     }
 
@@ -3727,6 +3764,17 @@ impl KLineChartView {
         let width = bounds.size.width.to_f64();
         let height = bounds.size.height.to_f64();
         let scale_factor = window.scale_factor();
+        // 响应式价格轴以真实窗口视口宽度判定（不是图表 bounds，也不是包含侧栏前的
+        // 容器宽度）：完整 Demo 1280 桌面含侧栏时图表 bounds 约 1028，但视口 1280
+        // 仍保持标准价格轴；嵌入模式视口 1280 也不受影响。
+        let compact_price_axis = compact_price_axis_enabled(
+            self.config.responsive_price_axis,
+            window.viewport_size().width.to_f64(),
+        );
+        if compact_price_axis != self.price_axis_compact {
+            self.price_axis_compact = compact_price_axis;
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+        }
         let toolbar_layout = if self.config.overlay_toolbar && !self.config.overlay_toolbar_groups {
             Some(self.compute_overlay_toolbar_layout(bounds))
         } else {
@@ -3740,7 +3788,9 @@ impl KLineChartView {
             bounds.size.height.to_f64(),
         ));
 
-        let solved = solve_layout(&self.layout, Rect::new(0.0, 0.0, width, height));
+        let effective_layout = self.effective_layout();
+        let price_axis_style = self.effective_price_axis_style();
+        let solved = solve_layout(&effective_layout, Rect::new(0.0, 0.0, width, height));
         if let Some(plot) = solved.panes.first().map(|pane| pane.plot)
             && plot.is_valid()
         {
@@ -3765,7 +3815,7 @@ impl KLineChartView {
         let axis_scales = compute_axis_scales(
             &self.series,
             &viewport,
-            &self.layout,
+            &effective_layout,
             &solved,
             &self.indicators,
             Some(self.config.price_scale_mode),
@@ -3782,6 +3832,7 @@ impl KLineChartView {
             chart_style: self.config.chart_style,
             display: self.config.display,
             show_last_price_line: self.config.show_last_price_line,
+            price_axis_compact: self.price_axis_compact,
             width_bits: width.to_bits(),
             height_bits: height.to_bits(),
             scale_factor_bits: scale_factor.to_bits(),
@@ -3812,7 +3863,7 @@ impl KLineChartView {
                 &viewport,
                 &self.theme,
                 self.config.chart_style,
-                &self.layout,
+                &effective_layout,
                 &solved,
                 &axis_scales,
                 &self.indicators,
@@ -3826,6 +3877,7 @@ impl KLineChartView {
                 &self.config.tick_formatters,
                 &self.config.tooltip_formatter,
                 self.config.show_last_price_line,
+                price_axis_style,
                 &self.markers,
                 self.hovered_marker,
                 self.active_marker,
@@ -4468,6 +4520,7 @@ fn build_scene_data(
     tick_formatters: &AxisTickFormatters,
     tooltip_formatter: &TooltipFormatter,
     show_last_price_line: bool,
+    price_axis_style: PriceAxisStyle,
     markers: &[ChartMarker],
     hovered_marker: Option<MarkerId>,
     active_marker: Option<MarkerId>,
@@ -4491,12 +4544,13 @@ fn build_scene_data(
             .zip(primary_price_scale)
             .and_then(|(plot, scale)| {
                 let last_bar = series.last()?;
-                last_price_tag_geometry(
+                last_price_tag_geometry_with_style(
                     plot,
                     primary_price_axis,
                     last_bar.close,
                     scale,
                     display_options,
+                    &price_axis_style,
                 )
                 .map(|(bubble, _)| bubble)
             })
@@ -4576,7 +4630,11 @@ fn build_scene_data(
     // 与 `build_pane_axes_with_y_axis_ticks` 的绘制顺序一致）中垂直相交的刻度；
     // 网格线仍用未过滤的 `primary_price_ticks`，被剔除的刻度也不计入标签重叠统计。
     let mut drawn_price_ticks = price_ticks_by_pane.clone();
-    hide_ticks_under_price_bubble(&mut drawn_price_ticks, last_price_bubble);
+    hide_ticks_under_price_bubble(
+        &mut drawn_price_ticks,
+        last_price_bubble,
+        price_axis_style.label_font_size,
+    );
     let (axis_overlaps, axis_overflows) = axis_checks(solved, &drawn_price_ticks, &time_tick_vec);
 
     let mut builder = SceneBuilder::new();
@@ -4710,13 +4768,14 @@ fn build_scene_data(
             };
         }
     }
-    let _ = build_pane_axes_with_y_axis_ticks(
+    let _ = build_pane_axes_with_y_axis_ticks_with_style(
         &mut builder,
         solved,
         &pane_axes,
         &drawn_price_ticks,
         &time_tick_vec,
         theme,
+        &price_axis_style,
     );
     let legend_hits = build_legends_with_locale(
         &mut builder,
@@ -4744,7 +4803,7 @@ fn build_scene_data(
             Some(&overlay_context),
         );
         if show_last_price_line && let Some(last_bar) = series.last() {
-            let _ = build_last_price_line(
+            let _ = build_last_price_line_with_style(
                 &mut builder,
                 plot,
                 primary_price_axis,
@@ -4752,6 +4811,7 @@ fn build_scene_data(
                 price_scale,
                 theme,
                 display_options,
+                &price_axis_style,
             );
         }
         // 浮层打开时只暂不产出详情卡（hovered 数据也隐藏），气泡照常绘制；active 状态保留在 View。
@@ -4777,7 +4837,7 @@ fn build_scene_data(
     } else {
         tooltip_formatter
     };
-    let _ = build_pane_crosshair_with_options_and_tooltip_formatter(
+    let _ = build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
         &mut builder,
         series,
         viewport,
@@ -4787,6 +4847,7 @@ fn build_scene_data(
         crosshair,
         display_options,
         active_tooltip_formatter,
+        &price_axis_style,
     );
     let dialog_layout =
         dialog.map(|dialog| build_param_dialog(&mut builder, solved.available, dialog, theme));
@@ -4811,7 +4872,11 @@ fn build_scene_data(
 /// 只过滤首 pane 主轴（`price_ticks[0][0]`，与 `build_pane_axes_with_y_axis_ticks`
 /// 绘制 `pane_axes[0].axes[0]` 时取用的列表一致）；其它 pane/轴、网格线以及原始
 /// 未过滤列表保持不动。`bubble` 为 `None` 或无效时尚无已绘制的气泡，列表不变。
-fn hide_ticks_under_price_bubble(price_ticks: &mut [Vec<Vec<PriceTick>>], bubble: Option<Rect>) {
+fn hide_ticks_under_price_bubble(
+    price_ticks: &mut [Vec<Vec<PriceTick>>],
+    bubble: Option<Rect>,
+    label_font_size: f64,
+) {
     let Some(bubble) = bubble.filter(Rect::is_valid) else {
         return;
     };
@@ -4821,7 +4886,9 @@ fn hide_ticks_under_price_bubble(price_ticks: &mut [Vec<Vec<PriceTick>>], bubble
     else {
         return;
     };
-    ticks.retain(|tick| !price_tick_text_overlaps_bubble(tick.y, bubble));
+    ticks.retain(|tick| {
+        !price_tick_text_overlaps_bubble_with_font_size(tick.y, bubble, label_font_size)
+    });
 }
 
 fn axis_checks(
@@ -4949,6 +5016,12 @@ fn duration_us(started: Instant) -> f64 {
     started.elapsed().as_secs_f64() * 1_000_000.0
 }
 
+/// 响应式价格轴判定：仅当配置开启且视口宽度为有限值并小于断点
+/// [`COMPACT_PRICE_AXIS_BREAKPOINT`] 时使用紧凑价格轴。
+fn compact_price_axis_enabled(enabled: bool, viewport_width: f64) -> bool {
+    enabled && viewport_width.is_finite() && viewport_width < COMPACT_PRICE_AXIS_BREAKPOINT
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5066,20 +5139,55 @@ mod tests {
         ];
         // 气泡带 [90, 110]：刻度文本半高 9 → 仅 y∈(81,119) 的刻度被剔除。
         let bubble = Rect::new(352.8, 90.0, 53.2, 20.0);
-        hide_ticks_under_price_bubble(&mut ticks, Some(bubble));
+        hide_ticks_under_price_bubble(&mut ticks, Some(bubble), AXIS_LABEL_FONT_SIZE);
         let kept: Vec<f64> = ticks[0][0].iter().map(|t| t.y).collect();
         assert_eq!(kept, vec![60.0, 140.0]);
         assert_eq!(ticks[1][0].len(), 1, "other panes are untouched");
 
         // 没有气泡 / 无效气泡时列表原样保留。
         let mut untouched = vec![vec![vec![tick(100.0)]]];
-        hide_ticks_under_price_bubble(&mut untouched, None);
-        hide_ticks_under_price_bubble(&mut untouched, Some(Rect::new(0.0, 0.0, 0.0, 0.0)));
+        hide_ticks_under_price_bubble(&mut untouched, None, AXIS_LABEL_FONT_SIZE);
+        hide_ticks_under_price_bubble(
+            &mut untouched,
+            Some(Rect::new(0.0, 0.0, 0.0, 0.0)),
+            AXIS_LABEL_FONT_SIZE,
+        );
         assert_eq!(untouched[0][0].len(), 1);
 
         // 空列表不 panic。
         let mut empty: Vec<Vec<Vec<PriceTick>>> = Vec::new();
-        hide_ticks_under_price_bubble(&mut empty, Some(bubble));
+        hide_ticks_under_price_bubble(&mut empty, Some(bubble), AXIS_LABEL_FONT_SIZE);
         assert!(empty.is_empty());
+
+        // 紧凑样式：11px 刻度半高 8.25，气泡 [90, 108]；81.5 不再被 9px 标准半高误伤，
+        // 而 100 仍处在气泡带内被剔除。
+        let mut compact_ticks = vec![vec![vec![tick(60.0), tick(81.5), tick(100.0), tick(140.0)]]];
+        let compact_bubble = Rect::new(352.8, 90.0, 56.0, 18.0);
+        hide_ticks_under_price_bubble(&mut compact_ticks, Some(compact_bubble), 11.0);
+        let kept: Vec<f64> = compact_ticks[0][0].iter().map(|t| t.y).collect();
+        assert_eq!(kept, vec![60.0, 81.5, 140.0]);
+    }
+
+    #[test]
+    fn responsive_price_axis_is_opt_in_and_uses_viewport_breakpoint() {
+        let default = ChartConfig::default();
+        assert!(!default.responsive_price_axis);
+        assert!(!ChartConfig::single_pane().responsive_price_axis);
+        assert!(!compact_price_axis_enabled(false, 320.0));
+        assert!(!compact_price_axis_enabled(false, 1440.0));
+        for width in [1.0, 320.0, 390.0, 768.0, 1024.0, 1279.0] {
+            assert!(
+                compact_price_axis_enabled(true, width),
+                "width {width} should use the compact price axis"
+            );
+        }
+        for width in [1280.0, 1281.0, 1440.0] {
+            assert!(
+                !compact_price_axis_enabled(true, width),
+                "width {width} should keep the standard price axis"
+            );
+        }
+        assert!(!compact_price_axis_enabled(true, f64::NAN));
+        assert!(!compact_price_axis_enabled(true, f64::INFINITY));
     }
 }
