@@ -2,12 +2,13 @@
 
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, ElementId, Entity, FontWeight, IntoElement, ParentElement, Render,
-    Role, SharedString, Stateful, Styled, Task, Window, div, px, rgb,
+    AnyElement, Context, Div, ElementId, Entity, FontWeight, Image, ImageFormat, IntoElement,
+    ParentElement, Render, Role, SharedString, Stateful, Styled, Task, Window, div, img, px, rgb,
 };
 use klinegp::{
     ChartConfig, ChartLayout, ChartMarker, ChartStyle, DisplayOptions, IndicatorBinding,
@@ -50,6 +51,13 @@ const MARKET_BID: u32 = 0x3fb950;
 const MARKET_ASK: u32 = 0xf85149;
 /// 顶栏 GitHub 入口打开的仓库地址。
 const GITHUB_URL: &str = "https://github.com/pengwow/KLineGP";
+/// 顶栏品牌位内嵌的 30×30 品牌标记，由 GPUI 的 SVG 解码器栅格化后绘制。
+static BRAND_MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Svg,
+        include_bytes!("../assets/brand-mark.svg").to_vec(),
+    ))
+});
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
@@ -2240,19 +2248,7 @@ impl PreviewApp {
             .flex()
             .items_center()
             .gap(px(9.))
-            .child(
-                div()
-                    .size(px(28.))
-                    .rounded(px(8.))
-                    .bg(rgb(ACCENT))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(rgb(0xffffff))
-                    .font_weight(FontWeight::BOLD)
-                    .text_size(px(15.))
-                    .child("K"),
-            )
+            .child(img(Arc::clone(&*BRAND_MARK)).flex_none().size(px(30.)))
             .child(
                 div()
                     .text_size(px(16.))

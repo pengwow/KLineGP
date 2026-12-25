@@ -1,11 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#0b0e14"/>
-  <g stroke-width="4" stroke-linecap="round">
-    <line x1="17" y1="14" x2="17" y2="44" stroke="#3fb950"/>
-    <rect x="12" y="22" width="10" height="15" rx="1.5" fill="#3fb950"/>
-    <line x1="32" y1="20" x2="32" y2="52" stroke="#f85149"/>
-    <rect x="27" y="28" width="10" height="17" rx="1.5" fill="#f85149"/>
-    <line x1="47" y1="10" x2="47" y2="42" stroke="#3fb950"/>
-    <rect x="42" y="18" width="10" height="17" rx="1.5" fill="#3fb950"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30" width="30" height="30"
+     role="img" aria-label="KLineGP">
+  <title>KLineGP</title>
+  <defs>
+    <linearGradient id="bm-bg" x1="3" y1="-2.1" x2="27" y2="32.1" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#122a2d"/>
+      <stop offset="1" stop-color="#081519"/>
+    </linearGradient>
+    <radialGradient id="bm-inset" cx=".5" cy=".5" r=".7">
+      <stop offset=".5" stop-color="#78f4d2" stop-opacity="0"/>
+      <stop offset="1" stop-color="#78f4d2" stop-opacity=".06"/>
+    </radialGradient>
+    <filter id="bm-glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="11"/>
+    </filter>
+  </defs>
+
+  <rect x=".5" y=".5" width="29" height="29" rx="6"
+        fill="#78f4d2" opacity=".12" filter="url(#bm-glow)"/>
+  <rect x=".5" y=".5" width="29" height="29" rx="6"
+        fill="url(#bm-bg)" stroke="#78f4d2" stroke-opacity=".56"/>
+  <rect x=".5" y=".5" width="29" height="29" rx="6" fill="url(#bm-inset)"/>
+
+  <!-- 3 柱：w=4 gap=3 rx=2；关于 (15,15) 中心对称，柱高 10/16/10 -->
+  <g fill="#78f4d2">
+    <rect x="6"  y="17" width="4" height="10" rx="2"/>   <!-- 17–27 -->
+    <rect x="13" y="7"  width="4" height="16" rx="2"/>   <!-- 7–23  中心 15 -->
+    <rect x="20" y="3"  width="4" height="10" rx="2"/>   <!-- 3–13 -->
   </g>
 </svg>
