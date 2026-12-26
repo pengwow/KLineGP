@@ -389,7 +389,7 @@ test('Chinese home localizes every functional label and links to the Chinese gui
   });
 });
 
-test('at 1024 the copy stacks above the terminal and at 390 the poster and anchor layout still holds', async ({
+test('at 1024 the copy stacks above the terminal and at 390 the touch terminal does not preload the preview', async ({
   browser
 }) => {
   await withHome(browser, { viewport: TABLET }, async ({ page }) => {
@@ -405,36 +405,46 @@ test('at 1024 the copy stacks above the terminal and at 390 the poster and ancho
     await expectInteractiveOff(page, 'en');
   });
 
-  await withHome(browser, { viewport: MOBILE }, async ({ page }) => {
+  await withHome(browser, { viewport: MOBILE }, async ({ page, requests }) => {
     await expectNoHorizontalOverflow(page);
     const { copyBox, terminalBox } = await readBoxes(page);
     expect(copyBox.y + copyBox.height, 'copy must sit above the terminal at 390px').toBeLessThanOrEqual(
       terminalBox.y + 1
     );
     await expectPoster(page, 'en');
-    await expectNoLiveUi(page);
+    await expectNoPreviewRequests(requests);
+
+    const terminal = page.locator('#market-terminal');
+    await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+    await expect(terminal).toHaveAttribute('data-layout', 'touch');
+    await expect(terminal).toHaveAttribute('data-phase', 'off');
+    await expect(page.locator('iframe')).toHaveCount(0);
+    await expect(
+      page.locator('#terminal-keys, #terminal-status, #terminal-meta, #terminal-telemetry')
+    ).toHaveCount(0);
 
     const launch = page.locator('#terminal-launch');
     await expect(launch).toBeVisible();
-    expect(await launch.evaluate((element) => element.tagName)).toBe('A');
-    const href = await launch.getAttribute('href');
-    expect(href, 'launch href').not.toBeNull();
-    const path = new URL(href, page.url()).pathname;
-    expect(path.startsWith(BASE), 'launch must stay under the site base').toBe(true);
-    expect(path.endsWith('/preview-web/'), 'launch must point at the full demo').toBe(true);
-    expect(path).toBe(PREVIEW);
-    await expect(launch).toHaveAttribute('target', '_blank');
-    await expect(launch).toHaveAttribute('rel', /noopener/);
+    expect(await launch.evaluate((element) => element.tagName)).toBe('BUTTON');
+    await expect(launch).toHaveAccessibleName('Launch live preview');
     const box = await launch.boundingBox();
     expect(box, 'launch box').not.toBeNull();
+    expect(box.height, 'touch launch height').toBeGreaterThanOrEqual(48);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(MOBILE.width + 0.5);
+
+    const demo = page.locator('#terminal-full-demo');
+    await expect(demo).toBeVisible();
+    await expect(demo).toHaveAttribute('href', PREVIEW);
+    await expect(demo).toHaveAttribute('target', '_blank');
+    await expect(demo).toHaveAttribute('rel', /noopener/);
 
     const posterBox = await page.locator('#market-terminal img').boundingBox();
     expect(posterBox, 'poster box').not.toBeNull();
     expect(posterBox.width).toBeGreaterThan(200);
     expect(posterBox.x).toBeGreaterThanOrEqual(0);
     expect(posterBox.x + posterBox.width).toBeLessThanOrEqual(MOBILE.width + 0.5);
+    await expectNoHorizontalOverflow(page);
   });
 });
 

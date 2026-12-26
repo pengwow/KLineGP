@@ -40,7 +40,9 @@ Readouts come from the real embedded app, not from optimistic local guesses, and
 
 ## Narrow screens and fallbacks
 
-The embedded session is designed for desktop. At 959 px or narrower, with a coarse pointer, or without JavaScript, the page shows the poster and a direct link to the full Demo instead; no control deck is rendered and no iframe is created. Between 960 and 1180 px wide, the desktop terminal remains interactive in one column.
+At widths below 960 px, or with a coarse pointer, the homepage uses a touch layout. It keeps the poster until Launch live preview is pressed, then loads the embedded preview on demand; large host controls below the screen handle play/pause, theme, period, speed and reset. The iframe keeps its fixed 1280 × 596 logical size and scales to fit, so touch input does not operate the chart inside the frame. Open the full Demo for direct chart interaction.
+
+Desktop devices at 960 px and wider with a fine pointer keep the desktop control deck and direct iframe interaction. It still works without JavaScript: the page shows the poster and a direct link to the full Demo, and it never creates an iframe. Widths from 960 to 1180 px stay in one column; wider desktops use two columns.
 
 ## Embedded URL
 
