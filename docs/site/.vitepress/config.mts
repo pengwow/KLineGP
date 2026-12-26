@@ -21,12 +21,12 @@ function themeFor(locale) {
     nav: [
       { text: copy.nav.docs, link: `${locale.path}guide/getting-started` },
       {
-        text: `${copy.nav.demo} ↗`,
+        text: copy.nav.demo,
         link: '/preview-web/',
         target: '_blank',
         rel: 'noopener'
       },
-      { text: 'GitHub ↗', link: repository, target: '_blank', rel: 'noopener' }
+      { text: 'GitHub', link: repository, target: '_blank', rel: 'noopener' }
     ],
     sidebar: {
       [`${locale.path}guide/`]: [

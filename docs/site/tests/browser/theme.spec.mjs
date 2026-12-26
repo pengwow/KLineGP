@@ -250,6 +250,19 @@ test('default shell is Deep Tape dark with branded nav, local search and guide s
     await expect(demo).toHaveAttribute('rel', /noopener/);
     await expect(github).toHaveAttribute('target', '_blank');
     await expect(github).toHaveAttribute('rel', /noopener/);
+    // VitePress draws the external-link glyph itself; literal arrows duplicate it.
+    await expect(demo).toHaveText('Demo');
+    await expect(github).toHaveText('GitHub');
+    for (const link of [demo, github]) {
+      await expect(link).toHaveClass(/vp-external-link-icon/);
+      const icon = await link.evaluate((element) => {
+        const styles = getComputedStyle(element, '::after');
+        return { content: styles.content, width: styles.width, height: styles.height };
+      });
+      expect(icon.content, 'external glyph is rendered by the link pseudo-element').not.toBe('none');
+      expect(parseFloat(icon.width), 'external glyph width').toBeGreaterThan(0);
+      expect(parseFloat(icon.height), 'external glyph height').toBeGreaterThan(0);
+    }
 
     // The default search button survives and the menu is moved left of it by CSS.
     const searchButton = page.locator('.VPNavBarSearch .DocSearch-Button');
