@@ -242,42 +242,85 @@ test('each interactive range can reach live with the stub and the terminal stays
   }
 });
 
-test('at 959 and 390 the deck is absent, launch is a full-Demo anchor and clicking it opens a tab, never an embedded iframe', async ({
+test('at 959 and 390 the touch terminal loads an on-demand embed, exposes host controls and closes cleanly', async ({
   browser
 }) => {
   test.setTimeout(90_000);
   for (const width of [959, 390]) {
-    await withPage(browser, { viewport: { width, height: 900 } }, async ({ page, context }) => {
+    await withPage(browser, { viewport: { width, height: 900 } }, async ({ page }) => {
       const requests = [];
       page.on('request', (request) => requests.push(request.url()));
-      await page.goto(HOME, { waitUntil: 'networkidle' });
-      const terminal = page.locator('#market-terminal');
-      await expect(terminal).toHaveAttribute('data-can-embed', 'false');
-      await expectAnchorFallback(page);
-      expect(
-        requests.filter((url) => isPreviewRequest(url)),
-        width + 'px: no preview request at rest'
-      ).toEqual([]);
+      const stub = await installStub(page);
+      try {
+        await page.goto(HOME, { waitUntil: 'networkidle' });
+        const terminal = page.locator('#market-terminal');
+        await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+        await expect(terminal).toHaveAttribute('data-layout', 'touch');
+        await expect(terminal).toHaveAttribute('data-phase', 'off');
+        await expect(page.locator('iframe')).toHaveCount(0);
+        expect(
+          requests.filter((url) => isPreviewRequest(url)),
+          width + 'px: no preview request at rest'
+        ).toEqual([]);
+        await expect(page.locator('#market-terminal img.mt-poster')).toBeVisible();
 
-      const popupPromise = context.waitForEvent('page');
-      await page.locator('#terminal-launch').click();
-      const popup = await popupPromise;
-      await popup.waitForURL((url) => url.pathname === PREVIEW, {
-        timeout: 10_000,
-        waitUntil: 'commit'
-      });
-      const popupUrl = new URL(popup.url());
-      expect(popupUrl.pathname, 'launch must open the full Demo tab').toBe(PREVIEW);
-      expect(popupUrl.search, 'full Demo must not carry embed/lang/matrix query').toBe('');
+        const launch = page.locator('#terminal-launch');
+        await expect(launch).toBeVisible();
+        expect(await launch.evaluate((element) => element.tagName)).toBe('BUTTON');
+        await expect(launch).toHaveAccessibleName('Launch live preview');
+        const demo = page.locator('#terminal-full-demo');
+        await expect(demo).toBeVisible();
+        await expect(demo).toHaveAttribute('href', PREVIEW);
+        await expect(demo).toHaveAttribute('target', '_blank');
+        await expect(demo).toHaveAttribute('rel', /noopener/);
+        await expect(page.locator('#terminal-keys')).toHaveCount(0);
 
-      // The homepage itself never receives an embedded frame; the opened page
-      // is a separate tab and is not the host preview iframe.
-      await expect(page.locator('iframe')).toHaveCount(0);
-      await expect(terminal).toHaveAttribute('data-phase', 'off');
-      await expect(terminal).toHaveAttribute('data-can-embed', 'false');
-      await expect(page.locator('#terminal-keys')).toHaveCount(0);
-      await popup.close();
-      await expectNoHorizontalOverflow(page, width + 'px fallback');
+        await launch.click();
+        await expect(terminal).toHaveAttribute('data-phase', 'live', { timeout: 5_000 });
+        await expect(page.locator('#preview-frame')).toHaveCount(1);
+        await expect(page.locator('#preview-frame')).toHaveAttribute(
+          'src',
+          /\/preview-web\/\?embed=1&lang=en$/
+        );
+        await expect(page.locator('#terminal-keys')).toBeVisible();
+        await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
+        await expect(page.locator('#terminal-meta')).toHaveText(
+          'KLINE-DEMO · 1m · 1× · DARK'
+        );
+        const frameState = await page.locator('#preview-frame').evaluate((frame) => {
+          const screen = frame.closest('.mt-screen');
+          const rect = screen.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          return {
+            pointerEvents: getComputedStyle(frame).pointerEvents,
+            tabindex: frame.getAttribute('tabindex'),
+            ariaHidden: frame.getAttribute('aria-hidden'),
+            inert: frame.inert,
+            hitIsFrame: hit === frame
+          };
+        });
+        expect(frameState.pointerEvents, 'touch iframe must not take pointer input').toBe('none');
+        expect(frameState.tabindex, 'touch iframe must stay out of the tab order').toBe('-1');
+        expect(frameState.ariaHidden, 'touch iframe must be hidden from assistive tech').toBe('true');
+        expect(frameState.inert, 'touch iframe must be inert').toBe(true);
+        expect(frameState.hitIsFrame, 'screen centre must not hit the iframe').toBe(false);
+
+        await page.locator('#terminal-play').click();
+        await expect(page.locator('#terminal-status')).toHaveText('PAUSED');
+        await page.locator('#terminal-play').click();
+        await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
+
+        await page.locator('#terminal-power').click();
+        await expect(terminal).toHaveAttribute('data-phase', 'off');
+        await expect(page.locator('iframe')).toHaveCount(0);
+        await expect(page.locator('#terminal-keys')).toHaveCount(0);
+        await expect(launch).toBeVisible();
+        await expect(page.locator('#terminal-full-demo')).toHaveCount(1);
+        await expect(page.locator('#terminal-full-demo')).toBeVisible();
+        await expectNoHorizontalOverflow(page, width + 'px touch');
+      } finally {
+        await stub.unroute();
+      }
     });
   }
 });
@@ -304,12 +347,15 @@ test('with JavaScript disabled at 1440 the server-rendered fallback has no deck 
   }
 });
 
-test('a genuinely coarse pointer at desktop width removes the deck and never embeds', async ({
+test('a genuinely coarse pointer at desktop width gets the touch layout and can start and close an embed', async ({
   browser
 }) => {
   test.setTimeout(60_000);
   const context = await browser.newContext({ viewport: DESKTOP, hasTouch: true });
   const page = await context.newPage();
+  const requests = [];
+  page.on('request', (request) => requests.push(request.url()));
+  const stub = await installStub(page);
   try {
     await page.goto(HOME, { waitUntil: 'networkidle' });
     const pointer = await page.evaluate(() => ({
@@ -321,23 +367,37 @@ test('a genuinely coarse pointer at desktop width removes the deck and never emb
     );
     expect(pointer.fine, 'a coarse primary pointer is not also fine').toBe(false);
 
-    // Prove Vue hydrated after SSR. SSR starts with canEmbed=false, so the
-    // pointer gate can only be trusted once setup has actually run.
-    await page.waitForFunction(
-      () => Boolean(document.querySelector('#app')?.__vue_app__),
-      undefined,
-      { timeout: 10_000 }
-    );
-    await expect(page.locator('#market-terminal')).toHaveAttribute('data-can-embed', 'false');
-    await expectAnchorFallback(page);
-    await expect(page.locator('#terminal-keys')).toHaveCount(0);
+    const terminal = page.locator('#market-terminal');
+    await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+    await expect(terminal).toHaveAttribute('data-layout', 'touch');
+    await expect(terminal).toHaveAttribute('data-phase', 'off');
+    const launch = page.locator('#terminal-launch');
+    expect(await launch.evaluate((element) => element.tagName)).toBe('BUTTON');
     await expect(page.locator('iframe')).toHaveCount(0);
+    expect(
+      requests.filter((url) => isPreviewRequest(url)),
+      'coarse pointer: no preview request at rest'
+    ).toEqual([]);
+
+    await launch.click();
+    await expect(terminal).toHaveAttribute('data-phase', 'live', { timeout: 5_000 });
+    await expect(page.locator('#preview-frame')).toHaveCount(1);
+    expect(
+      await page.locator('#preview-frame').evaluate((frame) => getComputedStyle(frame).pointerEvents),
+      'coarse pointer iframe must not take pointer input'
+    ).toBe('none');
+    await expect(page.locator('#terminal-keys')).toBeVisible();
+    await page.locator('#terminal-power').click();
+    await expect(terminal).toHaveAttribute('data-phase', 'off');
+    await expect(page.locator('iframe')).toHaveCount(0);
+    await expect(launch).toBeVisible();
   } finally {
+    await stub.unroute();
     await context.close();
   }
 });
 
-test('dynamic resize from live at 1440 to 959 shuts down to off immediately and resizing back shows the off deck', async ({
+test('resizing a live desktop terminal across 960px switches layouts without shutting down or losing state', async ({
   page
 }) => {
   test.setTimeout(40_000);
@@ -348,55 +408,59 @@ test('dynamic resize from live at 1440 to 959 shuts down to off immediately and 
     await page.locator('#terminal-launch').click();
     await expect(terminal).toHaveAttribute('data-phase', 'live', { timeout: 5_000 });
     await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
+    await page.locator('#terminal-theme').click();
+    await expect(page.locator('#terminal-meta')).toContainText('LIGHT');
+    await expect(page.locator('#terminal-theme')).toBeEnabled();
+    const statusBefore = await page.locator('#terminal-status').textContent();
+    const metaBefore = await page.locator('#terminal-meta').textContent();
     expect(
       await page.evaluate(() => {
-        window.__task8LiveFrame = document.querySelector('#preview-frame');
-        return Boolean(window.__task8LiveFrame);
+        window.__resizeFrame = document.querySelector('#preview-frame');
+        return Boolean(window.__resizeFrame);
       })
     ).toBe(true);
+    await page.locator('#terminal-theme').focus();
 
-    const shrinkAt = Date.now();
     await page.setViewportSize({ width: 959, height: 980 });
-    await expect(terminal).toHaveAttribute('data-phase', 'off');
-    const shutdownMs = Date.now() - shrinkAt;
-    expect(shutdownMs, 'a live terminal must shut down as soon as the media gate closes').toBeLessThan(
-      1_500
+    await expect(terminal).toHaveAttribute('data-layout', 'touch');
+    await expect(terminal).toHaveAttribute('data-phase', 'live');
+    await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+    await expect(page.locator('#terminal-status')).toHaveText(statusBefore);
+    await expect(page.locator('#terminal-meta')).toHaveText(metaBefore);
+    expect(
+      await page.evaluate(
+        () => window.__resizeFrame.isConnected === true && window.__resizeFrame === document.querySelector('#preview-frame')
+      ),
+      'the live iframe must survive the switch to touch'
+    ).toBe(true);
+    expect(
+      await page.locator('#preview-frame').evaluate((frame) => getComputedStyle(frame).pointerEvents),
+      'touch iframe must not take pointer input'
+    ).toBe('none');
+    await expect(page.locator('#terminal-keys')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id ?? null)).toBe(
+      'terminal-play'
     );
-    await expect(page.locator('iframe')).toHaveCount(0);
-    await expect(terminal).toHaveAttribute('data-can-embed', 'false');
-    await expect(page.locator('#terminal-keys')).toHaveCount(0);
-    await expect(page.locator('#terminal-launch')).toBeVisible();
-    expect(
-      await page.locator('#terminal-launch').evaluate((element) => element.tagName)
-    ).toBe('A');
-    expect(
-      await page.evaluate(() => document.querySelector('#market-terminal')?.getAttribute('data-phase')),
-      'phase must stay off after a resize-triggered shutdown'
-    ).toBe('off');
-    expect(
-      await page.evaluate(() => window.__task8LiveFrame?.isConnected === true),
-      'the old live iframe element must be removed'
-    ).toBe(false);
-    await page.waitForTimeout(300);
-    await expect(terminal).toHaveAttribute('data-phase', 'off');
-    await expect(page.locator('iframe')).toHaveCount(0);
-    await expect(page.locator('#terminal-status')).toHaveCount(0);
 
     await page.setViewportSize(DESKTOP);
-    await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+    await expect(terminal).toHaveAttribute('data-layout', 'desktop');
+    await expect(terminal).toHaveAttribute('data-phase', 'live');
     await expect(page.locator('#terminal-keys')).toBeVisible();
-    await expect(terminal).toHaveAttribute('data-phase', 'off');
-    await expect(page.locator('#terminal-status')).toHaveText('STANDBY');
-    await expect(page.locator('#terminal-meta')).toHaveText('PREVIEW NOT LOADED');
-    await expect(page.locator('iframe')).toHaveCount(0);
-    await expect(page.locator('#terminal-launch')).toBeVisible();
     expect(
-      await page.locator('#terminal-launch').evaluate((element) => element.tagName)
-    ).toBe('BUTTON');
-    test.info().annotations.push({
-      type: 'timing',
-      description: '1440 live -> 959 off in ' + shutdownMs + 'ms'
-    });
+      await page.evaluate(
+        () => window.__resizeFrame.isConnected === true && window.__resizeFrame === document.querySelector('#preview-frame')
+      ),
+      'the live iframe must survive the switch back to desktop'
+    ).toBe(true);
+    await expect(page.locator('#terminal-status')).toHaveText(statusBefore);
+    await expect(page.locator('#terminal-meta')).toHaveText(metaBefore);
+    expect(
+      await page.locator('#preview-frame').evaluate((frame) => getComputedStyle(frame).pointerEvents),
+      'desktop live iframe must stay interactive'
+    ).toBe('auto');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id ?? null)).toBe(
+      'terminal-play'
+    );
   } finally {
     await stub.unroute();
   }
