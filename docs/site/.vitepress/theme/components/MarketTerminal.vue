@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { withBase } from 'vitepress';
 import {
   PERIODS,
@@ -18,7 +18,7 @@ type PendingCommand = { id: number; timer: ReturnType<typeof setTimeout> };
 const FRAME_WIDTH = 1280;
 const STARTUP_TIMEOUT_MS = 20_000;
 const COMMAND_TIMEOUT_MS = 2_000;
-const EMBED_MEDIA = '(min-width: 960px) and (pointer: fine)';
+const DESKTOP_LAYOUT_MEDIA = '(min-width: 960px) and (pointer: fine)';
 
 const props = defineProps<{ lang: Locale }>();
 
@@ -33,7 +33,17 @@ const COPY = {
     launchAria: 'Launch live preview',
     launchStatic: 'Open the full KLineGP Web demo',
     launchStaticAria: 'Open the full KLineGP Web demo',
-    launchHintStatic: 'WebGPU / WebGL2 · interactive preview needs a desktop pointer',
+    launchHintStatic: 'WebGPU / WebGL2 · opens the full Demo in a new tab',
+    launchTouch: 'Launch live preview',
+    launchHintTouch: 'LOADS ON DEMAND · TOUCH KEYS BELOW',
+    loadingTouchHint: 'The first load starts WASM; please wait.',
+    cancelLoading: 'Cancel loading',
+    touchClose: 'Close',
+    themeTouchToLight: 'Light mode',
+    themeTouchToDark: 'Dark mode',
+    fullDemoTouch: 'Open the full Demo to interact',
+    fullDemoTouchAria: 'Open the full Demo in a new tab to interact with the chart',
+    touchControlsAria: 'Live preview controls',
     starting: 'Starting live preview…',
     launchHint: 'WEBGPU / WEBGL2 · LOADS ON DEMAND',
     fullDemo: 'FULL DEMO',
@@ -88,7 +98,17 @@ const COPY = {
     launchAria: '启动实时预览',
     launchStatic: '打开完整的 KLineGP Web Demo',
     launchStaticAria: '打开完整的 KLineGP Web Demo',
-    launchHintStatic: 'WebGPU / WebGL2 · 互动预览需要桌面指针',
+    launchHintStatic: 'WebGPU / WebGL2 · 在新标签打开完整 Demo',
+    launchTouch: '启动小电视预览',
+    launchHintTouch: '按需加载 · 下方触控键操作',
+    loadingTouchHint: '首次加载 WASM，请稍候。',
+    cancelLoading: '取消加载',
+    touchClose: '关闭',
+    themeTouchToLight: '切到浅色',
+    themeTouchToDark: '切到深色',
+    fullDemoTouch: '完整 Demo 中直接操作图表',
+    fullDemoTouchAria: '在新标签页打开完整 Demo 直接操作图表',
+    touchControlsAria: '实时预览控制',
     starting: '正在启动实时预览…',
     launchHint: 'WEBGPU / WEBGL2 · 按需加载',
     fullDemo: '完整 Demo',
@@ -137,6 +157,8 @@ const COPY = {
 
 const phase = ref<Phase>('off');
 const canEmbed = ref(false);
+const desktopLayout = ref(false);
+const terminalRef = ref<HTMLElement | null>(null);
 const snapshot = ref<Snapshot | null>(null);
 const pending = ref<PendingCommand | null>(null);
 const scale = ref(1);
@@ -447,20 +469,36 @@ function onPower() {
   }
 }
 
-function handleMediaChange(event: MediaQueryListEvent) {
+function primaryControlId() {
+  if (phase.value === 'live') return 'terminal-play';
+  if (phase.value === 'off') return 'terminal-launch';
+  if (phase.value === 'unavailable') return 'terminal-retry';
+  return desktopLayout.value ? 'terminal-power' : 'terminal-cancel';
+}
+
+function handleLayoutChange(event: MediaQueryListEvent) {
   const next = event.matches;
-  if (next === canEmbed.value) return;
-  canEmbed.value = next;
-  if (!next) shutdown();
+  if (next === desktopLayout.value) return;
+  const root = terminalRef.value;
+  const focusWasInTerminal = Boolean(
+    root && document.activeElement && root.contains(document.activeElement)
+  );
+  desktopLayout.value = next;
+  if (!focusWasInTerminal) return;
+  void nextTick(() => {
+    const target = root?.querySelector<HTMLElement>('#' + primaryControlId());
+    target?.focus();
+  });
 }
 
 onMounted(() => {
   window.addEventListener('message', onFrameMessage);
 
-  mediaQuery = window.matchMedia(EMBED_MEDIA);
-  canEmbed.value = mediaQuery.matches;
+  mediaQuery = window.matchMedia(DESKTOP_LAYOUT_MEDIA);
+  desktopLayout.value = mediaQuery.matches;
+  canEmbed.value = true;
   if (mediaQuery.addEventListener) {
-    mediaQuery.addEventListener('change', handleMediaChange);
+    mediaQuery.addEventListener('change', handleLayoutChange);
   }
 
   measureScreen();
@@ -485,7 +523,7 @@ watch(
 onBeforeUnmount(() => {
   window.removeEventListener('message', onFrameMessage);
   if (mediaQuery && mediaQuery.removeEventListener) {
-    mediaQuery.removeEventListener('change', handleMediaChange);
+    mediaQuery.removeEventListener('change', handleLayoutChange);
   }
   mediaQuery = null;
   resizeObserver?.disconnect();
@@ -502,9 +540,11 @@ onBeforeUnmount(() => {
 <template>
   <section
     id="market-terminal"
+    ref="terminalRef"
     class="market-terminal"
     :data-phase="phase"
     :data-can-embed="canEmbed ? 'true' : 'false'"
+    :data-layout="canEmbed ? (desktopLayout ? 'desktop' : 'touch') : undefined"
     :aria-label="copy.terminalAria"
     :aria-busy="phase === 'loading' ? 'true' : undefined"
   >
@@ -579,9 +619,9 @@ onBeforeUnmount(() => {
           :src="frameSrc"
           :title="copy.frameTitle"
           :style="{ transform: 'scale(' + scale + ')' }"
-          :tabindex="phase === 'live' ? 0 : -1"
-          :aria-hidden="phase === 'live' ? undefined : 'true'"
-          :inert="phase !== 'live'"
+          :tabindex="desktopLayout && phase === 'live' ? 0 : -1"
+          :aria-hidden="desktopLayout && phase === 'live' ? undefined : 'true'"
+          :inert="!(desktopLayout && phase === 'live')"
         ></iframe>
         <div v-if="!canEmbed || phase !== 'live'" class="mt-gate" :data-mode="phase">
           <a
@@ -604,71 +644,99 @@ onBeforeUnmount(() => {
             </span>
           </a>
           <template v-else>
-          <button
-            v-if="phase === 'off'"
-            id="terminal-launch"
-            type="button"
-            class="mt-launch"
-            :aria-label="copy.launchAria"
-            @click="start"
-          >
-            <span class="mt-launch__icon" aria-hidden="true">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" focusable="false">
-                <use href="#mt-icon-play" />
-              </svg>
-            </span>
-            <span class="mt-launch__copy">
-              <span class="mt-launch__label">{{ copy.launch }}</span>
-              <span class="mt-launch__hint">{{ copy.launchHint }}</span>
-            </span>
-          </button>
-          <button
-            v-else-if="phase === 'loading'"
-            id="terminal-launch"
-            type="button"
-            class="mt-launch mt-launch--loading"
-            :aria-label="copy.starting"
-            disabled
-            aria-disabled="true"
-          >
-            <span class="mt-launch__icon mt-launch__icon--loading" aria-hidden="true">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" focusable="false">
-                <use href="#mt-icon-play" />
-              </svg>
-            </span>
-            <span class="mt-launch__copy">
-              <span class="mt-launch__label">{{ copy.starting }}</span>
-              <span class="mt-launch__hint">{{ copy.launchHint }}</span>
-            </span>
-          </button>
-          <div v-else-if="phase === 'unavailable'" class="mt-error">
-            <p
-              id="terminal-error"
-              class="mt-error__text"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-            >{{ copy.previewUnavailable }}</p>
-            <div class="mt-error__actions">
-              <button
-                id="terminal-retry"
-                type="button"
-                class="mt-error__action mt-error__action--retry"
-                @click="start"
-              >{{ copy.retry }}</button>
-              <a
-                class="mt-error__action mt-error__action--demo mt-error__demo"
-                :href="fullDemoHref"
-                target="_blank"
-                rel="noopener"
-              >{{ copy.openFullDemo }}</a>
+            <div v-if="phase === 'unavailable'" class="mt-error">
+              <p
+                id="terminal-error"
+                class="mt-error__text"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >{{ copy.previewUnavailable }}</p>
+              <div class="mt-error__actions">
+                <button
+                  id="terminal-retry"
+                  type="button"
+                  class="mt-error__action mt-error__action--retry"
+                  @click="start"
+                >{{ copy.retry }}</button>
+                <a
+                  class="mt-error__action mt-error__action--demo mt-error__demo"
+                  :href="fullDemoHref"
+                  target="_blank"
+                  rel="noopener"
+                >{{ copy.openFullDemo }}</a>
+              </div>
             </div>
-          </div>
+            <template v-else-if="phase === 'off'">
+              <button
+                v-if="desktopLayout"
+                id="terminal-launch"
+                type="button"
+                class="mt-launch"
+                :aria-label="copy.launchAria"
+                @click="start"
+              >
+                <span class="mt-launch__icon" aria-hidden="true">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" focusable="false">
+                    <use href="#mt-icon-play" />
+                  </svg>
+                </span>
+                <span class="mt-launch__copy">
+                  <span class="mt-launch__label">{{ copy.launch }}</span>
+                  <span class="mt-launch__hint">{{ copy.launchHint }}</span>
+                </span>
+              </button>
+              <button
+                v-else
+                id="terminal-launch"
+                type="button"
+                class="mt-launch mt-launch--touch"
+                :aria-label="copy.launchTouch"
+                @click="start"
+              >
+                <span class="mt-launch__icon" aria-hidden="true">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" focusable="false">
+                    <use href="#mt-icon-play" />
+                  </svg>
+                </span>
+                <span class="mt-launch__copy">
+                  <span class="mt-launch__label">{{ copy.launchTouch }}</span>
+                  <span class="mt-launch__hint">{{ copy.launchHintTouch }}</span>
+                </span>
+              </button>
+            </template>
+            <template v-else-if="phase === 'loading'">
+              <button
+                v-if="desktopLayout"
+                id="terminal-launch"
+                type="button"
+                class="mt-launch mt-launch--loading"
+                :aria-label="copy.starting"
+                disabled
+                aria-disabled="true"
+              >
+                <span class="mt-launch__icon mt-launch__icon--loading" aria-hidden="true">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" focusable="false">
+                    <use href="#mt-icon-play" />
+                  </svg>
+                </span>
+                <span class="mt-launch__copy">
+                  <span class="mt-launch__label">{{ copy.starting }}</span>
+                  <span class="mt-launch__hint">{{ copy.launchHint }}</span>
+                </span>
+              </button>
+              <div v-else class="mt-touch-gate-card">
+                <span class="mt-touch-spinner" aria-hidden="true"></span>
+                <p class="mt-touch-gate-card__title" role="status" aria-live="polite">{{ copy.starting }}</p>
+                <p class="mt-touch-gate-card__hint">{{ copy.loadingTouchHint }}</p>
+                <button id="terminal-cancel" type="button" class="mt-touch-cancel" @click="shutdown">{{ copy.cancelLoading }}</button>
+              </div>
+            </template>
           </template>
         </div>
       </div>
 
-      <div v-if="canEmbed" class="mt-deck">
+      <div v-if="canEmbed && desktopLayout" class="mt-deck">
         <div class="mt-readout" :data-tone="stateTone">
           <span class="mt-led" aria-hidden="true"></span>
           <div class="mt-readout__stack">
@@ -789,7 +857,145 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-else class="mt-static-keys">
+      <div v-else-if="canEmbed && phase === 'live'" class="mt-touch-deck">
+        <div class="mt-touch-deck__head">
+          <div class="mt-readout" :data-tone="stateTone">
+            <span class="mt-led" aria-hidden="true"></span>
+            <div class="mt-readout__stack">
+              <span id="terminal-status" class="mt-status">{{ statusText }}</span>
+              <span id="terminal-meta" class="mt-meta">{{ metaText }}</span>
+            </div>
+            <span id="terminal-telemetry" class="dt-visually-hidden" aria-live="polite" aria-atomic="true">{{ telemetryText }}</span>
+          </div>
+          <button
+            id="terminal-power"
+            type="button"
+            class="mt-touch-close"
+            :aria-label="powerAria"
+            @click="onPower"
+          >{{ copy.touchClose }}</button>
+        </div>
+
+        <div
+          id="terminal-keys"
+          class="mt-touch-controls"
+          role="group"
+          :aria-label="copy.touchControlsAria"
+        >
+          <button
+            id="terminal-play"
+            type="button"
+            class="mt-touch-key mt-touch-key--play"
+            :aria-label="playAria"
+            :disabled="controlsDisabled"
+            :data-on="isPlaying ? 'true' : 'false'"
+            @click="togglePlay"
+          >
+            <span class="mt-touch-key__icon" aria-hidden="true">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <use v-if="isPlaying" href="#mt-icon-pause" />
+                <use v-else href="#mt-icon-play" />
+              </svg>
+            </span>
+            <span class="mt-touch-key__label">{{ playCaption }}</span>
+          </button>
+
+          <button
+            id="terminal-theme"
+            type="button"
+            class="mt-touch-key"
+            :aria-label="themeAria"
+            :aria-pressed="isLightTheme ? 'true' : 'false'"
+            :data-on="isLightTheme ? 'true' : 'false'"
+            :disabled="controlsDisabled"
+            @click="cycleTheme"
+          >
+            <span class="mt-touch-key__icon" aria-hidden="true">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <use v-if="isLightTheme" href="#mt-icon-sun" />
+                <use v-else href="#mt-icon-moon" />
+              </svg>
+            </span>
+            <span class="mt-touch-key__label">{{ isLightTheme ? copy.themeTouchToDark : copy.themeTouchToLight }}</span>
+          </button>
+
+          <button
+            id="terminal-time"
+            type="button"
+            class="mt-touch-key"
+            :aria-label="timeAria"
+            :disabled="controlsDisabled"
+            @click="cyclePeriod"
+          >
+            <span class="mt-touch-key__val">{{ displayPeriod }}</span>
+            <span class="mt-touch-key__cap">{{ copy.time }}</span>
+          </button>
+
+          <button
+            id="terminal-speed"
+            type="button"
+            class="mt-touch-key"
+            :aria-label="speedAria"
+            :disabled="controlsDisabled"
+            @click="cycleSpeed"
+          >
+            <span class="mt-touch-key__val">{{ displaySpeed }}</span>
+            <span class="mt-touch-key__cap">{{ copy.speed }}</span>
+          </button>
+
+          <button
+            id="terminal-reset"
+            type="button"
+            class="mt-touch-key"
+            :aria-label="copy.resetAria"
+            :disabled="controlsDisabled"
+            @click="resetPreview"
+          >
+            <span class="mt-touch-key__icon" aria-hidden="true">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <use href="#mt-icon-reset" />
+              </svg>
+            </span>
+            <span class="mt-touch-key__cap">{{ copy.reset }}</span>
+          </button>
+
+          <a
+            id="terminal-full-demo"
+            class="mt-touch-key mt-touch-key--full"
+            :href="fullDemoHref"
+            target="_blank"
+            rel="noopener"
+            :aria-label="copy.fullDemoTouchAria"
+          >
+            <span class="mt-touch-key__label">{{ copy.fullDemoTouch }}</span>
+            <span class="mt-touch-key__icon" aria-hidden="true">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <use href="#mt-icon-arrow" />
+              </svg>
+            </span>
+          </a>
+        </div>
+      </div>
+
+      <div v-else-if="canEmbed && (phase === 'off' || phase === 'loading')" class="mt-static-keys mt-touch-static-keys">
+        <a
+          id="terminal-full-demo"
+          class="mt-key mt-key--action mt-key--full"
+          :href="fullDemoHref"
+          target="_blank"
+          rel="noopener"
+          :aria-label="copy.fullDemoAria"
+        >
+          <span class="mt-key__icon" aria-hidden="true">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <use href="#mt-icon-arrow" />
+            </svg>
+          </span>
+          <span class="mt-key__cap">{{ copy.fullDemo }}</span>
+        </a>
+      </div>
+
+      <div v-else-if="!canEmbed" class="mt-static-keys">
         <a
           id="terminal-full-demo"
           class="mt-key mt-key--action mt-key--full"
