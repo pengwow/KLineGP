@@ -23,7 +23,7 @@ Web 预览是基于 GPUI Web/WebAssembly 的静态构建，面向支持 WebGPU �
 ## 主要特性
 
 - **图表：** 四窗格分析或单窗格布局、六种主图形态、27 个内置指标、编译期 Rust 自定义指标，以及 18 个内置 Overlay（支持创建、编辑、锁定、显隐与样式）。
-- **事件标记（未发布，0.2.0 目标）：** 主价格窗格上只读、由宿主拥有的标记层——`ChartMarker` 气泡支持 bar/point 锚点、悬停与固定详情卡片，以及独立的 `MarkersChanged` / `MarkerInteractionChanged` 图表事件。不属于 `Overlay` 或 `overlay_store`；行为与限制见能力指南。
+- **事件标记：** 主价格窗格上只读、由宿主拥有的标记层——`ChartMarker` 气泡支持 bar/point 锚点、悬停与固定详情卡片，以及独立的 `MarkersChanged` / `MarkerInteractionChanged` 图表事件。不属于 `Overlay` 或 `overlay_store`；行为与限制见能力指南。
 - **宿主集成：** 多条独立 Y 轴、中英文界面、深/浅主题、可注入的刻度与 tooltip 格式化器、图表事件、快捷键，以及已求解场景的 SVG 导出。
 - **数据与规模：** 已收盘与正在形成的 bar、经 `DataLoader` 的异步历史加载、经 `push_tick` 的 tick 合并、四档 LOD 与 64-bar 块摘要，支撑大序列。
 - **持久化：** 带版本号的 `overlay_store` JSON，拒绝未知版本与重复 id。
