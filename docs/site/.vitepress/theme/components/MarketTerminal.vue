@@ -99,7 +99,7 @@ const COPY = {
     launchStatic: '打开完整的 KLineGP Web Demo',
     launchStaticAria: '打开完整的 KLineGP Web Demo',
     launchHintStatic: 'WebGPU / WebGL2 · 在新标签打开完整 Demo',
-    launchTouch: '启动小电视预览',
+    launchTouch: '启动预览',
     launchHintTouch: '按需加载 · 下方触控键操作',
     loadingTouchHint: '首次加载 WASM，请稍候。',
     cancelLoading: '取消加载',

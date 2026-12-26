@@ -378,8 +378,8 @@ test('Chinese touch terminal localizes launch, controls, live readout and failur
       const terminal = page.locator('#market-terminal');
       await expect(terminal).toHaveAttribute('data-layout', 'touch');
       const launch = page.locator('#terminal-launch');
-      await expect(launch).toHaveAccessibleName('启动小电视预览');
-      await expect(launch.locator('.mt-launch__label')).toHaveText('启动小电视预览');
+      await expect(launch).toHaveAccessibleName('启动预览');
+      await expect(launch.locator('.mt-launch__label')).toHaveText('启动预览');
       await launch.click();
       await expect(terminal).toHaveAttribute('data-phase', 'live', { timeout: 5_000 });
       await expect(page.locator('#terminal-status')).toHaveText('实时 · 播放中');
