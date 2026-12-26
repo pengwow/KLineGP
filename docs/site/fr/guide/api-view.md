@@ -1,0 +1,225 @@
+---
+title: Référence de l’API View
+description: Référence rapide groupée des méthodes de KLineChartView, du chargement des données et du contrôle de la fenêtre d’affichage jusqu’aux indicateurs, Overlays, marqueurs, événements et export.
+---
+
+# Référence de l’API View
+
+Cette page est une référence rapide groupée des méthodes publiques de `KLineChartView` à la base `0.2.0`. Chaque tableau liste un nom de méthode avec une note de comportement sur une ligne ; les types de paramètres complets, les types de retour et les commentaires de documentation se trouvent sur [docs.rs/klinegp](https://docs.rs/klinegp). Les méthodes sont groupées par domaine fonctionnel plutôt que par ordre source, et chaque méthode listée ici est appelable depuis le code de l’hôte. Pour des pas-à-pas, voir [Intégration des données](data-integration.md), [Indicateurs](indicators.md), [Dessin et Overlays](overlays.md) et [Fonctionnalités](capabilities.md).
+
+Une séquence d’hôte typique touche plusieurs groupes à la suite :
+
+```rust
+// Data, viewport, indicator and export calls are all plain methods on the view.
+view.set_data(series, cx);
+view.set_loader(loader);
+view.load_latest(cx);
+view.scroll_to_real_time(cx);
+if let Some(id) = view.create_indicator(
+    PaneId(1),
+    IndicatorKey::default_for(IndicatorKind::Macd),
+    cx,
+) {
+    view.open_param_dialog(id, cx);
+}
+let svg = view.export_svg(&SvgExportOptions::default());
+```
+
+Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé (une valeur identique, un identifiant inconnu ou une action indisponible renvoient `false`) ; les méthodes qui allouent une instance ou acceptent une liste entière renvoient `Option`, `Result` ou un nouvel identifiant. Les méthodes mutantes qui nécessitent un redessin prennent le contexte GPUI `cx` et notifient la vue elles-mêmes, sauf `push_tick`, qui marque seulement la vue comme sale et s’en remet à l’hôte pour déclencher le redessin.
+
+## Constructeurs et requêtes d’état
+
+| Méthode | Comportement |
+|---|---|
+| `new(series, config, theme, cx)` | Crée l’entité de vue à partir d’une série initiale, d’une `ChartConfig` et d’un thème de base ; elle ne crée ni fenêtre ni racine. |
+| `layout()` | Configuration courante des panneaux (le glissement des séparateurs met immédiatement à jour les ratios de hauteur des panneaux). |
+| `solved_layout()` | Disposition résolue à partir de la dernière trame ; `None` avant le premier rendu. |
+| `axis_layout_options()` | Hauteur actuelle de l’axe du temps, largeurs des axes externes et espacement des panneaux en px logiques. |
+| `set_axis_layout_options(options, cx)` | Remplace ces options de disposition des axes atomiquement ; renvoie si quelque chose a changé. |
+| `state()` | État courant du noyau du graphique : fenêtre d’affichage, suivi automatique, réticule et révision. |
+| `viewport()` | Instantané courant de la fenêtre d’affichage en px logiques. |
+| `interaction()` | État courant d’interaction du noyau (déplacement en attente, déplacement en cours, réticule, dessin, ...). |
+| `resizing_divider()` | Indice du séparateur de panneau en cours de glissement ; 0 se situe entre les panneaux 0 et 1. |
+| `frame_stats()` | Statistiques du dernier rendu terminé (durées de trame, consommation de l’indicateur de saleté, mises à jour temps réel). |
+| `text_cache_stats()` | Statistiques cumulées du cache de texte. |
+| `accessibility_summary()` | Résumé d’accessibilité localisé : symbole, période, nombre de barres, nombre d’Overlays, sélection, outil actif et thème. |
+
+## Données et chargement
+
+| Méthode | Comportement |
+|---|---|
+| `set_data(series, cx)` | Remplace la série : réinitialise le chargeur à `Idle`, reconstruit les indicateurs, efface les caches et le réticule, et notifie. Le suivi automatique décide si la fenêtre d’affichage revient au bord droit. |
+| `set_turnover(turnover, cx)` | Définit ou efface la colonne de chiffre d’affaires de la série courante et reconstruit les indicateurs ; renvoie `Result<(), SeriesError>`. |
+| `push_tick(tick)` | Applique un tick aligné sur l’intervalle à la barre en formation ; les mises à jour valides marquent seulement la vue comme sale et ne notifient jamais. |
+| `series()` | Référence vers la `Series` courante. |
+| `set_loader(loader)` | Installe le `DataLoader` asynchrone utilisé par les API de chargement. |
+| `load_latest(cx)` | Demande la page la plus récente ; renvoie `false` sans chargeur. |
+| `load_older(cx)` | Demande une page plus ancienne ; renvoie `true` uniquement quand elle est chargée, qu’un historique plus ancien existe, que la série n’est pas vide (a une première barre) et qu’aucune requête plus ancienne n’est en cours. |
+| `retry_load(cx)` | Réessaie le dernier échec réessayable ; renvoie `false` sans chargeur ou quand l’erreur n’est pas réessayable. |
+| `switch_symbol(symbol, cx)` | Change de symbole : vide la série, reconstruit les indicateurs, réinitialise la fenêtre d’affichage et lance une requête Latest ; renvoie `false` sans chargeur. |
+| `switch_period(period, cx)` | Change de période avec la même séquence de réinitialisation ; renvoie `false` sans chargeur. |
+| `apply_load_result(ticket, result, cx)` | Applique un résultat de chargeur par rapport à son `RequestTicket` et renvoie le résultat `LoadApply` (`Stale`, `Ignored`, `Replaced`, `Prepended` ou `Failed`). |
+| `load_status()` | `LoadStatus` courant (`Idle`, `Loading`, `Loaded` ou `Error`). |
+| `loader_generation()` | Génération de chargement courante ; avance à l’actualisation, au changement et à la nouvelle tentative Latest. |
+| `has_more_older()` | Indique si un historique plus ancien est disponible pour la pagination. |
+| `is_loading_latest()` | Indique si une requête Latest est en cours. |
+| `is_loading_older()` | Indique si une requête de page plus ancienne est en cours. |
+| `is_realtime_dirty()` | Indique si des mises à jour de ticks temps réel attendent le prochain paint préparatoire. |
+| `load_retry_rect()` | Zone cliquable de nouvelle tentative mise en cache pour la bannière de chargement, si la bannière est actuellement valide. |
+| `load_banner_layout()` | Disposition mise en cache de la bannière de chargement, ou `None` si elle n’est pas encore dessinée ou est obsolète. |
+
+## Fenêtre d’affichage et coordonnées
+
+| Méthode | Comportement |
+|---|---|
+| `set_viewport(viewport, cx)` | Mise à jour programmatique de la fenêtre d’affichage, bornée aux limites autorisées quand la largeur du tracé est connue ; met à jour le suivi automatique et peut déclencher le chargement automatique d’une page plus ancienne. |
+| `scroll_by_distance(pane, distance_px, cx)` | Défile horizontalement d’une distance en pixels ; les valeurs positives vont vers les données plus récentes, les négatives vers les plus anciennes. |
+| `scroll_to_data_index(pane, data_index, cx)` | Défile un indice de données continu (fractions autorisées) jusqu’au centre horizontal en conservant le niveau de zoom. |
+| `scroll_to_timestamp(pane, timestamp_ms, cx)` | Défile un horodatage en millisecondes UTC (entre barres autorisé) jusqu’au centre horizontal. |
+| `scroll_to_real_time(cx)` | Revient aux données les plus récentes et réactive le suivi automatique. |
+| `zoom_at_coordinate(pane, factor, anchor_x, cx)` | Zoome le panneau autour d’une coordonnée x en px logiques locale à la scène ; `factor > 1` zoome en avant. |
+| `zoom_at_data_index(pane, factor, data_index, cx)` | Zoome autour d’un indice de données continu ; `factor > 1` zoome en avant. |
+| `zoom_at_timestamp(pane, factor, timestamp_ms, cx)` | Zoome autour d’un horodatage en millisecondes UTC ; `factor > 1` zoome en avant. |
+| `convert_to_pixel(pane, data_index, price)` | Convertit un indice de données continu et un prix en pixels logiques locaux à la scène à l’aide de la dernière scène construite. |
+| `convert_timestamp_to_pixel(pane, timestamp_ms, price)` | Même conversion en partant d’un horodatage en millisecondes UTC. |
+| `convert_from_pixel(pane, position)` | Conversion inverse de pixels logiques locaux à la scène vers un indice de données continu et un prix. |
+| `convert_to_pixel_on_axis(pane, axis_id, data_index, price)` | Convertit à l’aide d’un axe Y précis ; un identifiant d’axe inconnu renvoie `None` (aucun repli vers l’axe principal). |
+| `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Même conversion par horodatage sur un axe Y précis. |
+| `convert_from_pixel_on_axis(pane, axis_id, position)` | Conversion inverse sur un axe Y précis. |
+| `visible_range(pane)` | Plage d’indices de données visibles du panneau, y compris une barre de dépassement dessinée de chaque côté. |
+
+## Indicateurs
+
+| Méthode | Comportement |
+|---|---|
+| `indicators()` | `IndicatorSet` courant (entrées, clés de paramètres, sorties et visibilité par sortie). |
+| `create_indicator(pane, key, cx)` | Crée une instance d’indicateur intégré sur l’axe principal du panneau ; `None` pour une clé invalide ou un panneau inconnu. |
+| `create_indicator_on_axis(pane, key, y_axis_id, cx)` | Crée une instance intégrée liée à un axe Y précis ; un identifiant d’axe inconnu est ramené à l’axe principal. |
+| `remove_indicator(id, cx)` | Supprime l’instance ; un panneau secondaire laissé sans indicateurs est supprimé aussi. |
+| `toggle_indicator_output(id, output_index, cx)` | Inverse la visibilité d’une sortie (même effet qu’un clic dans la légende). |
+| `set_indicator_key(id, key, cx)` | Remplace la clé de paramètres d’une instance intégrée hors boîte de dialogue ; conserve la visibilité des sorties et laisse l’ancienne instance intacte en cas d’échec. |
+| `open_param_dialog(id, cx)` | Ouvre la boîte de dialogue de paramètres pour une instance ; `false` pour un identifiant inconnu ou un indicateur sans paramètres. |
+| `confirm_param_dialog(cx)` | Valide et applique les valeurs de la boîte de dialogue ; une entrée invalide laisse la boîte ouverte avec une erreur. |
+| `cancel_param_dialog(cx)` | Ferme la boîte de dialogue sans changer les paramètres. |
+| `param_dialog()` | État courant de la boîte de dialogue de paramètres, ou `None`. |
+| `register_indicator(definition)` | Enregistre une `IndicatorDefinition` Rust dans le registre de cette vue ; rejette les identifiants en double et les métadonnées invalides. |
+| `indicator_registry()` | Registre d’indicateurs personnalisés de la vue (les intégrés n’y sont pas listés). |
+| `create_registered_indicator(pane, key, cx)` | Crée une instance à partir d’une définition enregistrée sur l’axe principal du panneau. |
+| `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | Crée une instance enregistrée liée à un axe Y précis (un identifiant d’axe inconnu revient à l’axe principal). |
+| `set_registered_indicator_params(id, key, cx)` | Remplace les paramètres d’une instance enregistrée (même définition uniquement) ; un échec conserve l’ancienne instance. |
+
+## Axes Y
+
+| Méthode | Comportement |
+|---|---|
+| `y_axes(pane)` | Axes Y configurés sur le panneau dans l’ordre de dessin ; le premier est l’axe principal. |
+| `y_axis(pane, axis_id)` | Recherche un axe Y configuré par son identifiant stable. |
+| `y_axis_layouts(pane)` | Rectangles résolus des axes du panneau dans la dernière disposition. |
+| `axis_scales(pane)` | Échelles de prix résolues par axe à partir de la dernière scène construite. |
+| `price_scale(pane)` | Échelle résolue de l’axe principal du panneau à partir de la dernière scène construite. |
+| `add_y_axis(pane, axis, cx)` | Ajoute une instance d’axe Y à l’exécution ; rejette les identifiants en double et les panneaux inconnus. |
+| `update_y_axis(pane, axis, cx)` | Remplace une configuration d’axe Y existante par identifiant. |
+| `remove_y_axis(pane, axis_id, cx)` | Supprime un axe Y ; les indicateurs qui y sont explicitement liés sont ramenés à l’axe principal. |
+| `set_indicator_axis(id, y_axis_id, cx)` | Lie une instance d’indicateur à un axe Y de son panneau ; `None` ou un identifiant inconnu désigne l’axe principal. |
+
+## Overlays et barres d’outils
+
+| Méthode | Comportement |
+|---|---|
+| `overlays()` | Tous les Overlays dans l’ordre de dessin. |
+| `overlay(id)` | Recherche un Overlay par identifiant. |
+| `selected_overlay()` | Identifiant de l’Overlay actuellement sélectionné, ou `None`. |
+| `active_overlay_tool()` | Outil de dessin actif à usage unique, ou `None` en mode sélection. |
+| `set_overlay_tool(tool, cx)` | Active un outil de dessin ou revient au mode sélection ; réinitialise l’état transitoire d’interaction et efface le réticule. |
+| `select_overlay(id, cx)` | Sélectionne un Overlay visible. |
+| `delete_selected_overlay(cx)` | Supprime l’Overlay sélectionné à moins qu’il ne soit verrouillé. |
+| `set_overlay_locked(id, locked, cx)` | Définit l’état de verrouillage. |
+| `set_overlay_visible(id, visible, cx)` | Définit la visibilité ; masquer l’objet sélectionné efface aussi la sélection. |
+| `clear_overlays(cx)` | Supprime tous les Overlays (y compris verrouillés) et efface la sélection et l’outil actif. |
+| `replace_overlays(overlays, cx)` | Remplace atomiquement la liste complète ; un échec de validation laisse l’état courant intact. |
+| `create_overlay(kind, anchors, cx)` | Crée un Overlay terminé avec des ancrages de données et renvoie son nouvel identifiant. |
+| `set_overlay_style(id, style, cx)` | Remplace le style d’un Overlay ; `false` pour un style invalide, un identifiant inconnu ou un objet verrouillé. |
+| `set_overlay_text(id, text, cx)` | Met à jour le texte d’un Overlay textuel non verrouillé (une seule ligne non vide, au plus 160 caractères). |
+| `overlay_hit_at(position)` | Teste le ciblage d’un point logique local à la scène contre les poignées et les corps des Overlays. |
+| `overlay_handle_rects()` | Rectangles des poignées de l’Overlay visible sélectionné en px logiques locaux à la scène. |
+| `overlay_toolbar_layout()` | Disposition en lecture seule de la barre d’outils Overlay à plat en px logiques locaux à la fenêtre ; `None` quand elle est désactivée ou pas encore dessinée. |
+| `overlay_toolbar_button_rect(action)` | Rectangle d’un bouton de la barre d’outils dans la dernière disposition. |
+| `expanded_overlay_tool_group()` | Groupe de barre d’outils actuellement déployé, si le mode groupé est activé et qu’un menu est ouvert. |
+| `toggle_overlay_tool_group(group, cx)` | Ouvre, ferme ou bascule le menu de la barre d’outils groupée. |
+| `close_overlay_tool_group(cx)` | Ferme le menu ouvert de la barre d’outils groupée. |
+| `overlay_grouped_toolbar_layout()` | Disposition en lecture seule de la barre d’outils groupée et de son menu ouvert. |
+| `overlay_style_editor_layout()` | Disposition en lecture seule du panneau de style de l’Overlay sélectionné lorsqu’il est visible. |
+| `overlay_style_editor_control_rect(action)` | Rectangle d’un contrôle du panneau de style. |
+| `apply_overlay_style_editor_action(action, cx)` | Applique une action du panneau de style via `set_overlay_style`. |
+| `apply_overlay_toolbar_action(action, cx)` | Applique une action de barre d’outils (Sélectionner, Outil, Supprimer, bascule Verrouiller, bascule Thème) via les API publiques des Overlays. |
+
+## Marqueurs d’événements
+
+| Méthode | Comportement |
+|---|---|
+| `markers()` | Marqueurs d’événements courants dans l’ordre de l’hôte. |
+| `replace_markers(markers, cx)` | Valide et remplace transactionnellement la liste complète des marqueurs ; une liste identique est sans effet, et un échec laisse l’ancienne liste et l’état d’interaction intacts. |
+| `clear_markers(cx)` | Efface les marqueurs ainsi que l’état de survol et de détail épinglé. |
+| `hovered_marker()` | Identifiant du marqueur affichant actuellement un résumé au survol, s’il y en a un. |
+| `active_marker()` | Identifiant du marqueur dont la carte de détail est épinglée, s’il y en a un. |
+| `dismiss_marker_detail(cx)` | Ferme seulement la carte de détail épinglée en conservant la liste des marqueurs. |
+
+Les marqueurs sont de pures données d’affichage, distinctes des Overlays ; voir [Fonctionnalités](capabilities.md) pour leur sémantique et leurs limites.
+
+## Thème, langue et affichage
+
+| Méthode | Comportement |
+|---|---|
+| `theme()` | Thème actuellement effectif (thème de base plus surcharges). |
+| `base_theme()` | Thème de base sans surcharges. |
+| `theme_overrides()` | Couche courante de surcharges partielles. |
+| `set_theme(theme, cx)` | Remplace le thème de base ; les surcharges existantes sont conservées et appliquées par-dessus. |
+| `toggle_theme(cx)` | Bascule entre sombre et clair (sombre passe à clair, tout autre thème de base passe à sombre). |
+| `is_light_theme()` | Indique si le thème de base est le préréglage clair (les surcharges ne l’affectent pas). |
+| `set_theme_overrides(overrides, cx)` | Remplace les surcharges partielles de jetons ; renvoie `false` pour une valeur identique. |
+| `clear_theme_overrides(cx)` | Efface toutes les surcharges et restaure le thème de base. |
+| `locale()` | Langue actuelle de l’interface. |
+| `set_locale(locale, cx)` | Change la langue de l’interface, retraduit une boîte de dialogue de paramètres ouverte et efface les caches de texte/scène. |
+| `display_options()` | Options d’affichage courantes : précision des prix, groupement des milliers, repli des zéros de fin, décalage de fuseau horaire et suffixe d’infobulle. |
+| `set_display_options(options, cx)` | Remplace les options d’affichage ; renvoie `false` pour une valeur identique. |
+| `chart_style()` | Style actuel du graphique principal. |
+| `set_chart_style(style, cx)` | Change le style du graphique principal (bougies, OHLC, aire, ...) ; renvoie `false` pour une valeur identique. |
+| `tick_formatters()` | Formateurs courants des graduations des axes de prix et de temps. |
+| `set_tick_formatters(formatters, cx)` | Remplace les formateurs de graduations d’axes ; les axes non définis conservent les étiquettes intégrées. |
+| `tooltip_formatter()` | Formateur courant de l’infobulle OHLC. |
+| `set_tooltip_formatter(formatter, cx)` | Remplace le formateur de l’infobulle OHLC ; non défini conserve les sept lignes intégrées. |
+| `hotkeys()` | Liaisons de touches de raccourci courantes. |
+| `set_hotkeys(hotkeys)` | Remplace les liaisons de touches de raccourci ; renvoie `false` pour des liaisons identiques. |
+
+## Abonnements aux événements
+
+| Méthode | Comportement |
+|---|---|
+| `event_listener()` | Écouteur d’événements de l’hôte courant. |
+| `set_event_listener(listener)` | Définit, remplace ou efface l’écouteur ; un écouteur nouvellement installé part de l’état courant comme référence. |
+| `subscribe_chart_events(handler)` | Ajoute un rappel et renvoie un identifiant d’abonnement ; les rappels s’exécutent de façon synchrone et ne doivent pas modifier la vue. |
+| `unsubscribe_chart_events(id)` | Supprime un abonnement ; renvoie `false` pour un identifiant inconnu. |
+| `clear_chart_event_subscriptions()` | Supprime tous les rappels et renvoie combien ont été supprimés. |
+| `chart_event_subscription_count()` | Nombre de rappels actuellement enregistrés sur la vue. |
+
+## Entrée et export
+
+| Méthode | Comportement |
+|---|---|
+| `handle_input_event(event, cx)` | Fait passer un `InputEvent` du noyau dans la machine à états d’interaction multi-panneaux ; renvoie si l’événement a été consommé. |
+| `export_svg(options)` | Exporte la dernière scène construite en chaîne SVG autonome ; renvoie `NotRendered` si aucune scène n’a encore été dessinée. |
+
+## Limites
+
+- Cette page couvre uniquement `KLineChartView`. Les types et méthodes du crate `klinegp-core` (données, indicateurs, Overlays, disposition, scène) sont documentés sur [docs.rs/klinegp-core](https://docs.rs/klinegp-core) et dans les guides liés ci-dessous.
+- Les utilitaires `*_for_tests` réservés aux tests sont compilés derrière une fonctionnalité de test et sont volontairement omis ici.
+- Les signatures ne sont pas développées en ligne ; lorsqu’un type de paramètre est flou, consultez docs.rs pour la signature exacte à `0.2.0`.
+- La configuration se fait normalement au moment de la construction via `ChartConfig` ; les setters d’exécution (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) renvoient `false` quand la valeur ne change pas réellement.
+- `push_tick` et `set_hotkeys` ne demandent pas eux-mêmes de redessin ; l’hôte planifie la trame suivante pour les ticks et configure la correspondance des touches pour les raccourcis.
+
+## Voir aussi
+
+- [Intégration des données](data-integration.md) — comportement du chargeur, des ticks et du changement derrière les méthodes de données.
+- [Indicateurs](indicators.md) — catalogue intégré, légendes et boîtes de dialogue de paramètres.
+- [Dessin et Overlays](overlays.md) — outils Overlay, style et persistance d’`overlay_store`.
+- [Fonctionnalités](capabilities.md) — la surface fonctionnelle complète et les limites connues.

@@ -1,0 +1,225 @@
+---
+title: View API 빠른 참조
+description: 데이터 로드와 뷰포트 제어부터 지표, 오버레이, 마커, 이벤트, 내보내기까지 KLineChartView 메서드를 그룹별로 정리한 빠른 참조입니다.
+---
+
+# View API 빠른 참조
+
+이 페이지는 베이스라인 `0.2.0`의 `KLineChartView` 공개 메서드를 그룹별로 정리한 빠른 참조입니다. 각 표는 메서드 이름과 한 줄 동작 설명을 나열합니다. 전체 매개변수 타입, 반환 타입, 문서 주석은 [docs.rs/klinegp](https://docs.rs/klinegp)에 있습니다. 메서드는 소스 순서가 아니라 기능 영역별로 그룹화되며, 여기에 나열된 모든 메서드는 호스트 코드에서 호출할 수 있습니다. 단계별 안내는 [데이터 연동](data-integration.md), [지표](indicators.md), [드로잉과 오버레이](overlays.md), [기능](capabilities.md)을 참고하세요.
+
+일반적인 호스트 시퀀스는 여러 그룹을 연달아 거칩니다:
+
+```rust
+// Data, viewport, indicator and export calls are all plain methods on the view.
+view.set_data(series, cx);
+view.set_loader(loader);
+view.load_latest(cx);
+view.scroll_to_real_time(cx);
+if let Some(id) = view.create_indicator(
+    PaneId(1),
+    IndicatorKey::default_for(IndicatorKind::Macd),
+    cx,
+) {
+    view.open_param_dialog(id, cx);
+}
+let svg = view.export_svg(&SvgExportOptions::default());
+```
+
+`bool`을 반환하는 메서드는 상태가 실제로 바뀌었는지 보고합니다(같은 값, 알 수 없는 id, 실행할 수 없는 동작은 `false` 반환). 인스턴스를 할당하거나 목록 전체를 받는 메서드는 `Option`, `Result`, 또는 새 id를 반환합니다. 다시 그리기가 필요한 변경 메서드는 GPUI `cx` 컨텍스트를 받아 스스로 뷰에 알리지만, `push_tick`만 예외로 뷰를 더티로 표시할 뿐 다시 그리기 트리거는 호스트에 맡깁니다.
+
+## 생성자와 상태 쿼리
+
+| 메서드 | 동작 |
+|---|---|
+| `new(series, config, theme, cx)` | 초기 시리즈, `ChartConfig`, 기본 테마로 뷰 엔티티를 만듭니다. 창이나 루트는 만들지 않습니다. |
+| `layout()` | 현재 패널 구성(구분선 드래그는 패널 높이 비율을 즉시 갱신). |
+| `solved_layout()` | 마지막 프레임에서 해석된 레이아웃. 첫 페인트 전에는 `None`. |
+| `axis_layout_options()` | 현재 시간축 높이, 외부 축 너비, 패널 간격(논리 px). |
+| `set_axis_layout_options(options, cx)` | 해당 축 레이아웃 옵션을 원자적으로 교체합니다. 변경 여부를 반환합니다. |
+| `state()` | 현재 코어 차트 상태: 뷰포트, 자동 추적, 십자선, 리비전. |
+| `viewport()` | 논리 px 단위의 현재 뷰포트 스냅샷. |
+| `interaction()` | 현재 코어 상호작용 상태(대기 중인 팬, 팬 중, 십자선, 그리기 중, ...). |
+| `resizing_divider()` | 현재 드래그 중인 패널 구분선 인덱스. 0은 패널 0과 1 사이. |
+| `frame_stats()` | 마지막으로 완료된 페인트의 통계(프레임 타이밍, 더티 플래그 소비, 실시간 업데이트). |
+| `text_cache_stats()` | 누적 텍스트 캐시 통계. |
+| `accessibility_summary()` | 현지화된 접근성 요약: 심볼, 주기, 바 수, 오버레이 수, 선택, 활성 도구, 테마. |
+
+## 데이터와 로드
+
+| 메서드 | 동작 |
+|---|---|
+| `set_data(series, cx)` | 시리즈를 교체합니다: 로더를 `Idle`로 재설정, 지표를 다시 작성, 캐시와 십자선을 지우고 알립니다. 자동 추적이 뷰포트를 오른쪽 끝으로 되돌릴지 결정합니다. |
+| `set_turnover(turnover, cx)` | 현재 시리즈의 거래대금 열을 설정하거나 해제하고 지표를 다시 작성합니다. `Result<(), SeriesError>` 반환. |
+| `push_tick(tick)` | 버킷에 정렬된 틱을 형성 중인 바에 적용합니다. 유효한 업데이트는 뷰를 더티로 표시할 뿐 알리지 않습니다. |
+| `series()` | 현재 `Series` 참조. |
+| `set_loader(loader)` | 로드 API가 사용하는 비동기 `DataLoader`를 설치합니다. |
+| `load_latest(cx)` | 최신 페이지를 요청합니다. 로더가 없으면 `false`. |
+| `load_older(cx)` | 이전 페이지 하나를 요청합니다. 로드되었고 더 이전 기록이 있으며 시리즈가 비어 있지 않고(첫 바가 있음) older 요청이 진행 중이 아닐 때만 `true`. |
+| `retry_load(cx)` | 마지막 재시도 가능한 실패를 재시도합니다. 로더가 없거나 오류가 재시도 가능하지 않으면 `false`. |
+| `switch_symbol(symbol, cx)` | 심볼을 전환합니다: 시리즈를 비우고, 지표를 다시 작성하고, 뷰포트를 재설정하고, Latest 요청을 시작합니다. 로더가 없으면 `false`. |
+| `switch_period(period, cx)` | 같은 재설정 순서로 주기를 전환합니다. 로더가 없으면 `false`. |
+| `apply_load_result(ticket, result, cx)` | 로더 결과를 `RequestTicket`에 대해 적용하고 `LoadApply` 결과(`Stale`, `Ignored`, `Replaced`, `Prepended`, `Failed`)를 반환합니다. |
+| `load_status()` | 현재 `LoadStatus`(`Idle`, `Loading`, `Loaded`, `Error`). |
+| `loader_generation()` | 현재 로드 세대. 새로고침, 전환, Latest 재시도에서 전진합니다. |
+| `has_more_older()` | 페이징을 위해 더 이전 기록이 있는지 여부. |
+| `is_loading_latest()` | Latest 요청이 진행 중인지 여부. |
+| `is_loading_older()` | 이전 페이지 요청이 진행 중인지 여부. |
+| `is_realtime_dirty()` | 실시간 틱 업데이트가 다음 prepaint를 기다리는지 여부. |
+| `load_retry_rect()` | 로드 배너의 재시도 히트 영역 캐시(배너가 현재 유효한 경우). |
+| `load_banner_layout()` | 로드 배너 레이아웃 캐시. 아직 그리지 않았거나 오래되면 `None`. |
+
+## 뷰포트와 좌표
+
+| 메서드 | 동작 |
+|---|---|
+| `set_viewport(viewport, cx)` | 프로그래밍 방식 뷰포트 갱신. 플롯 너비를 알면 합법적 범위로 클램프됩니다. 자동 추적을 갱신하고 이전 페이지 자동 로드를 트리거할 수 있습니다. |
+| `scroll_by_distance(pane, distance_px, cx)` | 픽셀 거리로 수평 스크롤합니다. 양수는 새 데이터 방향, 음수는 이전 데이터 방향. |
+| `scroll_to_data_index(pane, data_index, cx)` | 연속 데이터 인덱스(소수 허용)를 수평 중앙으로 스크롤하고 확대 수준을 유지합니다. |
+| `scroll_to_timestamp(pane, timestamp_ms, cx)` | UTC 밀리초 타임스탬프(바 사이 허용)를 수평 중앙으로 스크롤합니다. |
+| `scroll_to_real_time(cx)` | 최신 데이터로 돌아가고 자동 추적을 다시 켭니다. |
+| `zoom_at_coordinate(pane, factor, anchor_x, cx)` | 씬 로컬 논리 px의 x 좌표를 중심으로 패널을 확대합니다. `factor > 1`은 확대. |
+| `zoom_at_data_index(pane, factor, data_index, cx)` | 연속 데이터 인덱스를 중심으로 확대합니다. `factor > 1`은 확대. |
+| `zoom_at_timestamp(pane, factor, timestamp_ms, cx)` | UTC 밀리초 타임스탬프를 중심으로 확대합니다. `factor > 1`은 확대. |
+| `convert_to_pixel(pane, data_index, price)` | 마지막으로 작성된 씬을 사용해 연속 데이터 인덱스와 가격을 씬 로컬 논리 픽셀로 변환합니다. |
+| `convert_timestamp_to_pixel(pane, timestamp_ms, price)` | UTC 밀리초 타임스탬프에서 시작하는 같은 변환. |
+| `convert_from_pixel(pane, position)` | 씬 로컬 논리 픽셀에서 연속 데이터 인덱스와 가격으로의 역변환. |
+| `convert_to_pixel_on_axis(pane, axis_id, data_index, price)` | 특정 Y축으로 변환합니다. 알 수 없는 축 id는 `None` 반환(주 축 폴백 없음). |
+| `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 특정 Y축에서 타임스탬프로 하는 같은 변환. |
+| `convert_from_pixel_on_axis(pane, axis_id, position)` | 특정 Y축에서의 역변환. |
+| `visible_range(pane)` | 패널의 가시 데이터 인덱스 범위. 양쪽에 그려지는 한 바 오버스캔 포함. |
+
+## 지표
+
+| 메서드 | 동작 |
+|---|---|
+| `indicators()` | 현재 `IndicatorSet`(항목, 매개변수 키, 출력, 출력별 표시 여부). |
+| `create_indicator(pane, key, cx)` | 패널의 주 축에 내장 지표 인스턴스를 생성합니다. 잘못된 키나 알 수 없는 패널은 `None`. |
+| `create_indicator_on_axis(pane, key, y_axis_id, cx)` | 특정 Y축에 바인딩된 내장 인스턴스를 생성합니다. 알 수 없는 축 id는 주 축으로 정규화. |
+| `remove_indicator(id, cx)` | 인스턴스를 제거합니다. 지표가 남지 않은 메인 외 패널도 제거됩니다. |
+| `toggle_indicator_output(id, output_index, cx)` | 출력 하나의 표시 여부를 반전(범례에서 클릭하는 것과 같은 효과). |
+| `set_indicator_key(id, key, cx)` | 대화상자 밖에서 내장 인스턴스의 매개변수 키를 교체합니다. 출력 표시 여부를 유지하고 실패 시 이전 인스턴스를 건드리지 않습니다. |
+| `open_param_dialog(id, cx)` | 인스턴스의 매개변수 대화상자를 엽니다. 알 수 없는 id나 매개변수 없는 지표는 `false`. |
+| `confirm_param_dialog(cx)` | 대화상자 값을 검증하고 적용합니다. 잘못된 입력은 대화상자를 열어 두고 오류 표시. |
+| `cancel_param_dialog(cx)` | 매개변수를 바꾸지 않고 대화상자를 닫습니다. |
+| `param_dialog()` | 현재 매개변수 대화상자 상태 또는 `None`. |
+| `register_indicator(definition)` | Rust `IndicatorDefinition`을 이 뷰의 레지스트리에 등록합니다. 중복 id와 잘못된 메타데이터를 거부. |
+| `indicator_registry()` | 뷰의 사용자 정의 지표 레지스트리(내장은 나열되지 않음). |
+| `create_registered_indicator(pane, key, cx)` | 등록된 정의로 패널의 주 축에 인스턴스를 생성합니다. |
+| `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | 특정 Y축에 바인딩된 등록 인스턴스를 생성합니다(알 수 없는 축 id는 주 축으로 폴백). |
+| `set_registered_indicator_params(id, key, cx)` | 등록 인스턴스의 매개변수를 교체합니다(같은 정의만). 실패 시 이전 인스턴스 유지. |
+
+## Y축
+
+| 메서드 | 동작 |
+|---|---|
+| `y_axes(pane)` | 패널에 구성된 Y축을 그리기 순서로 반환합니다. 첫 번째가 주 축. |
+| `y_axis(pane, axis_id)` | 안정된 id로 구성된 Y축 하나 조회. |
+| `y_axis_layouts(pane)` | 최신 레이아웃에서 패널 축의 해석된 사각형. |
+| `axis_scales(pane)` | 마지막으로 작성된 씬의 축별 해석된 가격 스케일. |
+| `price_scale(pane)` | 마지막으로 작성된 씬의 패널 주 축 해석된 스케일. |
+| `add_y_axis(pane, axis, cx)` | 런타임에 Y축 인스턴스를 추가합니다. 중복 id와 알 수 없는 패널 거부. |
+| `update_y_axis(pane, axis, cx)` | id로 기존 Y축 구성을 교체합니다. |
+| `remove_y_axis(pane, axis_id, cx)` | Y축을 제거합니다. 여기에 명시적으로 바인딩된 지표는 주 축으로 되돌아갑니다. |
+| `set_indicator_axis(id, y_axis_id, cx)` | 지표 인스턴스를 패널의 Y축에 바인딩합니다. `None` 또는 알 수 없는 id는 주 축. |
+
+## Overlay와 도구 모음
+
+| 메서드 | 동작 |
+|---|---|
+| `overlays()` | 그리기 순서로 모든 Overlay. |
+| `overlay(id)` | id로 Overlay 하나 조회. |
+| `selected_overlay()` | 현재 선택된 Overlay id 또는 `None`. |
+| `active_overlay_tool()` | 활성 일회성 그리기 도구, 선택 모드에서는 `None`. |
+| `set_overlay_tool(tool, cx)` | 그리기 도구를 활성화하거나 선택 모드로 되돌립니다. 상호작용 임시 상태를 재설정하고 십자선을 지웁니다. |
+| `select_overlay(id, cx)` | 표시 중인 Overlay를 선택합니다. |
+| `delete_selected_overlay(cx)` | 잠겨 있지 않으면 선택된 Overlay를 삭제합니다. |
+| `set_overlay_locked(id, locked, cx)` | 잠금 상태를 설정합니다. |
+| `set_overlay_visible(id, visible, cx)` | 표시 여부를 설정합니다. 선택된 객체를 숨기면 선택도 해제됩니다. |
+| `clear_overlays(cx)` | 모든 Overlay(잠긴 것 포함)를 제거하고 선택과 활성 도구를 초기화합니다. |
+| `replace_overlays(overlays, cx)` | 목록 전체를 원자적으로 교체합니다. 검증 실패 시 현재 상태 유지. |
+| `create_overlay(kind, anchors, cx)` | 데이터 앵커로 완성된 Overlay를 생성하고 새 id를 반환합니다. |
+| `set_overlay_style(id, style, cx)` | Overlay 스타일을 교체합니다. 잘못된 스타일, 알 수 없는 id, 잠긴 객체는 `false`. |
+| `set_overlay_text(id, text, cx)` | 잠금 해제된 텍스트 Overlay의 텍스트를 업데이트합니다(비어 있지 않은 단일 줄, 최대 160자). |
+| `overlay_hit_at(position)` | 씬 로컬 논리 지점을 핸들과 Overlay 본체에 대해 히트 테스트합니다. |
+| `overlay_handle_rects()` | 선택된 표시 Overlay의 핸들 사각형(씬 로컬 논리 px). |
+| `overlay_toolbar_layout()` | 플랫 Overlay 도구 모음의 읽기 전용 레이아웃(창 로컬 논리 px). 비활성 상태이거나 아직 그리지 않았으면 `None`. |
+| `overlay_toolbar_button_rect(action)` | 최신 레이아웃에서 도구 모음 버튼 하나의 사각형. |
+| `expanded_overlay_tool_group()` | 그룹 모드가 켜져 있고 메뉴가 열려 있을 때 현재 펼쳐진 도구 모음 그룹. |
+| `toggle_overlay_tool_group(group, cx)` | 그룹형 도구 모음 메뉴를 열거나 닫거나 전환합니다. |
+| `close_overlay_tool_group(cx)` | 열린 그룹형 도구 모음 메뉴를 닫습니다. |
+| `overlay_grouped_toolbar_layout()` | 그룹형 도구 모음과 열린 메뉴의 읽기 전용 레이아웃. |
+| `overlay_style_editor_layout()` | 선택 Overlay 스타일 패널이 표시 중일 때의 읽기 전용 레이아웃. |
+| `overlay_style_editor_control_rect(action)` | 스타일 패널 컨트롤 하나의 사각형. |
+| `apply_overlay_style_editor_action(action, cx)` | `set_overlay_style`을 통해 스타일 패널 작업을 적용합니다. |
+| `apply_overlay_toolbar_action(action, cx)` | 도구 모음 작업(선택, 도구, 삭제, 잠금 전환, 테마 전환)을 공개 Overlay API를 통해 적용합니다. |
+
+## 이벤트 마커
+
+| 메서드 | 동작 |
+|---|---|
+| `markers()` | 현재 이벤트 마커를 호스트 순서로 반환합니다. |
+| `replace_markers(markers, cx)` | 마커 목록 전체를 트랜잭션 방식으로 검증하고 교체합니다. 동일한 목록은 아무것도 하지 않으며 실패 시 이전 목록과 상호작용 상태를 유지합니다. |
+| `clear_markers(cx)` | 마커와 호버 및 고정 상세 상태를 지웁니다. |
+| `hovered_marker()` | 현재 호버 요약을 표시하는 마커의 id(있으면). |
+| `active_marker()` | 상세 카드가 고정된 마커의 id(있으면). |
+| `dismiss_marker_detail(cx)` | 고정된 상세 카드만 닫고 마커 목록은 유지합니다. |
+
+마커는 순수 표시 데이터이며 Overlay와 분리되어 있습니다. 마커 의미론과 제한은 [기능](capabilities.md)을 참고하세요.
+
+## 테마, 로케일 및 표시
+
+| 메서드 | 동작 |
+|---|---|
+| `theme()` | 현재 적용 중인 테마(기본 테마와 재정의 합성). |
+| `base_theme()` | 재정의 없는 기본 테마. |
+| `theme_overrides()` | 현재 부분 재정의 레이어. |
+| `set_theme(theme, cx)` | 기본 테마를 교체합니다. 기존 재정의는 유지되어 위에 적용됩니다. |
+| `toggle_theme(cx)` | 다크/라이트를 전환합니다(다크에서 라이트로, 다른 기본 테마는 다크로). |
+| `is_light_theme()` | 기본 테마가 라이트 사전 설정인지 여부(재정의는 영향 없음). |
+| `set_theme_overrides(overrides, cx)` | 부분 토큰 재정의를 교체합니다. 같은 값이면 `false`. |
+| `clear_theme_overrides(cx)` | 모든 재정의를 지우고 기본 테마를 복원합니다. |
+| `locale()` | 현재 UI 언어. |
+| `set_locale(locale, cx)` | UI 언어를 전환하고 열린 매개변수 대화상자를 다시 번역하며 텍스트/씬 캐시를 지웁니다. |
+| `display_options()` | 현재 표시 옵션: 가격 정밀도, 천 단위 구분, 후행 0 접기, 시간대 오프셋, 툴팁 접미사. |
+| `set_display_options(options, cx)` | 표시 옵션을 교체합니다. 같은 값이면 `false`. |
+| `chart_style()` | 현재 메인 차트 스타일. |
+| `set_chart_style(style, cx)` | 메인 차트 스타일(캔들, OHLC, 영역, ...)을 전환합니다. 같은 값이면 `false`. |
+| `tick_formatters()` | 현재 가격축/시간축 눈금 포매터. |
+| `set_tick_formatters(formatters, cx)` | 축 눈금 포매터를 교체합니다. 설정하지 않은 축은 내장 레이블을 유지. |
+| `tooltip_formatter()` | 현재 OHLC 툴팁 포매터. |
+| `set_tooltip_formatter(formatter, cx)` | OHLC 툴팁 포매터를 교체합니다. 설정하지 않으면 내장 7행을 유지. |
+| `hotkeys()` | 현재 핫키 바인딩. |
+| `set_hotkeys(hotkeys)` | 핫키 바인딩을 교체합니다. 같은 바인딩이면 `false`. |
+
+## 이벤트 구독
+
+| 메서드 | 동작 |
+|---|---|
+| `event_listener()` | 현재 호스트 이벤트 리스너. |
+| `set_event_listener(listener)` | 리스너를 설정, 교체 또는 해제합니다. 새로 설치된 리스너는 현재 상태를 기준으로 시작합니다. |
+| `subscribe_chart_events(handler)` | 콜백 하나를 추가하고 구독 id를 반환합니다. 콜백은 동기적으로 실행되며 뷰를 변경해서는 안 됩니다. |
+| `unsubscribe_chart_events(id)` | 구독 하나를 제거합니다. 알 수 없는 id면 `false`. |
+| `clear_chart_event_subscriptions()` | 모든 콜백을 제거하고 제거한 개수를 반환합니다. |
+| `chart_event_subscription_count()` | 뷰에 현재 등록된 콜백 수. |
+
+## 입력과 내보내기
+
+| 메서드 | 동작 |
+|---|---|
+| `handle_input_event(event, cx)` | 코어 `InputEvent` 하나를 다중 패널 상호작용 상태 기계에 전달합니다. 이벤트가 소비되었는지 반환합니다. |
+| `export_svg(options)` | 마지막으로 작성된 씬을 단독 SVG 문자열로 내보냅니다. 아직 씬을 그리지 않았으면 `NotRendered` 반환. |
+
+## 제한
+
+- 이 페이지는 `KLineChartView`만 다룹니다. `klinegp-core` 크레이트의 타입과 메서드(데이터, 지표, 오버레이, 레이아웃, 씬)는 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)와 아래의 가이드에 문서화되어 있습니다.
+- 테스트 전용 `*_for_tests` 헬퍼는 테스트 기능 뒤에 컴파일되며 여기서 의도적으로 생략합니다.
+- 시그니처는 인라인으로 펼치지 않습니다. 매개변수 타입이 불분명하면 docs.rs에서 `0.2.0`의 정확한 시그니처를 확인하세요.
+- 구성은 보통 생성 시 `ChartConfig`로 합니다. 런타임 setter(`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...)는 값이 실제로 바뀌지 않으면 `false`를 반환합니다.
+- `push_tick`과 `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 틱의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
+
+## 관련 링크
+
+- [데이터 연동](data-integration.md) — 데이터 메서드 뒤에 있는 로더, 틱, 전환 동작.
+- [지표](indicators.md) — 내장 카탈로그, 범례, 매개변수 대화상자.
+- [드로잉과 오버레이](overlays.md) — Overlay 도구, 스타일, `overlay_store` 영속화.
+- [기능](capabilities.md) — 완전한 기능 인터페이스와 알려진 경계.

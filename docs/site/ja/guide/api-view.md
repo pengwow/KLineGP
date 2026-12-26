@@ -1,0 +1,225 @@
+---
+title: View API リファレンス
+description: データロードやビューポート制御からインジケーター、オーバーレイ、マーカー、イベント、エクスポートまで、KLineChartView のメソッドをグループ別にまとめたクイックリファレンスです。
+---
+
+# View API リファレンス
+
+このページは、ベースライン `0.2.0` における `KLineChartView` の公開メソッドをグループ別にまとめたクイックリファレンスです。各表はメソッド名と 1 行の動作説明を列挙します。完全なパラメーター型、戻り値型、ドキュメントコメントは [docs.rs/klinegp](https://docs.rs/klinegp) にあります。メソッドはソース順ではなく機能領域ごとにグループ化され、ここに列挙されたすべてのメソッドはホストコードから呼び出せます。ウォークスルーは[データ連携](data-integration.md)、[インジケーター](indicators.md)、[描画とオーバーレイ](overlays.md)、[機能](capabilities.md)を参照してください。
+
+一般的なホストのシーケンスは複数のグループを続けて操作します：
+
+```rust
+// Data, viewport, indicator and export calls are all plain methods on the view.
+view.set_data(series, cx);
+view.set_loader(loader);
+view.load_latest(cx);
+view.scroll_to_real_time(cx);
+if let Some(id) = view.create_indicator(
+    PaneId(1),
+    IndicatorKey::default_for(IndicatorKind::Macd),
+    cx,
+) {
+    view.open_param_dialog(id, cx);
+}
+let svg = view.export_svg(&SvgExportOptions::default());
+```
+
+`bool` を返すメソッドは状態が実際に変わったかどうかを報告します（同じ値、未知の id、実行できないアクションは `false` を返します）。インスタンスを割り当てたりリスト全体を受け取ったりするメソッドは `Option`、`Result`、または新しい id を返します。再描画が必要な変更系メソッドは GPUI の `cx` コンテキストを受け取り自らビューに通知しますが、`push_tick` だけは例外で、ビューをダーティとしてマークするだけで、再描画のトリガーはホストに委ねます。
+
+## コンストラクタと状態クエリ
+
+| メソッド | 動作 |
+|---|---|
+| `new(series, config, theme, cx)` | 初期シリーズ、`ChartConfig`、ベーステーマからビューエンティティを作成します。ウィンドウやルートは作成しません。 |
+| `layout()` | 現在のペイン構成（仕切りドラッグはペインの高さ比率を即座に更新します）。 |
+| `solved_layout()` | 最新フレームから解決されたレイアウト。初回描画前は `None`。 |
+| `axis_layout_options()` | 現在の時間軸の高さ、外部軸の幅、ペイン間隔（論理 px）。 |
+| `set_axis_layout_options(options, cx)` | それらの軸レイアウトオプションをアトミックに置き換えます。何かが変わったかどうかを返します。 |
+| `state()` | 現在のコアチャート状態：ビューポート、自動追従、クロスヘア、リビジョン。 |
+| `viewport()` | 現在のビューポートのスナップショット（論理 px）。 |
+| `interaction()` | 現在のコアインタラクション状態（保留中のパン、パン中、クロスヘア、描画中、...）。 |
+| `resizing_divider()` | 現在ドラッグ中のペイン仕切りのインデックス。0 はペイン 0 と 1 の間。 |
+| `frame_stats()` | 最後に完了した描画の統計（フレームタイミング、ダーティフラグの消費、リアルタイム更新）。 |
+| `text_cache_stats()` | 累積のテキストキャッシュ統計。 |
+| `accessibility_summary()` | ローカライズされたアクセシブル要約：銘柄、期間、バー数、オーバーレイ数、選択、アクティブなツール、テーマ。 |
+
+## データとロード
+
+| メソッド | 動作 |
+|---|---|
+| `set_data(series, cx)` | シリーズを置き換えます：ローダーを `Idle` にリセットし、インジケーターを再構築し、キャッシュとクロスヘアをクリアし、通知します。自動追従がビューポートを右端に戻すかどうかを決めます。 |
+| `set_turnover(turnover, cx)` | 現在のシリーズの売買代金列を設定または解除し、インジケーターを再構築します。`Result<(), SeriesError>` を返します。 |
+| `push_tick(tick)` | バケットに揃えられたティックを形成中のバーに適用します。有効な更新はビューをダーティとしてマークするだけで、通知は決して行いません。 |
+| `series()` | 現在の `Series` の参照。 |
+| `set_loader(loader)` | ロード API が使う非同期の `DataLoader` をインストールします。 |
+| `load_latest(cx)` | 最新ページを要求します。ローダーがなければ `false` を返します。 |
+| `load_older(cx)` | 1 ページ古い履歴を要求します。ロード済みで、さらに履歴があり、シリーズが空でなく（最初のバーがある）、older リクエストが実行中でないときだけ `true` を返します。 |
+| `retry_load(cx)` | 最後の再試行可能な失敗を再試行します。ローダーがない、またはエラーが再試行可能でないとき `false` を返します。 |
+| `switch_symbol(symbol, cx)` | 銘柄を切り替えます：シリーズをクリアし、インジケーターを再構築し、ビューポートをリセットし、Latest リクエストを開始します。ローダーがなければ `false` を返します。 |
+| `switch_period(period, cx)` | 同じリセット手順で期間を切り替えます。ローダーがなければ `false` を返します。 |
+| `apply_load_result(ticket, result, cx)` | ローダーの結果を `RequestTicket` に対して適用し、`LoadApply` の結果（`Stale`、`Ignored`、`Replaced`、`Prepended`、`Failed`）を返します。 |
+| `load_status()` | 現在の `LoadStatus`（`Idle`、`Loading`、`Loaded`、`Error`）。 |
+| `loader_generation()` | 現在のロード世代。リフレッシュ、切り替え、Latest の再試行で進みます。 |
+| `has_more_older()` | ページングのためにさらに古い履歴が利用可能かどうか。 |
+| `is_loading_latest()` | Latest リクエストが実行中かどうか。 |
+| `is_loading_older()` | 古いページのリクエストが実行中かどうか。 |
+| `is_realtime_dirty()` | リアルタイムのティック更新が次の prepaint を待っているかどうか。 |
+| `load_retry_rect()` | ロードバナーの再試行ヒット領域のキャッシュ（バナーが現在有効な場合）。 |
+| `load_banner_layout()` | ロードバナーのレイアウトのキャッシュ。まだ描画されていないか古い場合は `None`。 |
+
+## ビューポートと座標
+
+| メソッド | 動作 |
+|---|---|
+| `set_viewport(viewport, cx)` | プログラムによるビューポート更新。プロット幅が分かるときは合法的な範囲にクランプされます。自動追従を更新し、古いページの自動ロードをトリガーすることがあります。 |
+| `scroll_by_distance(pane, distance_px, cx)` | ピクセル距離で水平にスクロールします。正の値は新しいデータへ、負の値は古いデータへ移動します。 |
+| `scroll_to_data_index(pane, data_index, cx)` | 連続データインデックス（小数可）を水平中央へスクロールし、ズームレベルを維持します。 |
+| `scroll_to_timestamp(pane, timestamp_ms, cx)` | UTC ミリ秒のタイムスタンプ（バー間も可）を水平中央へスクロールします。 |
+| `scroll_to_real_time(cx)` | 最新データに戻り、自動追従を再び有効にします。 |
+| `zoom_at_coordinate(pane, factor, anchor_x, cx)` | シーンローカルの論理 px の x 座標の周囲でペインをズームします。`factor > 1` は拡大。 |
+| `zoom_at_data_index(pane, factor, data_index, cx)` | 連続データインデックスの周囲でズームします。`factor > 1` は拡大。 |
+| `zoom_at_timestamp(pane, factor, timestamp_ms, cx)` | UTC ミリ秒のタイムスタンプの周囲でズームします。`factor > 1` は拡大。 |
+| `convert_to_pixel(pane, data_index, price)` | 最後に構築されたシーンを使って、連続データインデックスと価格をシーンローカルの論理ピクセルに変換します。 |
+| `convert_timestamp_to_pixel(pane, timestamp_ms, price)` | UTC ミリ秒のタイムスタンプから始める同じ変換。 |
+| `convert_from_pixel(pane, position)` | シーンローカルの論理ピクセルから連続データインデックスと価格への逆変換。 |
+| `convert_to_pixel_on_axis(pane, axis_id, data_index, price)` | 特定の Y 軸を使って変換します。未知の軸 id は `None` を返します（主軸へのフォールバックなし）。 |
+| `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 特定の Y 軸でタイムスタンプによる同じ変換。 |
+| `convert_from_pixel_on_axis(pane, axis_id, position)` | 特定の Y 軸での逆変換。 |
+| `visible_range(pane)` | ペインの可視データインデックス範囲。両側に描画される 1 本分のオーバースキャンを含みます。 |
+
+## インジケーター
+
+| メソッド | 動作 |
+|---|---|
+| `indicators()` | 現在の `IndicatorSet`（エントリ、パラメーターキー、出力、出力ごとの可視性）。 |
+| `create_indicator(pane, key, cx)` | ペインの主軸に組み込みインジケーターインスタンスを作成します。不正なキーや未知のペインでは `None`。 |
+| `create_indicator_on_axis(pane, key, y_axis_id, cx)` | 特定の Y 軸にバインドした組み込みインスタンスを作成します。未知の軸 id は主軸に正規化されます。 |
+| `remove_indicator(id, cx)` | インスタンスを削除します。インジケーターが残らなくなったメイン以外のペインも削除されます。 |
+| `toggle_indicator_output(id, output_index, cx)` | 1 つの出力の可視性を反転します（凡例でクリックするのと同じ効果）。 |
+| `set_indicator_key(id, key, cx)` | ダイアログ外で組み込みインスタンスのパラメーターキーを置き換えます。出力可視性を保持し、失敗時は古いインスタンスを変更しません。 |
+| `open_param_dialog(id, cx)` | インスタンスのパラメーターダイアログを開きます。未知の id やパラメーターのないインジケーターでは `false`。 |
+| `confirm_param_dialog(cx)` | ダイアログの値を検証して適用します。不正な入力ではダイアログを開いたままにしエラーを表示します。 |
+| `cancel_param_dialog(cx)` | パラメーターを変更せずにダイアログを閉じます。 |
+| `param_dialog()` | 現在のパラメーターダイアログ状態、または `None`。 |
+| `register_indicator(definition)` | Rust の `IndicatorDefinition` をこのビューのレジストリに登録します。重複した id や不正なメタデータを拒否します。 |
+| `indicator_registry()` | ビューのカスタムインジケーターレジストリ（組み込みは列挙されません）。 |
+| `create_registered_indicator(pane, key, cx)` | 登録済み定義からペインの主軸にインスタンスを作成します。 |
+| `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | 特定の Y 軸にバインドした登録済みインスタンスを作成します（未知の軸 id は主軸にフォールバック）。 |
+| `set_registered_indicator_params(id, key, cx)` | 登録済みインスタンスのパラメーターを置き換えます（同じ定義のみ）。失敗時は古いインスタンスを保持します。 |
+
+## Y 軸
+
+| メソッド | 動作 |
+|---|---|
+| `y_axes(pane)` | ペインに構成された Y 軸を描画順に返します。最初のものが主軸です。 |
+| `y_axis(pane, axis_id)` | 安定した id で構成済みの Y 軸を 1 つ検索します。 |
+| `y_axis_layouts(pane)` | 最新レイアウトにおけるペインの軸の解決済み矩形。 |
+| `axis_scales(pane)` | 最後に構築されたシーンからの軸ごとの解決済み価格スケール。 |
+| `price_scale(pane)` | 最後に構築されたシーンからのペイン主軸の解決済みスケール。 |
+| `add_y_axis(pane, axis, cx)` | 実行時に Y 軸インスタンスを追加します。重複した id や未知のペインを拒否します。 |
+| `update_y_axis(pane, axis, cx)` | id で既存の Y 軸構成を置き換えます。 |
+| `remove_y_axis(pane, axis_id, cx)` | Y 軸を削除します。それに明示的にバインドされているインジケーターは主軸に戻されます。 |
+| `set_indicator_axis(id, y_axis_id, cx)` | インジケーターインスタンスをそのペインの Y 軸にバインドします。`None` または未知の id は主軸を意味します。 |
+
+## Overlay とツールバー
+
+| メソッド | 動作 |
+|---|---|
+| `overlays()` | 描画順ですべての Overlay。 |
+| `overlay(id)` | id で 1 つの Overlay を検索。 |
+| `selected_overlay()` | 現在選択中の Overlay の id、または `None`。 |
+| `active_overlay_tool()` | アクティブな一度限りの描画ツール、選択モードでは `None`。 |
+| `set_overlay_tool(tool, cx)` | 描画ツールを有効にするか選択モードに戻します。インタラクションの一時状態をリセットし、クロスヘアをクリアします。 |
+| `select_overlay(id, cx)` | 表示中の Overlay を選択します。 |
+| `delete_selected_overlay(cx)` | 選択中の Overlay を削除します。ロックされている場合は削除しません。 |
+| `set_overlay_locked(id, locked, cx)` | ロック状態を設定します。 |
+| `set_overlay_visible(id, visible, cx)` | 可視性を設定します。選択中のオブジェクトを隠すと選択も解除されます。 |
+| `clear_overlays(cx)` | すべての Overlay（ロックされたものも含む）を削除し、選択とアクティブなツールをクリアします。 |
+| `replace_overlays(overlays, cx)` | リスト全体をアトミックに置き換えます。検証失敗時は現在の状態を変更しません。 |
+| `create_overlay(kind, anchors, cx)` | データアンカーで完成済みの Overlay を作成し、新しい id を返します。 |
+| `set_overlay_style(id, style, cx)` | Overlay のスタイルを置き換えます。不正なスタイル、未知の id、ロックされたオブジェクトでは `false`。 |
+| `set_overlay_text(id, text, cx)` | 未ロックのテキスト系 Overlay のテキストを更新します（非空の単一行、最大 160 文字）。 |
+| `overlay_hit_at(position)` | シーンローカルの論理点をハンドルと Overlay 本体に対してヒットテストします。 |
+| `overlay_handle_rects()` | 選択中の可視 Overlay のハンドル矩形（シーンローカルの論理 px）。 |
+| `overlay_toolbar_layout()` | フラットな Overlay ツールバーの読み取り専用レイアウト（ウィンドウローカルの論理 px）。無効、またはまだ描画されていない場合は `None`。 |
+| `overlay_toolbar_button_rect(action)` | 最新レイアウトにおける 1 つのツールバーボタンの矩形。 |
+| `expanded_overlay_tool_group()` | グループモードが有効でメニューが開いているとき、現在展開中のツールバーグループ。 |
+| `toggle_overlay_tool_group(group, cx)` | グループ化ツールバーのメニューを開く、閉じる、または切り替えます。 |
+| `close_overlay_tool_group(cx)` | 開いているグループ化ツールバーのメニューを閉じます。 |
+| `overlay_grouped_toolbar_layout()` | グループ化ツールバーと開いているメニューの読み取り専用レイアウト。 |
+| `overlay_style_editor_layout()` | 選択オーバーレイのスタイルパネルが表示されているときの読み取り専用レイアウト。 |
+| `overlay_style_editor_control_rect(action)` | スタイルパネルの 1 つのコントロールの矩形。 |
+| `apply_overlay_style_editor_action(action, cx)` | `set_overlay_style` を通じてスタイルパネルのアクションを適用します。 |
+| `apply_overlay_toolbar_action(action, cx)` | ツールバーのアクション（選択、ツール、削除、ロック切り替え、テーマ切り替え）を公開 Overlay API を通じて適用します。 |
+
+## イベントマーカー
+
+| メソッド | 動作 |
+|---|---|
+| `markers()` | 現在のイベントマーカーをホストの順序で返します。 |
+| `replace_markers(markers, cx)` | マーカーリスト全体をトランザクション的に検証して置き換えます。同一のリストは何もしません。失敗時は古いリストとインタラクション状態を変更しません。 |
+| `clear_markers(cx)` | マーカーとホバーおよび固定詳細の状態をクリアします。 |
+| `hovered_marker()` | 現在ホバー概要を表示しているマーカーの id（あれば）。 |
+| `active_marker()` | 詳細カードが固定されているマーカーの id（あれば）。 |
+| `dismiss_marker_detail(cx)` | 固定された詳細カードだけを閉じ、マーカーリストは保持します。 |
+
+マーカーは純粋な表示データであり Overlay とは分離されています。マーカーの意味論と制限は[機能](capabilities.md)を参照してください。
+
+## テーマ、ロケール、表示
+
+| メソッド | 動作 |
+|---|---|
+| `theme()` | 現在有効なテーマ（ベーステーマと上書きを合成したもの）。 |
+| `base_theme()` | 上書きなしのベーステーマ。 |
+| `theme_overrides()` | 現在の部分的な上書きレイヤー。 |
+| `set_theme(theme, cx)` | ベーステーマを置き換えます。既存の上書きは保持され上部に適用されます。 |
+| `toggle_theme(cx)` | ダーク/ライトを切り替えます（ダークからライトへ、それ以外のベーステーマはダークへ）。 |
+| `is_light_theme()` | ベーステーマがライトプリセットかどうか（上書きは影響しません）。 |
+| `set_theme_overrides(overrides, cx)` | 部分的なトークン上書きを置き換えます。同じ値なら `false` を返します。 |
+| `clear_theme_overrides(cx)` | すべての上書きをクリアしベーステーマを復元します。 |
+| `locale()` | 現在の UI 言語。 |
+| `set_locale(locale, cx)` | UI 言語を切り替え、開いているパラメーターダイアログを再翻訳し、テキスト/シーンキャッシュをクリアします。 |
+| `display_options()` | 現在の表示オプション：価格精度、桁区切り、末尾ゼロの折りたたみ、タイムゾーンオフセット、ツールチップの接尾辞。 |
+| `set_display_options(options, cx)` | 表示オプションを置き換えます。同じ値なら `false` を返します。 |
+| `chart_style()` | 現在のメインチャートスタイル。 |
+| `set_chart_style(style, cx)` | メインチャートスタイル（ローソク足、OHLC、エリア、...）を切り替えます。同じ値なら `false` を返します。 |
+| `tick_formatters()` | 現在の価格軸/時間軸の目盛りフォーマッター。 |
+| `set_tick_formatters(formatters, cx)` | 軸目盛りフォーマッターを置き換えます。未設定の軸は組み込みラベルを維持します。 |
+| `tooltip_formatter()` | 現在の OHLC ツールチップフォーマッター。 |
+| `set_tooltip_formatter(formatter, cx)` | OHLC ツールチップフォーマッターを置き換えます。未設定なら組み込みの 7 行を維持します。 |
+| `hotkeys()` | 現在のホットキーバインディング。 |
+| `set_hotkeys(hotkeys)` | ホットキーバインディングを置き換えます。同じバインディングなら `false` を返します。 |
+
+## イベント購読
+
+| メソッド | 動作 |
+|---|---|
+| `event_listener()` | 現在のホストイベントリスナー。 |
+| `set_event_listener(listener)` | リスナーを設定、置換、または解除します。新しくインストールされたリスナーは現在の状態を基準として開始します。 |
+| `subscribe_chart_events(handler)` | コールバックを 1 つ追加し、購読 id を返します。コールバックは同期的に実行され、ビューを変更してはなりません。 |
+| `unsubscribe_chart_events(id)` | 1 つの購読を削除します。未知の id では `false` を返します。 |
+| `clear_chart_event_subscriptions()` | すべてのコールバックを削除し、削除された数を返します。 |
+| `chart_event_subscription_count()` | ビューに現在登録されているコールバックの数。 |
+
+## 入力とエクスポート
+
+| メソッド | 動作 |
+|---|---|
+| `handle_input_event(event, cx)` | 1 つのコア `InputEvent` をマルチペインのインタラクションステートマシンに渡します。イベントが消費されたかどうかを返します。 |
+| `export_svg(options)` | 最後に構築されたシーンを単体の SVG 文字列としてエクスポートします。まだシーンが描画されていない場合は `NotRendered` を返します。 |
+
+## 制限
+
+- このページは `KLineChartView` のみを扱います。`klinegp-core` クレートの型とメソッド（データ、インジケーター、オーバーレイ、レイアウト、シーン）は [docs.rs/klinegp-core](https://docs.rs/klinegp-core) および下記のガイドで文書化されています。
+- テスト専用の `*_for_tests` ヘルパーはテスト機能の背後でコンパイルされ、ここでは意図的に省略しています。
+- シグネチャはインラインで展開していません。パラメーター型が不明な場合は docs.rs で `0.2.0` の正確なシグネチャを確認してください。
+- 構成は通常、構築時に `ChartConfig` で行います。実行時のセッター（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys`、...）は値が実際に変わらない場合 `false` を返します。
+- `push_tick` と `set_hotkeys` は自ら再描画を要求しません。ティックの次のフレームはホストがスケジュールし、ホットキーのキーマッチングはホストが構成します。
+
+## 関連リンク
+
+- [データ連携](data-integration.md) — データメソッドの背後にあるローダー、ティック、切り替えの動作。
+- [インジケーター](indicators.md) — 組み込みカタログ、凡例、パラメーターダイアログ。
+- [描画とオーバーレイ](overlays.md) — Overlay ツール、スタイル、`overlay_store` の永続化。
+- [機能](capabilities.md) — 完全な機能インターフェースと既知の境界。
