@@ -31,9 +31,9 @@ Na página inicial, o terminal controla uma cópia incorporada da Demo. O painel
 | ENERGIA / POWER | Carrega a prévia incorporada, cancela uma inicialização pendente ou desliga o terminal; ao ligá-lo novamente, uma nova sessão é aberta. |
 | REPRODUZIR/PAUSAR / PLAY/PAUSE | Define o destino de reprodução do aplicativo incorporado. |
 | TEMA / THEME | Alterna somente a prévia entre o tema escuro e o claro; não altera o tema da documentação. |
-| PERÍODO / TIME | Percorre 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w e 1M. Alterar o período pausa a reprodução. |
+| PERÍODO / TIME | Percorre 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w e 1M. Alterar o período mantém o estado atual de reprodução. |
 | VELOCIDADE / SPEED | Percorre 1×, 4× e 16× e mantém o estado atual de reprodução. |
-| REINICIAR / RESET | Reinicia os dados pausados, mantendo o período, a velocidade e o tema atuais. |
+| REINICIAR / RESET | Reinicia os dados mantendo o estado atual de reprodução, o período, a velocidade e o tema. |
 | DEMO COMPLETA / FULL DEMO | Abre a Demo completa e não incorporada em uma nova aba. |
 
 As leituras vêm do aplicativo incorporado real, não de suposições otimistas locais, e cada comando aguarda confirmação antes que os controles ao vivo se estabilizem. Se a inicialização ou um comando expirar, o terminal exibe o erro localizado "Prévia indisponível" com as ações **Tentar novamente** e **Abrir demo completa** (em inglês: "Preview unavailable", **Retry**, **Open full demo**).

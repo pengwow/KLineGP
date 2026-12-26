@@ -31,9 +31,9 @@ Auf der Startseite treibt das Terminal eine eingebettete Kopie der Demo an. Das 
 | POWER / EIN/AUS | Lädt die eingebettete Vorschau, bricht einen ausstehenden Start ab oder schaltet das Terminal aus; beim erneuten Einschalten beginnt eine neue Sitzung. |
 | PLAY/PAUSE / ABSPIELEN/PAUSIEREN | Legt das Wiedergabeziel für die eingebettete App fest. |
 | THEME / DESIGN | Schaltet nur die Vorschau zwischen dunkel und hell um; das Design der Dokumentation wird nicht geändert. |
-| TIME / PERIODE | Wechselt zyklisch durch 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w und 1M. Ein Periodenwechsel pausiert die Wiedergabe. |
+| TIME / PERIODE | Wechselt zyklisch durch 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w und 1M. Ein Periodenwechsel behält den aktuellen Wiedergabezustand bei. |
 | SPEED / TEMPO | Wechselt zyklisch durch 1×, 4× und 16× und behält den aktuellen Wiedergabezustand bei. |
-| RESET / ZURÜCKSETZEN | Startet die Daten pausiert neu und behält Periode, Tempo und Design bei. |
+| RESET / ZURÜCKSETZEN | Startet die Daten neu und behält dabei den aktuellen Wiedergabezustand sowie Periode, Tempo und Design bei. |
 | FULL DEMO / VOLLSTÄNDIGE DEMO | Öffnet die vollständige, nicht eingebettete Demo in einem neuen Tab. |
 
 Die Anzeigewerte stammen aus der echten eingebetteten App und nicht aus optimistischen lokalen Annahmen; jeder Befehl wartet auf eine Bestätigung, bevor sich die Live-Steuerung einstellt. Wenn beim Start oder bei einem Befehl eine Zeitüberschreitung auftritt, zeigt das Terminal den lokalisierten Fehler „Vorschau nicht verfügbar“ mit den Aktionen **Erneut versuchen** und **Vollständige Demo öffnen** (englische UI: „Preview unavailable“, **Retry**, **Open full demo**).

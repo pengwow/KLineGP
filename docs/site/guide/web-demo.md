@@ -31,9 +31,9 @@ On the homepage, the terminal drives an embedded copy of the Demo. The control d
 | POWER / 电源 | Loads the embedded preview, cancels a pending start, or turns the terminal off; switching it back on opens a fresh session. |
 | PLAY/PAUSE / 播放/暂停 | Sets the playback target for the embedded app. |
 | THEME / 主题 | Switches only the preview between dark and light; it does not change the documentation theme. |
-| TIME / 周期 | Cycles through 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w, and 1M. Changing the period pauses playback. |
+| TIME / 周期 | Cycles through 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w, and 1M. Changing the period preserves the current play state. |
 | SPEED / 速度 | Cycles through 1×, 4×, and 16× and preserves the current play state. |
-| RESET / 重置 | Restarts the data paused while retaining the current period, speed, and theme. |
+| RESET / 重置 | Restarts the data while preserving the current play state and retaining the current period, speed, and theme. |
 | FULL DEMO / 完整 Demo | Opens the complete, unembedded Demo in a new tab. |
 
 Readouts come from the real embedded app, not from optimistic local guesses, and each command waits for confirmation before the live controls settle. If startup or a command times out, the terminal shows the localized "Preview unavailable" error with **Retry** and **Open full demo** actions (Chinese: "预览不可用", **重试**, **打开完整 Demo**).

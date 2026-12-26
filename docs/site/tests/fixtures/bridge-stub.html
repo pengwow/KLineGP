@@ -186,14 +186,13 @@
               break;
             case 'setPeriod':
               state.period = command.payload.period;
-              state.playing = false;
               break;
             case 'setSpeed':
               state.speed = command.payload.speed;
               break;
             case 'reset':
               state = {
-                playing: false,
+                playing: state.playing,
                 theme: state.theme,
                 period: state.period,
                 speed: state.speed

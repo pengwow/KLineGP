@@ -31,9 +31,9 @@ Sur la page d’accueil, le terminal pilote une copie intégrée de la démo. Le
 | ALIMENTATION / 电源 | Charge l’aperçu intégré, annule un démarrage en attente ou éteint le terminal ; le rallumer ouvre une nouvelle session. |
 | LECTURE/PAUSE / 播放/暂停 | Définit la cible de lecture de l’application intégrée. |
 | THÈME / 主题 | Bascule uniquement l’aperçu entre le thème sombre et le thème clair ; ne modifie pas le thème de la documentation. |
-| PÉRIODE / 周期 | Fait défiler les périodes 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w et 1M. Changer de période met la lecture en pause. |
+| PÉRIODE / 周期 | Fait défiler les périodes 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w et 1M. Changer de période conserve l’état de lecture courant. |
 | VITESSE / 速度 | Fait défiler 1×, 4× et 16× tout en conservant l’état de lecture courant. |
-| RÉINITIALISER / 重置 | Redémarre les données en pause tout en conservant la période, la vitesse et le thème courants. |
+| RÉINITIALISER / 重置 | Redémarre les données tout en conservant l’état de lecture courant, la période, la vitesse et le thème. |
 | DÉMO COMPLÈTE / 完整 Demo | Ouvre la démo complète, non intégrée, dans un nouvel onglet. |
 
 Les valeurs affichées proviennent de la véritable application intégrée et non d’estimations locales optimistes ; chaque commande attend une confirmation avant que les contrôles actifs ne se stabilisent. Si le démarrage ou une commande expire, le terminal affiche l’erreur localisée « Aperçu indisponible » avec les actions **Réessayer** et **Ouvrir la démo complète** (en chinois : « 预览不可用 », **重试**, **打开完整 Demo**).

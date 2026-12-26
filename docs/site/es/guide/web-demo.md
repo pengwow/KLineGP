@@ -31,9 +31,9 @@ En la página de inicio, el terminal controla una copia integrada de la demo. La
 | POWER / ENCENDIDO | Carga la vista previa integrada, cancela un inicio pendiente o apaga el terminal; volver a encenderlo abre una sesión nueva. |
 | PLAY/PAUSE / REPRODUCIR/PAUSA | Establece el destino de reproducción de la aplicación integrada. |
 | THEME / TEMA | Cambia solo la vista previa entre oscuro y claro; no modifica el tema de la documentación. |
-| TIME / PERÍODO | Recorre 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w y 1M. Cambiar el período pausa la reproducción. |
+| TIME / PERÍODO | Recorre 1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w y 1M. Cambiar el período conserva el estado de reproducción actual. |
 | SPEED / VELOCIDAD | Recorre 1×, 4× y 16× y conserva el estado de reproducción actual. |
-| RESET / REINICIAR | Reinicia los datos en pausa y conserva el período, la velocidad y el tema actuales. |
+| RESET / REINICIAR | Reinicia los datos conservando el estado de reproducción actual, el período, la velocidad y el tema. |
 | FULL DEMO / DEMO COMPLETA | Abre la demo completa y no integrada en una nueva pestaña. |
 
 Las lecturas provienen de la aplicación integrada real, no de suposiciones locales optimistas, y cada comando espera confirmación antes de que los controles en vivo se estabilicen. Si el inicio o un comando agota el tiempo de espera, el terminal muestra el error localizado «Vista previa no disponible» con las acciones **Reintentar** y **Abrir la demo completa** (en inglés: "Preview unavailable", **Retry**, **Open full demo**).

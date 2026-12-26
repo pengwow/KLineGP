@@ -359,29 +359,26 @@ test('keyboard-only flow: Enter/Space starts and cancels, then drives play, them
     await expect(theme).toHaveAttribute('aria-pressed', 'true');
     await expect(theme).toHaveAccessibleName('Switch preview to dark theme');
 
-    // Period with Space (setPeriod pauses).
+    // Period with Space keeps the active playback running.
     await time.focus();
     await page.keyboard.press('Space');
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 1× · LIGHT');
-    await expect(status).toHaveText('PAUSED');
+    await expect(status).toHaveText('LIVE · PLAYING');
     await expect(time).toHaveAccessibleName('Time period 5m, next 15m');
     await expect(page.locator('#terminal-time .mt-key__val')).toHaveText('5m');
 
-    // Speed with Enter (setSpeed preserves paused/playing).
+    // Speed with Enter preserves the current play state.
     await speed.focus();
     await page.keyboard.press('Enter');
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 4× · LIGHT');
-    await expect(status).toHaveText('PAUSED');
+    await expect(status).toHaveText('LIVE · PLAYING');
     await expect(speed).toHaveAccessibleName('Playback speed 4×, next 16×');
     await expect(page.locator('#terminal-speed .mt-key__val')).toHaveText('4×');
 
-    // Resume with Enter, then reset with Space.
-    await play.focus();
-    await page.keyboard.press('Enter');
-    await expect(status).toHaveText('LIVE · PLAYING');
+    // Reset with Space restarts the data without pausing active playback.
     await reset.focus();
     await page.keyboard.press('Space');
-    await expect(status).toHaveText('PAUSED');
+    await expect(status).toHaveText('LIVE · PLAYING');
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 4× · LIGHT');
 
     // Power off with Enter.
@@ -682,20 +679,18 @@ test('Chinese home: localized off/loading/live/play/pause/theme/time/speed/reset
     await expect(status).toHaveText('实时 · 播放中');
     await time.click();
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 1× · 浅色');
-    await expect(status).toHaveText('已暂停');
+    await expect(status).toHaveText('实时 · 播放中');
     await expect(time).toHaveAccessibleName('周期 5m，下一档 15m');
     await expect(time.locator('.mt-key__val')).toHaveText('5m');
 
     await speed.click();
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 4× · 浅色');
-    await expect(status).toHaveText('已暂停');
+    await expect(status).toHaveText('实时 · 播放中');
     await expect(speed).toHaveAccessibleName('播放速度 4×，下一档 16×');
     await expect(speed.locator('.mt-key__val')).toHaveText('4×');
 
-    await play.click();
-    await expect(status).toHaveText('实时 · 播放中');
     await reset.click();
-    await expect(status).toHaveText('已暂停');
+    await expect(status).toHaveText('实时 · 播放中');
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 4× · 浅色');
     await expect(theme).toBeEnabled();
 

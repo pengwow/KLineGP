@@ -207,23 +207,29 @@ test('touch live controls drive the embedded preview through acknowledged host c
       await expect(page.locator('#terminal-play')).toHaveAccessibleName('Pause preview');
 
       await page.locator('#terminal-time').click();
-      await expect(page.locator('#terminal-status')).toHaveText('PAUSED');
+      await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
       await expect(page.locator('#terminal-meta')).toHaveText('KLINE-DEMO · 5m · 1× · LIGHT');
       await expectLastCommand(page, 'setPeriod', { period: '5m' });
 
       await page.locator('#terminal-speed').click();
       await expect(page.locator('#terminal-meta')).toHaveText('KLINE-DEMO · 5m · 4× · LIGHT');
+      await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
       await expectLastCommand(page, 'setSpeed', { speed: '4x' });
 
       await page.locator('#terminal-reset').click();
       await expect(page.locator('#terminal-reset')).toBeDisabled();
       await expect(page.locator('#terminal-reset')).toBeEnabled();
       await expect(page.locator('#terminal-meta')).toHaveText('KLINE-DEMO · 5m · 4× · LIGHT');
+      await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
       await expectLastCommand(page, 'reset', {});
 
       const play = page.locator('#terminal-play');
       await play.focus();
       await expect(play).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#terminal-status')).toHaveText('PAUSED');
+      await expectLastCommand(page, 'setPlaying', { playing: false });
+      await play.focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
       await expectLastCommand(page, 'setPlaying', { playing: true });

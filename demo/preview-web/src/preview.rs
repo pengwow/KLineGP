@@ -1308,9 +1308,14 @@ impl PreviewApp {
         match data::build_demo_series(self.state.symbol_index, self.state.period) {
             Ok(series) => {
                 let speed = self.playback.speed;
+                let playing = self.playback.playing;
                 self.playback_task = None;
                 let mut playback = PlaybackState::new(&self.state, &series);
                 playback.speed = speed;
+                // Period, symbol and reset change the data, not the play/pause
+                // intent. Resume the tick loop when it was active; a paused
+                // preview stays paused.
+                playback.playing = playing;
                 self.playback = playback;
                 // 新系列的时间戳与价格都变了，示例标记必须按新数据重新生成并替换。
                 let markers = demo_markers(&series, self.state.locale);
@@ -1320,6 +1325,9 @@ impl PreviewApp {
                         .replace_markers(markers, cx)
                         .expect("bundled demo markers must be valid");
                 });
+                if playing {
+                    self.spawn_playback_loop(cx);
+                }
                 cx.notify();
             }
             Err(error) => {
@@ -1366,8 +1374,12 @@ impl PreviewApp {
         config.responsive_price_axis = self.embed_mode.is_none();
         let theme = self.state.theme();
         let speed = self.playback.speed;
+        let playing = self.playback.playing;
         let mut playback = PlaybackState::new(&self.state, &series);
         playback.speed = speed;
+        // Rebuilding the chart (indicators, price scale, restore defaults) also
+        // keeps the current play/pause intent and resumes an active tick loop.
+        playback.playing = playing;
         let chart = new_workbench_chart(
             series,
             config,
@@ -1379,6 +1391,9 @@ impl PreviewApp {
         self.playback_task = None;
         self.playback = playback;
         self.chart = chart;
+        if playing {
+            self.spawn_playback_loop(cx);
+        }
         cx.notify();
     }
 

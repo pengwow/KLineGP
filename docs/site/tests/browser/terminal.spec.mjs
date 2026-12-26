@@ -323,14 +323,21 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
       })
       .toBeGreaterThan(150);
 
-    // TIME advances from the authoritative snapshot and pauses the preview.
+    // TIME advances from the authoritative snapshot and keeps playing.
     await timeButton.click();
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 1× · LIGHT', { timeout: COMMAND_MS });
-    await expect(status).toHaveText('PAUSED');
+    await expect(status).toHaveText('LIVE · PLAYING');
     await expect(timeButton.locator('.mt-key__val')).toHaveText('5m');
 
-    await play.click();
-    await expect(status).toHaveText('LIVE · PLAYING', { timeout: COMMAND_MS });
+    // The restarted tick loop for the new series must keep moving frames.
+    await page.waitForTimeout(650);
+    const afterPeriodA = await frame.screenshot({ type: 'png' });
+    await page.waitForTimeout(900);
+    const afterPeriodB = await frame.screenshot({ type: 'png' });
+    expect(
+      Buffer.compare(afterPeriodA, afterPeriodB),
+      'ticks must keep streaming after a period change'
+    ).not.toBe(0);
 
     // SPEED advances without pausing.
     await speedButton.click();
@@ -338,15 +345,25 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     await expect(status).toHaveText('LIVE · PLAYING');
     await expect(speedButton.locator('.mt-key__val')).toHaveText('4×');
 
-    // RESET keeps period, speed and theme but pauses playback.
+    // RESET keeps period, speed, theme and the active playback.
     await resetButton.click();
-    await expect(status).toHaveText('PAUSED', { timeout: COMMAND_MS });
+    await expect(status).toHaveText('LIVE · PLAYING', { timeout: COMMAND_MS });
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 4× · LIGHT');
 
-    // THEME back to dark while paused; document class still unchanged.
+    // Reset also restarts the tick loop for the reloaded data.
+    await page.waitForTimeout(300);
+    const afterResetA = await frame.screenshot({ type: 'png' });
+    await page.waitForTimeout(900);
+    const afterResetB = await frame.screenshot({ type: 'png' });
+    expect(
+      Buffer.compare(afterResetA, afterResetB),
+      'ticks must keep streaming after reset'
+    ).not.toBe(0);
+
+    // THEME back to dark while playing; document class still unchanged.
     await themeButton.click();
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 4× · DARK', { timeout: COMMAND_MS });
-    await expect(status).toHaveText('PAUSED');
+    await expect(status).toHaveText('LIVE · PLAYING');
     expect(await page.locator('html').getAttribute('class')).toBe(htmlClassBefore);
     await expect(themeButton).toHaveAttribute('aria-pressed', 'false');
     await expect

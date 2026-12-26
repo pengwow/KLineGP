@@ -145,38 +145,38 @@ test('the embedded preview bridges state and accepts only strict host commands',
   await page.waitForTimeout(QUIET_MS);
   expect(await messageCount(page), 'ready must not be repeated').toBe(1);
 
-  // Ordered target-value sequence; period reset pauses but keeps the other values.
+  // Ordered target-value sequence; period and reset keep the active play state
+  // and all other target values.
   await sendValid(page, command('setPlaying', 1, { playing: true }), state({ playing: true }));
   await sendValid(
     page,
     command('setTheme', 2, { theme: 'light' }),
     state({ playing: true, theme: 'light' })
   );
-  await sendValid(page, command('setPeriod', 3, { period: '5m' }), state({ theme: 'light', period: '5m' }));
   await sendValid(
     page,
-    command('setSpeed', 4, { speed: '4x' }),
-    state({ theme: 'light', period: '5m', speed: '4x' })
+    command('setPeriod', 3, { period: '5m' }),
+    state({ playing: true, theme: 'light', period: '5m' })
   );
   await sendValid(
     page,
-    command('setPlaying', 5, { playing: true }),
+    command('setSpeed', 4, { speed: '4x' }),
     state({ playing: true, theme: 'light', period: '5m', speed: '4x' })
   );
   await sendValid(
     page,
-    command('reset', 6),
-    state({ theme: 'light', period: '5m', speed: '4x' })
+    command('reset', 5),
+    state({ playing: true, theme: 'light', period: '5m', speed: '4x' })
   );
   await sendValid(
     page,
-    command('setTheme', 7, { theme: 'light' }),
-    state({ theme: 'light', period: '5m', speed: '4x' })
+    command('setTheme', 6, { theme: 'light' }),
+    state({ playing: true, theme: 'light', period: '5m', speed: '4x' })
   );
   await page.waitForTimeout(QUIET_MS);
-  expect(await messageCount(page), 'no unsolicited duplicate state messages').toBe(8);
+  expect(await messageCount(page), 'no unsolicited duplicate state messages').toBe(7);
 
-  const baseline = state({ theme: 'light', period: '5m', speed: '4x' });
+  const baseline = state({ playing: true, theme: 'light', period: '5m', speed: '4x' });
 
   // Group 1: never accepts protocol/version/type/requestId shape violations.
   await expectIgnored(page, [

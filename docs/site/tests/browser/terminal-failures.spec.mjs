@@ -444,7 +444,7 @@ test('pending guard: a synchronous second click sends exactly one setPeriod and 
     await expect(page.locator('#terminal-time .mt-key__val')).toHaveText('5m', {
       timeout: 3_000
     });
-    await expect(page.locator('#terminal-status')).toHaveText('PAUSED');
+    await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
     await expect(page.locator('#terminal-meta')).toHaveText(
       'KLINE-DEMO · 5m · 1× · DARK'
     );
@@ -569,14 +569,11 @@ test('sibling frames, stale replies and synthetic messages are ignored; the curr
     // Finish one real command, then another, to leave an old requestId behind.
     await page.locator('#terminal-time').click();
     await expect(meta).toHaveText('KLINE-DEMO · 5m · 1× · DARK', { timeout: 2_000 });
-    await expect(status).toHaveText('PAUSED');
-    await page.locator('#terminal-play').click();
-    await expect(status).toHaveText('LIVE · PLAYING', { timeout: 2_000 });
+    await expect(status).toHaveText('LIVE · PLAYING');
     const received = await getReceived(page);
     expect(received).toEqual([
       { type: 'setPlaying', requestId: 1, payload: { playing: true } },
-      { type: 'setPeriod', requestId: 2, payload: { period: '5m' } },
-      { type: 'setPlaying', requestId: 3, payload: { playing: true } }
+      { type: 'setPeriod', requestId: 2, payload: { period: '5m' } }
     ]);
 
     // A valid state from the sibling frame is not from the current preview.
