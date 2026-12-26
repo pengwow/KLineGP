@@ -1,6 +1,6 @@
 ---
 title: 快速开始
-description: 安装 KLineGP 0.1.0，匹配固定的 Rust 与 GPUI 版本，并运行首批示例。
+description: 安装 KLineGP 0.2.0，匹配固定的 Rust 与 GPUI 版本，并运行首批示例。
 ---
 
 # 快速开始
@@ -21,11 +21,11 @@ KLineGP 是面向 GPUI 桌面应用的 Rust 原生 K 线图表引擎。它是一
 
 ## 安装
 
-KLineGP `0.1.0` 以 Apache-2.0 许可证发布在 [crates.io](https://crates.io/crates/klinegp)。在宿主的 `Cargo.toml` 中加入门面与匹配的 GPUI 依赖：
+KLineGP `0.2.0` 以 Apache-2.0 许可证发布在 [crates.io](https://crates.io/crates/klinegp)。在宿主的 `Cargo.toml` 中加入门面与匹配的 GPUI 依赖：
 
 ```toml
 [dependencies]
-klinegp = "0.1.0"
+klinegp = "0.2.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +33,7 @@ gpui = "=0.3.0"
 
 ```toml
 [dependencies]
-klinegp-core = "0.1.0"
+klinegp-core = "0.2.0"
 ```
 
 API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) 与 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。版本历史见 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。

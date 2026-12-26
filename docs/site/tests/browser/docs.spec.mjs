@@ -44,7 +44,7 @@ const LOCALES = SUPPORTED_LOCALES.map((locale) => {
   };
 });
 
-// All five guides in all eight locales.
+// All guides in all eight locales.
 const PAGES = LOCALES.flatMap((locale) =>
   SLUGS.map((slug, index) => ({
     path: locale.prefix + 'guide/' + slug + '.html',
@@ -134,11 +134,11 @@ test('Getting Started documents the install, toolchain, commands and examples', 
     const blocks = await docCodeBlocks(doc);
 
     const manifest = blocks.find((block) =>
-      block.includes('[dependencies]') && block.includes('klinegp = "0.1.0"')
+      block.includes('[dependencies]') && block.includes('klinegp = "0.2.0"')
     );
     expect(manifest, entry.path + ' install TOML block').toBeTruthy();
     expect(manifest).toContain('gpui = "=0.3.0"');
-    expect(blocks.some((block) => block.includes('klinegp-core = "0.1.0"'))).toBe(true);
+    expect(blocks.some((block) => block.includes('klinegp-core = "0.2.0"'))).toBe(true);
 
     for (const command of [
       'cargo check --workspace',
@@ -318,7 +318,7 @@ test('Capabilities covers the capability groups, names and compile-time boundary
       'scene-level SVG string',
       'PNG/JPEG/BMP',
       'seven kinds of state events',
-      'Event markers (unreleased, 0.2.0 target)',
+      'Event markers (0.2.0)',
       'read-only and draws only on the main price pane',
       'per-marker keyboard navigation',
       'dense markers may be skipped at the plot edge',
@@ -339,7 +339,7 @@ test('Capabilities covers the capability groups, names and compile-time boundary
       '场景级 SVG',
       'PNG/JPEG/BMP',
       '七类状态事件',
-      '事件标记（未发布，目标 0.2.0）',
+      '事件标记（0.2.0）',
       '第一版只读，只在主价格窗格绘制',
       '标记级键盘逐项导航',
       '高密度标记在主图边缘可能被跳过',

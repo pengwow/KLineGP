@@ -68,7 +68,7 @@ impl Render for ChartHost {
 
 `ChartEvent`와 `ChartEventListener`는 일곱 가지 상태 변경을 다룹니다: 표시 범위(`VisibleRangeChanged`), 십자선(`CrosshairChanged`), Overlay 목록(`OverlaysChanged`), 현재 선택(`SelectionChanged`), 활성 그리기 도구(`OverlayToolChanged`), 마커 목록(`MarkersChanged`), 마커 상호작용(`MarkerInteractionChanged`). 기존 다섯 가지는 상대 순서를 유지하고, 두 마커 이벤트는 `OverlayToolChanged` 뒤에 추가되며, 새 리스너의 기준 상태는 현재 상태입니다(과거 이력은 재생되지 않음). 리스너는 등록 순서대로 다중 콜백을 공유하는 동기 브로드캐스트, 구독 ID별 제거, 전체 지우기를 지원합니다. 뷰는 기준 상태 시맨틱을 갖춘 동적 구독 API를 노출합니다.
 
-`main`의 다음 0.2.0 릴리스(미출시)에서는 뷰가 메인 가격 패널에 읽기 전용 이벤트 마커 계층도 받습니다. `ChartMarker` 값의 전체 목록으로 `KLineChartView::replace_markers`를 호출하고(`ChartMarker::validate` / `validate_markers`를 통한 트랜잭션 방식 검증, 동일한 목록이면 아무것도 변경하지 않음), `clear_markers`로 철회하고, `markers()`로 호스트 순서대로 다시 읽습니다. 마커는 `MarkerAnchor::Bar` 또는 `MarkerAnchor::Point`와 `MarkerSide::Above` / `MarkerSide::Below`를 사용합니다. 선택적 `MarkerDetail`은 호버 요약과 클릭으로 고정되는 상세 카드를 추가하며, 열린 마커 카드는 닫힐 때까지 OHLC 툴팁을 억제합니다. 마커는 표시 전용이며 `Overlay`, 그리기 도구 모음, `overlay_store`와 분리되어 있습니다. 전체 동작과 제한은 [기능](capabilities.md)을 참고하세요.
+0.2.0부터 뷰는 메인 가격 패널에 읽기 전용 이벤트 마커 계층도 받습니다. `ChartMarker` 값의 전체 목록으로 `KLineChartView::replace_markers`를 호출하고(`ChartMarker::validate` / `validate_markers`를 통한 트랜잭션 방식 검증, 동일한 목록이면 아무것도 변경하지 않음), `clear_markers`로 철회하고, `markers()`로 호스트 순서대로 다시 읽습니다. 마커는 `MarkerAnchor::Bar` 또는 `MarkerAnchor::Point`와 `MarkerSide::Above` / `MarkerSide::Below`를 사용합니다. 선택적 `MarkerDetail`은 호버 요약과 클릭으로 고정되는 상세 카드를 추가하며, 열린 마커 카드는 닫힐 때까지 OHLC 툴팁을 억제합니다. 마커는 표시 전용이며 `Overlay`, 그리기 도구 모음, `overlay_store`와 분리되어 있습니다. 전체 동작과 제한은 [기능](capabilities.md)을 참고하세요.
 
 ## Overlay 영속성
 

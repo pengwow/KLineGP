@@ -1,6 +1,6 @@
 ---
 title: 시작하기
-description: KLineGP 0.1.0을 설치하고, 고정된 Rust와 GPUI 버전을 맞춘 뒤 첫 예제를 실행합니다.
+description: KLineGP 0.2.0을 설치하고, 고정된 Rust와 GPUI 버전을 맞춘 뒤 첫 예제를 실행합니다.
 ---
 
 # 시작하기
@@ -21,11 +21,11 @@ KLineGP는 GPUI로 만든 데스크톱 애플리케이션을 위한 Rust 네이�
 
 ## 설치
 
-KLineGP `0.1.0`은 Apache-2.0 라이선스로 [crates.io](https://crates.io/crates/klinegp)에 게시되어 있습니다. 호스트의 `Cargo.toml`에 파사드와 일치하는 GPUI 의존성을 추가합니다.
+KLineGP `0.2.0`은 Apache-2.0 라이선스로 [crates.io](https://crates.io/crates/klinegp)에 게시되어 있습니다. 호스트의 `Cargo.toml`에 파사드와 일치하는 GPUI 의존성을 추가합니다.
 
 ```toml
 [dependencies]
-klinegp = "0.1.0"
+klinegp = "0.2.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +33,7 @@ GPUI 없이 데이터, 지표, 씬 구성만 사용한다면 `klinegp-core`에�
 
 ```toml
 [dependencies]
-klinegp-core = "0.1.0"
+klinegp-core = "0.2.0"
 ```
 
 API 참조: [docs.rs/klinegp](https://docs.rs/klinegp) 및 [docs.rs/klinegp-core](https://docs.rs/klinegp-core). 버전 기록: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

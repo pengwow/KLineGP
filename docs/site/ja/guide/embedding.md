@@ -68,7 +68,7 @@ impl Render for ChartHost {
 
 `ChartEvent` と `ChartEventListener` は 7 種類の状態変化を扱います：表示範囲（`VisibleRangeChanged`）、クロスヘア（`CrosshairChanged`）、オーバーレイ一覧（`OverlaysChanged`）、現在の選択（`SelectionChanged`）、アクティブな描画ツール（`OverlayToolChanged`）、マーカー一覧（`MarkersChanged`）、マーカー操作（`MarkerInteractionChanged`）。従来の 5 種類は相対順を保ち、2 つのマーカーイベントは `OverlayToolChanged` の後に追加されます。新しいリスナーの基準は現在の状態です（履歴は再生されません）。リスナーは共有された複数コールバックの登録順の同期ブロードキャスト、購読 ID による解除、クリアに対応します。ビューは基準状態の意味論を持つ動的購読 API を公開しています。
 
-`main` 上にあり、次の 0.2.0 リリース（未リリース）向けのビューは、メインの価格ペイン上に読み取り専用のイベントマーカー層も受け付けます。`ChartMarker` の完全な一覧を `KLineChartView::replace_markers` で渡し（`ChartMarker::validate` / `validate_markers` によるトランザクション検証、同一の一覧なら何も変更しません）、`clear_markers` で撤回し、`markers()` でホストの順序のまま読み取ります。マーカーは `MarkerAnchor::Bar` または `MarkerAnchor::Point` と `MarkerSide::Above` / `MarkerSide::Below` を使用します。任意の `MarkerDetail` を付けると、ホバー時の概要とクリックで固定される詳細カードを追加できます。マーカーカードを開いている間は、カードを閉じるまで OHLC ツールチップが抑制されます。マーカーは表示専用で、`Overlay`、描画ツールバー、`overlay_store` とは分離されています。完全な挙動と制限は[機能](capabilities.md)を参照してください。
+0.2.0 以降、ビューはメインの価格ペイン上に読み取り専用のイベントマーカー層も受け付けます。`ChartMarker` の完全な一覧を `KLineChartView::replace_markers` で渡し（`ChartMarker::validate` / `validate_markers` によるトランザクション検証、同一の一覧なら何も変更しません）、`clear_markers` で撤回し、`markers()` でホストの順序のまま読み取ります。マーカーは `MarkerAnchor::Bar` または `MarkerAnchor::Point` と `MarkerSide::Above` / `MarkerSide::Below` を使用します。任意の `MarkerDetail` を付けると、ホバー時の概要とクリックで固定される詳細カードを追加できます。マーカーカードを開いている間は、カードを閉じるまで OHLC ツールチップが抑制されます。マーカーは表示専用で、`Overlay`、描画ツールバー、`overlay_store` とは分離されています。完全な挙動と制限は[機能](capabilities.md)を参照してください。
 
 ## オーバーレイの永続化
 
