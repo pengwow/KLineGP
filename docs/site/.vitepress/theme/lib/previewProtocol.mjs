@@ -14,6 +14,7 @@
 
 export const PROTOCOL = 'klinegp-preview';
 export const VERSION = 1;
+export const ERROR_CODES = Object.freeze(['graphics', 'wasm', 'network', 'boot']);
 
 export const THEMES = Object.freeze(['dark', 'light']);
 export const PERIODS = Object.freeze([
@@ -33,6 +34,8 @@ const SNAPSHOT_KEYS = ['playing', 'theme', 'period', 'speed'];
 const READY_KEYS = ['protocol', 'version', 'type', 'state'];
 const STATE_KEYS = ['protocol', 'version', 'type', 'state'];
 const STATE_WITH_REQUEST_KEYS = ['protocol', 'version', 'type', 'requestId', 'state'];
+const ERROR_KEYS = ['protocol', 'version', 'type', 'code', 'message'];
+const MAX_ERROR_MESSAGE_LENGTH = 500;
 
 const MAX_REQUEST_ID = 4294967295;
 
@@ -80,7 +83,7 @@ function parseSnapshot(state) {
  * Validate an incoming iframe message.
  *
  * @param {unknown} data structured-cloned message payload
- * @returns {{type: 'ready', state: object} | {type: 'state', state: object, requestId?: number} | null}
+ * @returns {{type: 'ready', state: object} | {type: 'state', state: object, requestId?: number} | {type: 'error', code: string, message: string} | null}
  */
 export function parseFrameMessage(data) {
   if (!isRecord(data)) return null;
@@ -101,6 +104,17 @@ export function parseFrameMessage(data) {
     if (!withRequestId) return { type: 'state', state };
     if (!isValidRequestId(data.requestId)) return null;
     return { type: 'state', requestId: data.requestId, state };
+  }
+
+  // Preview documents report fatal startup failures before (or after) ready so
+  // the host can leave the loading state without waiting for its own timeout.
+  // The message is diagnostic only; the host never renders it as HTML.
+  if (data.type === 'error') {
+    if (!hasExactKeys(data, ERROR_KEYS)) return null;
+    if (!ERROR_CODES.includes(data.code)) return null;
+    if (typeof data.message !== 'string' || data.message.length === 0) return null;
+    if (data.message.length > MAX_ERROR_MESSAGE_LENGTH) return null;
+    return { type: 'error', code: data.code, message: data.message };
   }
 
   return null;

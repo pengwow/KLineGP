@@ -112,8 +112,8 @@ async function expectAnchorFullDemo(demo) {
   expect(href).not.toContain('matrix');
 }
 
-// SwiftShader + Playwright's trace screencast slows the real 20s WASM boot
-// past the mandated startup timeout; keep tracing off for this real-GPU-path spec.
+// SwiftShader + Playwright's trace screencast slows the real WASM boot; keep
+// tracing off for this real-GPU-path spec.
 test.use({ viewport: DESKTOP, trace: 'off' });
 
 test.describe('real preview iframe driven by the Deep Tape terminal', () => {
@@ -168,7 +168,7 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
 
     // Hold the WASM response until the loading assertions have run. A warm module
     // cache can otherwise satisfy it mid-assertion and make the loading window flaky.
-    // The app, the 20s startup timer and the deferred response are unchanged.
+    // The app, the startup timer and the deferred response are unchanged.
     let releaseWasm;
     const wasmGate = new Promise((resolve) => {
       releaseWasm = resolve;

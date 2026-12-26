@@ -8,10 +8,10 @@ const PREVIEW = BASE + 'preview-web/';
 const DESKTOP = { width: 1440, height: 980 };
 const STARTUP_MS = 25_000;
 
-// Real WebGPU/WASM boot through SwiftShader is measured at ~24.9s once Playwright's
-// trace screencast is active, past the unchanged 20s host startup timer. The
-// real Task 8 specs therefore keep a file-scoped trace override and keep the
-// default screenshot-on-failure setting; stub-only specs keep default tracing.
+// Real WebGPU/WASM boot through SwiftShader is measured at ~24.9s with Playwright's
+// trace screencast active. The real Task 8 specs therefore keep a file-scoped trace
+// override and keep the default screenshot-on-failure setting; stub-only specs keep
+// default tracing.
 test.use({ viewport: DESKTOP, trace: 'off' });
 
 function isWasmRequest(url) {
@@ -101,7 +101,7 @@ async function expectNoEnglishFunctionLabels(page) {
   }
 }
 
-test('aborted WASM never becomes live; after the real 20s timeout Retry boots the real preview', async ({
+test('aborted WASM never becomes live; the preview error report fails fast and Retry boots the real preview', async ({
   page
 }) => {
   test.setTimeout(180_000);
@@ -137,14 +137,15 @@ test('aborted WASM never becomes live; after the real 20s timeout Retry boots th
       .poll(() => wasmAttempts.length, { message: 'the real preview must request its WASM', timeout: 5_000 })
       .toBeGreaterThan(0);
 
-    await expect(terminal).toHaveAttribute('data-phase', 'unavailable', {
-      timeout: 24_000
-    });
+    await expect(terminal).toHaveAttribute('data-phase', 'unavailable', { timeout: 5_000 });
     const startupElapsed = Date.now() - launchAt;
-    expect(startupElapsed, 'must wait for the real 20s startup timer').toBeGreaterThanOrEqual(
-      19_000
+    expect(startupElapsed, 'must fail from the iframe error report, not the timeout').toBeLessThan(
+      5_000
     );
-    expect(startupElapsed, 'must fail within the task allowance').toBeLessThanOrEqual(24_500);
+    await expect(terminal).toHaveAttribute('data-error-code', 'network');
+    await expect(page.locator('.mt-error__hint')).toHaveText(
+      'The preview resources failed to load. Check your connection and retry.'
+    );
     await expectUnavailable(page);
 
     // No automatic retry: the error layer waits for the user.

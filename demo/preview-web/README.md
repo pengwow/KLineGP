@@ -126,6 +126,14 @@ iframe → host：
 { "protocol": "klinegp-preview", "version": 1, "type": "state", "state": { "playing": false, "theme": "dark", "period": "15m", "speed": "1x" } }
 ```
 
+启动失败时，预览页会在加载阶段发送一条不带 `requestId` 的 `error` 消息；宿主收到后立即进入不可用状态，而不是等待启动超时：
+
+```json
+{ "protocol": "klinegp-preview", "version": 1, "type": "error", "code": "graphics", "message": "WebGL2 and WebGPU are unavailable" }
+```
+
+`code` 只能是 `graphics`、`wasm`、`network` 或 `boot`：`graphics` 表示浏览器没有可用的 WebGPU / WebGL2，或 GPUI 两个图形后端都初始化失败；`wasm` 表示浏览器不能运行 WebAssembly；`network` 表示预览脚本或 WASM 资源加载失败；`boot` 表示其他启动期错误。`message` 只用于控制台诊断，宿主不会把它插入页面或执行；`ready` 之后收到的 `error` 不会覆盖已经运行中的预览。
+
 host → iframe：
 
 ```json
@@ -157,7 +165,7 @@ host → iframe：
 | `period` | string | `1m`、`5m`、`15m`、`30m`、`1h`、`4h`、`1d`、`1w`、`1M` |
 | `speed` | string | `1x`、`4x`、`16x` |
 
-`setPlaying`、`setTheme`、`setPeriod`、`setSpeed` 都是目标值（target value），不是相对切换；`reset` 重新加载数据，保持暂停，并保留当前的速度、周期和主题。`reset` 不更换 iframe；POWER 关闭后再打开（以及重试）会丢弃旧 iframe、创建全新会话。宿主每个会话的 `requestId` 从 1 开始，每条命令递增 1，同一时间只允许一条待确认命令。命令确认超时为 2 秒，启动超时为 20 秒（从开始加载到收到 `ready`）；超时会进入不可用状态。
+`setPlaying`、`setTheme`、`setPeriod`、`setSpeed` 都是目标值（target value），不是相对切换；`reset` 重新加载数据，保持暂停，并保留当前的速度、周期和主题。`reset` 不更换 iframe；POWER 关闭后再打开（以及重试）会丢弃旧 iframe、创建全新会话。宿主每个会话的 `requestId` 从 1 开始，每条命令递增 1，同一时间只允许一条待确认命令。命令确认超时为 2 秒，启动超时为 60 秒（从开始加载到收到 `ready`）；超时会进入不可用状态。移动端首次加载需要下载数 MB 的 WASM，60 秒窗口给慢网留出余量；预览页在加载 WASM 前先探测 WebAssembly 与 WebGL2/WebGPU，缺失时立即发送 `error`，GPUI 图形初始化失败与资源加载失败也会尽快上报，不必等满超时。
 
 ### 校验与生命周期
 

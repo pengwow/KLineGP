@@ -126,10 +126,10 @@ async function expectUnavailable(page, language = 'en') {
   }
 }
 
-test('a blank preview document never posts ready: the real 20s startup timeout fails and POWER clears to standby', async ({
+test('a blank preview document never posts ready: the real 60s startup timeout fails and POWER clears to standby', async ({
   page
 }) => {
-  test.setTimeout(70_000);
+  test.setTimeout(90_000);
 
   const predicate = isPreviewDocument;
   let fulfilled = 0;
@@ -157,13 +157,14 @@ test('a blank preview document never posts ready: the real 20s startup timeout f
       PREVIEW + '?embed=1&lang=en'
     );
     await expect(terminal).toHaveAttribute('data-phase', 'unavailable', {
-      timeout: 24_000
+      timeout: 70_000
     });
     const elapsed = Date.now() - launchAt;
-    expect(elapsed, 'blank document must use the real 20s startup timer').toBeGreaterThanOrEqual(
-      19_000
+    expect(elapsed, 'blank document must use the real 60s startup timer').toBeGreaterThanOrEqual(
+      59_000
     );
-    expect(elapsed).toBeLessThanOrEqual(24_500);
+    expect(elapsed).toBeLessThanOrEqual(70_000);
+    await expect(terminal).toHaveAttribute('data-error-code', 'timeout');
     expect(fulfilled, 'the blank preview document must have been requested').toBeGreaterThan(0);
     await expectUnavailable(page);
 
@@ -188,6 +189,44 @@ test('a blank preview document never posts ready: the real 20s startup timeout f
   } finally {
     await page.unroute(predicate, handler);
   }
+});
+
++test('missing WebGL2 and WebGPU reports a graphics error from the real preview without waiting for startup timeout', async ({
+  page
+}) => {
+  test.setTimeout(30_000);
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      if (String(type).includes('webgl') || String(type).includes('webgpu')) return null;
+      return original.call(this, type, ...rest);
+    };
+    try {
+      Object.defineProperty(Navigator.prototype, 'gpu', {
+        get: () => undefined,
+        configurable: true
+      });
+    } catch {}
+  });
+  await openHome(page);
+  const terminal = page.locator('#market-terminal');
+  const launchAt = Date.now();
+  await page.locator('#terminal-launch').click();
+  await expect(terminal).toHaveAttribute('data-phase', 'unavailable', { timeout: 5_000 });
+  const elapsed = Date.now() - launchAt;
+  expect(elapsed, 'a reported graphics failure must not wait for the startup timeout').toBeLessThan(
+    5_000
+  );
+  await expect(terminal).toHaveAttribute('data-error-code', 'graphics');
+  await expect(page.locator('.mt-error__hint')).toHaveText(
+    'This browser does not provide WebGL2 or WebGPU. Open the full Demo in your system browser.'
+  );
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expectUnavailable(page);
+  test.info().annotations.push({
+    type: 'timing',
+    description: 'missing graphics -> unavailable ' + elapsed + 'ms'
+  });
 });
 
 test('handshake timeout: a paused ready whose setPlaying is ignored fails about 2s later; POWER returns to standby', async ({

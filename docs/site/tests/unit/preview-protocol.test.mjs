@@ -8,6 +8,7 @@ import {
   THEMES,
   PERIODS,
   SPEEDS,
+  ERROR_CODES,
   parseFrameMessage,
   buildCommand,
   nextIn
@@ -37,12 +38,24 @@ function state(requestId, overrides = {}, stateOverrides = {}) {
   return envelope;
 }
 
+function error(code = 'graphics', overrides = {}) {
+  return {
+    protocol: 'klinegp-preview',
+    version: 1,
+    type: 'error',
+    code,
+    message: 'WebGL2 and WebGPU are unavailable',
+    ...overrides
+  };
+}
+
 test('exports the shared protocol constants', () => {
   assert.equal(PROTOCOL, 'klinegp-preview');
   assert.equal(VERSION, 1);
   assert.deepEqual([...THEMES], ['dark', 'light']);
   assert.deepEqual([...PERIODS], ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M']);
   assert.deepEqual([...SPEEDS], ['1x', '4x', '16x']);
+  assert.deepEqual([...ERROR_CODES], ['graphics', 'wasm', 'network', 'boot']);
 });
 
 test('parseFrameMessage accepts a strict ready envelope with a fresh four-field snapshot', () => {
@@ -75,6 +88,38 @@ test('parseFrameMessage accepts state with and without a requestId', () => {
 test('parseFrameMessage accepts state at both requestId bounds', () => {
   assert.equal(parseFrameMessage(state(1)).requestId, 1);
   assert.equal(parseFrameMessage(state(4294967295)).requestId, 4294967295);
+});
+
+test('parseFrameMessage accepts each strict startup error code', () => {
+  for (const code of ERROR_CODES) {
+    const input = error(code);
+    const parsed = parseFrameMessage(input);
+    assert.deepEqual(parsed, {
+      type: 'error',
+      code,
+      message: 'WebGL2 and WebGPU are unavailable'
+    });
+    assert.deepEqual(Object.keys(parsed).sort(), ['code', 'message', 'type']);
+    input.message = 'changed after parsing';
+    assert.equal(parsed.message, 'WebGL2 and WebGPU are unavailable');
+  }
+});
+
+test('parseFrameMessage rejects malformed startup error envelopes', () => {
+  assert.equal(parseFrameMessage(error('other')), null);
+  assert.equal(parseFrameMessage(error('Graphics')), null);
+  assert.equal(parseFrameMessage(error('graphics', { message: '' })), null);
+  assert.equal(parseFrameMessage(error('graphics', { message: 1 })), null);
+  assert.equal(parseFrameMessage(error('graphics', { message: 'x'.repeat(501) })), null);
+  assert.equal(parseFrameMessage(error('graphics', { requestId: 1 })), null);
+  assert.equal(parseFrameMessage(error('graphics', { state: READY_STATE })), null);
+  assert.equal(parseFrameMessage(error('graphics', { extra: true })), null);
+  const missingCode = error();
+  delete missingCode.code;
+  assert.equal(parseFrameMessage(missingCode), null);
+  const missingMessage = error();
+  delete missingMessage.message;
+  assert.equal(parseFrameMessage(missingMessage), null);
 });
 
 test('parseFrameMessage does not depend on same-realm prototypes', () => {

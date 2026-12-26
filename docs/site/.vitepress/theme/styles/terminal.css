@@ -515,6 +515,17 @@
   margin: 0;
 }
 
+.mt-error__hint {
+  max-width: 38ch;
+  margin: 0;
+  color: #f0b9c0;
+  font-family: var(--mt-sans);
+  font-size: 9.5px;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
 .mt-error__actions {
   display: flex;
   flex-wrap: wrap;
@@ -849,6 +860,11 @@
 
 .market-terminal[data-layout='touch'] .mt-error__text {
   font-weight: 600;
+}
+
+.market-terminal[data-layout='touch'] .mt-error__hint {
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .market-terminal[data-layout='touch'] .mt-error__actions {

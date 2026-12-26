@@ -14,9 +14,14 @@ type Phase = 'off' | 'loading' | 'live' | 'unavailable';
 type ThemeId = 'dark' | 'light';
 type Snapshot = { playing: boolean; theme: ThemeId; period: string; speed: string };
 type PendingCommand = { id: number; timer: ReturnType<typeof setTimeout> };
+type FrameMessage = NonNullable<ReturnType<typeof parseFrameMessage>>;
 
 const FRAME_WIDTH = 1280;
-const STARTUP_TIMEOUT_MS = 20_000;
+// The first load fetches the multi-megabyte WASM bundle. Mobile browsers and
+// in-app WebViews can be much slower than desktop, so leave enough room for
+// the download and compilation; fatal errors are reported by the preview
+// document and fail immediately instead of waiting for this deadline.
+const STARTUP_TIMEOUT_MS = 60_000;
 const COMMAND_TIMEOUT_MS = 2_000;
 const DESKTOP_LAYOUT_MEDIA = '(min-width: 960px) and (pointer: fine)';
 
@@ -25,6 +30,7 @@ type LocaleCode = 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt-br';
 const props = defineProps<{ locale: LocaleCode }>();
 
 const phase = ref<Phase>('off');
+const errorCode = ref<string | null>(null);
 const canEmbed = ref(false);
 const desktopLayout = ref(false);
 const terminalRef = ref<HTMLElement | null>(null);
@@ -101,6 +107,21 @@ const noteText = computed(() => {
   return copy.value.noteOff;
 });
 
+const unavailableHint = computed(() => {
+  switch (errorCode.value) {
+    case 'graphics':
+      return copy.value.unavailableGraphics;
+    case 'wasm':
+      return copy.value.unavailableWasm;
+    case 'network':
+      return copy.value.unavailableNetwork;
+    case 'timeout':
+      return copy.value.unavailableTimeout;
+    default:
+      return copy.value.unavailableHint;
+  }
+});
+
 const powerAria = computed(() => {
   if (phase.value === 'loading') return copy.value.powerAriaLoading;
   if (phase.value === 'live') return copy.value.powerAriaLive;
@@ -170,13 +191,14 @@ function start() {
   requestId = 0;
   gotReady = false;
   snapshot.value = null;
+  errorCode.value = null;
   phase.value = 'loading';
 
   const thisSession = session;
   startupTimer = setTimeout(() => {
     if (thisSession !== session || phase.value !== 'loading') return;
     startupTimer = undefined;
-    fail();
+    fail('timeout');
   }, STARTUP_TIMEOUT_MS);
 }
 
@@ -187,16 +209,18 @@ function shutdown() {
   requestId = 0;
   gotReady = false;
   snapshot.value = null;
+  errorCode.value = null;
   phase.value = 'off';
 }
 
-function fail() {
+function fail(code = 'unknown') {
   clearStartupTimer();
   clearPending();
   session += 1;
   requestId = 0;
   gotReady = false;
   snapshot.value = null;
+  errorCode.value = code;
   phase.value = 'unavailable';
 }
 
@@ -208,7 +232,7 @@ function postHostCommand(type: string, payload: Record<string, unknown> = {}) {
   try {
     command = buildCommand(type, id, payload);
   } catch {
-    fail();
+    fail('command-invalid');
     return false;
   }
   requestId = id;
@@ -217,7 +241,7 @@ function postHostCommand(type: string, payload: Record<string, unknown> = {}) {
   const timer = setTimeout(() => {
     if (thisSession !== session) return;
     if (pending.value?.id !== id) return;
-    fail();
+    fail('command-timeout');
   }, COMMAND_TIMEOUT_MS);
   pending.value = { id, timer };
 
@@ -226,13 +250,19 @@ function postHostCommand(type: string, payload: Record<string, unknown> = {}) {
     if (!target) throw new Error('preview frame is unavailable');
     target.postMessage(command, window.location.origin);
   } catch {
-    fail();
+    fail('command-failed');
     return false;
   }
   return true;
 }
 
-function handleLoadingMessage(message: ReturnType<typeof parseFrameMessage> & object) {
+function handleLoadingMessage(message: FrameMessage) {
+  if (message.type === 'error') {
+    console.warn('[KLineGP preview] startup failed:', message.code, message.message);
+    fail(message.code);
+    return;
+  }
+
   if (message.type === 'ready') {
     if (gotReady) return;
     gotReady = true;
@@ -258,7 +288,7 @@ function handleLoadingMessage(message: ReturnType<typeof parseFrameMessage> & ob
   phase.value = 'live';
 }
 
-function handleLiveMessage(message: ReturnType<typeof parseFrameMessage> & object) {
+function handleLiveMessage(message: FrameMessage) {
   if (message.type !== 'state') return;
   const currentPending = pending.value;
 
@@ -413,6 +443,7 @@ onBeforeUnmount(() => {
     ref="terminalRef"
     class="market-terminal"
     :data-phase="phase"
+    :data-error-code="errorCode || undefined"
     :data-can-embed="canEmbed ? 'true' : 'false'"
     :data-layout="canEmbed ? (desktopLayout ? 'desktop' : 'touch') : undefined"
     :aria-label="copy.terminalAria"
@@ -522,6 +553,7 @@ onBeforeUnmount(() => {
                 aria-live="polite"
                 aria-atomic="true"
               >{{ copy.previewUnavailable }}</p>
+              <p v-if="unavailableHint" class="mt-error__hint">{{ unavailableHint }}</p>
               <div class="mt-error__actions">
                 <button
                   id="terminal-retry"

@@ -20,6 +20,84 @@
       #boot .boot-hint { color: #8b98a9; font-size: 12px; margin-top: 8px; text-align: center; }
       noscript { position: fixed; inset: 0; display: grid; place-items: center; color: #e6edf3; z-index: 20; background: #0b0e14; }
     </style>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('embed') !== '1' || window.parent === window) return;
+        var reported = false;
+        function report(code, message) {
+          if (reported) return;
+          reported = true;
+          try {
+            window.parent.postMessage(
+              {
+                protocol: 'klinegp-preview',
+                version: 1,
+                type: 'error',
+                code: code,
+                message: String(message || code).slice(0, 500)
+              },
+              window.location.origin
+            );
+          } catch (_) {}
+        }
+        function classify(message) {
+          if (/webassembly|wasm/i.test(message)) return 'wasm';
+          if (/fetch|network|load failed/i.test(message)) return 'network';
+          return 'boot';
+        }
+        if (typeof WebAssembly !== 'object' || WebAssembly === null) {
+          report('wasm', 'WebAssembly is unavailable');
+          return;
+        }
+        var hasWebGpu = false;
+        try { hasWebGpu = !!navigator.gpu; } catch (_) {}
+        var hasWebGl2 = false;
+        try {
+          var probe = document.createElement('canvas');
+          var probeContext = probe.getContext('webgl2');
+          hasWebGl2 = !!probeContext;
+          if (probeContext) {
+            var loseContext = probeContext.getExtension('WEBGL_lose_context');
+            if (loseContext) loseContext.loseContext();
+          }
+        } catch (_) {}
+        if (!hasWebGpu && !hasWebGl2) {
+          report('graphics', 'WebGL2 and WebGPU are unavailable');
+          return;
+        }
+        window.addEventListener('error', function (event) {
+          var target = event && event.target;
+          if (target && target !== window) {
+            var tag = target.tagName;
+            if (tag === 'SCRIPT' || tag === 'LINK') {
+              report('network', 'Failed to load a preview resource');
+            }
+            return;
+          }
+          var message = (event && (event.message || (event.error && event.error.message))) || 'Preview script failed';
+          report(classify(message), message);
+        }, true);
+        window.addEventListener('unhandledrejection', function (event) {
+          var reason = event && event.reason;
+          var message = (reason && (reason.message || String(reason))) || 'Preview startup rejected';
+          report(classify(message), message);
+        });
+        // GPUI appends this paragraph when WebGPU and the WebGL2 fallback both fail.
+        var observer = new MutationObserver(function () {
+          var nodes = document.querySelectorAll('body > p');
+          for (var i = 0; i < nodes.length; i++) {
+            var text = nodes[i].textContent || '';
+            if (text.indexOf('Failed to initialize browser graphics') !== -1) {
+              report('graphics', text);
+              observer.disconnect();
+              break;
+            }
+          }
+        });
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+      })();
+    </script>
   </head>
   <body>
     <div id="boot" role="status">

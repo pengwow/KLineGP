@@ -528,3 +528,34 @@ test('real embedded preview loads in a 390x844 touch context and responds to hos
     expect(failedPreview, 'failed preview requests').toEqual([]);
   });
 });
+
+test('a healthy touch preview slower than the old 20s deadline still becomes live', async ({
+  browser
+}) => {
+  test.setTimeout(45_000);
+  await withTouch(browser, {}, async ({ page }) => {
+    const stub = await installStub(page, { readyDelay: 21_500 });
+    try {
+      await page.goto(HOME, { waitUntil: 'networkidle' });
+      const terminal = page.locator('#market-terminal');
+      const launchAt = Date.now();
+      await page.locator('#terminal-launch').click();
+      await expect(terminal).toHaveAttribute('data-phase', 'loading');
+      await expect(terminal).toHaveAttribute('data-phase', 'live', { timeout: 30_000 });
+      const elapsed = Date.now() - launchAt;
+      expect(
+        elapsed,
+        'the old 20s host deadline would have failed this healthy preview'
+      ).toBeGreaterThanOrEqual(21_000);
+      expect(elapsed).toBeLessThan(30_000);
+      expect(await terminal.getAttribute('data-error-code')).toBeNull();
+      await expect(page.locator('#terminal-status')).toHaveText('LIVE · PLAYING');
+      test.info().annotations.push({
+        type: 'timing',
+        description: 'slow ready kept alive -> live ' + elapsed + 'ms'
+      });
+    } finally {
+      await stub.unroute();
+    }
+  });
+});

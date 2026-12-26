@@ -303,7 +303,7 @@ test('keyboard-only flow: Enter/Space starts and cancels, then drives play, them
     await page.keyboard.press('Space');
     await expect(terminal).toHaveAttribute('data-phase', 'loading');
     await expect(power).toHaveAccessibleName('Cancel preview startup');
-    // The host allows 20s for startup; the hidden stub iframe's timer can be
+    // The host allows 60s for startup; the hidden stub iframe's timer can be
     // throttled past 5s, so allow a longer wait while still requiring live.
     await expect(terminal).toHaveAttribute('data-phase', 'live', { timeout: 10_000 });
     await expect(status).toHaveText('LIVE · PLAYING');
