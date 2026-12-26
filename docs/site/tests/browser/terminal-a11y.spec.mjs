@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { normalizeBase } from '../../scripts/site-base.mjs';
+import { openLanguageMenu } from './languageSwitch.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const HOME = BASE;
@@ -753,7 +754,8 @@ test('Chinese home: localized off/loading/live/play/pause/theme/time/speed/reset
 
     // Switch language via the nav link while live. The counterpart home is a
     // new document: it must be in off with no iframe, not a retained session.
-    await page.locator('.dt-lang-switch a[data-locale="en"]').click();
+    let switcher = await openLanguageMenu(page);
+    await switcher.locator('a[data-locale="en"]').click();
     await page.waitForURL((url) => url.pathname === BASE);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
     await expect(terminal).toHaveAttribute('data-can-embed', 'true');
@@ -763,7 +765,8 @@ test('Chinese home: localized off/loading/live/play/pause/theme/time/speed/reset
     await expect(page.locator('#terminal-meta')).toHaveText('PREVIEW NOT LOADED');
     await expect(page.locator('#terminal-launch')).toHaveAccessibleName('Launch live preview');
 
-    await page.locator('.dt-lang-switch a[data-locale="zh"]').click();
+    switcher = await openLanguageMenu(page);
+    await switcher.locator('a[data-locale="zh"]').click();
     await page.waitForURL((url) => url.pathname === ZH_HOME);
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(terminal).toHaveAttribute('data-can-embed', 'true');

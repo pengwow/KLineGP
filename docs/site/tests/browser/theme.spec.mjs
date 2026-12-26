@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { normalizeBase } from '../../scripts/site-base.mjs';
+import { LOCALES } from '../../locales.mjs';
+import { openLanguageMenu } from './languageSwitch.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const GUIDE = 'guide/getting-started.html';
@@ -14,7 +16,7 @@ const CHINESE_TOPICS = ['快速开始', '嵌入', '能力', '性能', 'Web 演�
 // Each test gets its own pristine context: VitePress stores the appearance choice in
 // localStorage and the theme switch must never leak between assertions or tests.
 async function withFreshPage(browser, viewport, run) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, locale: 'en-US' });
   const page = await context.newPage();
   const requests = [];
   page.on('request', (request) => requests.push(request.url()));
@@ -311,26 +313,26 @@ test('appearance toggle switches to the cool light tokens with AA contrast', asy
   });
 });
 
-test('language switch maps the same guide between EN and 中文', async ({ browser }) => {
+test('language menu maps the same guide across all eight locales', async ({ browser }) => {
   await withFreshPage(browser, DESKTOP, async (page) => {
     await page.goto(GUIDE, { waitUntil: 'networkidle' });
-    const switcher = page.locator('.dt-lang-switch');
-    await expect(switcher).toBeVisible();
-    const english = switcher.locator('a[data-locale="en"]');
-    const chinese = switcher.locator('a[data-locale="zh"]');
-    await expect(english).toHaveText('EN');
-    await expect(chinese).toHaveText('中文');
-    await expect(english).toHaveAttribute('lang', 'en-US');
-    await expect(chinese).toHaveAttribute('lang', 'zh-CN');
-    await expect(english).toHaveAttribute('aria-current', 'page');
-    await expect(chinese).not.toHaveAttribute('aria-current', 'page');
-    await expect(english).toHaveAttribute('href', EN_GUIDE_PATH);
-    await expect(chinese).toHaveAttribute('href', ZH_GUIDE_PATH);
-    expect((await chinese.getAttribute('href')).endsWith('/zh/guide/getting-started.html')).toBe(
-      true
-    );
+    let switcher = await openLanguageMenu(page);
+    await expect(switcher.locator('summary')).toContainText('EN');
+    for (const locale of LOCALES) {
+      const link = switcher.locator('a[data-locale="' + locale.code + '"]');
+      await expect(link).toBeVisible();
+      await expect(link).toHaveText(locale.label);
+      await expect(link).toHaveAttribute('lang', locale.lang);
+      await expect(link).toHaveAttribute('hreflang', locale.lang);
+      await expect(link).toHaveAttribute('href', BASE + locale.routePrefix + GUIDE);
+      if (locale.code === 'en') {
+        await expect(link).toHaveAttribute('aria-current', 'page');
+      } else {
+        await expect(link).not.toHaveAttribute('aria-current', 'page');
+      }
+    }
 
-    await chinese.click();
+    await switcher.locator('a[data-locale="zh"]').click();
     await page.waitForURL((url) => url.pathname === ZH_GUIDE_PATH);
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(page.locator('.vp-doc h1')).toHaveText('快速开始');
@@ -340,16 +342,13 @@ test('language switch maps the same guide between EN and 中文', async ({ brows
       '搜索'
     );
     await expect(page.locator('.VPDocFooter')).toContainText('下一页');
-    const chineseSwitcher = page.locator('.dt-lang-switch');
-    await expect(chineseSwitcher.locator('a[data-locale="zh"]')).toHaveAttribute(
+    switcher = await openLanguageMenu(page);
+    await expect(switcher.locator('a[data-locale="zh"]')).toHaveAttribute(
       'aria-current',
       'page'
     );
-    const englishBack = chineseSwitcher.locator('a[data-locale="en"]');
+    const englishBack = switcher.locator('a[data-locale="en"]');
     await expect(englishBack).toHaveAttribute('href', EN_GUIDE_PATH);
-    expect((await englishBack.getAttribute('href')).endsWith('/guide/getting-started.html')).toBe(
-      true
-    );
     const chineseSidebar = page.locator('.VPSidebar');
     const chineseTopics = chineseSidebar.locator('a[href^="' + BASE + 'zh/guide/"]');
     await expect(chineseTopics).toHaveCount(5);
@@ -362,35 +361,53 @@ test('language switch maps the same guide between EN and 中文', async ({ brows
     await page.waitForURL((url) => url.pathname === EN_GUIDE_PATH);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
     await expect(page.locator('.vp-doc h1')).toHaveText('Getting Started');
-    await expect(page.locator('.dt-lang-switch a[data-locale="en"]')).toHaveAttribute(
+    switcher = await openLanguageMenu(page);
+    await expect(switcher.locator('a[data-locale="en"]')).toHaveAttribute(
       'aria-current',
       'page'
     );
   });
 });
 
-test('language switch maps the home routes / and /zh/', async ({ browser }) => {
+test('language menu maps every home route', async ({ browser }) => {
   await withFreshPage(browser, DESKTOP, async (page) => {
     await page.goto(BASE, { waitUntil: 'networkidle' });
-    const switcher = page.locator('.dt-lang-switch');
-    await expect(switcher).toBeVisible();
-    const english = switcher.locator('a[data-locale="en"]');
-    const chinese = switcher.locator('a[data-locale="zh"]');
-    await expect(english).toHaveAttribute('aria-current', 'page');
-    await expect(english).toHaveAttribute('href', BASE);
-    await expect(chinese).toHaveAttribute('href', BASE + 'zh/');
-    await chinese.click();
+    let switcher = await openLanguageMenu(page);
+    for (const locale of LOCALES) {
+      const link = switcher.locator('a[data-locale="' + locale.code + '"]');
+      await expect(link).toHaveAttribute('href', BASE + locale.routePrefix);
+      if (locale.code === 'en') {
+        await expect(link).toHaveAttribute('aria-current', 'page');
+      }
+    }
+
+    await switcher.locator('a[data-locale="zh"]').click();
     await page.waitForURL((url) => url.pathname === BASE + 'zh/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
-    await expect(page.locator('.dt-lang-switch a[data-locale="zh"]')).toHaveAttribute(
+    switcher = await openLanguageMenu(page);
+    await expect(switcher.locator('a[data-locale="zh"]')).toHaveAttribute(
       'aria-current',
       'page'
     );
-    await expect(page.locator('.dt-lang-switch a[data-locale="en"]')).toHaveAttribute(
+    await expect(switcher.locator('a[data-locale="en"]')).toHaveAttribute(
       'href',
       BASE
     );
-    await page.locator('.dt-lang-switch a[data-locale="en"]').click();
+
+    await switcher.locator('a[data-locale="ja"]').click();
+    await page.waitForURL((url) => url.pathname === BASE + 'ja/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja-JP');
+    switcher = await openLanguageMenu(page);
+    await expect(switcher.locator('a[data-locale="ja"]')).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    await expect(switcher.locator('a[data-locale="en"]')).toHaveAttribute(
+      'href',
+      BASE
+    );
+
+    await switcher.locator('a[data-locale="en"]').click();
     await page.waitForURL((url) => url.pathname === BASE);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   });
@@ -425,10 +442,13 @@ test('390px keeps the compact language switch usable with no nav collisions', as
     await expect(page.locator('.DocSearch-Button')).toBeVisible();
     await expect(page.locator('.VPNavBarHamburger')).toBeVisible();
     await expect(page.locator('.VPNavBarMenu')).toBeHidden();
-    const switcher = page.locator('.dt-lang-switch');
-    await expect(switcher).toBeVisible();
+    const switcher = await openLanguageMenu(page);
     const chinese = switcher.locator('a[data-locale="zh"]');
     await expect(chinese).toBeVisible();
+    const menuBox = await switcher.locator('.dt-lang-switch__menu').boundingBox();
+    expect(menuBox, 'language menu box').not.toBeNull();
+    expect(menuBox.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(MOBILE.width + 0.5);
     await expectCleanNavGeometry(page, MOBILE.width);
     await expectNoHorizontalOverflow(page);
 
@@ -436,10 +456,11 @@ test('390px keeps the compact language switch usable with no nav collisions', as
     await page.waitForURL((url) => url.pathname === ZH_GUIDE_PATH);
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(page.locator('.vp-doc h1')).toHaveText('快速开始');
-    await expect(page.locator('.dt-lang-switch')).toBeVisible();
+    const chineseSwitcher = await openLanguageMenu(page);
+    await expect(chineseSwitcher).toBeVisible();
     await expectNoHorizontalOverflow(page);
     expect(
-      (await page.locator('.dt-lang-switch a[data-locale="en"]').getAttribute('href')) || ''
+      (await chineseSwitcher.locator('a[data-locale="en"]').getAttribute('href')) || ''
     ).toBe(EN_GUIDE_PATH);
   });
 });

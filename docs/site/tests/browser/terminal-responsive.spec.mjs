@@ -66,7 +66,7 @@ async function waitForStub(page) {
 }
 
 async function withPage(browser, options, run) {
-  const context = await browser.newContext(options);
+  const context = await browser.newContext({ locale: 'en-US', ...options });
   const page = await context.newPage();
   try {
     await run({ page, context });
@@ -329,7 +329,7 @@ test('with JavaScript disabled at 1440 the server-rendered fallback has no deck 
   browser
 }) => {
   test.setTimeout(60_000);
-  const context = await browser.newContext({ viewport: DESKTOP, javaScriptEnabled: false });
+  const context = await browser.newContext({ locale: 'en-US', viewport: DESKTOP, javaScriptEnabled: false });
   const page = await context.newPage();
   const requests = [];
   page.on('request', (request) => requests.push(request.url()));
@@ -351,7 +351,7 @@ test('a genuinely coarse pointer at desktop width gets the touch layout and can 
   browser
 }) => {
   test.setTimeout(60_000);
-  const context = await browser.newContext({ viewport: DESKTOP, hasTouch: true });
+  const context = await browser.newContext({ locale: 'en-US', viewport: DESKTOP, hasTouch: true });
   const page = await context.newPage();
   const requests = [];
   page.on('request', (request) => requests.push(request.url()));
@@ -504,7 +504,7 @@ test('prefers-reduced-motion removes the LED/launch pulses and transitions while
 
   // Control run: prove the loading pulses exist without the reduced-motion
   // preference, so the assertions below are not vacuous.
-  const normalContext = await browser.newContext({ viewport: DESKTOP });
+  const normalContext = await browser.newContext({ locale: 'en-US', viewport: DESKTOP });
   const normalPage = await normalContext.newPage();
   const normalStub = await installStub(normalPage, stubConfig);
   try {
@@ -533,7 +533,7 @@ test('prefers-reduced-motion removes the LED/launch pulses and transitions while
     await normalContext.close();
   }
 
-  const context = await browser.newContext({ viewport: DESKTOP, reducedMotion: 'reduce' });
+  const context = await browser.newContext({ locale: 'en-US', viewport: DESKTOP, reducedMotion: 'reduce' });
   const page = await context.newPage();
   const stub = await installStub(page, stubConfig);
   try {

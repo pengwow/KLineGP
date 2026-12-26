@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { normalizeBase } from '../../scripts/site-base.mjs';
+import { LOCALES } from '../../locales.mjs';
+import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const EN_HOME = BASE;
@@ -72,7 +74,7 @@ const EN_LEFTOVERS = [
 
 async function withHome(browser, options, run) {
   const { viewport = DESKTOP, path = EN_HOME, ...contextOptions } = options;
-  const context = await browser.newContext({ viewport, ...contextOptions });
+  const context = await browser.newContext({ locale: 'en-US', viewport, ...contextOptions });
   const page = await context.newPage();
   const requests = [];
   page.on('request', (request) => requests.push(request.url()));
@@ -229,7 +231,7 @@ test('English home renders the Deep Tape copy, poster and docs rail without load
 
     const rail = page.locator('.dt-rail');
     await expect(rail.locator('.dt-rail__kicker')).toHaveText('DOCUMENTATION');
-    await expect(rail.locator('.dt-rail__summary')).toHaveText('Five topics · EN / 中文');
+    await expect(rail.locator('.dt-rail__summary')).toHaveText('Five topics · 8 languages');
     await expect(rail.locator('a')).toHaveCount(5);
     expect(await readRailLinks(page)).toEqual(EN_TOPICS);
 
@@ -350,7 +352,7 @@ test('Chinese home localizes every functional label and links to the Chinese gui
 
     const rail = page.locator('.dt-rail');
     await expect(rail.locator('.dt-rail__kicker')).toHaveText('文档');
-    await expect(rail.locator('.dt-rail__summary')).toHaveText('五个主题 · EN / 中文');
+    await expect(rail.locator('.dt-rail__summary')).toHaveText('五个主题 · 8 种语言');
     await expect(rail.locator('a')).toHaveCount(5);
     expect(await readRailLinks(page)).toEqual(ZH_TOPICS);
 
@@ -387,6 +389,89 @@ test('Chinese home localizes every functional label and links to the Chinese gui
       expect(bodyText, 'English leftover in Chinese home: ' + leftover).not.toContain(leftover);
     }
   });
+});
+
+test('the six new locales render localized home copy and keep the preview off until launch', async ({
+  browser
+}) => {
+  const locales = LOCALES.filter((locale) => !['en', 'zh'].includes(locale.code));
+  for (const locale of locales) {
+    const { home, terminal: term } = UI[locale.code];
+    await withHome(
+      browser,
+      { path: BASE + locale.routePrefix },
+      async ({ page, requests }) => {
+        await expect(page.locator('html')).toHaveAttribute('lang', locale.lang);
+        await expect(page.locator('.dt-home')).toHaveAttribute('lang', locale.lang);
+        await expect(page.locator('.dt-eyebrow')).toHaveText(home.eyebrow);
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+          new RegExp(home.h1.map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*'))
+        );
+        await expect(page.locator('.dt-lead')).toHaveText(
+          home.leadBefore + home.leadStrong + home.leadAfter
+        );
+
+        const docs = page.locator('.dt-cta');
+        await expect(docs).toHaveText(home.cta);
+        await expect(docs).toHaveAttribute(
+          'href',
+          BASE + locale.routePrefix + 'guide/getting-started.html'
+        );
+        await expect(page.locator('.dt-quickstart')).toHaveText(home.quickstart);
+        await expect(page.locator('.dt-install__command')).toHaveText('cargo add klinegp');
+        await expect(page.locator('.dt-install__copy')).toHaveText(home.copy);
+        await expect(page.locator('.dt-install__copy')).toHaveAccessibleName(home.copyAria);
+        await readSpecs(
+          page,
+          home.specs.map((spec) => [spec.index, spec.title, spec.description])
+        );
+
+        const rail = page.locator('.dt-rail');
+        await expect(rail).toHaveAttribute('aria-label', home.railAria);
+        await expect(rail.locator('.dt-rail__kicker')).toHaveText(home.railKicker);
+        await expect(rail.locator('.dt-rail__summary')).toHaveText(home.railSummary);
+        const railLinks = [
+          ...home.topics.map((topic) => ({
+            text: topic.label,
+            href: BASE + locale.routePrefix + 'guide/' + topic.slug + '.html'
+          })),
+          {
+            text: home.allDocs,
+            href: BASE + locale.routePrefix + 'guide/getting-started.html'
+          }
+        ];
+        expect(await readRailLinks(page)).toEqual(railLinks);
+
+        const terminal = page.locator('#market-terminal');
+        await expect(terminal).toHaveAttribute('aria-label', term.terminalAria);
+        await expect(terminal).toHaveAttribute('data-phase', 'off');
+        await expect(terminal).toHaveAttribute('data-can-embed', 'true');
+        await expect(page.locator('iframe')).toHaveCount(0);
+        await expect(page.locator('#terminal-status')).toHaveText(term.standby);
+        await expect(page.locator('#terminal-meta')).toHaveText(term.notLoaded);
+        await expect(page.locator('.mt-topline')).toContainText(term.stageLeft);
+        await expect(page.locator('.mt-topline')).toContainText(term.stageRight);
+        await expect(page.locator('.mt-rail')).toContainText(term.railLeft);
+        const launch = page.locator('#terminal-launch');
+        await expect(launch).toBeVisible();
+        await expect(launch).toHaveAccessibleName(term.launchAria);
+        await expect(launch.locator('.mt-launch__label')).toHaveText(term.launch);
+        await expect(launch.locator('.mt-launch__hint')).toHaveText(term.launchHint);
+        const fullDemo = page.locator('#terminal-full-demo');
+        await expect(fullDemo).toHaveAttribute('href', PREVIEW);
+        await expect(fullDemo).toHaveAccessibleName(term.fullDemoAria);
+        await expect(page.locator('.mt-notes')).toContainText(term.noteOff);
+        await expect(page.locator('.mt-notes')).toContainText(term.synthetic);
+        const poster = page.locator('.mt-poster');
+        if (await poster.count()) {
+          await expect(poster).toHaveAttribute('alt', term.posterAlt);
+        }
+
+        await expectNoPreviewRequests(requests);
+        await expectNoHorizontalOverflow(page);
+      }
+    );
+  }
 });
 
 test('at 1024 the copy stacks above the terminal and at 390 the touch terminal does not preload the preview', async ({
@@ -451,7 +536,7 @@ test('at 1024 the copy stacks above the terminal and at 390 the touch terminal d
 test('with JavaScript disabled the server-rendered home still has copy, poster and full-demo anchors only', async ({
   browser
 }) => {
-  const context = await browser.newContext({ viewport: DESKTOP, javaScriptEnabled: false });
+  const context = await browser.newContext({ locale: 'en-US', viewport: DESKTOP, javaScriptEnabled: false });
   const page = await context.newPage();
   const requests = [];
   page.on('request', (request) => requests.push(request.url()));
@@ -530,7 +615,7 @@ test('COPY writes cargo add klinegp, shows COPIED briefly and reports no error',
 });
 
 test('a rejected clipboard write keeps COPY and announces a localized failure', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: DESKTOP });
+  const context = await browser.newContext({ locale: 'en-US', viewport: DESKTOP });
   await context.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,

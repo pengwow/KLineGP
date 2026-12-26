@@ -2,14 +2,15 @@ import { cpSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { normalizeBase } from './site-base.mjs';
+import { LOCALES } from '../locales.mjs';
 
 const GUIDE_SLUGS = ['getting-started', 'embedding', 'capabilities', 'performance', 'web-demo'];
 
 const REQUIRED_DOC_ENTRIES = [
-  'index.html',
-  'zh/index.html',
-  ...GUIDE_SLUGS.map((slug) => 'guide/' + slug + '.html'),
-  ...GUIDE_SLUGS.map((slug) => 'zh/guide/' + slug + '.html')
+  ...LOCALES.map((locale) => locale.routePrefix + 'index.html'),
+  ...LOCALES.flatMap((locale) =>
+    GUIDE_SLUGS.map((slug) => locale.routePrefix + 'guide/' + slug + '.html')
+  )
 ];
 
 const USAGE =

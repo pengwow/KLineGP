@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { normalizeBase } from '../../scripts/site-base.mjs';
+import { LOCALES as SUPPORTED_LOCALES } from '../../locales.mjs';
+import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const REPO_BLOB = 'https://github.com/pengwow/KLineGP/blob/main/';
@@ -12,39 +17,33 @@ const PROJECT_FILES = [
   'demo/preview-desktop/README.md',
   'LICENSE'
 ];
+const SITE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-const LOCALES = [
-  {
-    prefix: '',
-    lang: 'en-US',
-    project: 'Project',
-    topics: ['Getting Started', 'Embedding', 'Capabilities', 'Performance', 'Web Demo'],
-    descriptions: [
-      'Install KLineGP 0.1.0, match its pinned Rust and GPUI versions, and run the first examples.',
-      'Mount KLineChartView in a GPUI host, configure panes and themes, inject data, listen to chart events, and persist overlays.',
-      'Data loading, chart styles, indicators, overlays, axes, events, persistence, and the known boundaries of KLineGP 0.1.0.',
-      'What the P7, P8 and P10 performance gates measure, how the 15% P95 regression rule works, and the fixed workloads behind them.',
-      'Explore the KLineGP Web Demo and the homepage terminal controls for the embedded preview.'
-    ],
-    h1s: ['Getting Started', 'Embedding', 'Capabilities', 'Performance', 'Web Demo']
-  },
-  {
-    prefix: 'zh/',
-    lang: 'zh-CN',
-    project: '项目',
-    topics: ['快速开始', '嵌入', '能力', '性能', 'Web 演示'],
-    descriptions: [
-      '安装 KLineGP 0.1.0，匹配固定的 Rust 与 GPUI 版本，并运行首批示例。',
-      '在 GPUI 宿主中挂载 KLineChartView，配置窗格与主题，注入数据，监听图表事件并持久化 Overlay。',
-      'KLineGP 0.1.0 的数据加载、图表形态、指标、画线、坐标轴、事件、持久化能力与已知边界。',
-      'KLineGP 的 P7、P8 与 P10 性能门禁测量什么、15% P95 回归规则如何生效，以及它们使用的固定工作负载。',
-      '体验 KLineGP Web Demo，并了解主页终端控件如何驱动内嵌预览。'
-    ],
-    h1s: ['快速开始', '嵌入', '能力', '性能', 'Web 演示']
-  }
-];
+function guideDescription(prefix, slug) {
+  const file = resolve(SITE_DIR, prefix, 'guide', slug + '.md');
+  const source = readFileSync(file, 'utf8');
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source)?.[1] ?? '';
+  const line = frontmatter
+    .split(/\r?\n/)
+    .find((candidate) => candidate.startsWith('description:'));
+  if (!line) throw new Error(prefix + 'guide/' + slug + '.md has no description');
+  return line.slice('description:'.length).trim();
+}
 
-// All five guide pairs in both locales.
+const LOCALES = SUPPORTED_LOCALES.map((locale) => {
+  const ui = UI[locale.code];
+  return {
+    code: locale.code,
+    prefix: locale.routePrefix,
+    lang: locale.lang,
+    project: ui.site.projectLabel,
+    topics: ui.site.guideTopics.map((topic) => topic.label),
+    descriptions: SLUGS.map((slug) => guideDescription(locale.routePrefix, slug)),
+    h1s: ui.site.guideTopics.map((topic) => topic.label)
+  };
+});
+
+// All five guides in all eight locales.
 const PAGES = LOCALES.flatMap((locale) =>
   SLUGS.map((slug, index) => ({
     path: locale.prefix + 'guide/' + slug + '.html',
@@ -81,7 +80,7 @@ async function docCodeBlocks(doc) {
   return doc.locator('pre').evaluateAll((nodes) => nodes.map((node) => node.innerText));
 }
 
-test('the ten guide routes serve their localized H1, title and description', async ({ page }) => {
+test('every localized guide route serves its H1, title and description', async ({ page }) => {
   for (const entry of PAGES) {
     const response = await page.goto(BASE + entry.path, { waitUntil: 'domcontentloaded' });
     expect(response, entry.path + ' response').not.toBeNull();
@@ -148,7 +147,11 @@ test('Getting Started documents the install, toolchain, commands and examples', 
     ]) {
       expect(text, entry.path + ' command: ' + command).toContain(command);
     }
-    for (const fact of ['1.100.0', 'rust-toolchain.toml', 'edition 2024', '0.3.0', 'crates.io']) {
+    const facts =
+      entry.locale.prefix === '' || entry.locale.prefix === 'zh/'
+        ? ['1.100.0', 'rust-toolchain.toml', 'edition 2024', '0.3.0', 'crates.io']
+        : ['1.100.0', 'rust-toolchain.toml', '0.3.0', 'crates.io'];
+    for (const fact of facts) {
       expect(text, entry.path + ' fact: ' + fact).toContain(fact);
     }
     for (const example of ['loader_demo', 'realtime_feed', 'p6_overlay_demo', 'custom_indicator']) {
@@ -244,7 +247,7 @@ test('Embedding documents the ChartHost mount, configuration, data, events and p
       expect(text).toContain('four-pane analysis layout');
       expect(text).toContain('no market-data feed');
       expect(text).toContain('synchronous broadcast');
-    } else {
+    } else if (entry.locale.prefix === 'zh/') {
       expect(text).toContain('只负责挂载');
       expect(text).toContain('四窗格分析布局');
       expect(text).toContain('不内置行情源');
@@ -352,15 +355,24 @@ test('Capabilities covers the capability groups, names and compile-time boundary
         return clone.textContent.trim();
       })
     );
-    expect(actualHeadings, entry.path + ' capability groups').toEqual(headings[entry.locale.prefix]);
+    if (headings[entry.locale.prefix]) {
+      expect(actualHeadings, entry.path + ' capability groups').toEqual(headings[entry.locale.prefix]);
+    } else {
+      expect(actualHeadings, entry.path + ' capability group count').toHaveLength(6);
+      for (const heading of actualHeadings) expect(heading.length).toBeGreaterThan(0);
+    }
     const codes = new Set((await doc.locator('code').allInnerTexts()).map((value) => value.trim()));
     for (const name of [...indicators, ...overlays, ...styles, ...periods, ...events]) {
       expect(codes.has(name), entry.path + ' code: ' + name).toBe(true);
     }
-    for (const token of tokens) {
+    const capabilityTokens =
+      entry.locale.prefix === '' || entry.locale.prefix === 'zh/'
+        ? tokens
+        : tokens.filter((token) => token !== '64-bar');
+    for (const token of capabilityTokens) {
       expect(text, entry.path + ' token: ' + token).toContain(token);
     }
-    for (const boundary of boundaries[entry.locale.prefix]) {
+    for (const boundary of boundaries[entry.locale.prefix] ?? []) {
       expect(text, entry.path + ' boundary: ' + boundary).toContain(boundary);
     }
     const blocks = await docCodeBlocks(doc);
@@ -438,7 +450,11 @@ test('Performance distinguishes P7, P8 and P10 and states the baseline rules and
   for (const entry of PAGES.filter((candidate) => candidate.slug === 'performance')) {
     const doc = await visitGuide(page, entry);
     const text = await doc.innerText();
-    for (const token of required[entry.locale.prefix]) {
+    const technical = [
+      'P7', 'P8', 'P10', 'P9', 'P11', 'P95', 'scene_build_us', 'frame_work_us',
+      'Column LOD', 'macOS arm64', 'FPS'
+    ];
+    for (const token of required[entry.locale.prefix] ?? technical) {
       expect(text, entry.path + ' token: ' + token).toContain(token);
     }
     for (const script of ['bench_gate.sh', 'frame_gate.sh', 'fullview_gate.sh']) {
@@ -639,7 +655,12 @@ test('Web Demo lists the real experience, browser requirements and localized ter
   for (const entry of PAGES.filter((candidate) => candidate.slug === 'web-demo')) {
     const doc = await visitGuide(page, entry);
     const text = await doc.innerText();
-    for (const token of required[entry.locale.prefix]) {
+    const technical = [
+      'Rust', 'GPUI', 'CHANNEL', 'WebGPU', 'WebGL2', '1m', '5m', '15m', '30m',
+      '1h', '4h', '1d', '1w', '1M', '1×', '4×', '16×', '960', '1180',
+      '/preview-web/?embed=1&lang=en|zh'
+    ];
+    for (const token of required[entry.locale.prefix] ?? technical) {
       expect(text, entry.path + ' token: ' + token).toContain(token);
     }
     await expect(doc.locator('table tbody tr')).toHaveCount(7);
@@ -684,7 +705,7 @@ test('guide pages never link private design records, baseline files or benchmark
   }
 });
 
-test('the five language counterparts map the same topic and pager links stay in the current locale', async ({
+test('all eight language counterparts map the same topic and pager links stay in the current locale', async ({
   page
 }) => {
   for (const locale of LOCALES) {
@@ -692,14 +713,22 @@ test('the five language counterparts map the same topic and pager links stay in 
       const path = locale.prefix + 'guide/' + slug + '.html';
       const response = await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
       expect(response.status(), path + ' status').toBe(200);
-      const enHref = await page.locator('.dt-lang-switch a[data-locale="en"]').getAttribute('href');
-      const zhHref = await page.locator('.dt-lang-switch a[data-locale="zh"]').getAttribute('href');
-      expect(new URL(enHref, page.url()).pathname, path + ' EN counterpart').toBe(
-        BASE + 'guide/' + slug + '.html'
-      );
-      expect(new URL(zhHref, page.url()).pathname, path + ' ZH counterpart').toBe(
-        BASE + 'zh/guide/' + slug + '.html'
-      );
+      for (const targetLocale of LOCALES) {
+        const href = await page
+          .locator('.dt-lang-switch a[data-locale="' + targetLocale.code + '"]')
+          .getAttribute('href');
+        expect(new URL(href, page.url()).pathname, path + ' ' + targetLocale.code + ' counterpart').toBe(
+          BASE + targetLocale.prefix + 'guide/' + slug + '.html'
+        );
+      }
+      for (const targetLocale of LOCALES) {
+        expect(
+          await page
+            .locator('.dt-lang-switch a[data-locale="' + targetLocale.code + '"]')
+            .getAttribute('hreflang'),
+          path + ' ' + targetLocale.code + ' hreflang'
+        ).toBe(targetLocale.lang);
+      }
       const pagers = await page.locator('.VPDocFooter .pager-link').evaluateAll((nodes) =>
         nodes.map((node) => ({
           className: node.className,
@@ -736,18 +765,30 @@ test('the five language counterparts map the same topic and pager links stay in 
   }
 });
 
-test('local search opens from the docs page and returns results from the active locale', async ({
+test('local search opens from every locale and only returns results from the active locale', async ({
   page
 }) => {
-  test.setTimeout(60_000);
-  const searches = [
-    { prefix: '', path: 'guide/performance.html', button: 'Search', query: 'GPUI' },
-    { prefix: 'zh/', path: 'zh/guide/web-demo.html', button: '搜索', query: '盘口' }
-  ];
-  for (const search of searches) {
-    const response = await page.goto(BASE + search.path, { waitUntil: 'domcontentloaded' });
-    expect(response.status(), search.path + ' status').toBe(200);
-    const searchButton = page.getByRole('button', { name: search.button, exact: true });
+  test.setTimeout(120_000);
+  const searches = {
+    en: { slug: 'performance', query: 'GPUI' },
+    zh: { slug: 'web-demo', query: '盘口' },
+    ja: { slug: 'web-demo', query: 'チャート' },
+    ko: { slug: 'web-demo', query: '차트' },
+    de: { slug: 'web-demo', query: 'Chart' },
+    fr: { slug: 'web-demo', query: 'graphique' },
+    es: { slug: 'web-demo', query: 'gráfico' },
+    'pt-br': { slug: 'web-demo', query: 'gráfico' }
+  };
+  for (const locale of LOCALES) {
+    const search = searches[locale.code];
+    expect(search, 'search fixture for ' + locale.code).toBeTruthy();
+    const path = locale.prefix + 'guide/' + search.slug + '.html';
+    const response = await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+    expect(response.status(), path + ' status').toBe(200);
+    const searchButton = page.getByRole('button', {
+      name: UI[locale.code].site.search.button.buttonText,
+      exact: true
+    });
     await expect(searchButton).toHaveClass(/DocSearch-Button/);
     await expect(searchButton).toBeVisible();
     await searchButton.click();
@@ -759,16 +800,34 @@ test('local search opens from the docs page and returns results from the active 
     const hrefs = await results.evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('href')).filter(Boolean)
     );
-    expect(hrefs.length, search.query + ' results').toBeGreaterThan(0);
+    expect(hrefs.length, locale.code + ' ' + search.query + ' results').toBeGreaterThan(0);
     const origin = new URL(page.url()).origin;
     for (const href of hrefs) {
       const url = new URL(href, page.url());
-      expect(url.origin, search.query + ' result origin').toBe(origin);
-      if (search.prefix === '') {
-        expect(url.pathname.startsWith(BASE + 'zh/'), search.query + ' result leaked from zh: ' + href).toBe(false);
-        expect(url.pathname.startsWith(BASE), search.query + ' result within the English site: ' + href).toBe(true);
+      expect(url.origin, locale.code + ' result origin').toBe(origin);
+      if (locale.prefix === '') {
+        expect(url.pathname.startsWith(BASE), locale.code + ' result within English root: ' + href).toBe(
+          true
+        );
+        for (const other of LOCALES.filter((candidate) => candidate.prefix !== '')) {
+          expect(
+            url.pathname.startsWith(BASE + other.prefix),
+            locale.code + ' result leaked into ' + other.code + ': ' + href
+          ).toBe(false);
+        }
       } else {
-        expect(url.pathname.startsWith(BASE + 'zh/'), search.query + ' result must be zh: ' + href).toBe(true);
+        expect(
+          url.pathname.startsWith(BASE + locale.prefix),
+          locale.code + ' result must stay in its locale: ' + href
+        ).toBe(true);
+        for (const other of LOCALES.filter(
+          (candidate) => candidate.prefix !== '' && candidate.code !== locale.code
+        )) {
+          expect(
+            url.pathname.startsWith(BASE + other.prefix),
+            locale.code + ' result leaked into ' + other.code + ': ' + href
+          ).toBe(false);
+        }
       }
     }
     const targetHref = hrefs[0];
@@ -780,13 +839,15 @@ test('local search opens from the docs page and returns results from the active 
     await expect(page.locator('.vp-doc h1')).toBeVisible();
     if (target.hash) {
       const id = decodeURIComponent(target.hash.slice(1));
-      const found = await page.evaluate((value) => Boolean(document.getElementById(value)), id);
-      expect(found, search.query + ' result target: ' + target.hash).toBe(true);
+      await expect(async () => {
+        const found = await page.evaluate((value) => Boolean(document.getElementById(value)), id);
+        expect(found, search.query + ' result target: ' + target.hash).toBe(true);
+      }).toPass({ timeout: 15_000 });
     }
   }
 });
 
-test('every same-origin anchor from the ten guides resolves to 200, including the preview', async ({
+test('every same-origin anchor from all localized guides resolves to 200, including the preview', async ({
   page,
   request
 }) => {

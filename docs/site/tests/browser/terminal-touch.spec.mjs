@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { normalizeBase } from '../../scripts/site-base.mjs';
+import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const HOME = BASE;
@@ -70,7 +71,7 @@ async function waitForStub(page) {
 }
 
 async function withTouch(browser, options, run) {
-  const context = await browser.newContext({ ...TOUCH, ...options });
+  const context = await browser.newContext({ locale: 'en-US', ...TOUCH, ...options });
   const page = await context.newPage();
   try {
     await run({ page, context });
@@ -411,6 +412,51 @@ test('Chinese touch terminal localizes launch, controls, live readout and failur
       for (const leftover of ['Launch live preview', 'Preview unavailable', 'Retry']) {
         expect(text, 'Chinese terminal must not expose: ' + leftover).not.toContain(leftover);
       }
+    } finally {
+      await stub.unroute();
+    }
+  });
+});
+
+test('Japanese touch terminal translates host controls and falls back to the English embedded preview', async ({
+  browser
+}) => {
+  test.setTimeout(60_000);
+  await withTouch(browser, { locale: 'ja-JP' }, async ({ page }) => {
+    const copy = UI.ja.terminal;
+    const stub = await installStub(page, {
+      readyState: { playing: true },
+      ignoreAcks: true
+    });
+    try {
+      await page.goto(BASE + 'ja/', { waitUntil: 'networkidle' });
+      const terminal = page.locator('#market-terminal');
+      await expect(terminal).toHaveAttribute('data-layout', 'touch');
+      const launch = page.locator('#terminal-launch');
+      await expect(launch).toHaveAccessibleName(copy.launchTouch);
+      await expect(launch.locator('.mt-launch__label')).toHaveText(copy.launchTouch);
+      await launch.click();
+      await expect(terminal).toHaveAttribute('data-phase', 'live', { timeout: 5_000 });
+      await expect(page.locator('#terminal-status')).toHaveText(copy.livePlaying);
+      await expect(page.locator('#terminal-play')).toHaveAccessibleName(copy.pauseAria);
+      await expect(page.locator('#terminal-theme')).toHaveAccessibleName(copy.themeAriaToLight);
+      await expect(page.locator('#terminal-time')).toHaveAccessibleName(
+        copy.timeAriaLive('1m', '5m')
+      );
+      await expect(page.locator('#terminal-speed')).toHaveAccessibleName(
+        copy.speedAriaLive('1×', '4×')
+      );
+      await expect(page.locator('#terminal-reset')).toHaveAccessibleName(copy.resetAria);
+      await expect(page.locator('#terminal-full-demo')).toHaveAccessibleName(
+        copy.fullDemoTouchAria
+      );
+      const power = page.locator('#terminal-power');
+      await expect(power).toHaveAccessibleName(copy.powerAriaLive);
+      await expect(power).toHaveText(copy.touchClose);
+      await expect(page.locator('#preview-frame')).toHaveAttribute(
+        'src',
+        PREVIEW + '?embed=1&lang=en'
+      );
     } finally {
       await stub.unroute();
     }
