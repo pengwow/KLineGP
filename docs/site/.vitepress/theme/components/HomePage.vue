@@ -3,120 +3,17 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import { useData, withBase } from 'vitepress';
 import MarketTerminal from './MarketTerminal.vue';
 
-type Locale = 'en' | 'zh';
+import { localeByIndex } from '../../../locales.mjs';
+import { UI } from '../i18n/index.mjs';
 
 const { localeIndex, site } = useData();
-const isChinese = computed(
-  () => localeIndex.value === 'zh' || localeIndex.value.startsWith('zh-')
-);
-const lang = computed<Locale>(() => (isChinese.value ? 'zh' : 'en'));
-
-const COPY = {
-  en: {
-    eyebrow: 'RUST × GPUI / MARKET CHART ENGINE',
-    h1: ['The market,', 'rendered in Rust.'],
-    leadBefore: 'KLineGP is a Rust-native K-line chart engine for GPUI. ',
-    leadStrong: 'You own the host and the data;',
-    leadAfter: ' it handles the scene, indicators, drawing and interaction.',
-    cta: 'Read the docs →',
-    installAria: 'Install KLineGP',
-    installCommand: 'cargo add klinegp',
-    copy: 'COPY',
-    copied: 'COPIED',
-    copyAria: 'Copy install command',
-    copyTitle: 'Copy cargo add klinegp to the clipboard',
-    copyFailed: 'Copy failed — select the command and copy it manually.',
-    copiedAnnouncement: 'Copied cargo add klinegp to the clipboard.',
-    quickstart: 'OPEN THE QUICKSTART →',
-    specs: [
-      {
-        index: '01',
-        title: 'Core without UI',
-        description: 'Pure computation core with no GPUI dependency'
-      },
-      {
-        index: '02',
-        title: 'GPUI native surface',
-        description: 'Charts, text, themes and HiDPI'
-      },
-      {
-        index: '03',
-        title: 'Market primitives',
-        description: 'Indicators, overlays, tick replay and market depth'
-      },
-      {
-        index: '04',
-        title: 'Compile-time indicators',
-        description: 'Bring custom indicator logic in Rust'
-      }
-    ],
-    railAria: 'Documentation',
-    railKicker: 'DOCUMENTATION',
-    railSummary: 'Five topics · EN / 中文',
-    topics: [
-      { slug: 'getting-started', label: 'Getting started ↗' },
-      { slug: 'embedding', label: 'Embedding ↗' },
-      { slug: 'capabilities', label: 'Capabilities ↗' },
-      { slug: 'performance', label: 'Performance ↗' }
-    ],
-    allDocs: 'All docs →'
-  },
-  zh: {
-    eyebrow: 'RUST × GPUI / 行情图表引擎',
-    h1: ['行情，', '用 Rust 渲染。'],
-    leadBefore: 'KLineGP 是面向 GPUI 的 Rust 原生 K 线图表引擎。',
-    leadStrong: '宿主掌握窗口与数据；',
-    leadAfter: '场景、指标、绘制和交互由 KLineGP 负责。',
-    cta: '阅读文档 →',
-    installAria: '安装 KLineGP',
-    installCommand: 'cargo add klinegp',
-    copy: '复制',
-    copied: '已复制',
-    copyAria: '复制安装命令',
-    copyTitle: '复制 cargo add klinegp 到剪贴板',
-    copyFailed: '复制失败，请手动选择命令并复制。',
-    copiedAnnouncement: '已复制 cargo add klinegp 到剪贴板。',
-    quickstart: '打开快速开始 →',
-    specs: [
-      {
-        index: '01',
-        title: '无 UI 的纯计算核心',
-        description: '纯计算核心，不依赖 GPUI'
-      },
-      {
-        index: '02',
-        title: 'GPUI 原生渲染面',
-        description: '图表、文本、主题与 HiDPI'
-      },
-      {
-        index: '03',
-        title: '行情基础原语',
-        description: '指标、覆盖层、Tick 回放与盘口'
-      },
-      {
-        index: '04',
-        title: '编译期自定义指标',
-        description: '用 Rust 提供自己的指标逻辑'
-      }
-    ],
-    railAria: '文档',
-    railKicker: '文档',
-    railSummary: '五个主题 · EN / 中文',
-    topics: [
-      { slug: 'getting-started', label: '快速开始 ↗' },
-      { slug: 'embedding', label: '嵌入 ↗' },
-      { slug: 'capabilities', label: '能力 ↗' },
-      { slug: 'performance', label: '性能 ↗' }
-    ],
-    allDocs: '全部文档 →'
-  }
-} as const;
-
-const copy = computed(() => COPY[lang.value]);
+const locale = computed(() => localeByIndex(localeIndex.value));
+const lang = computed(() => locale.value.code);
+const copy = computed(() => UI[lang.value].home);
 
 const cleanUrls = computed(() => site.value.cleanUrls === true);
 const suffix = computed(() => (cleanUrls.value ? '' : '.html'));
-const localePrefix = computed(() => (isChinese.value ? '/zh/' : '/'));
+const localePrefix = computed(() => locale.value.path);
 const gettingStarted = computed(() =>
   withBase(localePrefix.value + 'guide/getting-started' + suffix.value)
 );
@@ -164,7 +61,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="dt-home" :lang="isChinese ? 'zh-CN' : 'en-US'">
+  <div class="dt-home" :lang="locale.lang">
     <section class="dt-hero" aria-labelledby="dt-hero-title">
       <div class="dt-hero__copy">
         <p class="dt-eyebrow">
@@ -205,7 +102,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="dt-hero__visual">
-        <MarketTerminal :lang="lang" />
+        <MarketTerminal :locale="lang" />
       </div>
     </section>
 

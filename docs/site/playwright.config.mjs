@@ -14,6 +14,7 @@ export default defineConfig({
   use: {
     baseURL,
     headless: true,
+    locale: 'en-US',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },

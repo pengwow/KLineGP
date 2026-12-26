@@ -8,8 +8,8 @@ import {
   nextIn,
   parseFrameMessage
 } from '../lib/previewProtocol.mjs';
+import { UI } from '../i18n/index.mjs';
 
-type Locale = 'en' | 'zh';
 type Phase = 'off' | 'loading' | 'live' | 'unavailable';
 type ThemeId = 'dark' | 'light';
 type Snapshot = { playing: boolean; theme: ThemeId; period: string; speed: string };
@@ -20,140 +20,9 @@ const STARTUP_TIMEOUT_MS = 20_000;
 const COMMAND_TIMEOUT_MS = 2_000;
 const DESKTOP_LAYOUT_MEDIA = '(min-width: 960px) and (pointer: fine)';
 
-const props = defineProps<{ lang: Locale }>();
+type LocaleCode = 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt-br';
 
-const COPY = {
-  en: {
-    terminalAria: 'KLineGP market terminal preview',
-    stageLeft: 'MARKET DISPLAY / WEB',
-    stageRight: '01 — KLINE-DEMO',
-    railLeft: 'PRICE SURFACE · SYNTHETIC FEED',
-    posterAlt: 'KLineGP Web preview: synthetic candlestick chart, indicators and market depth',
-    launch: 'Launch live preview',
-    launchAria: 'Launch live preview',
-    launchStatic: 'Open the full KLineGP Web demo',
-    launchStaticAria: 'Open the full KLineGP Web demo',
-    launchHintStatic: 'WebGPU / WebGL2 · opens the full Demo in a new tab',
-    launchTouch: 'Launch live preview',
-    launchHintTouch: 'LOADS ON DEMAND · TOUCH KEYS BELOW',
-    loadingTouchHint: 'The first load starts WASM; please wait.',
-    cancelLoading: 'Cancel loading',
-    touchClose: 'Close',
-    themeTouchToLight: 'Light mode',
-    themeTouchToDark: 'Dark mode',
-    fullDemoTouch: 'Open the full Demo to interact',
-    fullDemoTouchAria: 'Open the full Demo in a new tab to interact with the chart',
-    touchControlsAria: 'Live preview controls',
-    starting: 'Starting live preview…',
-    launchHint: 'WEBGPU / WEBGL2 · LOADS ON DEMAND',
-    fullDemo: 'FULL DEMO',
-    fullDemoAria: 'Open the full KLineGP Web demo in a new tab',
-    synthetic: 'SYNTHETIC DATA · NOT REAL MARKET FEED',
-    standby: 'STANDBY',
-    loading: 'LOADING',
-    unavailable: 'UNAVAILABLE',
-    livePlaying: 'LIVE · PLAYING',
-    paused: 'PAUSED',
-    notLoaded: 'PREVIEW NOT LOADED',
-    themeDark: 'DARK',
-    themeLight: 'LIGHT',
-    power: 'POWER',
-    playAction: 'PLAY',
-    pauseAction: 'PAUSE',
-    themeCap: 'THEME',
-    reset: 'RESET',
-    time: 'TIME',
-    speed: 'SPEED',
-    powerAriaOff: 'Start the live preview',
-    powerAriaLoading: 'Cancel preview startup',
-    powerAriaLive: 'Turn off the preview',
-    powerAriaUnavailable: 'Clear the preview error',
-    playAria: 'Play preview',
-    pauseAria: 'Pause preview',
-    themeAriaToLight: 'Switch preview to light theme',
-    themeAriaToDark: 'Switch preview to dark theme',
-    themeAriaIdle: 'Preview theme',
-    resetAria: 'Reset preview data',
-    timeAriaLive: (period: string, next: string) => `Time period ${period}, next ${next}`,
-    timeAriaIdle: 'Time period',
-    speedAriaLive: (speed: string, next: string) => `Playback speed ${speed}, next ${next}`,
-    speedAriaIdle: 'Playback speed',
-    frameTitle: 'KLineGP live market preview',
-    previewUnavailable: 'Preview unavailable',
-    retry: 'Retry',
-    openFullDemo: 'Open full demo',
-    noteOff: 'LAUNCH TO STREAM SYNTHETIC TICKS',
-    noteLoading: 'CONNECTING TO THE PREVIEW…',
-    notePlaying: 'STREAMING SYNTHETIC TICKS',
-    notePaused: 'PAUSED · LAST SNAPSHOT HELD',
-    noteUnavailable: 'PREVIEW OFFLINE'
-  },
-  zh: {
-    terminalAria: 'KLineGP 行情终端预览',
-    stageLeft: '行情显示 / WEB',
-    stageRight: '01 — KLINE-DEMO',
-    railLeft: '价格界面 · 合成行情',
-    posterAlt: 'KLineGP Web 预览：合成 K 线图、指标与盘口',
-    launch: '启动实时预览',
-    launchAria: '启动实时预览',
-    launchStatic: '打开完整的 KLineGP Web Demo',
-    launchStaticAria: '打开完整的 KLineGP Web Demo',
-    launchHintStatic: 'WebGPU / WebGL2 · 在新标签打开完整 Demo',
-    launchTouch: '启动小电视预览',
-    launchHintTouch: '按需加载 · 下方触控键操作',
-    loadingTouchHint: '首次加载 WASM，请稍候。',
-    cancelLoading: '取消加载',
-    touchClose: '关闭',
-    themeTouchToLight: '切到浅色',
-    themeTouchToDark: '切到深色',
-    fullDemoTouch: '完整 Demo 中直接操作图表',
-    fullDemoTouchAria: '在新标签页打开完整 Demo 直接操作图表',
-    touchControlsAria: '实时预览控制',
-    starting: '正在启动实时预览…',
-    launchHint: 'WEBGPU / WEBGL2 · 按需加载',
-    fullDemo: '完整 Demo',
-    fullDemoAria: '在新标签页打开完整的 KLineGP Web Demo',
-    synthetic: '合成数据 · 非真实市场行情',
-    standby: '待机',
-    loading: '加载中',
-    unavailable: '不可用',
-    livePlaying: '实时 · 播放中',
-    paused: '已暂停',
-    notLoaded: '尚未加载预览',
-    themeDark: '深色',
-    themeLight: '浅色',
-    power: '电源',
-    playAction: '播放',
-    pauseAction: '暂停',
-    themeCap: '主题',
-    reset: '重置',
-    time: '周期',
-    speed: '速度',
-    powerAriaOff: '启动实时预览',
-    powerAriaLoading: '取消启动实时预览',
-    powerAriaLive: '关闭实时预览',
-    powerAriaUnavailable: '清除预览错误',
-    playAria: '播放预览',
-    pauseAria: '暂停预览',
-    themeAriaToLight: '将预览切换到浅色主题',
-    themeAriaToDark: '将预览切换到深色主题',
-    themeAriaIdle: '预览主题',
-    resetAria: '重置预览数据',
-    timeAriaLive: (period: string, next: string) => `周期 ${period}，下一档 ${next}`,
-    timeAriaIdle: '周期',
-    speedAriaLive: (speed: string, next: string) => `播放速度 ${speed}，下一档 ${next}`,
-    speedAriaIdle: '播放速度',
-    frameTitle: 'KLineGP 实时行情预览',
-    previewUnavailable: '预览不可用',
-    retry: '重试',
-    openFullDemo: '打开完整 Demo',
-    noteOff: '启动后播放合成行情',
-    noteLoading: '正在连接预览…',
-    notePlaying: '正在播放合成行情',
-    notePaused: '已暂停 · 保留最新快照',
-    noteUnavailable: '预览离线'
-  }
-} as const;
+const props = defineProps<{ locale: LocaleCode }>();
 
 const phase = ref<Phase>('off');
 const canEmbed = ref(false);
@@ -174,12 +43,13 @@ let startupTimer: ReturnType<typeof setTimeout> | undefined;
 let mediaQuery: MediaQueryList | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
-const lang = computed<Locale>(() => (props.lang === 'zh' ? 'zh' : 'en'));
-const copy = computed(() => COPY[lang.value]);
+const copy = computed(() => UI[props.locale].terminal);
+// The embedded WASM preview and full Demo currently ship EN/ZH only.
+const embedLang = computed(() => (props.locale === 'zh' ? 'zh' : 'en'));
 
 const fullDemoHref = withBase('/preview-web/');
 const posterSrc = withBase('/deep-tape-poster.png');
-const frameSrc = computed(() => withBase('/preview-web/') + '?embed=1&lang=' + lang.value);
+const frameSrc = computed(() => withBase('/preview-web/') + '?embed=1&lang=' + embedLang.value);
 
 const isLive = computed(() => phase.value === 'live');
 const isPlaying = computed(() => snapshot.value?.playing === true);
@@ -513,7 +383,7 @@ onMounted(() => {
 });
 
 watch(
-  () => props.lang,
+  () => props.locale,
   () => {
     // A language switch is a new preview document; never keep the old one.
     shutdown();

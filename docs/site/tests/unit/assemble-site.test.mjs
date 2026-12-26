@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { assembleSite } from '../../scripts/assemble-site.mjs';
 import { validateSite } from '../../scripts/check-site.mjs';
+import { LOCALES } from '../../locales.mjs';
 
 const GUIDE_SLUGS = ['getting-started', 'embedding', 'capabilities', 'performance', 'web-demo'];
 const DEFAULT_BASE = '/KLineGP/';
@@ -45,11 +46,15 @@ function htmlPage(base, extraBody = '') {
 }
 
 function writeDocsFixture(docsDir, base = DEFAULT_BASE) {
-  writeTreeFile(docsDir, 'index.html', htmlPage(base));
-  writeTreeFile(docsDir, 'zh/index.html', htmlPage(base));
-  for (const slug of GUIDE_SLUGS) {
-    writeTreeFile(docsDir, 'guide/' + slug + '.html', htmlPage(base));
-    writeTreeFile(docsDir, 'zh/guide/' + slug + '.html', htmlPage(base));
+  for (const locale of LOCALES) {
+    writeTreeFile(docsDir, locale.routePrefix + 'index.html', htmlPage(base));
+    for (const slug of GUIDE_SLUGS) {
+      writeTreeFile(
+        docsDir,
+        locale.routePrefix + 'guide/' + slug + '.html',
+        htmlPage(base)
+      );
+    }
   }
   writeTreeFile(docsDir, 'assets/app.css', 'body { color: #fff; }\n');
   writeTreeFile(docsDir, 'assets/app.js', 'export {};\n');
@@ -239,11 +244,11 @@ test('validateSite accepts a site built for the root base', () => {
 });
 
 const requiredEntries = [
-  'index.html',
-  'zh/index.html',
+  ...LOCALES.map((locale) => locale.routePrefix + 'index.html'),
   'preview-web/index.html',
-  ...GUIDE_SLUGS.map((slug) => 'guide/' + slug + '.html'),
-  ...GUIDE_SLUGS.map((slug) => 'zh/guide/' + slug + '.html')
+  ...LOCALES.flatMap((locale) =>
+    GUIDE_SLUGS.map((slug) => locale.routePrefix + 'guide/' + slug + '.html')
+  )
 ];
 
 for (const entry of requiredEntries) {

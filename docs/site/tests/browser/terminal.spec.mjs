@@ -48,6 +48,33 @@ function previewRequests(requests) {
   return requests.filter(isPreviewUrl);
 }
 
+// The preview canvas is the only rendered surface (no DOM inside the iframe),
+// so verify the right-hand market depth panel by sampling the real frame.
+// This catches a regression where the chart follows the theme but the depth
+// panel keeps hard-coded dark colors.
+async function panelMeanLuma(page, png) {
+  return page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + base64;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0);
+    const sx = Math.floor(image.width * 0.84);
+    const sy = Math.floor(image.height * 0.30);
+    const sw = Math.max(1, Math.floor(image.width * 0.12));
+    const sh = Math.max(1, Math.floor(image.height * 0.40));
+    const pixels = context.getImageData(sx, sy, sw, sh).data;
+    let total = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      total += 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+    }
+    return total / (pixels.length / 4);
+  }, png.toString('base64'));
+}
+
 async function openEnglishHome(page) {
   const requests = [];
   page.on('request', (request) => requests.push(request.url()));
@@ -276,6 +303,8 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
 
     // THEME switches only the preview; the document theme class is untouched.
     const beforeTheme = await frame.screenshot({ type: 'png' });
+    const darkPanelLuma = await panelMeanLuma(page, beforeTheme);
+    expect(darkPanelLuma, 'market depth panel starts dark').toBeLessThan(80);
     await themeButton.click();
     await expect(meta).toHaveText('KLINE-DEMO · 1m · 1× · LIGHT', { timeout: COMMAND_MS });
     await expect(status).toHaveText('LIVE · PLAYING');
@@ -287,6 +316,12 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
         message: 'preview frame must repaint with the light theme'
       })
       .not.toBe(0);
+    await expect
+      .poll(async () => panelMeanLuma(page, await frame.screenshot({ type: 'png' })), {
+        timeout: 5_000,
+        message: 'the market depth panel must follow the light preview theme'
+      })
+      .toBeGreaterThan(150);
 
     // TIME advances from the authoritative snapshot and pauses the preview.
     await timeButton.click();
@@ -314,6 +349,12 @@ test.describe('real preview iframe driven by the Deep Tape terminal', () => {
     await expect(status).toHaveText('PAUSED');
     expect(await page.locator('html').getAttribute('class')).toBe(htmlClassBefore);
     await expect(themeButton).toHaveAttribute('aria-pressed', 'false');
+    await expect
+      .poll(async () => panelMeanLuma(page, await frame.screenshot({ type: 'png' })), {
+        timeout: 5_000,
+        message: 'the market depth panel must return to dark with the preview'
+      })
+      .toBeLessThan(80);
 
     // Mark the live iframe so we can prove the next session gets a new element.
     await page.evaluate(() => {
