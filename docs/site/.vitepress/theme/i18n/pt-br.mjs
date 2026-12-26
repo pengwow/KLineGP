@@ -6,10 +6,20 @@ export default {
     guideTopics: [
       { slug: 'getting-started', label: 'Primeiros passos' },
       { slug: 'embedding', label: 'Incorporação' },
+      { slug: 'data-integration', label: 'Integração de dados' },
       { slug: 'capabilities', label: 'Capacidades' },
+      { slug: 'indicators', label: 'Indicadores' },
+      { slug: 'overlays', label: 'Desenho e Overlays' },
+      { slug: 'api-view', label: 'Referência da API View' },
       { slug: 'performance', label: 'Desempenho' },
       { slug: 'web-demo', label: 'Demo Web' }
     ],
+    sectionLabels: {
+      start: 'Início',
+      features: 'Guias de recursos',
+      reference: 'Referência',
+      project: 'Guias do projeto'
+    },
     projectLinks: [
       { file: 'CHANGELOG.md', label: 'Registro de alterações' },
       { file: 'docs/benchmark.md', label: 'Notas de benchmark de desempenho' },
@@ -74,12 +84,12 @@ export default {
     ],
     railAria: 'Documentação',
     railKicker: 'DOCUMENTAÇÃO',
-    railSummary: 'Cinco tópicos · 8 idiomas',
+    railSummary: 'Quatro seções · 8 idiomas',
     topics: [
       { slug: 'getting-started', label: 'Primeiros passos ↗' },
-      { slug: 'embedding', label: 'Incorporação ↗' },
-      { slug: 'capabilities', label: 'Capacidades ↗' },
-      { slug: 'performance', label: 'Desempenho ↗' }
+      { slug: 'data-integration', label: 'Integração de dados ↗' },
+      { slug: 'indicators', label: 'Indicadores ↗' },
+      { slug: 'api-view', label: 'Referência da API View ↗' }
     ],
     allDocs: 'Toda a documentação →'
   },

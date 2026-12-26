@@ -6,10 +6,20 @@ export default {
     guideTopics: [
       { slug: 'getting-started', label: 'Getting Started' },
       { slug: 'embedding', label: 'Embedding' },
+      { slug: 'data-integration', label: 'Data Integration' },
       { slug: 'capabilities', label: 'Capabilities' },
+      { slug: 'indicators', label: 'Indicators' },
+      { slug: 'overlays', label: 'Overlays & Drawing' },
+      { slug: 'api-view', label: 'View API Reference' },
       { slug: 'performance', label: 'Performance' },
       { slug: 'web-demo', label: 'Web Demo' }
     ],
+    sectionLabels: {
+      start: 'Start',
+      features: 'Guides',
+      reference: 'Reference',
+      project: 'Project guides'
+    },
     projectLinks: [
       { file: 'CHANGELOG.md', label: 'Changelog' },
       { file: 'docs/benchmark.md', label: 'Performance benchmark notes' },
@@ -74,12 +84,12 @@ export default {
     ],
     railAria: 'Documentation',
     railKicker: 'DOCUMENTATION',
-    railSummary: 'Five topics · 8 languages',
+    railSummary: 'Four sections · 8 languages',
     topics: [
       { slug: 'getting-started', label: 'Getting started ↗' },
-      { slug: 'embedding', label: 'Embedding ↗' },
-      { slug: 'capabilities', label: 'Capabilities ↗' },
-      { slug: 'performance', label: 'Performance ↗' }
+      { slug: 'data-integration', label: 'Data integration ↗' },
+      { slug: 'indicators', label: 'Indicators ↗' },
+      { slug: 'api-view', label: 'View API reference ↗' }
     ],
     allDocs: 'All docs →'
   },

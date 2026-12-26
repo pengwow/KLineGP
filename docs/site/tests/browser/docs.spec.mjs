@@ -4,11 +4,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeBase } from '../../scripts/site-base.mjs';
 import { LOCALES as SUPPORTED_LOCALES } from '../../locales.mjs';
+import { allSlugs } from '../../docs-map.mjs';
 import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const REPO_BLOB = 'https://github.com/pengwow/KLineGP/blob/main/';
-const SLUGS = ['getting-started', 'embedding', 'capabilities', 'performance', 'web-demo'];
+const SLUGS = allSlugs();
 const PROJECT_FILES = [
   'CHANGELOG.md',
   'docs/benchmark.md',
@@ -96,7 +97,7 @@ test('every localized guide route serves its H1, title and description', async (
   }
 });
 
-test('the sidebar keeps exactly five localized topics and the six repository links', async ({ page }) => {
+test('the sidebar keeps every localized topic grouped and the six repository links', async ({ page }) => {
   for (const locale of LOCALES) {
     const localeBase = BASE + locale.prefix;
     await page.goto(localeBase + 'guide/getting-started.html', { waitUntil: 'domcontentloaded' });
@@ -104,7 +105,7 @@ test('the sidebar keeps exactly five localized topics and the six repository lin
     await expect(sidebar).toBeVisible();
 
     const topics = sidebar.locator('a[href^="' + localeBase + 'guide/"]');
-    await expect(topics).toHaveCount(5);
+    await expect(topics).toHaveCount(SLUGS.length);
     expect((await topics.allTextContents()).map((text) => text.trim())).toEqual(locale.topics);
     expect(
       await topics.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')))
@@ -735,16 +736,19 @@ test('all eight language counterparts map the same topic and pager links stay in
           href: node.getAttribute('href')
         }))
       );
-      const prev = pagers.find((link) => String(link.className).includes('prev'));
-      const next = pagers.find((link) => String(link.className).includes('next'));
       const localeBase = BASE + locale.prefix + 'guide/';
-      const currentOrigin = new URL(page.url()).origin;
-      for (const link of pagers) {
+      const origin = new URL(page.url()).origin;
+      const internalPagers = pagers.filter((link) => {
+        const target = new URL(link.href, page.url());
+        return target.origin === origin;
+      });
+      const prev = internalPagers.find((link) => String(link.className).includes('prev'));
+      const next = internalPagers.find((link) => String(link.className).includes('next'));
+      for (const link of internalPagers) {
         const target = new URL(link.href, page.url());
         // The sidebar's Project group also feeds VitePress's automatic pager, so the
         // last guide's next link is the repository Changelog. Internal pager links
         // must still stay in the current locale.
-        if (target.origin !== currentOrigin) continue;
         expect(target.pathname.startsWith(localeBase), path + ' pager stays in locale: ' + link.href).toBe(
           true
         );

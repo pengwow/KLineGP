@@ -5,6 +5,7 @@ import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { LOCALES, guideSlugs } from '../../locales.mjs';
+import { SECTIONS, allSlugs } from '../../docs-map.mjs';
 import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 import {
   buildLocaleRedirectScript,
@@ -72,7 +73,14 @@ test('locale registry contains the eight agreed locales with unique routes', () 
     assert.equal(locale.path.endsWith('/'), true, locale.code + ' path ends with slash');
     assert.equal(locale.dir, locale.routePrefix.replace(/\/$/, ''), locale.code + ' directory');
   }
-  assert.equal(guideSlugs().length, 5);
+  assert.deepEqual(guideSlugs(), allSlugs());
+  assert.deepEqual(
+    SECTIONS.map((section) => section.id),
+    ['start', 'features', 'reference', 'project']
+  );
+  for (const section of SECTIONS) {
+    assert.ok(section.slugs.length > 0, section.id + ' must include pages');
+  }
 });
 
 test('every locale has a home and all five translated guides matching its UI titles', () => {
@@ -134,6 +142,9 @@ test('all locale UI modules have identical shape, non-empty strings and matching
     );
     assert.equal(copy.home.installCommand, 'cargo add klinegp', locale.code + ' install command');
     assert.equal(copy.site.projectLinks.length, 6, locale.code + ' project links');
+    for (const section of SECTIONS) {
+      assert.ok(copy.site.sectionLabels[section.id], locale.code + ' section label ' + section.id);
+    }
     assert.match(copy.home.railSummary, /8/, locale.code + ' mentions eight languages');
     assert.equal(copy.terminal.timeAriaLive('1m', '5m').includes('1m'), true);
     assert.equal(copy.terminal.timeAriaLive('1m', '5m').includes('5m'), true);

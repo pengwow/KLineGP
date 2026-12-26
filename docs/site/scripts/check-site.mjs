@@ -3,8 +3,9 @@ import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { normalizeBase } from './site-base.mjs';
 import { LOCALES } from '../locales.mjs';
+import { allSlugs } from '../docs-map.mjs';
 
-const GUIDE_SLUGS = ['getting-started', 'embedding', 'capabilities', 'performance', 'web-demo'];
+const GUIDE_SLUGS = allSlugs();
 
 const REQUIRED_SITE_ENTRIES = [
   ...LOCALES.map((locale) => locale.routePrefix + 'index.html'),

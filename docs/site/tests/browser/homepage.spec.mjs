@@ -30,17 +30,17 @@ const ZH_SPECS = [
 
 const EN_TOPICS = [
   ['Getting started ↗', 'guide/getting-started.html'],
-  ['Embedding ↗', 'guide/embedding.html'],
-  ['Capabilities ↗', 'guide/capabilities.html'],
-  ['Performance ↗', 'guide/performance.html'],
+  ['Data integration ↗', 'guide/data-integration.html'],
+  ['Indicators ↗', 'guide/indicators.html'],
+  ['View API reference ↗', 'guide/api-view.html'],
   ['All docs →', 'guide/getting-started.html']
 ].map(([text, path]) => ({ text, href: BASE + path }));
 
 const ZH_TOPICS = [
   ['快速开始 ↗', 'guide/getting-started.html'],
-  ['嵌入 ↗', 'guide/embedding.html'],
-  ['能力 ↗', 'guide/capabilities.html'],
-  ['性能 ↗', 'guide/performance.html'],
+  ['数据接入 ↗', 'guide/data-integration.html'],
+  ['指标 ↗', 'guide/indicators.html'],
+  ['View API 速查 ↗', 'guide/api-view.html'],
   ['全部文档 →', 'guide/getting-started.html']
 ].map(([text, path]) => ({ text, href: BASE + 'zh/' + path }));
 
@@ -231,7 +231,7 @@ test('English home renders the Deep Tape copy, poster and docs rail without load
 
     const rail = page.locator('.dt-rail');
     await expect(rail.locator('.dt-rail__kicker')).toHaveText('DOCUMENTATION');
-    await expect(rail.locator('.dt-rail__summary')).toHaveText('Five topics · 8 languages');
+    await expect(rail.locator('.dt-rail__summary')).toHaveText('Four sections · 8 languages');
     await expect(rail.locator('a')).toHaveCount(5);
     expect(await readRailLinks(page)).toEqual(EN_TOPICS);
 
@@ -352,7 +352,7 @@ test('Chinese home localizes every functional label and links to the Chinese gui
 
     const rail = page.locator('.dt-rail');
     await expect(rail.locator('.dt-rail__kicker')).toHaveText('文档');
-    await expect(rail.locator('.dt-rail__summary')).toHaveText('五个主题 · 8 种语言');
+    await expect(rail.locator('.dt-rail__summary')).toHaveText('四组文档 · 8 种语言');
     await expect(rail.locator('a')).toHaveCount(5);
     expect(await readRailLinks(page)).toEqual(ZH_TOPICS);
 

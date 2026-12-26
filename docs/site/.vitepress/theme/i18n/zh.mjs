@@ -6,10 +6,20 @@ export default {
     guideTopics: [
       { slug: 'getting-started', label: '快速开始' },
       { slug: 'embedding', label: '嵌入' },
+      { slug: 'data-integration', label: '数据接入' },
       { slug: 'capabilities', label: '能力' },
+      { slug: 'indicators', label: '指标' },
+      { slug: 'overlays', label: '画线与覆盖物' },
+      { slug: 'api-view', label: 'View API 速查' },
       { slug: 'performance', label: '性能' },
       { slug: 'web-demo', label: 'Web 演示' }
     ],
+    sectionLabels: {
+      start: '开始',
+      features: '功能指南',
+      reference: '参考',
+      project: '项目指南'
+    },
     projectLinks: [
       { file: 'CHANGELOG.md', label: '更新日志' },
       { file: 'docs/benchmark.md', label: '性能基准说明' },
@@ -74,12 +84,12 @@ export default {
     ],
     railAria: '文档',
     railKicker: '文档',
-    railSummary: '五个主题 · 8 种语言',
+    railSummary: '四组文档 · 8 种语言',
     topics: [
       { slug: 'getting-started', label: '快速开始 ↗' },
-      { slug: 'embedding', label: '嵌入 ↗' },
-      { slug: 'capabilities', label: '能力 ↗' },
-      { slug: 'performance', label: '性能 ↗' }
+      { slug: 'data-integration', label: '数据接入 ↗' },
+      { slug: 'indicators', label: '指标 ↗' },
+      { slug: 'api-view', label: 'View API 速查 ↗' }
     ],
     allDocs: '全部文档 →'
   },

@@ -6,10 +6,20 @@ export default {
     guideTopics: [
       { slug: 'getting-started', label: '시작하기' },
       { slug: 'embedding', label: '임베딩' },
+      { slug: 'data-integration', label: '데이터 연동' },
       { slug: 'capabilities', label: '기능' },
+      { slug: 'indicators', label: '지표' },
+      { slug: 'overlays', label: '드로잉과 오버레이' },
+      { slug: 'api-view', label: 'View API 빠른 참조' },
       { slug: 'performance', label: '성능' },
       { slug: 'web-demo', label: '웹 데모' }
     ],
+    sectionLabels: {
+      start: '시작',
+      features: '기능 가이드',
+      reference: '참고',
+      project: '프로젝트 가이드'
+    },
     projectLinks: [
       { file: 'CHANGELOG.md', label: '변경 내역' },
       { file: 'docs/benchmark.md', label: '성능 벤치마크 노트' },
@@ -74,12 +84,12 @@ export default {
     ],
     railAria: '문서',
     railKicker: '문서',
-    railSummary: '다섯 주제 · 8개 언어',
+    railSummary: '4개 섹션 · 8개 언어',
     topics: [
       { slug: 'getting-started', label: '시작하기 ↗' },
-      { slug: 'embedding', label: '임베딩 ↗' },
-      { slug: 'capabilities', label: '기능 ↗' },
-      { slug: 'performance', label: '성능 ↗' }
+      { slug: 'data-integration', label: '데이터 연동 ↗' },
+      { slug: 'indicators', label: '지표 ↗' },
+      { slug: 'api-view', label: 'View API 빠른 참조 ↗' }
     ],
     allDocs: '모든 문서 →'
   },

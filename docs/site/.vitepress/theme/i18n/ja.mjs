@@ -6,10 +6,20 @@ export default {
     guideTopics: [
       { slug: 'getting-started', label: 'はじめに' },
       { slug: 'embedding', label: '組み込み' },
+      { slug: 'data-integration', label: 'データ連携' },
       { slug: 'capabilities', label: '機能' },
+      { slug: 'indicators', label: 'インジケーター' },
+      { slug: 'overlays', label: '描画とオーバーレイ' },
+      { slug: 'api-view', label: 'View API リファレンス' },
       { slug: 'performance', label: 'パフォーマンス' },
       { slug: 'web-demo', label: 'Web デモ' }
     ],
+    sectionLabels: {
+      start: 'スタート',
+      features: '機能ガイド',
+      reference: 'リファレンス',
+      project: 'プロジェクトガイド'
+    },
     projectLinks: [
       { file: 'CHANGELOG.md', label: '変更履歴' },
       { file: 'docs/benchmark.md', label: 'パフォーマンスベンチマークの詳細' },
@@ -74,12 +84,12 @@ export default {
     ],
     railAria: 'ドキュメント',
     railKicker: 'ドキュメント',
-    railSummary: '5 つのトピック · 8 言語',
+    railSummary: '4 つのセクション · 8 言語',
     topics: [
       { slug: 'getting-started', label: 'はじめに ↗' },
-      { slug: 'embedding', label: '組み込み ↗' },
-      { slug: 'capabilities', label: '機能 ↗' },
-      { slug: 'performance', label: 'パフォーマンス ↗' }
+      { slug: 'data-integration', label: 'データ連携 ↗' },
+      { slug: 'indicators', label: 'インジケーター ↗' },
+      { slug: 'api-view', label: 'View API リファレンス ↗' }
     ],
     allDocs: 'すべてのドキュメント →'
   },
