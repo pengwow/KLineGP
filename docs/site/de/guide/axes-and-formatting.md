@@ -1,0 +1,183 @@
+---
+title: Achsen & Formatierung
+description: Mehrere Y-Achsen pro Bereich, Preisskalenmodi, Achsen-Layoutoptionen, Anzeigegenauigkeit und Zeitzonen sowie Tick- und Tooltip-Formatierer.
+---
+
+# Achsen & Formatierung
+
+Jeder Bereich besitzt eine geordnete Liste von Y-Achsen und eine gemeinsame untere Zeitachse. Ein Bereich kann eine Hauptachse plus weitere externe oder innere Achsen auf beiden Seiten anzeigen, jede mit eigenem Preisskalenmodus, eigener Richtung und eigenem festen Bereich. Die Formatierung liegt darüber: `DisplayOptions` steuert Genauigkeit, Gruppierung, nachgestellte Nullen und den festen UTC-Versatz, während optionale Callbacks Achsen-Tick-Beschriftungen und OHLC-Tooltip-Zeilen ersetzen.
+
+## Mehrere Y-Achsen
+
+Ein `YAxis`-Wert konfiguriert eine Achse. Bereiche speichern sie in Zeichenreihenfolge in `y_axes`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | `YAxisId` | Stabile bereichslokale Kennung. `YAxisId::PRIMARY` ist `YAxisId(0)` und der Standard. |
+| `side` | `YAxisSide` | `Left` oder `Right`. Bei externen Achsen wählt es die Seite; bei inneren Achsen wählt es die Zeichenflächenkante, die das Beschriftungsband trägt. |
+| `inside` | `bool` | Zeichnet die Achse in einem Beschriftungsband innerhalb der Zeichenfläche, statt externe Breite zu reservieren. |
+| `mode` | `PriceScaleMode` | Preiszuordnungsmodus: `Linear`, `Log` oder `Percent`. |
+| `reverse` | `bool` | Kehrt die vertikale Preisrichtung um, wenn `true` (höhere Preise erscheinen weiter unten). |
+| `range` | `AxisRange` | `Auto` oder ein fester Rohpreisbereich. |
+
+`YAxis::right_linear()` ist der Standard und die Vorlage für jeden Bereich der Standardlayouts: ID `YAxisId::PRIMARY`, Seite `Right`, extern (`inside = false`), `Linear`, `reverse = false` und `AxisRange::Auto`. `YAxis::new(id, side, mode)` erstellt eine zusätzliche Achse mit denselben Standardwerten außer der angegebenen ID, Seite und dem Modus. Verketten Sie `with_inside`, `with_reverse`, `with_range` und `with_auto_range`, um sie anzupassen.
+
+## Achsensemantik
+
+- Innerhalb eines Bereichs ist der erste Eintrag von `y_axes` die Hauptachse. Ein mit `None` gebundener Indikator oder einer Bindung an eine nicht vorhandene ID fällt auf diese Hauptachse zurück.
+- Eine Achse mit `inside = true` belegt nur ein Beschriftungsband innerhalb der Zeichenfläche und verkleinert die Zeichenflächenbreite nicht.
+- Jede externe Achse auf derselben Seite beansprucht eine eigene Kopie der konfigurierten Y-Achsenbreite; linke und rechte externe Achsen verbrauchen Breite von ihrer jeweiligen Seite.
+- Das Achsenlayout wird neu berechnet, sobald sich Achsen, Bindungen, Modi oder Layoutoptionen ändern; Indikatorbindungen werden getrennt von den Achsendefinitionen gespeichert.
+
+## Achsenbereiche
+
+- `AxisRange` hat zwei Formen: `Auto` (Standard) und `Fixed { min, max }`. Auto skaliert aus den sichtbaren gebundenen Daten; Fixed verwendet die angegebene Rohpreisdomäne und deaktiviert die automatische Bereichsberechnung.
+- Ein fester Bereich wirkt nur, wenn beide Grenzen endlich sind und `min < max` gilt. Jeder andere feste Bereich fällt auf `Auto` zurück.
+- Die Kombination eines festen Bereichs mit `PriceScaleMode::Log` erfordert zusätzlich `min > 0`.
+- `Percent` führt weiterhin die automatische Skalierung aus, um einen positiven Referenzpreis zu erhalten, und wendet dann die festen unteren und oberen Grenzen auf die resultierende Skala an.
+
+## Preisskalenmodi
+
+| Modus | Zuordnung und Beschriftungssemantik |
+|---|---|
+| `PriceScaleMode::Linear` | Bildet den Rohpreis linear auf die Zeichenflächenhöhe ab. Ticks und Tooltips zeigen Rohpreiswerte. |
+| `PriceScaleMode::Log` | Bildet den natürlichen Logarithmus des Preises linear ab. Preise bei oder unter null lassen sich nicht abbilden, und der feste Bereich erfordert `min > 0`. |
+| `PriceScaleMode::Percent` | Die Positionszuordnung ist identisch zu `Linear`. `reference_price` ist der Schlusskurs des ersten sichtbaren Balkens und wird für Prozentbeschriftungen und Umrechnungen verwendet. |
+
+`ChartConfig.price_scale_mode` überschreibt den Modus der Hauptachse des Hauptbereichs; jede andere Achse verwendet weiterhin ihren eigenen `YAxis.mode`. Verwenden Sie `update_y_axis`, um eine Nicht-Hauptachse oder eine Achse in einem anderen Bereich zu ändern.
+
+## Achsen-Ansichts-APIs
+
+| Methode | Verhalten |
+|---|---|
+| `y_axes(pane)` | Konfigurierte Y-Achsen des Bereichs in Zeichenreihenfolge; die erste ist die Hauptachse. `None` für einen unbekannten Bereich. |
+| `y_axis(pane, axis_id)` | Sucht eine konfigurierte Achse anhand ihrer stabilen ID. |
+| `y_axis_layouts(pane)` | Aufgelöste Rechtecke aller Achsen des Bereichs im jüngsten Layout; `None` vor dem ersten Layout oder für einen unbekannten Bereich. |
+| `axis_scales(pane)` | Pro Achse aufgelöste Preisskalen aus der zuletzt gebauten Szene; `None`, wenn nichts gebaut wurde oder der Szenen-Cache veraltet ist. |
+| `price_scale(pane)` | Aufgelöste `PriceScale` der Hauptachse des Bereichs. |
+| `add_y_axis(pane, axis, cx)` | Hängt zur Laufzeit eine Achse an. Eine doppelte ID oder ein unbekannter Bereich liefert `false`. War `y_axes` leer, wird die neue Achse zur Hauptachse. |
+| `update_y_axis(pane, axis, cx)` | Ersetzt die Achse mit derselben ID. Eine unbekannte ID oder ein gleicher Wert liefert `false`. |
+| `remove_y_axis(pane, axis_id, cx)` | Entfernt eine Achse. Indikatoren, die explizit an die entfernte Achse gebunden waren, werden auf die Hauptachse (`None`) zurückgesetzt. Wird die Hauptachse entfernt, folgen `None`-Bindungen automatisch der neuen ersten Achse; bleibt keine Achse übrig, verwendet der Bereich wieder die implizite `YAxisId::PRIMARY`. |
+| `set_indicator_axis(id, y_axis_id, cx)` | Bindet einen Indikator an eine Achse seines Bereichs; `None` oder eine unbekannte ID bedeutet Hauptachse. Liefert `false`, wenn die Bindung unverändert ist. |
+| `convert_to_pixel_on_axis(pane, axis_id, data_index, price)` | Wandelt einen kontinuierlichen Datenindex und Rohpreis mit der angegebenen Achse in szenenlokale logische Pixel um. Es gibt keinen Fallback auf eine unbekannte Achse: Unbekannte Achsen, ungezeichnete Szenen, ungültige Caches und nicht endliche Eingaben liefern `None`. |
+| `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Dieselbe Umwandlung ausgehend von einem UTC-Millisekunden-Zeitstempel an der angegebenen Achse. |
+| `convert_from_pixel_on_axis(pane, axis_id, position)` | Umkehrung der Umwandlung an der angegebenen Achse. |
+
+Die `*_on_axis`-Umwandlungen verwenden die aufgelöste Skala dieser Achse, sodass sich `reverse` und ein fester Bereich in der zurückgegebenen y-Koordinate widerspiegeln. Die einfachen Methoden `convert_to_pixel` und `convert_from_pixel` verwenden immer die Hauptachse des Bereichs.
+
+## Achsen-Layoutoptionen
+
+`AxisLayoutOptions` hält die drei gemeinsamen Dimensionen, die zur Layoutauflösung verwendet werden. Seine Standardwerte sind die Layoutkonstanten:
+
+| Feld | Typ | Standardkonstante |
+|---|---|---|
+| `x_axis_height` | `f64` | `DEFAULT_TIME_AXIS_HEIGHT` (28 logische px) |
+| `y_axis_width` | `f64` | `DEFAULT_PRICE_AXIS_WIDTH` (76 logische px) |
+| `gap` | `f64` | `DEFAULT_PANE_GAP` (0 logische px) |
+
+- `AxisLayoutOptions::new(x_axis_height, y_axis_width, gap)` erstellt einen Wert ohne Validierung; `is_valid()` erfordert, dass alle drei Werte endlich und nicht negativ sind (null ist zulässig).
+- Verketten Sie `with_x_axis_height`, `with_y_axis_width` und `with_gap`, um einzelne Felder anzupassen.
+- `axis_layout_options()` liest die aktuellen Optionen, und `set_axis_layout_options(options, cx)` ersetzt sie atomar. Ein ungültiger Wert oder ein unveränderter Wert liefert `false`, ohne Layout, Cache oder Zustand zu ändern; ein erfolgreicher Aufruf löst das Layout mit dem jüngsten verfügbaren Rechteck neu auf und fordert ein Neuzeichnen an.
+- `x_axis_height` wird von der unteren Zeitachse gemeinsam genutzt, `y_axis_width` ist die Breite jeder externen Preisachse, und `gap` trennt benachbarte Bereiche.
+
+## Anzeigeoptionen
+
+`DisplayOptions` steuert die Darstellung von Zahlen und Zeiten. Die Standardwerte sind `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` und `show_timezone_suffix = false`.
+
+| Feld | Typ | Standard | Bedeutung |
+|---|---|---|---|
+| `price_precision` | `Option<u8>` | `None` | `None` passt 2..=12 Nachkommastellen an den Tick-Schritt oder Tooltip-Wert an; `Some` erzwingt diese Anzahl, begrenzt auf `0..=MAX_PRICE_PRECISION`. |
+| `group_thousands` | `bool` | `true` | Fügt `,`-Tausendertrennzeichen nur in den ganzzahligen Teil ein. |
+| `trim_trailing_zeros` | `bool` | `true` | Entfernt nachgestellte Bruch-Nullen und einen nachgestellten Dezimalpunkt. |
+| `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Fester UTC-Versatz für Zeitachsenbeschriftungen und Tooltip-Zeiten. |
+| `show_timezone_suffix` | `bool` | `false` | Hängt die Zeitzonenbeschriftung (zum Beispiel ` UTC+8`) an Tooltip-Zeiten an. |
+
+`TimeZoneOffset` speichert einen festen Versatz in Minuten, östlich von UTC positiv. `TimeZoneOffset::new(minutes)` akzeptiert `-840..=840` und liefert außerhalb dieses Bereichs `None`; `TimeZoneOffset::UTC` ist der Nullversatz. `label()` erzeugt Beschriftungen der Art `UTC`, `UTC+8`, `UTC+5:30` oder `UTC-3`. Alle Datenzeitstempel bleiben UTC-Millisekunden; der Versatz wird nur bei der Formatierung angewendet.
+
+## Tick- und Tooltip-Formatierer
+
+`AxisTickFormatters` trägt bis zu zwei optionale Callbacks und ist standardmäßig leer; nicht gesetzte Callbacks behalten die integrierten Beschriftungen. Callbacks ersetzen nur Anzeigetext und ändern nie Tick-Positionen, Bereiche, Rasterlinien, das Fadenkreuz oder Datenwerte.
+
+- `AxisTickFormatters::with_price(F)` installiert einen `Fn(PriceLabelContext, &str) -> String`-Callback, der den schreibgeschützten Kontext und den integrierten Beschriftungstext erhält.
+- `AxisTickFormatters::with_time(F)` installiert einen `Fn(TimeLabelContext, &str) -> String`-Callback.
+- Ein Callback-Ergebnis, das leer ist, nur aus Leerzeichen besteht oder Steuerzeichen enthält, fällt auf die integrierte Beschriftung zurück.
+
+`PriceLabelContext` beschreibt einen Preis-Tick:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `pane` | `PaneId` | Bereich, dem der Tick gehört. |
+| `axis_id` | `YAxisId` | Achse, der der Tick gehört; die implizite Hauptachse ist `YAxisId::PRIMARY`. |
+| `mode` | `PriceScaleMode` | Endgültiger Skalenmodus dieser Achse. |
+| `value` | `f64` | Rohpreiswert; auch `Percent` übergibt den Rohpreis und nicht den Prozentwert. |
+
+`TimeLabelContext` beschreibt einen Zeit-Tick:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `period` | `Period` | Aktuelle Serienperiode. |
+| `index` | `usize` | Globaler nullbasierter Balkenindex des Ticks. |
+| `timestamp_ms` | `i64` | UTC-Millisekunden-Zeitstempel dieses Balkens. |
+| `timezone` | `TimeZoneOffset` | Fester UTC-Versatz, den die Anzeigeoptionen derzeit verwenden. |
+
+`TooltipFormatter` umschließt den Callback für den Inhalt des OHLC-Tooltips. `TooltipFormatter::new()` startet leer und behält die sieben integrierten Zeilen; `with_lines(F)` installiert einen `Fn(TooltipContext, &[String]) -> Vec<String>`-Callback, der den Kontext und die aktuellen integrierten Zeilen erhält.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `pane` | `PaneId` | Getroffener Bereich; Einzelbereich-Builder verwenden `PaneId(0)`. |
+| `index` | `usize` | Nullbasierter Index des eingerasteten Balkens. |
+| `period` | `Period` | Aktuelle Serienperiode. |
+| `bar` | `Bar` | Eingerasteter Balken mit Roh-OHLCV-Werten. |
+| `previous_close` | `Option<f64>` | Schlusskurs des vorherigen Balkens, wenn er existiert und endlich ist. |
+| `change_percent` | `Option<f64>` | Änderungsprozent relativ zum vorherigen Schlusskurs, wenn berechenbar und endlich. |
+
+- Ein zurückgegebenes leeres `Vec` verbirgt den Tooltip; ein nicht leeres Ergebnis behält höchstens `MAX_TOOLTIP_LINES` (32) Zeilen.
+- Wenn eine behaltene Zeile leer ist oder Steuerzeichen enthält, fällt das gesamte Ergebnis auf die sieben integrierten Zeilen zurück.
+- Der Formatierer ändert weder das Fadenkreuz noch Achsenblasen, getroffenen Bereich, Daten oder Viewport.
+
+| Ansichtsmethode | Verhalten |
+|---|---|
+| `tick_formatters()` | Aktuelle Achsen-Tick-Formatierer. |
+| `set_tick_formatters(formatters, cx)` | Ersetzt die Tick-Formatierer; liefert `false` für einen gleichen Wert oder dieselben gemeinsam genutzten Callbacks. |
+| `tooltip_formatter()` | Aktueller OHLC-Tooltip-Formatierer. |
+| `set_tooltip_formatter(formatter, cx)` | Ersetzt den Tooltip-Formatierer; liefert `false` für einen gleichen Wert oder denselben gemeinsam genutzten Callback. |
+| `display_options()` | Aktuelle Anzeigeoptionen. |
+| `set_display_options(options, cx)` | Ersetzt die Anzeigeoptionen; liefert `false`, wenn sich nichts geändert hat. |
+
+```rust
+use klinegp_core::{
+    AxisTickFormatters, PriceLabelContext, PriceScaleMode, TooltipContext, TooltipFormatter,
+};
+
+let tick_formatters = AxisTickFormatters::new()
+    .with_price(|context: PriceLabelContext, text| match context.mode {
+        PriceScaleMode::Percent => text.to_owned(),
+        PriceScaleMode::Linear | PriceScaleMode::Log => format!("{text} CNY"),
+    })
+    .with_time(|_context, text| text.to_owned());
+
+view.set_tick_formatters(tick_formatters, cx);
+
+let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipContext, lines| {
+    let mut next = lines.to_vec();
+    next.push(format!("Range: {:.2}-{:.2}", context.bar.low, context.bar.high));
+    next
+});
+
+view.set_tooltip_formatter(tooltip_formatter, cx);
+```
+
+## Grenzen
+
+- Zeitzonen sind ausschließlich feste UTC-Versätze. IANA-Zonen, Sommerzeit und lokalspezifische Datumsmuster werden nicht unterstützt.
+- Formatierer ersetzen nur Anzeigetext; sie können Tick-Positionen, Skalen, Bereiche, Rasterlinien, das Fadenkreuz, die Trefferprüfung, Daten oder den Viewport nicht ändern.
+- Während eine Marker-Detailkarte sichtbar ist, wird der OHLC-Tooltip unterdrückt; nach dem Schließen der Karte kehrt der ursprüngliche `TooltipFormatter` zurück.
+- `MAX_TOOLTIP_LINES` begrenzt benutzerdefinierte Tooltip-Zeilen, und jede leere oder Steuerzeichen enthaltende Zeile verwirft das gesamte eigene Ergebnis zugunsten der integrierten Zeilen.
+- `DisplayOptions.price_precision` ist auf `MAX_PRICE_PRECISION` begrenzt; eine erzwungene Genauigkeit kann 12 Nachkommastellen nicht überschreiten, und `Log`-Achsen können Preise bei oder unter null nicht abbilden.
+
+## Verwandte Themen
+
+- [View-API-Referenz](api-view.md) — gruppierte Methodentabellen für Achsen-, Anzeige- und Formatierer-Setter.
+- [Konfiguration & Layout](api-config.md) — `ChartConfig`-Felder und das Standardbereichslayout.
+- [Kern-Datentypen](api-types.md) — Feldebene-Referenz für `YAxis`, `DisplayOptions`, `TimeZoneOffset` und Formatiererkontexte.
+- [Design & Darstellung](theming.md) — Theme-Tokens, die Achsen, Rasterlinien, Tooltips und das Fadenkreuz färben.

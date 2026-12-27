@@ -1,0 +1,140 @@
+---
+title: 핵심 데이터 타입
+description: klinegp-core가 내보내는 핵심 데이터, 지표, 오버레이, 마커, 레이아웃, 테마, 이벤트 타입의 필드 수준 참조.
+---
+
+# 핵심 데이터 타입
+
+이 페이지는 `klinegp-core`가 내보내고 `klinegp` 파사드를 통해 다시 내보내는 주요 타입의 필드 수준 빠른 참조입니다. 데이터, 지표, 오버레이, 마커, 레이아웃, 스케일, 테마, 표시, 이벤트 타입을 필드와 핵심 의미와 함께 표로 정리합니다. 전체 시그니처와 모든 메서드는 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)와 [docs.rs/klinegp](https://docs.rs/klinegp)에 있습니다.
+
+## 파사드와 모듈 구성
+
+- `klinegp::core`는 `klinegp-core` 크레이트를 다시 내보내며 그 모듈과 최상위 타입을 포함합니다.
+- `klinegp::gpui_adapter`는 GPUI 0.3 어댑터 레이어(`KLineChartView`, 차트 요소, 페인터, 텍스트 캐시)를 노출합니다.
+- 일반적인 핵심 타입과 GPUI 타입은 `klinegp` 크레이트 루트에서 직접 다시 내보내므로 호스트 코드는 보통 `klinegp`에만 의존합니다.
+- `overlay_store` 파사드는 버전이 지정된 Overlay JSON 영속화를 제공합니다: `serialize_overlays`, `deserialize_overlays`, `OVERLAY_FORMAT_VERSION`, `OverlayEnvelope`.
+
+```rust
+use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
+use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
+```
+
+## 데이터 및 로딩 타입
+
+| 타입 | 필드와 의미 |
+|---|---|
+| `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`. `ts`는 UTC 밀리초입니다. 검증은 유한한 값, `volume >= 0`, `high >= max(open, close)`, `low <= min(open, close)`를 요구합니다. 메모리 레이아웃은 48바이트입니다. |
+| `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`. `ts`는 상류 피드가 정렬한 버킷 시작 타임스탬프이며 `volume_delta`는 유한하고 음수가 아니어야 합니다. |
+| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`. `nominal_ms()`는 `Option<i64>`를 반환하며 고정 길이 주기는 `Some(ms)`, `Week1` / `Month1`은 `None`을 반환합니다. `is_intraday()`는 장중 주기를 구별합니다. |
+| `SymbolId` | `Series`가 보관하는 종목 식별자. |
+| `Series` | 시간 오름차순 바, 최대 하나의 선택적 형성 중 바, 선택적 거래대금 사이드카. `new`, `from_closed`, `from_closed_with_turnover`로 구성하고 `len`, `get`, `last`, `closed`, `forming`, `turnover_at`으로 읽습니다. |
+| `TickOutcome` | 틱 푸시 결과: `UpdatedForming`, `RolledForming`, `StartedForming`, `Dropped(DropReason)`. |
+| `DropReason` | 틱이 버려진 이유: `StaleLowerTs` 또는 `AlreadyClosed`(둘 다 비교한 타임스탬프를 가짐). |
+| `DataLoader` | 호스트가 구현하는 트레이트: `load(&self, LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>`. |
+| `LoadRequest` | `{ symbol: SymbolId, period: Period, before_ts: Option<i64>, limit: usize }`. `before_ts`는 최신 페이지에서 `None`입니다. |
+| `LoadResponse` | `{ bars: Vec<Bar>, turnover: Option<Vec<f64>>, has_more_older: bool }`. `turnover`가 있으면 `bars`와 길이가 같고 유한한 음이 아닌 값을 포함해야 합니다. |
+| `LoadError` | `{ message: String, retryable: bool }`. |
+| `LoadKind` | `{ Latest, Older }`: 최신 페이지 교체 또는 이전 기록 앞에 추가. |
+| `LoadStatus` | `{ Idle, Loading, Loaded, Error { message, retryable } }`. |
+| `RequestTicket` | `{ generation: u64, kind: LoadKind, request: LoadRequest }`. 비동기 결과를 컨트롤러로 반환하는 데 사용합니다. |
+| `LoadApply` | `Stale`과 `Ignored`는 필드가 없습니다. `Replaced { has_more_older: bool }`, `Prepended { count: usize, has_more_older: bool }`, `Failed { retryable: bool }`는 결과 세부를 가집니다. |
+| `DEFAULT_LOAD_LIMIT` | `500`: 페이지당 요청하는 기본 바 수. |
+
+## 지표 타입
+
+| 타입 | 필드와 의미 |
+|---|---|
+| `IndicatorKind` | 27개 내장 지표의 열거형. `IndicatorKind::ALL`은 표 순서대로 나열합니다. |
+| `IndicatorId` | `pub struct IndicatorId(pub u32)`. 뷰 또는 `IndicatorSet`이 할당합니다. |
+| `IndicatorKey` | `{ kind: IndicatorKind, params: IndicatorParams }`. `default_for`는 기본 매개변수를 만들고, 약식 생성자는 일반 키를 만들며, `validate()`는 개수, 유한성, 정수, 범위, 관계를 검사합니다. |
+| `IndicatorBinding` | `{ id: IndicatorId, pane: PaneId, key: IndicatorKey, y_axis_id: Option<YAxisId> }`. 뷰 생성 시 소비됩니다. |
+| `IndicatorSpec` | 인스턴스 식별자: `Builtin(IndicatorKey)` 또는 `Custom(CustomIndicatorKey)`. |
+| `CustomIndicatorKey` | `{ definition: IndicatorDefId, params: IndicatorParams }`. `CustomIndicatorKey::new(def_id, params)`로 만듭니다. |
+| `IndicatorDefinition` | 컴파일 타임 사용자 정의 지표용 트레이트: `id`, `name`, `parameters`, `build`. |
+| `Indicator` | 계산 정의용 트레이트: `outputs`, `warmup`, `create_state`, 기본 `recompute_all`. |
+| `IndicatorState` | 증분 상태 트레이트: `step`, 선택적 `step_with_turnover`, 고정 크기 `snapshot`. |
+| `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`. `new`, `integer`, `decimal`로 만듭니다. |
+| `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`. |
+| `OutputDraw` | `{ Line, Histogram, Circle }` 그리기 기본 요소. |
+| `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` 테마 색상 의미. |
+| `OutputId` | `pub struct OutputId(pub usize)`. 0 기반 출력 인덱스. |
+
+## 오버레이 및 마커 타입
+
+| 타입 | 필드와 의미 |
+|---|---|
+| `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`. |
+| `OverlayId` | `pub struct OverlayId(pub u32)`. 새 ID는 1부터 할당됩니다. |
+| `OverlayKind` | 18개 내장 도구: `TrendLine`, `Ray`, `HorizontalLine`, `VerticalLine`, `Rect`, `Fibonacci`, `FibRetracement`, `HorizontalRay`, `HorizontalSegment`, `VerticalRay`, `VerticalSegment`, `StraightLine`, `PriceLine`, `ParallelChannel`, `ParallelStraightLine`, `Brush`, `SimpleAnnotation`, `SimpleTag`. |
+| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`. `color_index`는 8색 테마 팔레트를 인덱스합니다. |
+| `OverlayLineStyle` | `{ Solid, Dashed }`. |
+| `DataPoint` | `{ time_ms: f64, price: f64 }`: 연속 UTC 밀리초 시간과 원시 가격. |
+| `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`. 기본 허용 오차는 8 논리 px입니다. |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`. 버전 1이 현재 `overlay_store` 형식입니다. |
+| `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`. 호스트가 소유하는 읽기 전용 마커 데이터. |
+| `MarkerId` | `pub struct MarkerId(pub u64)`. 호스트가 할당하며 마커 목록 내에서 고유합니다. |
+| `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` 또는 `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
+| `MarkerSide` | `{ Above, Below }`. |
+| `MarkerStyle` | `{ color_index: u8 }`. `Theme::series_palette`에 대한 `0..8` 인덱스. |
+| `MarkerDetail` | `{ title: Option<String>, summary: Option<String>, lines: Vec<String> }`. 텍스트 항목이 하나 이상 있어야 합니다. |
+| `MarkerError` | 검증 실패: `DuplicateId`, `InvalidLabel`, `InvalidDetail`, `TextTooLong`, `InvalidColorIndex`, `NonFiniteAnchor`. |
+
+## 레이아웃 및 스케일 타입
+
+| 타입 | 필드와 의미 |
+|---|---|
+| `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`. `right`는 그리기 영역 오른쪽 가장자리의 연속 인덱스입니다. |
+| `PaneId` | `pub struct PaneId(pub u32)`. 0 기반이며 레이아웃 순서대로 할당됩니다. |
+| `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`. |
+| `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`. `analysis_default()`와 `single_main()`이 표준 레이아웃을 만듭니다. |
+| `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`. |
+| `YAxis` | `{ id: YAxisId, side: YAxisSide, inside: bool, mode: PriceScaleMode, reverse: bool, range: AxisRange }`. |
+| `YAxisId` | `pub struct YAxisId(pub u32)`. `YAxisId::PRIMARY`는 `YAxisId(0)`입니다. |
+| `YAxisSide` | `{ Left, Right }`. |
+| `AxisRange` | `{ Auto, Fixed { min: f64, max: f64 } }`. |
+| `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`(논리 px). |
+| `PriceScaleMode` | `{ Linear, Log, Percent }`. |
+| `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`. |
+
+## 테마, 표시 및 서식 타입
+
+| 타입 | 필드와 의미 |
+|---|---|
+| `Theme` | 12개 토큰: `bg`, `grid`, `axis_line`, `axis_text`, `up`, `down`, `volume_up`, `volume_down`, `crosshair`, `tooltip_bg`, `tooltip_text`, `series_palette: [Color; 8]`. |
+| `ThemeOverrides` | 같은 12개 토큰을 `Option` 필드로 가짐. 설정하지 않은 토큰은 기본 테마를 따릅니다. |
+| `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`(sRGB, 사전 곱셈 없는 스트레이트 알파). |
+| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`. |
+| `TimeZoneOffset` | 분 단위의 고정 UTC 오프셋(`-840..=840`, 동쪽 양수)이며 `UTC`와 `Option<Self>`를 반환하는 `new(minutes)`를 가집니다. |
+| `Locale` | `{ ZhCn, EnUs }`. `Locale::ALL`은 둘 다 나열하며 기본값은 `ZhCn`입니다. |
+| `AxisTickFormatters` | 선택적 가격 및 시간 눈금 레이블 콜백. `new`, `with_price`, `with_time`으로 만듭니다. |
+| `PriceLabelContext` | `{ pane: PaneId, axis_id: YAxisId, mode: PriceScaleMode, value: f64 }`. `value`는 항상 원시 가격입니다. |
+| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`. |
+| `TooltipFormatter` | 선택적 OHLC 툴팁 줄 콜백. `new`와 `with_lines`로 만듭니다. |
+| `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`. |
+| `MAX_TOOLTIP_LINES` | `32`: 사용자 정의 툴팁 줄 최대 개수. |
+
+## 이벤트 타입
+
+| 타입 | 필드와 의미 |
+|---|---|
+| `ChartEvent` | 7개 배리언트: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`. |
+| `ChartEventListener` | 복제 가능한 콜백 테이블이며 `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler`, `dispatch`를 가집니다. |
+| `ChartEventSubscriptionId` | `ChartEventListener`가 할당하는 단조 구독 ID. 제거 후 재사용되지 않습니다. |
+
+## 제한
+
+- 이 페이지는 필드와 의미의 빠른 참조이며 완전한 API 참조가 아닙니다. 자세한 시그니처, 트레이트 바운드, 모든 메서드 체인은 docs.rs에 있습니다.
+- 일부 타입은 여기서 의도적으로 생략한 추가 도우미 메서드를 노출합니다. 동작은 가이드를, 시그니처는 docs.rs를 참조하세요.
+- 크레이트 간 재내보내기는 `klinegp/src/lib.rs`에서 정의됩니다. 파사드는 핵심 모듈과 모호하지 않은 GPUI 타입을 크레이트 루트로 승격하며 GPUI 모듈은 `gpui_adapter` 아래에 남습니다.
+- 여기에 문서화된 필드는 `0.2.0` 기준선을 설명합니다. 이후 버전의 추가 사항은 CHANGELOG를 확인하세요.
+
+## 관련 링크
+
+- [View API 빠른 참조](api-view.md) — `KLineChartView`의 그룹별 메서드.
+- [설정과 레이아웃](api-config.md) — `ChartConfig` 필드와 기본 레이아웃.
+- [데이터 연동](data-integration.md) — `Series`, `DataLoader`, `Tick`의 실제 사용.
+- [지표](indicators.md) — 내장 지표 카탈로그와 매개변수 규칙.
+- [드로잉과 오버레이](overlays.md) — Overlay 도구, 스타일링, `overlay_store` 영속화.
+- [이벤트 마커](markers.md) — 마커 검증, 레이아웃, 인터랙션.
+- [이벤트](events.md) — `ChartEvent` 페이로드와 디스패치 순서.
+- [시작하기](getting-started.md) — 크레이트를 설치하고 예제를 실행합니다.

@@ -1,0 +1,76 @@
+---
+title: 版本与兼容
+description: 版本策略、0.2.0 中 ChartEvent 与 Layer 的破坏性变更、新增事件标记 API 与升级步骤。
+---
+
+# 版本与兼容
+
+KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.2.0`（2026-12-25），首个公开版本是 `0.1.0`（2026-12-22）。由于版本仍在 1.0 以下，minor 版本可能包含破坏性 API 变化。本页列出 `0.2.0` 的变化、其中哪些属于源码级破坏性变更，以及宿主如何升级。
+
+## 版本策略
+
+- 版本遵循 `SemVer`。在 `1.0.0` 之前，minor 版本可能包含破坏性 API 变化，patch 版本只用于修复。
+- 当前版本为 `0.2.0`（2026-12-25 发布）；首个公开版本为 `0.1.0`（2026-12-22 发布）。
+- 版本历史与各版本说明见仓库 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
+- 已发布版本的 API 签名见 [docs.rs/klinegp](https://docs.rs/klinegp) 与 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。
+
+## 0.2.0 的破坏性变更
+
+`0.2.0` 新增只读事件标记层，这对下游穷尽匹配代码引入了两项源码级破坏性变更：
+
+- `ChartEvent` 新增两个变体 `MarkersChanged` 与 `MarkerInteractionChanged`。下游对 `ChartEvent` 的穷尽 `match` 必须为两个变体新增分支，或增加通配分支。
+- `Layer` 新增 `Marker` 变体。下游对 `Layer` 的穷尽 `match` 必须增加 `Layer::Marker` 分支。标记气泡绘制在 `Layer::Marker`，引线仍在 `Layer::Overlay`，详情卡片在 `Layer::Tooltip`。
+- 事件派发顺序是追加而非重排：原有五类事件的相对顺序不变，两个标记事件追加在 `OverlayToolChanged` 之后，先 `MarkersChanged` 后 `MarkerInteractionChanged`。事件快照只保存标记 revision 与标记交互 id。
+
+## 0.2.0 新增
+
+- 从 `klinegp-core` 与 `klinegp` 门面同时导出的只读标记类型与辅助：`ChartMarker`、`MarkerId`、`MarkerAnchor`（`Bar` 与 `Point`）、`MarkerSide`（`Above` 与 `Below`）、`MarkerStyle`（主题调色板下标 0..8）、`MarkerDetail` 与 `MarkerError`，以及 `validate_markers` 和气泡、卡片、帧布局及命中辅助函数。
+- 新的视图标记 API：
+
+| 视图方法 | 行为 |
+|---|---|
+| `markers` | 按宿主顺序返回当前标记；宿主提交列表前为空。 |
+| `replace_markers` | 事务式校验并全量替换标记列表；列表相同为无操作。 |
+| `clear_markers` | 清空标记以及悬停与固定详情状态。 |
+| `hovered_marker` | 当前正在显示悬停摘要的标记 id。 |
+| `active_marker` | 当前固定详情卡片的标记 id。 |
+| `dismiss_marker_detail` | 只关闭固定的详情卡片，不改动标记列表。 |
+
+- `preview-web` 单图工作台会显示宿主拥有的合成示例标记，标注为“示例标记，非策略信号”/“Example markers · not strategy signals”。矩阵视图与桌面预览保持不变。
+- `0.2.0` 还包含窄视口价格轴相关的新公开项，包括 `COMPACT_PRICE_AXIS_BREAKPOINT`、`COMPACT_PRICE_AXIS_WIDTH`、`PriceAxisStyle` 以及带 `_with_style` 后缀的场景构建辅助。完整列表见 CHANGELOG 与 docs.rs。
+
+## 升级步骤
+
+1. 更新依赖版本：使用 `klinegp = "0.2.0"` 并固定 `gpui = "=0.3.0"`；只需要计算内核的宿主可以只依赖 `klinegp-core = "0.2.0"`。
+2. 修复 `ChartEvent` 的穷尽匹配，补上两个标记变体（或通配分支）；对 `Layer` 的穷尽匹配补上 `Layer::Marker` 分支。
+3. 如果未使用事件标记，无需其他改动：不会收到新事件或新场景图元，既有的 `SimpleAnnotation` / `SimpleTag`、画线工具、样式面板、分组工具栏、`overlay_store` v1 JSON 与 `TooltipFormatter` 行为保持不变。
+4. 如果要接入标记，请阅读[事件标记](markers.md)与[事件](events.md)，用 `replace_markers` 提交数据，并记住标记是只读展示数据，不写入 `overlay_store`。
+5. 查阅 CHANGELOG 与 docs.rs 获取完整新增列表。`overlay_store` v1 JSON 无需迁移。
+
+`ChartEvent` 的穷尽匹配修复如下：
+
+```rust
+match event {
+    ChartEvent::MarkersChanged { .. } => {}
+    ChartEvent::MarkerInteractionChanged { .. } => {}
+    _ => {}
+}
+```
+
+## 兼容性与平台
+
+- 工具链：Rust 1.100.0 与 edition 2024；GPUI 固定为 `gpui = "=0.3.0"`。
+- 发布环境验证：仅在 macOS arm64 上验证过，其他平台尚未验证。
+- 许可证：Apache-2.0。
+- 持久化：`overlay_store` v1 JSON 保持不变，无需迁移。
+
+## 0.1.0 之前
+
+此前不存在更早的公开 API，因此对 `0.1.0` 之前的版本没有迁移承诺。
+
+## 相关链接
+
+- [快速开始](getting-started.md) — 安装 `0.2.0` 并匹配固定工具链。
+- [能力](capabilities.md) — 完整功能面与已知边界。
+- [事件标记](markers.md) — 标记数据模型、校验、交互与限制。
+- [事件](events.md) — `ChartEvent` 负载、派发顺序与订阅。

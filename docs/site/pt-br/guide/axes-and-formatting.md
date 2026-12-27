@@ -1,0 +1,183 @@
+---
+title: Eixos e formatação
+description: Vários eixos Y por painel, modos de escala de preços, opções de layout de eixos, precisão e fuso horário de exibição, e formatadores de ticks e tooltip.
+---
+
+# Eixos e formatação
+
+Cada painel possui uma lista ordenada de eixos Y e um eixo temporal inferior compartilhado. Um painel pode exibir um eixo principal mais eixos externos ou internos adicionais em qualquer um dos lados, cada um com seu próprio modo de escala de preços, direção e intervalo fixo. A formatação fica por cima: `DisplayOptions` controla precisão, agrupamento, zeros finais e deslocamento UTC fixo, enquanto callbacks opcionais substituem os rótulos dos ticks dos eixos e as linhas do tooltip OHLC.
+
+## Vários eixos Y
+
+Um valor `YAxis` configura um eixo. Os painéis os armazenam em `y_axes` na ordem de desenho.
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `id` | `YAxisId` | Identificador estável local ao painel. `YAxisId::PRIMARY` é `YAxisId(0)` e é o padrão. |
+| `side` | `YAxisSide` | `Left` ou `Right`. Em eixos externos escolhe o lado; em eixos internos escolhe a borda da área de plotagem que carrega a faixa de rótulos. |
+| `inside` | `bool` | Desenha o eixo em uma faixa de rótulos dentro da área de plotagem em vez de reservar largura externa. |
+| `mode` | `PriceScaleMode` | Modo de mapeamento de preço: `Linear`, `Log` ou `Percent`. |
+| `reverse` | `bool` | Inverte a direção vertical do preço quando `true` (preços mais altos aparecem mais abaixo). |
+| `range` | `AxisRange` | `Auto` ou um intervalo fixo de preços brutos. |
+
+`YAxis::right_linear()` é o padrão e o modelo usado por cada painel criado pelos layouts padrão: ID `YAxisId::PRIMARY`, lado `Right`, externo (`inside = false`), `Linear`, `reverse = false` e `AxisRange::Auto`. `YAxis::new(id, side, mode)` cria um eixo adicional com os mesmos padrões, exceto o ID, o lado e o modo fornecidos. Encadeie `with_inside`, `with_reverse`, `with_range` e `with_auto_range` para ajustá-lo.
+
+## Semântica dos eixos
+
+- Dentro de um painel, a primeira entrada de `y_axes` é o eixo principal. Um indicador vinculado com `None`, ou vinculado a um ID inexistente, recai nesse eixo principal.
+- Um eixo com `inside = true` ocupa apenas uma faixa de rótulos dentro da área de plotagem e não reduz a largura da área de plotagem.
+- Cada eixo externo do mesmo lado toma sua própria cópia da largura configurada de eixo Y; eixos externos à esquerda e à direita consomem largura de seu respectivo lado.
+- O layout dos eixos é resolvido novamente sempre que eixos, vinculações, modos ou opções de layout mudam; as vinculações de indicadores são armazenadas separadamente das definições de eixos.
+
+## Intervalos dos eixos
+
+- `AxisRange` tem duas formas: `Auto` (o padrão) e `Fixed { min, max }`. Auto escala a partir dos dados vinculados visíveis; Fixed usa o domínio de preços brutos fornecido e desativa o cálculo automático de intervalo.
+- Um intervalo fixo só entra em vigor quando ambos os limites são finitos e `min < max`. Qualquer outro intervalo fixo recai em `Auto`.
+- Combinar um intervalo fixo com `PriceScaleMode::Log` exige ainda `min > 0`.
+- `Percent` continua executando a escala automática para obter um preço de referência positivo e depois aplica os limites inferior e superior fixos à escala resultante.
+
+## Modos de escala de preços
+
+| Modo | Mapeamento e semântica dos rótulos |
+|---|---|
+| `PriceScaleMode::Linear` | Mapeia o preço bruto linearmente para a altura da área de plotagem. Ticks e tooltips mostram preços brutos. |
+| `PriceScaleMode::Log` | Mapeia linearmente o logaritmo natural do preço. Preços iguais ou abaixo de zero não podem ser mapeados e o intervalo fixo exige `min > 0`. |
+| `PriceScaleMode::Percent` | O mapeamento de posição é idêntico ao de `Linear`. `reference_price` é o fechamento da primeira barra visível e é usado para rótulos de porcentagem e conversões. |
+
+`ChartConfig.price_scale_mode` sobrescreve o modo do eixo principal do painel principal; todos os outros eixos continuam usando seu próprio `YAxis.mode`. Use `update_y_axis` para alterar um eixo não principal ou um eixo de outro painel.
+
+## APIs de visualização para eixos
+
+| Método | Comportamento |
+|---|---|
+| `y_axes(pane)` | Eixos Y configurados do painel na ordem de desenho; o primeiro é o eixo principal. `None` para um painel desconhecido. |
+| `y_axis(pane, axis_id)` | Procura um eixo configurado pelo seu ID estável. |
+| `y_axis_layouts(pane)` | Retângulos resolvidos de cada eixo do painel no layout mais recente; `None` antes do primeiro layout ou para um painel desconhecido. |
+| `axis_scales(pane)` | Escalas de preço resolvidas por eixo a partir da cena construída mais recentemente; `None` quando nada foi construído ou o cache da cena está obsoleto. |
+| `price_scale(pane)` | `PriceScale` resolvida do eixo principal do painel. |
+| `add_y_axis(pane, axis, cx)` | Acrescenta um eixo em tempo de execução. Um ID duplicado ou um painel desconhecido retorna `false`. Se `y_axes` estava vazio, o novo eixo se torna o principal. |
+| `update_y_axis(pane, axis, cx)` | Substitui o eixo com o mesmo ID. Um ID desconhecido ou um valor igual retorna `false`. |
+| `remove_y_axis(pane, axis_id, cx)` | Remove um eixo. Indicadores explicitamente vinculados ao eixo removido são redefinidos para o eixo principal (`None`). Quando o eixo principal é removido, as vinculações `None` passam a seguir automaticamente o novo primeiro eixo; quando nenhum eixo resta, o painel volta a usar o `YAxisId::PRIMARY` implícito. |
+| `set_indicator_axis(id, y_axis_id, cx)` | Vincula um indicador a um eixo do seu painel; `None` ou um ID desconhecido significa o eixo principal. Retorna `false` quando a vinculação não muda. |
+| `convert_to_pixel_on_axis(pane, axis_id, data_index, price)` | Converte um índice de dados contínuo e um preço bruto em pixels lógicos locais da cena usando o eixo fornecido. Não há fallback para eixo desconhecido: eixos desconhecidos, cenas não pintadas, caches invalidados e entradas não finitas retornam `None`. |
+| `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | A mesma conversão partindo de um timestamp em milissegundos UTC no eixo fornecido. |
+| `convert_from_pixel_on_axis(pane, axis_id, position)` | Conversão inversa no eixo fornecido. |
+
+As conversões `*_on_axis` usam a escala resolvida desse eixo, então `reverse` e um intervalo fixo se refletem na coordenada y retornada. Os métodos simples `convert_to_pixel` e `convert_from_pixel` sempre usam o eixo principal do painel.
+
+## Opções de layout de eixos
+
+`AxisLayoutOptions` mantém as três dimensões compartilhadas usadas pela resolução de layout. Seus padrões são as constantes de layout:
+
+| Campo | Tipo | Constante padrão |
+|---|---|---|
+| `x_axis_height` | `f64` | `DEFAULT_TIME_AXIS_HEIGHT` (28 px lógicos) |
+| `y_axis_width` | `f64` | `DEFAULT_PRICE_AXIS_WIDTH` (76 px lógicos) |
+| `gap` | `f64` | `DEFAULT_PANE_GAP` (0 px lógico) |
+
+- `AxisLayoutOptions::new(x_axis_height, y_axis_width, gap)` constrói um valor sem validação; `is_valid()` exige que os três valores sejam finitos e não negativos (zero é válido).
+- Encadeie `with_x_axis_height`, `with_y_axis_width` e `with_gap` para ajustar campos individuais.
+- `axis_layout_options()` lê as opções atuais e `set_axis_layout_options(options, cx)` as substitui atomicamente. Um valor inválido ou inalterado retorna `false` sem modificar o layout, o cache ou o estado; uma chamada bem-sucedida resolve novamente o layout com o retângulo disponível mais recente e solicita uma repintura.
+- `x_axis_height` é compartilhado pelo eixo temporal inferior, `y_axis_width` é a largura de cada eixo de preços externo e `gap` separa painéis adjacentes.
+
+## Opções de exibição
+
+`DisplayOptions` controla a apresentação numérica e temporal. Seus padrões são `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` e `show_timezone_suffix = false`.
+
+| Campo | Tipo | Padrão | Significado |
+|---|---|---|---|
+| `price_precision` | `Option<u8>` | `None` | `None` adapta 2..=12 casas decimais ao passo do tick ou ao valor do tooltip; `Some` força esse número de casas, limitado a `0..=MAX_PRICE_PRECISION`. |
+| `group_thousands` | `bool` | `true` | Insere separadores de milhares `,` apenas na parte inteira. |
+| `trim_trailing_zeros` | `bool` | `true` | Remove zeros fracionários finais e um ponto decimal final. |
+| `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Deslocamento UTC fixo usado para rótulos do eixo temporal e horas do tooltip. |
+| `show_timezone_suffix` | `bool` | `false` | Acrescenta o rótulo de fuso horário (por exemplo ` UTC+8`) às horas do tooltip. |
+
+`TimeZoneOffset` armazena um deslocamento fixo em minutos, positivo a leste de UTC. `TimeZoneOffset::new(minutes)` aceita `-840..=840` e retorna `None` fora desse intervalo; `TimeZoneOffset::UTC` é o deslocamento zero. Seu `label()` produz rótulos no estilo `UTC`, `UTC+8`, `UTC+5:30` ou `UTC-3`. Todos os timestamps de dados permanecem em milissegundos UTC; o deslocamento é aplicado apenas na formatação.
+
+## Formatadores de ticks e tooltip
+
+`AxisTickFormatters` carrega até dois callbacks opcionais e é vazio por padrão; callbacks não definidos mantêm os rótulos integrados. Os callbacks substituem apenas o texto exibido e nunca alteram posições de ticks, intervalos, linhas de grade, cursor em cruz ou valores de dados.
+
+- `AxisTickFormatters::with_price(F)` instala um callback `Fn(PriceLabelContext, &str) -> String` que recebe o contexto somente leitura e o texto do rótulo integrado.
+- `AxisTickFormatters::with_time(F)` instala um callback `Fn(TimeLabelContext, &str) -> String`.
+- Um resultado de callback vazio, contendo apenas espaços ou contendo caracteres de controle recai no rótulo integrado.
+
+`PriceLabelContext` descreve um tick de preço:
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `pane` | `PaneId` | Painel ao qual o tick pertence. |
+| `axis_id` | `YAxisId` | Eixo ao qual o tick pertence; o eixo principal implícito é `YAxisId::PRIMARY`. |
+| `mode` | `PriceScaleMode` | Modo de escala final usado por esse eixo. |
+| `value` | `f64` | Valor de preço bruto; o modo `Percent` também passa o preço bruto, não a porcentagem. |
+
+`TimeLabelContext` descreve um tick de tempo:
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `period` | `Period` | Período atual da série. |
+| `index` | `usize` | Índice global de barra baseado em zero do tick. |
+| `timestamp_ms` | `i64` | Timestamp em milissegundos UTC dessa barra. |
+| `timezone` | `TimeZoneOffset` | Deslocamento UTC fixo usado atualmente pelas opções de exibição. |
+
+`TooltipFormatter` envolve o callback de conteúdo do tooltip OHLC. `TooltipFormatter::new()` começa vazio e mantém as sete linhas integradas; `with_lines(F)` instala um callback `Fn(TooltipContext, &[String]) -> Vec<String>` que recebe o contexto e as linhas integradas atuais.
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `pane` | `PaneId` | Painel atingido; construtores de painel único usam `PaneId(0)`. |
+| `index` | `usize` | Índice baseado em zero da barra ajustada. |
+| `period` | `Period` | Período atual da série. |
+| `bar` | `Bar` | Barra ajustada com valores OHLCV brutos. |
+| `previous_close` | `Option<f64>` | Fechamento da barra anterior quando ela existe e é finito. |
+| `change_percent` | `Option<f64>` | Percentual de variação em relação ao fechamento anterior quando calculável e finito. |
+
+- Um `Vec` vazio retornado oculta o tooltip; um resultado não vazio mantém no máximo `MAX_TOOLTIP_LINES` (32) linhas.
+- Se qualquer linha mantida estiver em branco ou contiver caracteres de controle, todo o resultado recai nas sete linhas integradas.
+- O formatador não altera o cursor em cruz, as bolhas dos eixos, o painel atingido, os dados nem o viewport.
+
+| Método da visualização | Comportamento |
+|---|---|
+| `tick_formatters()` | Formatadores atuais de ticks dos eixos. |
+| `set_tick_formatters(formatters, cx)` | Substitui os formatadores de ticks; retorna `false` para um valor igual ou os mesmos callbacks compartilhados. |
+| `tooltip_formatter()` | Formatador atual do tooltip OHLC. |
+| `set_tooltip_formatter(formatter, cx)` | Substitui o formatador do tooltip; retorna `false` para um valor igual ou o mesmo callback compartilhado. |
+| `display_options()` | Opções de exibição atuais. |
+| `set_display_options(options, cx)` | Substitui as opções de exibição; retorna `false` quando nada mudou. |
+
+```rust
+use klinegp_core::{
+    AxisTickFormatters, PriceLabelContext, PriceScaleMode, TooltipContext, TooltipFormatter,
+};
+
+let tick_formatters = AxisTickFormatters::new()
+    .with_price(|context: PriceLabelContext, text| match context.mode {
+        PriceScaleMode::Percent => text.to_owned(),
+        PriceScaleMode::Linear | PriceScaleMode::Log => format!("{text} CNY"),
+    })
+    .with_time(|_context, text| text.to_owned());
+
+view.set_tick_formatters(tick_formatters, cx);
+
+let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipContext, lines| {
+    let mut next = lines.to_vec();
+    next.push(format!("Range: {:.2}-{:.2}", context.bar.low, context.bar.high));
+    next
+});
+
+view.set_tooltip_formatter(tooltip_formatter, cx);
+```
+
+## Limites
+
+- Os fusos horários são apenas deslocamentos UTC fixos. Zonas IANA, horário de verão e padrões de data específicos de locale não são suportados.
+- Os formatadores substituem apenas o texto exibido; não podem alterar posições de ticks, escalas, intervalos, linhas de grade, o cursor em cruz, o teste de acerto, os dados nem o viewport.
+- Enquanto um cartão de detalhes de marcador está visível, o tooltip OHLC é suprimido; após o fechamento do cartão, o `TooltipFormatter` original retorna.
+- `MAX_TOOLTIP_LINES` limita as linhas personalizadas do tooltip, e qualquer linha em branco ou com caracteres de controle descarta todo o resultado personalizado em favor das linhas integradas.
+- `DisplayOptions.price_precision` é limitado por `MAX_PRICE_PRECISION`; uma precisão forçada não pode ultrapassar 12 casas decimais, e eixos `Log` não podem mapear preços iguais ou abaixo de zero.
+
+## Relacionado
+
+- [Referência da API View](api-view.md) — tabelas de métodos agrupadas para setters de eixos, exibição e formatadores.
+- [Configuração e layout](api-config.md) — campos de `ChartConfig` e o layout de painéis padrão.
+- [Tipos de dados principais](api-types.md) — referência em nível de campo para `YAxis`, `DisplayOptions`, `TimeZoneOffset` e contextos de formatadores.
+- [Temas e aparência](theming.md) — tokens de tema que colorem eixos, linhas de grade, tooltips e o cursor em cruz.

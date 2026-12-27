@@ -1,0 +1,140 @@
+---
+title: Kern-Datentypen
+description: Feldebene-Referenz für die von klinegp-core exportierten Daten-, Indikator-, Overlay-, Marker-, Layout-, Theme- und Ereignistypen.
+---
+
+# Kern-Datentypen
+
+Diese Seite ist eine Kurzreferenz auf Feldebene für die zentralen Typen, die `klinegp-core` exportiert und über die `klinegp`-Fassade re-exportiert. Daten-, Indikator-, Overlay-, Marker-, Layout-, Skalen-, Theme-, Anzeige- und Ereignistypen sind in Tabellen mit ihren Feldern und Kernsemantiken gruppiert. Vollständige Signaturen und jede Methode stehen auf [docs.rs/klinegp-core](https://docs.rs/klinegp-core) und [docs.rs/klinegp](https://docs.rs/klinegp).
+
+## Fassade und Modulaufbau
+
+- `klinegp::core` re-exportiert das Crate `klinegp-core`, einschließlich seiner Module und obersten Typen.
+- `klinegp::gpui_adapter` stellt die GPUI-0.3-Adapterschicht bereit (`KLineChartView`, das Chart-Element, Painter und Text-Cache).
+- Gängige Kern- und GPUI-Typen werden direkt aus der Wurzel des Crates `klinegp` re-exportiert, sodass Host-Code normalerweise nur von `klinegp` abhängt.
+- Die Fassade `overlay_store` bietet versionierte Overlay-JSON-Persistenz: `serialize_overlays`, `deserialize_overlays`, `OVERLAY_FORMAT_VERSION` und `OverlayEnvelope`.
+
+```rust
+use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
+use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
+```
+
+## Daten- und Ladetypen
+
+| Typ | Felder und Semantik |
+|---|---|
+| `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`. `ts` ist in UTC-Millisekunden. Die Validierung erfordert endliche Werte, `volume >= 0`, `high >= max(open, close)` und `low <= min(open, close)`. Das Speicherlayout beträgt 48 Bytes. |
+| `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`. `ts` ist der vom Upstream-Feed ausgerichtete Bucket-Startzeitstempel; `volume_delta` muss endlich und nicht negativ sein. |
+| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`. `nominal_ms()` liefert `Option<i64>`: Perioden fester Länge liefern `Some(ms)`, `Week1` / `Month1` liefern `None`; `is_intraday()` unterscheidet Intraday-Perioden. |
+| `SymbolId` | Von einer `Series` gespeicherte Instrumentenkennung. |
+| `Series` | Zeitlich aufsteigende Balken mit höchstens einem optionalen entstehenden Balken und optionalem Umsatz-Seitenwert. Mit `new`, `from_closed` oder `from_closed_with_turnover` bauen; mit `len`, `get`, `last`, `closed`, `forming` und `turnover_at` lesen. |
+| `TickOutcome` | Ergebnis eines Tick-Push: `UpdatedForming`, `RolledForming`, `StartedForming` oder `Dropped(DropReason)`. |
+| `DropReason` | Warum ein Tick verworfen wurde: `StaleLowerTs` oder `AlreadyClosed` (beide tragen die verglichenen Zeitstempel). |
+| `DataLoader` | Vom Host implementiertes Trait: `load(&self, LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>`. |
+| `LoadRequest` | `{ symbol: SymbolId, period: Period, before_ts: Option<i64>, limit: usize }`. `before_ts` ist `None` für die neueste Seite. |
+| `LoadResponse` | `{ bars: Vec<Bar>, turnover: Option<Vec<f64>>, has_more_older: bool }`. `turnover` muss, wenn vorhanden, dieselbe Länge wie `bars` haben und endliche nicht negative Werte enthalten. |
+| `LoadError` | `{ message: String, retryable: bool }`. |
+| `LoadKind` | `{ Latest, Older }`: Ersetzung der neuesten Seite oder Voranstellen älterer Historie. |
+| `LoadStatus` | `{ Idle, Loading, Loaded, Error { message, retryable } }`. |
+| `RequestTicket` | `{ generation: u64, kind: LoadKind, request: LoadRequest }`, um ein asynchrones Ergebnis an den Controller zurückzugeben. |
+| `LoadApply` | `Stale` und `Ignored` tragen keine Felder; `Replaced { has_more_older: bool }`, `Prepended { count: usize, has_more_older: bool }` und `Failed { retryable: bool }` tragen ihre Ergebnissdetails. |
+| `DEFAULT_LOAD_LIMIT` | `500`: standardmäßige Anzahl der pro Seite angeforderten Balken. |
+
+## Indikatortypen
+
+| Typ | Felder und Semantik |
+|---|---|
+| `IndicatorKind` | Aufzählung der 27 integrierten Indikatoren; `IndicatorKind::ALL` listet sie in Tabellenreihenfolge. |
+| `IndicatorId` | `pub struct IndicatorId(pub u32)`, von der Ansicht oder `IndicatorSet` vergeben. |
+| `IndicatorKey` | `{ kind: IndicatorKind, params: IndicatorParams }`. `default_for` baut die Standardparameter; Kurzkonstruktoren erstellen gängige Schlüssel; `validate()` prüft Anzahl, Endlichkeit, Ganzzahligkeit, Bereiche und Beziehungen. |
+| `IndicatorBinding` | `{ id: IndicatorId, pane: PaneId, key: IndicatorKey, y_axis_id: Option<YAxisId> }`, bei der Erstellung der Ansicht konsumiert. |
+| `IndicatorSpec` | Instanzidentität: `Builtin(IndicatorKey)` oder `Custom(CustomIndicatorKey)`. |
+| `CustomIndicatorKey` | `{ definition: IndicatorDefId, params: IndicatorParams }`, gebaut mit `CustomIndicatorKey::new(def_id, params)`. |
+| `IndicatorDefinition` | Trait für eigene Indikatoren zur Kompilierzeit: `id`, `name`, `parameters` und `build`. |
+| `Indicator` | Trait für Berechnungsdefinitionen: `outputs`, `warmup`, `create_state` und ein Standard-`recompute_all`. |
+| `IndicatorState` | Trait für inkrementellen Zustand: `step`, optionales `step_with_turnover` und ein `snapshot` fester Größe. |
+| `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`; bauen mit `new`, `integer` oder `decimal`. |
+| `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`. |
+| `OutputDraw` | `{ Line, Histogram, Circle }` als Zeichenprimitive. |
+| `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` als Theme-Farbsemantik. |
+| `OutputId` | `pub struct OutputId(pub usize)`, der nullbasierte Ausgabeindex. |
+
+## Overlay- und Markertypen
+
+| Typ | Felder und Semantik |
+|---|---|
+| `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`. |
+| `OverlayId` | `pub struct OverlayId(pub u32)`; neue IDs werden ab 1 vergeben. |
+| `OverlayKind` | 18 integrierte Werkzeuge: `TrendLine`, `Ray`, `HorizontalLine`, `VerticalLine`, `Rect`, `Fibonacci`, `FibRetracement`, `HorizontalRay`, `HorizontalSegment`, `VerticalRay`, `VerticalSegment`, `StraightLine`, `PriceLine`, `ParallelChannel`, `ParallelStraightLine`, `Brush`, `SimpleAnnotation`, `SimpleTag`. |
+| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`; `color_index` indiziert die 8-farbige Theme-Palette. |
+| `OverlayLineStyle` | `{ Solid, Dashed }`. |
+| `DataPoint` | `{ time_ms: f64, price: f64 }`: kontinuierliche UTC-Millisekunden-Zeit und Rohpreis. |
+| `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }` mit einer Standardtoleranz von 8 logischen px. |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; Version 1 ist das aktuelle `overlay_store`-Format. |
+| `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`; schreibgeschützte, vom Host verwaltete Markerdaten. |
+| `MarkerId` | `pub struct MarkerId(pub u64)`, vom Host vergeben und innerhalb einer Markerliste eindeutig. |
+| `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` oder `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
+| `MarkerSide` | `{ Above, Below }`. |
+| `MarkerStyle` | `{ color_index: u8 }`, ein Index in `Theme::series_palette` in `0..8`. |
+| `MarkerDetail` | `{ title: Option<String>, summary: Option<String>, lines: Vec<String> }`; mindestens ein Textelement ist erforderlich. |
+| `MarkerError` | Validierungsfehler: `DuplicateId`, `InvalidLabel`, `InvalidDetail`, `TextTooLong`, `InvalidColorIndex` oder `NonFiniteAnchor`. |
+
+## Layout- und Skalentypen
+
+| Typ | Felder und Semantik |
+|---|---|
+| `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`. `right` ist der kontinuierliche Index am rechten Rand der Zeichenfläche. |
+| `PaneId` | `pub struct PaneId(pub u32)`, nullbasiert und in Layoutreihenfolge vergeben. |
+| `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`. |
+| `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`; `analysis_default()` und `single_main()` bauen die Standardlayouts. |
+| `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`. |
+| `YAxis` | `{ id: YAxisId, side: YAxisSide, inside: bool, mode: PriceScaleMode, reverse: bool, range: AxisRange }`. |
+| `YAxisId` | `pub struct YAxisId(pub u32)`; `YAxisId::PRIMARY` ist `YAxisId(0)`. |
+| `YAxisSide` | `{ Left, Right }`. |
+| `AxisRange` | `{ Auto, Fixed { min: f64, max: f64 } }`. |
+| `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }` in logischen px. |
+| `PriceScaleMode` | `{ Linear, Log, Percent }`. |
+| `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`. |
+
+## Theme-, Anzeige- und Formatierungstypen
+
+| Typ | Felder und Semantik |
+|---|---|
+| `Theme` | Zwölf Tokens: `bg`, `grid`, `axis_line`, `axis_text`, `up`, `down`, `volume_up`, `volume_down`, `crosshair`, `tooltip_bg`, `tooltip_text` und `series_palette: [Color; 8]`. |
+| `ThemeOverrides` | Dieselben zwölf Tokens als `Option`-Felder; nicht gesetzte Tokens folgen dem Basis-Theme. |
+| `Color` | `{ r: u8, g: u8, b: u8, a: u8 }` in sRGB mit Straight-Alpha (nicht vormultipliziert). |
+| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`. |
+| `TimeZoneOffset` | Fester UTC-Versatz in Minuten (`-840..=840`, Osten positiv) mit `UTC` und `new(minutes)`, das `Option<Self>` liefert. |
+| `Locale` | `{ ZhCn, EnUs }`; `Locale::ALL` listet beide und `ZhCn` ist der Standard. |
+| `AxisTickFormatters` | Optionale Callbacks für Preis- und Zeit-Tick-Beschriftungen, gebaut mit `new`, `with_price` und `with_time`. |
+| `PriceLabelContext` | `{ pane: PaneId, axis_id: YAxisId, mode: PriceScaleMode, value: f64 }`; `value` ist immer der Rohpreis. |
+| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`. |
+| `TooltipFormatter` | Optionaler Callback für OHLC-Tooltip-Zeilen, gebaut mit `new` und `with_lines`. |
+| `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`. |
+| `MAX_TOOLTIP_LINES` | `32`: maximale Anzahl benutzerdefinierter Tooltip-Zeilen. |
+
+## Ereignistypen
+
+| Typ | Felder und Semantik |
+|---|---|
+| `ChartEvent` | Sieben Varianten: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`. |
+| `ChartEventListener` | Klonbare Callback-Tabelle mit `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` und `dispatch`. |
+| `ChartEventSubscriptionId` | Monotone Abonnement-ID, von einem `ChartEventListener` vergeben; nach dem Entfernen nie wiederverwendet. |
+
+## Grenzen
+
+- Diese Seite ist eine Kurzreferenz zu Feldern und Semantik, keine vollständige API-Referenz. Detaillierte Signaturen, Trait-Grenzen und jede Methodenkette stehen auf docs.rs.
+- Einige Typen stellen zusätzliche Hilfsmethoden bereit, die hier absichtlich ausgelassen werden; Verhalten finden Sie in den Leitfäden, Signaturen auf docs.rs.
+- Crate-übergreifende Re-Exports sind in `klinegp/src/lib.rs` definiert; die Fassade hebt Kernmodule und eindeutige GPUI-Typen in die Crate-Wurzel, während GPUI-Module unter `gpui_adapter` bleiben.
+- Die hier dokumentierten Felder beschreiben die Basis `0.2.0`; Ergänzungen späterer Versionen finden Sie im CHANGELOG.
+
+## Verwandte Themen
+
+- [View-API-Referenz](api-view.md) — gruppierte Methoden an `KLineChartView`.
+- [Konfiguration & Layout](api-config.md) — `ChartConfig`-Felder und Standardlayouts.
+- [Datenanbindung](data-integration.md) — praktischer Einsatz von `Series`, `DataLoader` und `Tick`.
+- [Indikatoren](indicators.md) — Katalog der integrierten Indikatoren und Parameterregeln.
+- [Zeichnen & Overlays](overlays.md) — Overlay-Werkzeuge, Styling und `overlay_store`-Persistenz.
+- [Ereignismarkierungen](markers.md) — Validierung, Layout und Interaktion von Markern.
+- [Ereignisse](events.md) — `ChartEvent`-Nutzlasten und Dispatch-Reihenfolge.
+- [Erste Schritte](getting-started.md) — die Crates installieren und die Beispiele ausführen.

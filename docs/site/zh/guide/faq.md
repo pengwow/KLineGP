@@ -1,0 +1,127 @@
+---
+title: 常见问题
+description: 常见安装、数据、指标、画线、事件标记、Web 演示与性能问题的排查。
+---
+
+# 常见问题
+
+本页汇总安装、数据、指标、画线、事件标记、Web 演示与性能方面的常见问题。每个答案都列出相关指南页面，方便进一步查看完整说明。
+
+## 安装与版本
+
+### 为什么编译时报 GPUI 版本不匹配？
+
+直接依赖图表库的宿主必须使用与 `klinegp-gpui` 相同的 GPUI 版本。请精确固定 `gpui = "=0.3.0"`，并使用 Rust 1.100 与 edition 2024。仓库固定了工具链，使用其他 GPUI 版本会导致类型与 trait 不匹配。
+
+```toml
+[dependencies]
+klinegp = "0.2.0"
+gpui = "=0.3.0"
+```
+
+**相关链接：** [快速开始](getting-started.md)、[版本与兼容](migration.md)。
+
+### 应该使用哪个版本？
+
+使用当前 `0.2.0` 版本。它新增了只读事件标记层，也是文档的基线版本。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
+
+**相关链接：** [版本与兼容](migration.md)、[快速开始](getting-started.md)。
+
+## 数据
+
+### 为什么图表空白或只有一条线？
+
+请确认 `Series` 在 `set_data` 或 `load_latest` 之后非空，每根 `Bar` 都通过校验（数值有限、`high >= max(open, close)`、`low <= min(open, close)`、`volume >= 0`），且时间戳严格递增。序列变化后还要由宿主调用 `cx.notify()` 触发重绘。如果序列只有一根 bar，图表确实只会绘制一根蜡烛。
+
+**相关链接：** [数据接入](data-integration.md)、[核心数据类型](api-types.md)。
+
+### 为什么推入 tick 后图表不更新？
+
+`Tick.ts` 必须由上游行情源按周期桶对齐。有效的 `push_tick` 只会把视图标记为脏，不会调用 `cx.notify()`，因此宿主需要自行调度重绘。过期或重复的 tick 会返回 `Dropped` 且不改变状态，非法 tick 会返回错误。
+
+**相关链接：** [数据接入](data-integration.md)。
+
+### 为什么历史加载或翻页不触发？
+
+先调用 `set_loader`，再调用 `load_latest`。只有在已经加载、`has_more_older` 为真且没有 older 请求在途时，`load_older` 才会发起请求。没有加载器时，`switch_symbol` 与 `switch_period` 返回 `false`。generation 变化后才返回的响应会按 `RequestTicket` 被丢弃。
+
+**相关链接：** [数据接入](data-integration.md)、[View API 速查](api-view.md)。
+
+### 为什么时区不对？
+
+只支持固定 UTC 偏移。通过 `DisplayOptions.timezone` 配置 `TimeZoneOffset`，需要在 tooltip 中显示标签时再开启 `show_timezone_suffix`；偏移允许 `-840..=840` 分钟，不接受 IANA 时区或夏令时。数据时间戳始终是 UTC 毫秒。
+
+**相关链接：** [坐标轴与显示](axes-and-formatting.md)。
+
+## 指标
+
+### 为什么我的自定义指标不显示？
+
+请确认已用 `register_indicator` 注册定义，`create_registered_indicator` 的目标窗格存在于布局中，并且指标至少声明一个输出且名称唯一。`warmup` 期内输出为 `NaN` 属于正常现象。未知定义或非法参数会返回 `IndicatorBuildError`。
+
+**相关链接：** [自定义指标](custom-indicators.md)、[指标](indicators.md)。
+
+### 为什么修改参数失败或弹窗打不开？
+
+自定义指标使用 `set_registered_indicator_params` 更新参数；只接受同一份定义，非法参数会返回错误并保持旧实例不变。没有参数的内置指标（如 VOL）调用 `open_param_dialog` 会返回 `false`。
+
+**相关链接：** [自定义指标](custom-indicators.md)、[指标](indicators.md)。
+
+## 画线与覆盖物
+
+### 为什么画线工具栏或样式面板不出现？
+
+`overlay_toolbar`、`overlay_toolbar_groups` 与 `overlay_style_editor` 默认都为 `false`，需要在 `ChartConfig` 中开启。当可用图表区域小于 332×148 逻辑 px 或参数弹窗打开时，样式面板也会隐藏，并且需要先选中一个 Overlay。
+
+**相关链接：** [画线与覆盖物](overlays.md)、[配置与布局](api-config.md)。
+
+### 为什么恢复 `overlay_store` JSON 失败？
+
+反序列化会拒绝未知版本（当前格式为 v1）、非法 Overlay 数据、重复 id 与非法 JSON。恢复前请校验文档版本与每个 Overlay，并确保列表内 id 唯一。
+
+**相关链接：** [画线与覆盖物](overlays.md)、[核心数据类型](api-types.md)。
+
+## 事件与标记
+
+### 为什么标记不显示或卡片不可交互？
+
+先调用 `replace_markers`。`Bar` 锚点时间必须精确命中当前序列中的一根 bar；`Point` 落在绘图区外、气泡宽于绘图区或高密度标记没有可用位置时，只会在该帧跳过。标记只在主价格窗格绘制，且只有带 `MarkerDetail` 的标记可交互。活动画线工具、Overlay、拖动会话、弹窗或展开菜单处于活动状态时交互会让位；标记不会写入 `overlay_store`。
+
+**相关链接：** [事件标记](markers.md)、[事件](events.md)。
+
+### 为什么事件回调没收到事件？
+
+请确认已经安装监听器或订阅，并注意首次安装会以当前状态作为基线，不追溯历史。从未调用 `replace_markers` 的宿主不会收到标记事件，回调内也不得同步修改视图。一次操作还可能按固定顺序产生多个事件。
+
+**相关链接：** [事件](events.md)、[View API 速查](api-view.md)。
+
+## Web 演示
+
+### Web 演示需要什么环境，嵌入时如何工作？
+
+Web 演示需要支持 WebGPU 或 WebGL2 的桌面浏览器。首屏不加载 WASM，用户点击启动后才会按需下载，且全部为合成数据。视口低于 960px 或使用粗指针时采用触控布局。iframe 保持固定逻辑尺寸，不会直接操作画面内部图表；`embed=1` 会隐藏预览顶栏。完整演示位于 `/preview-web/`。
+
+**相关链接：** [Web 演示](web-demo.md)、[嵌入](embedding.md)。
+
+## 性能
+
+### 性能门禁到底保证什么？
+
+P7、P8 与 P10 是固定工作负载的回归门禁，采用 15% P95 阈值。它们不是 FPS 承诺、跨库对比或移动端 SLA。基线来自固定的 macOS arm64 机器，因此托管 runner 上的结果不能直接比较；门禁要求 `p95` 测量值接近记录基线，而不是匹配绝对耗时。
+
+**相关链接：** [性能](performance.md)、[基准说明](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md)。
+
+## 扩展边界
+
+### 哪些功能不支持？
+
+不支持自定义 Overlay 注册、脚本/DSL/Python 指标、PNG/JPEG 导出以及自定义行情源。`export_svg` 只返回最近一次已构建场景的场景级 SVG 字符串，不输出位图。自定义指标仅支持编译期 Rust。
+
+**相关链接：** [能力](capabilities.md)、[View API 速查](api-view.md)。
+
+## 相关链接
+
+- [快速开始](getting-started.md) — 安装 crate 并运行首批示例。
+- [能力](capabilities.md) — 完整功能面与已知边界。
+- [版本与兼容](migration.md) — 版本策略与升级步骤。
+- [Web 演示](web-demo.md) — 浏览器预览与嵌入行为。

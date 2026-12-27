@@ -1,0 +1,127 @@
+---
+title: Preguntas frecuentes
+description: Resolución de problemas comunes de instalación, datos, indicadores, Overlays, marcadores, demo web y rendimiento.
+---
+
+# Preguntas frecuentes
+
+Respuestas a preguntas comunes de instalación, datos, indicadores, Overlays, marcadores, demo web y rendimiento. Cada respuesta enumera las páginas de guía relevantes para consultar todos los detalles.
+
+## Instalación y versiones
+
+### ¿Por qué falla la compilación con un desajuste de versión de GPUI?
+
+Un anfitrión que depende de la biblioteca de gráficos debe usar la misma versión de GPUI que `klinegp-gpui`. Fíjela exactamente como `gpui = "=0.3.0"` y use Rust 1.100 con edition 2024. El repositorio fija el conjunto de herramientas, y una versión distinta de GPUI produce desajustes de tipos y traits.
+
+```toml
+[dependencies]
+klinegp = "0.2.0"
+gpui = "=0.3.0"
+```
+
+**Relacionado:** [Primeros pasos](getting-started.md), [Versiones y compatibilidad](migration.md).
+
+### ¿Qué versión debo usar?
+
+Use la versión actual `0.2.0`. Añade la capa de marcadores de eventos de solo lectura y es la base de la documentación. Los cambios de versión se enumeran en [Versiones y compatibilidad](migration.md) y en el CHANGELOG del repositorio.
+
+**Relacionado:** [Versiones y compatibilidad](migration.md), [Primeros pasos](getting-started.md).
+
+## Datos
+
+### ¿Por qué el gráfico está vacío o muestra solo una línea?
+
+Compruebe que la `Series` no esté vacía después de `set_data` o `load_latest`, que cada `Bar` pase la validación (valores finitos, `high >= max(open, close)`, `low <= min(open, close)`, `volume >= 0`) y que los timestamps sean estrictamente crecientes. Además, active un repintado desde el anfitrión con `cx.notify()` tras cambiar la serie. Si la serie tiene una sola barra, el gráfico dibuja legítimamente una sola vela.
+
+**Relacionado:** [Integración de datos](data-integration.md), [Tipos de datos base](api-types.md).
+
+### ¿Por qué un tick enviado no actualiza el gráfico?
+
+`Tick.ts` debe estar alineado con el bucket del período por el feed ascendente. Una llamada `push_tick` válida solo marca la vista como sucia y no llama a `cx.notify()`, por lo que el anfitrión debe programar el redibujado por sí mismo. Un tick obsoleto o duplicado devuelve `Dropped` sin cambiar el estado, y un tick inválido devuelve un error.
+
+**Relacionado:** [Integración de datos](data-integration.md).
+
+### ¿Por qué no se dispara la carga o paginación del histórico?
+
+Llame a `set_loader` antes de `load_latest`. `load_older` solo comienza cuando la vista ya está cargada, `has_more_older` es verdadero y no hay ninguna solicitud older en curso. Sin loader, `switch_symbol` y `switch_period` devuelven `false`. Las respuestas que llegan después de cambiar la generación se descartan mediante su `RequestTicket`.
+
+**Relacionado:** [Integración de datos](data-integration.md), [Referencia de la API de View](api-view.md).
+
+### ¿Por qué la zona horaria es incorrecta?
+
+Solo se admiten desplazamientos UTC fijos. Configure `TimeZoneOffset` con `DisplayOptions.timezone` y active `show_timezone_suffix` cuando el tooltip deba mostrar la etiqueta; el desplazamiento acepta `-840..=840` minutos y rechaza zonas IANA u horario de verano. Los timestamps de los datos son siempre milisegundos UTC.
+
+**Relacionado:** [Ejes y formato](axes-and-formatting.md).
+
+## Indicadores
+
+### ¿Por qué no aparece mi indicador personalizado?
+
+Confirme que la definición se registró con `register_indicator`, que `create_registered_indicator` apunta a un panel existente en el diseño y que el indicador declara al menos una salida con nombres únicos. Las salidas son `NaN` durante las barras de `warmup`, lo cual es normal. Una definición desconocida o parámetros inválidos devuelven `IndicatorBuildError`.
+
+**Relacionado:** [Indicadores personalizados](custom-indicators.md), [Indicadores](indicators.md).
+
+### ¿Por qué falla el cambio de parámetros o no se abre el diálogo?
+
+Para los indicadores personalizados, actualice los parámetros con `set_registered_indicator_params`; solo se acepta la misma definición, y los parámetros inválidos devuelven un error conservando la instancia anterior. Un indicador integrado sin parámetros, como VOL, devuelve `false` desde `open_param_dialog`.
+
+**Relacionado:** [Indicadores personalizados](custom-indicators.md), [Indicadores](indicators.md).
+
+## Overlays y dibujo
+
+### ¿Por qué no aparecen la barra de herramientas de dibujo ni el panel de estilo?
+
+`overlay_toolbar`, `overlay_toolbar_groups` y `overlay_style_editor` son todos `false` de forma predeterminada y deben habilitarse en `ChartConfig`. El panel de estilo también se oculta cuando el área disponible del gráfico es menor de 332×148 px lógicos o cuando hay un diálogo de parámetros abierto, y requiere un Overlay seleccionado.
+
+**Relacionado:** [Dibujo y Overlays](overlays.md), [Configuración y diseño](api-config.md).
+
+### ¿Por qué falla la restauración del JSON de `overlay_store`?
+
+La deserialización rechaza versiones desconocidas (el formato actual es v1), datos de Overlay inválidos, ids duplicados y JSON mal formado. Valide la versión del documento y cada Overlay antes de restaurar, y mantenga los ids únicos en la lista.
+
+**Relacionado:** [Dibujo y Overlays](overlays.md), [Tipos de datos base](api-types.md).
+
+## Eventos y marcadores
+
+### ¿Por qué faltan marcadores o las tarjetas no son interactivas?
+
+Llame primero a `replace_markers`. El timestamp de un ancla `Bar` debe coincidir exactamente con una barra de la serie actual; un `Point` fuera del área de trazado, un globo más ancho que el área de trazado o un grupo denso sin espacio disponible se omite solo para el fotograma actual. Los marcadores se dibujan solo en el panel de precio principal, y solo los marcadores con un `MarkerDetail` son interactivos. El paso del puntero y el clic ceden mientras esté activa una herramienta de dibujo, un Overlay, una sesión de arrastre, un diálogo o un menú desplegado, y los marcadores no se escriben en `overlay_store`.
+
+**Relacionado:** [Marcadores de eventos](markers.md), [Eventos](events.md).
+
+### ¿Por qué mi callback de eventos no recibe nada?
+
+Confirme que hay un listener o una suscripción instalados, y recuerde que la primera instalación usa el estado actual como línea base sin reproducir el histórico. Un anfitrión que nunca llama a `replace_markers` no recibe eventos de marcadores, y los callbacks no deben modificar la vista de forma síncrona. Una sola operación también puede producir varios eventos en un orden fijo.
+
+**Relacionado:** [Eventos](events.md), [Referencia de la API de View](api-view.md).
+
+## Demo web
+
+### ¿Qué requiere la demo web y cómo se integra?
+
+La demo web necesita un navegador de escritorio compatible con WebGPU o WebGL2. WASM no se carga en la primera pintura; se descarga bajo demanda después de que el usuario hace clic en iniciar, y todos los datos son sintéticos. Los viewports inferiores a 960px o con puntero grueso usan un diseño táctil. Un iframe mantiene un tamaño lógico fijo y no controla directamente el gráfico interior, mientras que `embed=1` oculta la barra superior de la vista previa. La demo completa se encuentra en `/preview-web/`.
+
+**Relacionado:** [Demo web](web-demo.md), [Integración](embedding.md).
+
+## Rendimiento
+
+### ¿Qué garantizan realmente las compuertas de rendimiento?
+
+P7, P8 y P10 son compuertas de regresión para cargas de trabajo fijas con un umbral de 15% P95. No son una promesa de FPS, una comparación entre bibliotecas ni un SLA móvil. Las bases provienen de una máquina macOS arm64 fija, por lo que los resultados en un runner alojado no son directamente comparables. También exigen que la medición `p95` se mantenga cerca de la base registrada en lugar de igualar tiempos absolutos.
+
+**Relacionado:** [Rendimiento](performance.md), [Notas de benchmark](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md).
+
+## Límites de extensión
+
+### ¿Qué no está soportado?
+
+El registro personalizado de Overlays, los indicadores en script, DSL o Python, la exportación PNG o JPEG y las fuentes de datos de mercado personalizadas no están soportadas. `export_svg` solo devuelve una cadena SVG a nivel de escena de la escena construida más recientemente, no un mapa de bits renderizado. Los indicadores personalizados son solo Rust en tiempo de compilación.
+
+**Relacionado:** [Capacidades](capabilities.md), [Referencia de la API de View](api-view.md).
+
+## Relacionado
+
+- [Primeros pasos](getting-started.md) — instalar los crates y ejecutar los primeros ejemplos.
+- [Capacidades](capabilities.md) — la superficie completa de funcionalidades y los límites conocidos.
+- [Versiones y compatibilidad](migration.md) — política de versiones y pasos de actualización.
+- [Demo web](web-demo.md) — vista previa en el navegador y comportamiento de integración.

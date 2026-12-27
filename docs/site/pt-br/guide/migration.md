@@ -1,0 +1,76 @@
+---
+title: Versões e compatibilidade
+description: Política de versões, as mudanças incompatíveis de ChartEvent e Layer em 0.2.0, novas APIs de marcadores de eventos e etapas de atualização.
+---
+
+# Versões e compatibilidade
+
+O KLineGP segue o versionamento semântico. A versão atual é `0.2.0` (2026-12-25); a primeira versão pública foi `0.1.0` (2026-12-22). Como a versão ainda está abaixo de 1.0, uma versão menor pode incluir mudanças incompatíveis de API. Esta página lista o que mudou em `0.2.0`, quais mudanças quebram o código-fonte e como atualizar um host.
+
+## Política de versões
+
+- As versões seguem `SemVer`. Antes de `1.0.0`, versões menores podem incluir mudanças incompatíveis de API, e versões de correção são reservadas para fixes.
+- A versão atual é `0.2.0` (lançada em 2026-12-25); a primeira versão pública é `0.1.0` (lançada em 2026-12-22).
+- O histórico de versões e as notas por versão ficam no [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) do repositório.
+- As assinaturas de API da versão lançada são publicadas em [docs.rs/klinegp](https://docs.rs/klinegp) e [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
+
+## Mudanças incompatíveis em 0.2.0
+
+A versão `0.2.0` acrescenta a camada de marcadores de eventos somente leitura, o que introduz duas mudanças incompatíveis em nível de código-fonte para o código a jusante que faz correspondência exaustiva:
+
+- `ChartEvent` ganha duas novas variantes, `MarkersChanged` e `MarkerInteractionChanged`. Um `match` exaustivo a jusante sobre `ChartEvent` deve acrescentar ramos para ambas as variantes ou um ramo curinga.
+- `Layer` ganha uma nova variante `Marker`. Um `match` exaustivo a jusante sobre `Layer` deve acrescentar um ramo `Layer::Marker`. Os balões de marcador são desenhados em `Layer::Marker`, enquanto as linhas líder permanecem em `Layer::Overlay` e os cartões de detalhe em `Layer::Tooltip`.
+- A ordem de despacho dos eventos é estendida, não reordenada: os cinco tipos de evento originais mantêm sua ordem relativa, e os dois eventos de marcadores são acrescentados depois de `OverlayToolChanged`, primeiro `MarkersChanged` e depois `MarkerInteractionChanged`. O instantâneo de eventos armazena apenas a revisão dos marcadores e os IDs de interação de marcadores.
+
+## Adicionado em 0.2.0
+
+- Tipos e auxiliares de marcadores somente leitura exportados tanto de `klinegp-core` quanto da fachada `klinegp`: `ChartMarker`, `MarkerId`, `MarkerAnchor` (`Bar` e `Point`), `MarkerSide` (`Above` e `Below`), `MarkerStyle` (índice de paleta do tema 0..8), `MarkerDetail` e `MarkerError`, além de `validate_markers` e dos auxiliares de layout e teste de acerto para balões, cartões e quadros.
+- Novas APIs de marcadores da visualização:
+
+| Método da visualização | Comportamento |
+|---|---|
+| `markers` | Retorna os marcadores atuais na ordem do host; vazio até o host enviar uma lista. |
+| `replace_markers` | Valida e substitui de forma transacional a lista completa de marcadores; uma lista idêntica não faz nada. |
+| `clear_markers` | Limpa os marcadores mais o estado de hover e de detalhe fixado. |
+| `hovered_marker` | ID do marcador exibindo um resumo de hover no momento, se houver. |
+| `active_marker` | ID do marcador cujo cartão de detalhes está fixado, se houver. |
+| `dismiss_marker_detail` | Fecha apenas o cartão de detalhes fixado sem alterar a lista de marcadores. |
+
+- A bancada de gráfico único do `preview-web` mostra marcadores de exemplo sintéticos de propriedade do host, rotulados como "Example markers · not strategy signals" / "示例标记，非策略信号". A visualização em matriz e a prévia de desktop permanecem inalteradas.
+- `0.2.0` também acrescenta itens públicos do eixo de preços para viewports estreitos, incluindo `COMPACT_PRICE_AXIS_BREAKPOINT`, `COMPACT_PRICE_AXIS_WIDTH`, `PriceAxisStyle` e auxiliares de construção de cena com o sufixo `_with_style`. A lista completa está no CHANGELOG e em docs.rs.
+
+## Etapas de atualização
+
+1. Atualize as versões das dependências. Use `klinegp = "0.2.0"` e fixe `gpui = "=0.3.0"`; um host que só precisa do núcleo de cálculo pode depender apenas de `klinegp-core = "0.2.0"`.
+2. Corrija as correspondências exaustivas sobre `ChartEvent` acrescentando as duas variantes de marcadores (ou um ramo curinga), e acrescente um ramo `Layer::Marker` a qualquer correspondência exaustiva sobre `Layer`.
+3. Se você não usa marcadores de eventos, nenhuma outra mudança é necessária: você não recebe eventos nem primitivas de cena novos, e o comportamento existente de `SimpleAnnotation` / `SimpleTag`, das ferramentas de desenho, do editor de estilo, da barra de ferramentas agrupada, do JSON de `overlay_store` v1 e do `TooltipFormatter` permanece inalterado.
+4. Se quiser adotar os marcadores, leia [Marcadores de eventos](markers.md) e [Eventos](events.md), envie os dados com `replace_markers` e lembre-se de que os marcadores são dados de exibição somente leitura que não são escritos em `overlay_store`.
+5. Consulte o CHANGELOG e docs.rs para a lista completa de adições. O JSON de `overlay_store` v1 não requer migração.
+
+A correção da correspondência exaustiva para `ChartEvent` é assim:
+
+```rust
+match event {
+    ChartEvent::MarkersChanged { .. } => {}
+    ChartEvent::MarkerInteractionChanged { .. } => {}
+    _ => {}
+}
+```
+
+## Compatibilidade e plataforma
+
+- Conjunto de ferramentas: Rust 1.100.0 com edition 2024. O GPUI está fixado em `gpui = "=0.3.0"`.
+- Verificação do ambiente de lançamento: apenas macOS arm64; outras plataformas não foram verificadas.
+- Licença: Apache-2.0.
+- Persistência: o JSON de `overlay_store` v1 não mudou e não requer migração.
+
+## Antes de 0.1.0
+
+Não existia API pública anterior, então não há compromisso de migração para versões anteriores a `0.1.0`.
+
+## Relacionado
+
+- [Primeiros passos](getting-started.md) — instalar `0.2.0` e corresponder ao conjunto de ferramentas fixado.
+- [Capacidades](capabilities.md) — a superfície completa de recursos e os limites conhecidos.
+- [Marcadores de eventos](markers.md) — modelo de dados, validação, interação e limites dos marcadores.
+- [Eventos](events.md) — cargas úteis de `ChartEvent`, ordem de despacho e assinaturas.

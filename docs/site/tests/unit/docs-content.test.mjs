@@ -104,6 +104,203 @@ const PAGES = {
       'subscribe_chart_events', 'unsubscribe_chart_events', 'export_svg',
       'frame_stats', 'accessibility_summary', 'handle_input_event'
     ]
+  },
+  'custom-indicators': {
+    title: {
+      en: 'Custom Indicators',
+      zh: '自定义指标',
+      ja: 'カスタムインジケーター',
+      ko: '사용자 정의 지표',
+      de: 'Eigene Indikatoren',
+      fr: 'Indicateurs personnalisés',
+      es: 'Indicadores personalizados',
+      'pt-br': 'Indicadores personalizados'
+    },
+    tokens: [
+      'IndicatorDefinition', 'Indicator', 'IndicatorState', 'IndicatorParamSpec',
+      'IndicatorRegistry', 'IndicatorSpec', 'CustomIndicatorKey', 'IndicatorDefId',
+      'IndicatorDefinitionError', 'IndicatorBuildError', 'OutputSpec', 'OutputDraw',
+      'OutputColor', 'OutputId', 'step_with_turnover', 'snapshot', 'recompute_all',
+      'IndicatorParams', 'register_indicator', 'create_registered_indicator',
+      'create_registered_indicator_on_axis', 'set_registered_indicator_params',
+      'indicator_registry', 'warmup', 'example.high-low-channel'
+    ]
+  },
+  'axes-and-formatting': {
+    title: {
+      en: 'Axes & Formatting',
+      zh: '坐标轴与显示',
+      ja: '軸とフォーマット',
+      ko: '축과 서식',
+      de: 'Achsen & Formatierung',
+      fr: 'Axes et formatage',
+      es: 'Ejes y formato',
+      'pt-br': 'Eixos e formatação'
+    },
+    tokens: [
+      'YAxis', 'YAxisId', 'YAxisSide', 'AxisRange', 'PriceScaleMode', 'inside', 'reverse',
+      'Linear', 'Log', 'Percent', 'AxisLayoutOptions', 'DEFAULT_TIME_AXIS_HEIGHT',
+      'DEFAULT_PRICE_AXIS_WIDTH', 'DEFAULT_PANE_GAP', 'DisplayOptions', 'TimeZoneOffset',
+      'price_precision', 'group_thousands', 'trim_trailing_zeros', 'show_timezone_suffix',
+      'AxisTickFormatters', 'PriceLabelContext', 'TimeLabelContext', 'TooltipFormatter',
+      'TooltipContext', 'MAX_TOOLTIP_LINES', 'add_y_axis', 'update_y_axis', 'remove_y_axis',
+      'set_indicator_axis', 'set_axis_layout_options', 'convert_to_pixel_on_axis',
+      'convert_from_pixel_on_axis', 'set_tick_formatters', 'set_tooltip_formatter',
+      'set_display_options'
+    ]
+  },
+  events: {
+    title: {
+      en: 'Events',
+      zh: '事件',
+      ja: 'イベント',
+      ko: '이벤트',
+      de: 'Ereignisse',
+      fr: 'Événements',
+      es: 'Eventos',
+      'pt-br': 'Eventos'
+    },
+    tokens: [
+      'ChartEvent', 'ChartEventListener', 'ChartEventSubscriptionId', 'VisibleRangeChanged',
+      'CrosshairChanged', 'OverlaysChanged', 'SelectionChanged', 'OverlayToolChanged',
+      'MarkersChanged', 'MarkerInteractionChanged', 'Viewport', 'CrosshairState',
+      'OverlayKind', 'ChartMarker', 'MarkerId', 'event_listener', 'set_event_listener',
+      'subscribe_chart_events', 'unsubscribe_chart_events', 'clear_chart_event_subscriptions',
+      'chart_event_subscription_count', 'with_handler', 'add_handler', 'remove_handler',
+      'dispatch'
+    ]
+  },
+  markers: {
+    title: {
+      en: 'Event Markers',
+      zh: '事件标记',
+      ja: 'イベントマーカー',
+      ko: '이벤트 마커',
+      de: 'Ereignismarkierungen',
+      fr: 'Marqueurs d’événements',
+      es: 'Marcadores de eventos',
+      'pt-br': 'Marcadores de eventos'
+    },
+    tokens: [
+      'ChartMarker', 'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle', 'MarkerDetail',
+      'MarkerError', 'MarkerTextField', 'MarkerAnchorField', 'validate_markers',
+      'replace_markers', 'clear_markers', 'markers()', 'hovered_marker', 'active_marker',
+      'dismiss_marker_detail', 'Bar', 'Point', 'Above', 'Below', 'color_index', 'lines',
+      'DuplicateId', 'InvalidLabel', 'InvalidDetail', 'TextTooLong', 'InvalidColorIndex',
+      'NonFiniteAnchor', 'MarkerInteractionChanged', 'MarkersChanged'
+    ]
+  },
+  theming: {
+    title: {
+      en: 'Theming',
+      zh: '主题与外观',
+      ja: 'テーマと外観',
+      ko: '테마와 화면 표시',
+      de: 'Design & Darstellung',
+      fr: 'Thèmes et apparence',
+      es: 'Temas y apariencia',
+      'pt-br': 'Temas e aparência'
+    },
+    tokens: [
+      'Theme', 'ThemeOverrides', 'Color', 'Theme::dark', 'Theme::light', 'bg', 'grid',
+      'axis_line', 'axis_text', 'up', 'down', 'volume_up', 'volume_down', 'crosshair',
+      'tooltip_bg', 'tooltip_text', 'series_palette', 'set_theme', 'set_theme_overrides',
+      'clear_theme_overrides', 'toggle_theme', 'is_light_theme', 'with_overrides',
+      'apply_to', 'Locale', 'ZhCn', 'EnUs', 'set_locale', 'font_family', 'ChartStyle',
+      'CandleSolid', 'CandleStroke', 'CandleUpStroke', 'CandleDownStroke', 'Ohlc', 'Area',
+      'set_chart_style', 'rgba', 'hsla'
+    ]
+  },
+  'api-config': {
+    title: {
+      en: 'Configuration & Layout',
+      zh: '配置与布局',
+      ja: '設定とレイアウト',
+      ko: '설정과 레이아웃',
+      de: 'Konfiguration & Layout',
+      fr: 'Configuration et mise en page',
+      es: 'Configuración y diseño',
+      'pt-br': 'Configuração e layout'
+    },
+    tokens: [
+      'ChartConfig', 'chart_style', 'price_scale_mode', 'bar_width', 'right_padding_ratio',
+      'font_family', 'diagnostics', 'layout', 'indicators', 'load_page_size', 'overlay_toolbar',
+      'display', 'theme_toggle', 'overlay_toolbar_groups', 'overlay_style_editor',
+      'show_last_price_line', 'responsive_price_axis', 'locale', 'tick_formatters',
+      'tooltip_formatter', 'theme_overrides', 'hotkeys', 'single_pane', 'analysis_default',
+      'single_main', 'ChartLayout', 'Pane', 'PaneKind', 'PaneId', 'IndicatorBinding',
+      'default_analysis_indicators', 'AxisLayoutOptions', 'DEFAULT_BAR_WIDTH',
+      'DEFAULT_RIGHT_PADDING_RATIO', 'DEFAULT_LOAD_LIMIT', 'DEFAULT_PRICE_AXIS_WIDTH',
+      'DEFAULT_TIME_AXIS_HEIGHT', 'DEFAULT_PANE_GAP', 'MIN_PANE_HEIGHT',
+      'COMPACT_PRICE_AXIS_BREAKPOINT', 'COMPACT_PRICE_AXIS_WIDTH'
+    ]
+  },
+  'api-types': {
+    title: {
+      en: 'Core Data Types',
+      zh: '核心数据类型',
+      ja: 'コアデータ型',
+      ko: '핵심 데이터 타입',
+      de: 'Kern-Datentypen',
+      fr: 'Types de données de base',
+      es: 'Tipos de datos base',
+      'pt-br': 'Tipos de dados principais'
+    },
+    tokens: [
+      'Bar', 'Tick', 'Period', 'SymbolId', 'Series', 'DataLoader', 'LoadRequest',
+      'LoadResponse', 'LoadError', 'LoadKind', 'LoadStatus', 'RequestTicket', 'LoadApply',
+      'DEFAULT_LOAD_LIMIT', 'TickOutcome', 'DropReason', 'IndicatorKind', 'IndicatorId',
+      'IndicatorKey', 'IndicatorBinding', 'IndicatorSpec', 'CustomIndicatorKey',
+      'IndicatorDefinition', 'IndicatorState', 'IndicatorParamSpec', 'OutputSpec', 'Overlay',
+      'OverlayId', 'OverlayKind', 'OverlayStyle', 'OverlayLineStyle', 'DataPoint', 'SnapOptions',
+      'OverlayEnvelope', 'ChartMarker', 'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle',
+      'MarkerDetail', 'MarkerError', 'Viewport', 'PaneId', 'PaneKind', 'ChartLayout', 'Pane',
+      'YAxis', 'YAxisId', 'YAxisSide', 'AxisRange', 'AxisLayoutOptions', 'PriceScaleMode',
+      'PriceScale', 'Theme', 'ThemeOverrides', 'Color', 'DisplayOptions', 'TimeZoneOffset',
+      'Locale', 'AxisTickFormatters', 'TimeLabelContext', 'TooltipFormatter', 'TooltipContext',
+      'MAX_TOOLTIP_LINES', 'ChartEvent', 'ChartEventListener', 'ChartEventSubscriptionId',
+      'overlay_store'
+    ]
+  },
+  faq: {
+    title: {
+      en: 'FAQ & Troubleshooting',
+      zh: '常见问题',
+      ja: 'FAQ とトラブルシューティング',
+      ko: 'FAQ 및 문제 해결',
+      de: 'FAQ & Fehlerbehebung',
+      fr: 'FAQ et dépannage',
+      es: 'Preguntas frecuentes',
+      'pt-br': 'Perguntas frequentes'
+    },
+    tokens: [
+      'gpui = "=0.3.0"', '1.100', 'edition 2024', 'Series', 'Bar', 'push_tick', 'cx.notify',
+      'set_loader', 'load_latest', 'load_older', 'TimeZoneOffset', 'DisplayOptions',
+      'register_indicator', 'create_registered_indicator', 'IndicatorBuildError',
+      'set_registered_indicator_params', 'open_param_dialog', 'overlay_toolbar',
+      'overlay_style_editor', 'overlay_store', 'replace_markers', 'MarkerDetail', 'WebGPU',
+      'WebGL2', 'embed=1', 'export_svg', 'P95', '15%', 'macOS arm64'
+    ]
+  },
+  migration: {
+    title: {
+      en: 'Versions & Compatibility',
+      zh: '版本与兼容',
+      ja: 'バージョンと互換性',
+      ko: '버전과 호환성',
+      de: 'Versionen & Kompatibilität',
+      fr: 'Versions et compatibilité',
+      es: 'Versiones y compatibilidad',
+      'pt-br': 'Versões e compatibilidade'
+    },
+    tokens: [
+      '0.2.0', '0.1.0', 'SemVer', 'ChartEvent', 'MarkersChanged',
+      'MarkerInteractionChanged', 'Layer', 'Marker', 'OverlayToolChanged', 'ChartMarker',
+      'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle', 'MarkerDetail', 'MarkerError',
+      'validate_markers', 'markers', 'replace_markers', 'clear_markers', 'hovered_marker',
+      'active_marker', 'dismiss_marker_detail', 'overlay_store', 'gpui = "=0.3.0"',
+      '1.100', 'edition 2024', 'Apache-2.0', 'macOS arm64'
+    ]
   }
 };
 
