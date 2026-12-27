@@ -28,7 +28,7 @@ jobs:
       - name: Workspace tests
         run: cargo test --workspace --all-targets
       - name: GPUI feature tests
-        run: cargo test -p klinegp-gpui --features gpui-test-support --lib --test element_events --test interaction --test p4_panes --test p5_data --test p6_overlays --test p7_polish --test p43_symbol_meta --test p44_period_labels
+        run: cargo test -p klinegp-gpui --features gpui-test-support --lib --test element_events --test interaction --test p4_panes --test p5_data --test p6_overlays --test p7_polish --test p43_symbol_meta --test p44_period_labels --test p45_realtime_push --test p46_realtime_transport --test p47_realtime_lifecycle
       - name: Dependency guards
         shell: bash
         run: |

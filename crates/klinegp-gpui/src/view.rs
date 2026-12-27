@@ -640,6 +640,7 @@ impl KLineChartView {
     /// 为 false 时只 clamp，不会无条件重置到最右端。首帧诊断计时从本调用开始，
     /// 到下一次 paint 结束；不重建实体。
     pub fn set_data(&mut self, series: Series, cx: &mut Context<Self>) {
+        self.teardown_realtime();
         let previous_solved = self.last_solved.clone();
         self.series = series;
         self.symbol_meta = None;
@@ -701,7 +702,9 @@ impl KLineChartView {
 
     /// 提供数据加载器；之后可通过加载 API 驱动异步加载。
     pub fn set_loader(&mut self, loader: Arc<dyn DataLoader>) {
+        self.teardown_realtime();
         self.loader = Some(loader);
+        self.emit_chart_events();
     }
 
     /// 当前加载状态（供宿主与测试读取）。
@@ -783,10 +786,12 @@ impl KLineChartView {
         let Some(loader) = self.loader.clone() else {
             return false;
         };
+        self.teardown_realtime();
         let ticket = self.loader_controller.refresh();
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         self.spawn_load_task(loader, ticket, cx);
+        self.emit_chart_events();
         true
     }
 
@@ -818,6 +823,7 @@ impl KLineChartView {
         loader: Arc<dyn DataLoader>,
         cx: &mut Context<Self>,
     ) {
+        self.teardown_realtime();
         let ticket = self.loader_controller.switch(symbol.clone(), period);
         self.series = Series::new(symbol, period);
         self.indicators.rebuild_all(&self.series);
@@ -863,9 +869,13 @@ impl KLineChartView {
         let Some(ticket) = self.loader_controller.retry(&self.series) else {
             return false;
         };
+        if ticket.kind == LoadKind::Latest {
+            self.teardown_realtime();
+        }
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         self.spawn_load_task(loader, ticket, cx);
+        self.emit_chart_events();
         true
     }
 
@@ -897,6 +907,7 @@ impl KLineChartView {
                 self.pending_realtime_updates = 0;
                 self.auto_load_older_armed = true;
                 self.ui_revision = self.ui_revision.wrapping_add(1);
+                self.start_realtime_subscription(cx);
                 cx.notify();
             }
             LoadApply::Prepended { count, .. } => {
