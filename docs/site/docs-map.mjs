@@ -6,6 +6,10 @@ export const SECTIONS = [
     slugs: ['getting-started', 'embedding', 'data-integration', 'examples', 'environment']
   },
   {
+    id: 'ai',
+    slugs: ['ai-assistants']
+  },
+  {
     id: 'features',
     slugs: [
       'capabilities', 'charts', 'indicators', 'custom-indicators', 'overlays',
@@ -15,10 +19,6 @@ export const SECTIONS = [
   {
     id: 'reference',
     slugs: ['api-view', 'api-config', 'api-types', 'errors']
-  },
-  {
-    id: 'ai',
-    slugs: ['ai-assistants']
   },
   {
     id: 'project',

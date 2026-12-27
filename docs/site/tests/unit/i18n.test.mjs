@@ -76,7 +76,7 @@ test('locale registry contains the eight agreed locales with unique routes', () 
   assert.deepEqual(guideSlugs(), allSlugs());
   assert.deepEqual(
     SECTIONS.map((section) => section.id),
-    ['start', 'features', 'reference', 'ai', 'project']
+    ['start', 'ai', 'features', 'reference', 'project']
   );
   for (const section of SECTIONS) {
     assert.ok(section.slugs.length > 0, section.id + ' must include pages');
