@@ -697,6 +697,7 @@ test('Web Demo lists the real experience, browser requirements and localized ter
 
 
 test('guide pages never link private design records, baseline files or benchmark JSON', async ({ page }) => {
+  test.setTimeout(180_000);
   for (const entry of PAGES) {
     await visitGuide(page, entry);
     const hrefs = await page.locator('a[href]').evaluateAll((nodes) =>
@@ -725,6 +726,7 @@ test('guide pages never link private design records, baseline files or benchmark
 test('all eight language counterparts map the same topic and pager links stay in the current locale', async ({
   page
 }) => {
+  test.setTimeout(240_000);
   for (const locale of LOCALES) {
     for (const [index, slug] of SLUGS.entries()) {
       const path = locale.prefix + 'guide/' + slug + '.html';

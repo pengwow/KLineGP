@@ -1,7 +1,6 @@
 ---
 title: Web Demo
 description: Explore the KLineGP Web Demo and the homepage terminal controls for the embedded preview.
-next: false
 ---
 
 # Web Demo

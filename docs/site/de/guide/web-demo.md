@@ -1,7 +1,6 @@
 ---
 title: Web-Demo
 description: Die KLineGP Web-Demo und die Terminal-Steuerung auf der Startseite für die eingebettete Vorschau erkunden.
-next: false
 ---
 
 # Web-Demo
