@@ -30,6 +30,7 @@ mod marker_input;
 pub mod overlay_style;
 pub mod overlay_toolbar_groups;
 pub mod painter;
+pub mod realtime;
 pub mod text;
 pub mod theme;
 pub mod view;
@@ -54,6 +55,7 @@ pub use overlay_toolbar_groups::{
     OverlayToolbarGroupMenuLayout, grouped_toolbar_entries,
 };
 pub use painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
+pub use realtime::RealtimeStatus;
 pub use text::{
     DEFAULT_TEXT_CACHE_CAPACITY, MAX_TEXT_CACHE_CAPACITY, TextCache, TextCacheStats, TextKey,
 };

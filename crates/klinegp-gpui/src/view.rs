@@ -42,7 +42,8 @@ use klinegp_core::{
     MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers, OutputDraw, OverlayRenderContext,
     PaneAxisScales, PaneId, PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period,
     Point as CorePoint, PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick,
-    Prim, Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout,
+    Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect,
+    RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest,
     SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick,
     TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
     auto_follow_right, build_candles_with_style, build_indicator_circles,
@@ -76,6 +77,7 @@ use crate::overlay_toolbar_groups::{
     OverlayToolbarGroupMenuLayout, grouped_toolbar_entries, layout_grouped_toolbar,
 };
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
+use crate::realtime::{RealtimeStatus, SubscriptionGuard};
 use crate::text::{TextCache, TextCacheStats, TextKey};
 
 /// KLineChartView 的构造配置（P4 多 pane 与指标、P22 主图形态）。
@@ -518,6 +520,18 @@ pub struct KLineChartView {
     hovered_marker: Option<MarkerId>,
     /// 当前点击固定的标记（优先于 hover，显示完整详情卡）。
     active_marker: Option<MarkerId>,
+    /// 当前手动实时订阅状态。
+    realtime_status: RealtimeStatus,
+    /// 实时会话 epoch；停止、重启或替换时递增，旧任务据此丢弃。
+    realtime_epoch: u64,
+    /// 最近一次订阅 future 任务；停止后保留以便其自行退订迟到句柄。
+    realtime_task: Option<Task<()>>,
+    /// 正在运行的 drain 任务；停止或替换时取消并关闭接收端。
+    realtime_drain_task: Option<Task<()>>,
+    /// 活跃的订阅句柄；停止或替换时退订。
+    realtime_subscription: Option<Box<dyn RealtimeSubscription>>,
+    /// 等待订阅 future 完成期间的更新接收端；drain 期间保留克隆供 teardown 同步关闭通道。
+    realtime_pending_receiver: Option<async_channel::Receiver<RealtimeUpdate>>,
 }
 
 /// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
@@ -534,6 +548,7 @@ struct EventSnapshot {
     markers_revision: u64,
     hovered_marker: Option<MarkerId>,
     active_marker: Option<MarkerId>,
+    realtime_status: RealtimeStatus,
 }
 
 impl KLineChartView {
@@ -610,6 +625,12 @@ impl KLineChartView {
             markers_revision: 0,
             hovered_marker: None,
             active_marker: None,
+            realtime_status: RealtimeStatus::Idle,
+            realtime_epoch: 0,
+            realtime_task: None,
+            realtime_drain_task: None,
+            realtime_subscription: None,
+            realtime_pending_receiver: None,
         }
     }
 
@@ -927,6 +948,237 @@ impl KLineChartView {
         }
         self.emit_chart_events();
         Ok(outcome)
+    }
+
+    /// 当前手动实时订阅状态。
+    ///
+    /// 初始为 `Idle`；`restart_realtime` 受理后进入 `Subscribing`，订阅 future 成功后
+    /// 进入 `Subscribed`，不支持/失败/通道关闭分别进入 `Unsupported` / `Error`。
+    pub fn realtime_status(&self) -> &RealtimeStatus {
+        &self.realtime_status
+    }
+
+    /// 手动发起或重启实时订阅，返回订阅 future 是否被 loader 受理。
+    ///
+    /// 先退订当前会话（递增 epoch、关闭旧通道、取消旧 drain 任务）再发起新请求；
+    /// 无 loader 或当前序列为空时保持 `Idle` 并返回 false；loader 不支持订阅时进入
+    /// `Unsupported` 并返回 false；受理后立即进入 `Subscribing` 并返回 true，
+    /// 后续结果由异步任务落入 `Subscribed` 或 `Error`。状态实际变化时请求一次重绘，
+    /// 并同步派发 `RealtimeStatusChanged`。
+    pub fn restart_realtime(&mut self, cx: &mut Context<Self>) -> bool {
+        let previous = self.realtime_status.clone();
+        let started = self.start_realtime_subscription(cx);
+        if self.realtime_status != previous {
+            cx.notify();
+        }
+        self.emit_chart_events();
+        started
+    }
+
+    /// 手动停止实时订阅并释放会话资源；仅当确实停止或清理了资源时返回 true。
+    ///
+    /// 停止会递增 epoch、关闭更新通道、取消 drain 任务并退订当前句柄，状态回到 `Idle`；
+    /// 待完成的 subscribe future 仍由其任务持有，成功后自动退订迟到句柄且不改写状态。
+    pub fn stop_realtime(&mut self, cx: &mut Context<Self>) -> bool {
+        let had = self.realtime_status != RealtimeStatus::Idle
+            || self.realtime_subscription.is_some()
+            || self.realtime_pending_receiver.is_some()
+            || self.realtime_drain_task.is_some();
+        self.teardown_realtime();
+        if had {
+            cx.notify();
+            self.emit_chart_events();
+        }
+        had
+    }
+
+    /// 拆除当前实时会话：递增 epoch、关闭更新通道、取消 drain 任务并退订句柄，回到 `Idle`。
+    ///
+    /// GPUI 的 `Task` 取消在 async-task 中延迟到执行器下一次处理该任务，因此这里显式
+    /// `close()` 保留的接收端克隆，让旧 sink 在下一次发送时立即得到关闭错误。保留
+    /// `realtime_task` 让待完成的 subscribe future 自行清理迟到的句柄；不发出通知或事件。
+    fn teardown_realtime(&mut self) {
+        self.realtime_epoch = self.realtime_epoch.wrapping_add(1);
+        if let Some(receiver) = self.realtime_pending_receiver.take() {
+            receiver.close();
+        }
+        self.realtime_drain_task = None;
+        if let Some(subscription) = self.realtime_subscription.take() {
+            subscription.unsubscribe();
+        }
+        self.realtime_status = RealtimeStatus::Idle;
+    }
+
+    /// 为当前 symbol/period 向 loader 发起一次订阅；返回 future 是否被受理。
+    fn start_realtime_subscription(&mut self, cx: &mut Context<Self>) -> bool {
+        self.teardown_realtime();
+        let Some(loader) = self.loader.clone() else {
+            return false;
+        };
+        if self.series.is_empty() {
+            return false;
+        }
+        let (sender, receiver) = async_channel::unbounded::<RealtimeUpdate>();
+        let sink = RealtimeSink::new(move |update| {
+            sender.try_send(update).map_err(|_| RealtimeSinkClosed)
+        });
+        let request = SubscribeRequest {
+            symbol: self.loader_controller.symbol().clone(),
+            period: self.loader_controller.period(),
+        };
+        let Some(future) = loader.subscribe(request, sink) else {
+            self.realtime_status = RealtimeStatus::Unsupported;
+            return false;
+        };
+        self.realtime_pending_receiver = Some(receiver);
+        self.realtime_status = RealtimeStatus::Subscribing;
+        let epoch = self.realtime_epoch;
+        let task = cx.spawn(async move |weak, cx| match future.await {
+            Ok(subscription) => {
+                let mut guard = SubscriptionGuard::new(subscription);
+                let _ = weak.update(cx, |view, cx| {
+                    view.finish_realtime_subscribe(epoch, &mut guard, cx);
+                });
+            }
+            Err(error) => {
+                let _ = weak.update(cx, |view, cx| {
+                    view.fail_realtime_subscribe(epoch, error, cx);
+                });
+            }
+        });
+        self.realtime_task = Some(task);
+        true
+    }
+
+    /// 订阅 future 成功：仅在 epoch 仍匹配时接管句柄并启动 drain 任务。
+    fn finish_realtime_subscribe(
+        &mut self,
+        epoch: u64,
+        guard: &mut SubscriptionGuard,
+        cx: &mut Context<Self>,
+    ) {
+        if epoch != self.realtime_epoch {
+            return;
+        }
+        let Some(receiver) = self.realtime_pending_receiver.take() else {
+            return;
+        };
+        self.realtime_subscription = guard.take();
+        // drain 期间在 View 保留一个接收端克隆，供 teardown 同步 close 通道。
+        self.realtime_pending_receiver = Some(receiver.clone());
+        self.start_realtime_drain(epoch, receiver, cx);
+        self.realtime_status = RealtimeStatus::Subscribed;
+        cx.notify();
+        self.emit_chart_events();
+    }
+
+    /// 订阅 future 失败：仅在 epoch 仍匹配时清掉待完成接收端并进入 `Error`。
+    fn fail_realtime_subscribe(&mut self, epoch: u64, error: LoadError, cx: &mut Context<Self>) {
+        if epoch != self.realtime_epoch {
+            return;
+        }
+        self.realtime_pending_receiver = None;
+        self.realtime_status = RealtimeStatus::Error {
+            message: error.message,
+            retryable: error.retryable,
+        };
+        cx.notify();
+        self.emit_chart_events();
+    }
+
+    /// 启动 drain 任务：逐批接收更新并交给 View 应用；通道关闭时报告可重试错误。
+    fn start_realtime_drain(
+        &mut self,
+        epoch: u64,
+        receiver: async_channel::Receiver<RealtimeUpdate>,
+        cx: &mut Context<Self>,
+    ) {
+        let task = cx.spawn(async move |weak, cx| {
+            loop {
+                match receiver.recv().await {
+                    Ok(first) => {
+                        let mut batch = vec![first];
+                        while let Ok(update) = receiver.try_recv() {
+                            batch.push(update);
+                        }
+                        if weak
+                            .update(cx, |view, cx| {
+                                view.apply_realtime_batch(epoch, batch, cx);
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        let _ = weak.update(cx, |view, cx| {
+                            view.handle_realtime_channel_closed(epoch, cx);
+                        });
+                        break;
+                    }
+                }
+            }
+        });
+        self.realtime_drain_task = Some(task);
+    }
+
+    /// 应用一批实时更新：按到达顺序逐条应用，有效更新才置脏/计数，整批只 emit 一次、notify 至多一次。
+    fn apply_realtime_batch(
+        &mut self,
+        epoch: u64,
+        batch: Vec<RealtimeUpdate>,
+        cx: &mut Context<Self>,
+    ) {
+        if epoch != self.realtime_epoch {
+            return;
+        }
+        let mut applied = false;
+        for update in batch {
+            match update {
+                RealtimeUpdate::Tick(tick) => {
+                    if let Ok(outcome) = self.series.apply_tick(tick)
+                        && !matches!(outcome, TickOutcome::Dropped(_))
+                    {
+                        self.dirty.mark();
+                        self.pending_realtime_updates =
+                            self.pending_realtime_updates.saturating_add(1);
+                        applied = true;
+                    }
+                }
+                RealtimeUpdate::Bar(realtime_bar) => {
+                    if let Ok(outcome) = self
+                        .series
+                        .apply_bar(realtime_bar.bar, realtime_bar.turnover)
+                        && !matches!(outcome, BarOutcome::Dropped(_))
+                    {
+                        self.dirty.mark();
+                        self.pending_realtime_updates =
+                            self.pending_realtime_updates.saturating_add(1);
+                        applied = true;
+                    }
+                }
+            }
+        }
+        self.emit_chart_events();
+        if applied {
+            cx.notify();
+        }
+    }
+
+    /// 更新通道关闭：退订句柄并进入可重试的 `Error` 状态。
+    fn handle_realtime_channel_closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
+        if epoch != self.realtime_epoch {
+            return;
+        }
+        if let Some(subscription) = self.realtime_subscription.take() {
+            subscription.unsubscribe();
+        }
+        self.realtime_status = RealtimeStatus::Error {
+            message: "realtime channel closed".to_string(),
+            retryable: true,
+        };
+        cx.notify();
+        self.emit_chart_events();
     }
 
     /// 替换基主题并重新叠加当前覆盖层：清文本缓存、失效 Scene 并请求重绘，不重建 Entity。
@@ -1383,6 +1635,7 @@ impl KLineChartView {
             markers_revision: self.markers_revision,
             hovered_marker: self.hovered_marker,
             active_marker: self.active_marker,
+            realtime_status: self.realtime_status.clone(),
         }
     }
 
@@ -1446,6 +1699,13 @@ impl KLineChartView {
                 active_marker,
             });
         }
+        let realtime_status = self.realtime_status.clone();
+        if previous.realtime_status != realtime_status {
+            events.push(ChartEvent::RealtimeStatusChanged {
+                status: realtime_status.clone(),
+            });
+            previous.realtime_status = realtime_status.clone();
+        }
         previous.viewport = viewport;
         previous.auto_follow = auto_follow;
         previous.range = range;
@@ -1455,6 +1715,7 @@ impl KLineChartView {
         previous.tool = tool;
         previous.hovered_marker = hovered_marker;
         previous.active_marker = active_marker;
+        previous.realtime_status = realtime_status;
         self.last_event_snapshot = Some(previous);
         if events.is_empty() {
             return;
@@ -4925,6 +5186,13 @@ fn build_scene_data(
         indicator_prims,
         load_banner,
         marker_layout,
+    }
+}
+
+impl Drop for KLineChartView {
+    fn drop(&mut self) {
+        self.teardown_realtime();
+        self.realtime_task = None;
     }
 }
 

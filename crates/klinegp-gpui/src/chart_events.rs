@@ -14,12 +14,14 @@ use klinegp_core::{
     ChartMarker, CrosshairState, MarkerId, Overlay, OverlayId, OverlayKind, Viewport,
 };
 
+use crate::realtime::RealtimeStatus;
+
 /// 图表公开状态变化事件；只携带变化后的值，不携带 Entity 或可变引用。
 ///
 /// 单次操作可能同时产生多个事件（例如新增 Overlay 同时改变对象列表与选择）；
 /// View 按 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、
 /// `SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、
-/// `MarkerInteractionChanged` 的固定顺序派发。
+/// `MarkerInteractionChanged`、`RealtimeStatusChanged` 的固定顺序派发。
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ChartEvent {
@@ -71,6 +73,11 @@ pub enum ChartEvent {
         hovered_marker: Option<MarkerId>,
         /// 变化后的固定标记 id；`None` 表示没有固定详情。
         active_marker: Option<MarkerId>,
+    },
+    /// 手动实时订阅状态变化（含失败与通道关闭）。
+    RealtimeStatusChanged {
+        /// 变化后的实时订阅状态。
+        status: RealtimeStatus,
     },
 }
 
