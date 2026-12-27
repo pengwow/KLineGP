@@ -46,8 +46,9 @@
   --dt-danger-2: #c63244;
   --dt-danger-3: #d24957;
   --dt-danger-soft: rgba(179, 38, 54, 0.1);
-  --dt-code-bg: #07181c;
-  --dt-code-text: #dbe9e6;
+  /* 代码块：GitHub Dark 画布与前景色，与 markdown.theme 的 github-dark 高亮一致 */
+  --dt-code-bg: #0d1117;
+  --dt-code-text: #e6edf3;
   --dt-code-border: rgba(11, 32, 35, 0.24);
   --dt-inline-code-bg: rgba(8, 122, 107, 0.08);
   --dt-inline-code-fg: #075f54;
@@ -97,8 +98,8 @@
   --dt-danger-2: #ff6b79;
   --dt-danger-3: #e25a6a;
   --dt-danger-soft: rgba(255, 107, 121, 0.12);
-  --dt-code-bg: #081118;
-  --dt-code-text: #dbe9e6;
+  --dt-code-bg: #0d1117;
+  --dt-code-text: #e6edf3;
   --dt-code-border: rgba(143, 183, 189, 0.16);
   --dt-inline-code-bg: rgba(120, 244, 210, 0.08);
   --dt-inline-code-fg: #9bf8de;

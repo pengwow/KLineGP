@@ -328,6 +328,49 @@ test('appearance toggle switches to the cool light tokens with AA contrast', asy
   });
 });
 
+test('code blocks keep readable GitHub Dark syntax colors in both appearances', async ({
+  browser
+}) => {
+  await withFreshPage(browser, DESKTOP, async (page) => {
+    await page.goto('guide/embedding.html', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    for (const appearance of ['dark', 'light']) {
+      if (appearance === 'light') {
+        await page.locator('.VPNavBarAppearance button').click();
+        await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+      }
+      const sample = await page.evaluate(() => {
+        const container = document.querySelector('.vp-doc div[class*="language-"]');
+        const block = container.querySelector('pre');
+        const code = block.querySelector('code');
+        const colors = new Map();
+        for (const span of block.querySelectorAll('span[style*="--shiki-light"]')) {
+          const text = span.textContent.trim();
+          if (!text) continue;
+          const color = getComputedStyle(span).color;
+          if (!colors.has(color)) colors.set(color, text.slice(0, 24));
+        }
+        return {
+          background: getComputedStyle(container).backgroundColor,
+          codeColor: getComputedStyle(code).color,
+          tokens: [...colors.entries()].map(([color, text]) => ({ color, text }))
+        };
+      });
+      expect(sample.tokens.length, appearance + ' token colors').toBeGreaterThan(2);
+      const background = parseRgb(sample.background);
+      for (const token of sample.tokens) {
+        const ratio = contrastRatio(parseRgb(token.color), background);
+        expect(
+          ratio,
+          appearance + ' token ' + token.color + ' (' + token.text + ') on ' + sample.background
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      const codeRatio = contrastRatio(parseRgb(sample.codeColor), background);
+      expect(codeRatio, appearance + ' default code text contrast').toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 test('language menu maps the same guide across all eight locales', async ({ browser }) => {
   await withFreshPage(browser, DESKTOP, async (page) => {
     await page.goto(GUIDE, { waitUntil: 'networkidle' });

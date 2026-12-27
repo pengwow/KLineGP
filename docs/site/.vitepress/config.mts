@@ -133,6 +133,11 @@ export default defineConfig({
   base,
   // skill 源文件由 build-ai-assets 复制到产物目录，不能作为 VitePress 页面渲染。
   srcExclude: ['skills/**'],
+  // 代码块在明暗主题下都使用深色底，语法高亮统一采用 GitHub Dark 默认配色，
+  // 避免浅色高亮主题的深色文字落在深色背景上看不清。
+  markdown: {
+    theme: { light: 'github-dark-default', dark: 'github-dark-default' }
+  },
   title: 'KLineGP',
   description: defaultUi.site.description,
   appearance: 'dark',
