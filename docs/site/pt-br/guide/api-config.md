@@ -21,7 +21,7 @@ description: Cada campo de ChartConfig e seu padrão, além do layout de anális
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Vinculações iniciais de indicadores consumidas na construção. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Número de barras solicitadas por `load_latest` e solicitações de páginas mais antigas. |
 | `overlay_toolbar` | `bool` | `false` | Renderiza a barra de ferramentas de Overlays com quebra de linha acima do gráfico quando `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Precisão de preço, agrupamento, zeros finais, fuso horário e sufixo do tooltip. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Precisão global de preço e volume, agrupamento, zeros finais, fuso horário e sufixo do tooltip; a precisão por símbolo é uma substituição de tempo de execução, não um campo de `ChartConfig`. |
 | `theme_toggle` | `bool` | `false` | Acrescenta um botão de tema quando `overlay_toolbar` também é `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Dobra as 18 ferramentas de desenho em quatro menus agrupados quando a barra de ferramentas é exibida. |
 | `overlay_style_editor` | `bool` | `false` | Mostra o painel de estilo do Overlay selecionado no canto superior direito do gráfico. |
@@ -32,6 +32,8 @@ description: Cada campo de ChartConfig e seu padrão, além do layout de anális
 | `tooltip_formatter` | `TooltipFormatter` | vazio | Callback opcional de linhas do tooltip OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vazio | Sobrescritas parciais de tokens aplicadas sobre o tema base. |
 | `hotkeys` | `HotkeyBindings` | padrão | Teclas de navegação integradas habilitadas e sem vinculações personalizadas. |
+
+`display` continua sendo o fallback global, inclusive para `price_precision` e `volume_precision`. `SymbolMeta` não faz parte de `ChartConfig`; instale-o em tempo de execução com `set_symbol_meta(meta, cx)`. A precisão do símbolo substitui a precisão global correspondente, enquanto campos não definidos do símbolo usam `display` como fallback.
 
 ## Construtores
 

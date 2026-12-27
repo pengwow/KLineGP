@@ -180,8 +180,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `clear_theme_overrides(cx)` | すべての上書きをクリアしベーステーマを復元します。 |
 | `locale()` | 現在の UI 言語。 |
 | `set_locale(locale, cx)` | UI 言語を切り替え、開いているパラメーターダイアログを再翻訳し、テキスト/シーンキャッシュをクリアします。 |
-| `display_options()` | 現在の表示オプション：価格精度、桁区切り、末尾ゼロの折りたたみ、タイムゾーンオフセット、ツールチップの接尾辞。 |
+| `display_options()` | グローバルの表示オプション：価格精度、出来高精度、桁区切り、末尾ゼロの折り畳み、タイムゾーンオフセット、tooltip 接尾辞。銘柄ごとの上書きは `symbol_meta()` で取得します。 |
 | `set_display_options(options, cx)` | 表示オプションを置き換えます。同じ値なら `false` を返します。 |
+| `symbol_meta()` | 現在の銘柄固有の表示メタデータ。未設定なら `None`。 |
+| `set_symbol_meta(meta, cx)` | 銘柄固有のメタデータを置換または解除します。両方の精度フィールドは `0..=MAX_PRICE_PRECISION` にクランプされ、正規化後の値が等しければ `false` を返し、シーンキャッシュの無効化、`ui_revision` の加算、通知を行いません。変更時はキャッシュを無効化し、`ui_revision` を加算して通知し、`true` を返します。シリーズ、インジケーター、ビューポート、オーバーレイは変更しません。 |
 | `chart_style()` | 現在のメインチャートスタイル。 |
 | `set_chart_style(style, cx)` | メインチャートスタイル（ローソク足、OHLC、エリア、...）を切り替えます。同じ値なら `false` を返します。 |
 | `tick_formatters()` | 現在の価格軸/時間軸の目盛りフォーマッター。 |
@@ -190,6 +192,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_tooltip_formatter(formatter, cx)` | OHLC ツールチップフォーマッターを置き換えます。未設定なら組み込みの 7 行を維持します。 |
 | `hotkeys()` | 現在のホットキーバインディング。 |
 | `set_hotkeys(hotkeys)` | ホットキーバインディングを置き換えます。同じバインディングなら `false` を返します。 |
+
+`set_data` と成功した `switch_symbol` は `symbol_meta` をクリアします。`switch_period` は保持し、ローダーがないために拒否された銘柄切り替えでは変更されません。シーンは `DisplayOptions::with_symbol_meta` を使って銘柄精度とグローバルオプションを結合します。`SymbolMeta::display_name` は `accessibility_summary()` にのみ使われ、軸ラベルと tooltip は引き続き数値書式を使用します。
 
 ## イベント購読
 

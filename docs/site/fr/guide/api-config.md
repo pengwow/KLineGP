@@ -21,7 +21,7 @@ description: Chaque champ ChartConfig et sa valeur par défaut, ainsi que la dis
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Liaisons d’indicateurs initiales consommées à la construction. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Nombre de barres demandées par `load_latest` et les requêtes de pages plus anciennes. |
 | `overlay_toolbar` | `bool` | `false` | Rend la barre d’outils des Overlays qui passe à la ligne au-dessus du graphique quand `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Précision des prix, regroupement, zéros finaux, fuseau horaire et suffixe d’infobulle. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Précision globale des prix et des volumes, regroupement, zéros finaux, fuseau horaire et suffixe d’infobulle ; la précision par symbole est une surcharge d’exécution et non un champ de `ChartConfig`. |
 | `theme_toggle` | `bool` | `false` | Ajoute un bouton de thème quand `overlay_toolbar` vaut aussi `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Replie les 18 outils de dessin dans quatre menus groupés quand la barre d’outils est affichée. |
 | `overlay_style_editor` | `bool` | `false` | Affiche le panneau de style de l’Overlay sélectionné en haut à droite du graphique. |
@@ -32,6 +32,8 @@ description: Chaque champ ChartConfig et sa valeur par défaut, ainsi que la dis
 | `tooltip_formatter` | `TooltipFormatter` | vide | Callback facultatif des lignes de l’infobulle OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vide | Surcharges partielles de jetons appliquées par-dessus le thème de base. |
 | `hotkeys` | `HotkeyBindings` | défaut | Touches de navigation intégrées activées et aucune liaison personnalisée. |
+
+`display` reste le repli global, y compris pour `price_precision` et `volume_precision`. `SymbolMeta` ne fait pas partie de `ChartConfig` ; installez-le à l’exécution avec `set_symbol_meta(meta, cx)`. La précision du symbole remplace la précision globale correspondante, tandis que les champs du symbole non définis retombent sur `display`.
 
 ## Constructeurs
 

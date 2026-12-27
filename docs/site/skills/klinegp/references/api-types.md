@@ -20,8 +20,9 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 |---|---|
 | `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`. `ts` is UTC milliseconds. Validation requires finite values, `volume >= 0`, `high >= max(open, close)` and `low <= min(open, close)`. The in-memory layout is 48 bytes. |
 | `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`. `ts` is the bucket start timestamp aligned by the upstream feed; `volume_delta` must be finite and non-negative. |
-| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`. `nominal_ms()` returns `Option<i64>`: fixed-length periods return `Some(ms)` and `Week1` / `Month1` return `None`; `is_intraday()` distinguishes intraday periods. |
+| `Period` | `#[non_exhaustive]` enum: `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1, Second1, Second5, Second15, Second30, Year1, Custom(PeriodSpec) }`. `PeriodSpec` is `{ unit: PeriodUnit, span: u32 }`; `PeriodUnit` is `{ Second, Minute, Hour, Day, Week, Month, Year }`. `nominal_ms()` returns `Some(ms)` for fixed-length periods (`Second*`, `Min*`, `Hour*`, `Day1` and fixed-unit custom spans) and `None` for `Week1` / `Month1` / `Year1`, calendar custom units, zero spans and overflow. `is_intraday()` is true for second, minute and hour periods and custom spans with those units when `span >= 1`; `label()` returns short labels such as `1m`, `15s`, `1Y` and `2m`. Custom JSON uses the default externally tagged shape `{"Custom":{"unit":"Minute","span":2}}`; older JSON values such as `"Min1"` remain readable. |
 | `SymbolId` | Instrument identifier stored by a `Series`. |
+| `SymbolMeta` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, display_name: Option<SmolStr> }`. Per-symbol display overrides for price precision, volume precision and accessible naming. Unset precision falls back to `DisplayOptions`; `display_name` only affects accessible summaries. Not serialized as part of `Series` and not consumed by loaders. |
 | `Series` | Time-ascending bars with a unique optional forming bar and an optional turnover sidecar. Construct with `new`, `from_closed` or `from_closed_with_turnover`; read with `len`, `get`, `last`, `closed`, `forming` and `turnover_at`. |
 | `TickOutcome` | Result of a tick push: `UpdatedForming`, `RolledForming`, `StartedForming` or `Dropped(DropReason)`. |
 | `DropReason` | Why a tick was dropped: `StaleLowerTs` or `AlreadyClosed` (both carry the compared timestamps). |
@@ -98,7 +99,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Theme` | Twelve tokens: `bg`, `grid`, `axis_line`, `axis_text`, `up`, `down`, `volume_up`, `volume_down`, `crosshair`, `tooltip_bg`, `tooltip_text` and `series_palette: [Color; 8]`. |
 | `ThemeOverrides` | The same twelve tokens as `Option` fields; unset tokens follow the base theme. |
 | `Color` | `{ r: u8, g: u8, b: u8, a: u8 }` in sRGB with straight (non-premultiplied) alpha. |
-| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`. |
+| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`. `volume_precision` defaults to `None`, preserving two volume decimals. `with_symbol_meta(Option<&SymbolMeta>)` is the single merge point: symbol values take priority over global values. |
 | `TimeZoneOffset` | Fixed UTC offset in minutes (`-840..=840`, east positive) with `UTC` and `new(minutes)` returning `Option<Self>`. |
 | `Locale` | `{ ZhCn, EnUs }`; `Locale::ALL` lists both and `ZhCn` is the default. |
 | `AxisTickFormatters` | Optional price and time tick label callbacks, built with `new`, `with_price` and `with_time`. |

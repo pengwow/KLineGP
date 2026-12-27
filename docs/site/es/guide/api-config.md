@@ -21,7 +21,7 @@ description: Cada campo de ChartConfig y su valor predeterminado, además del di
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Vinculaciones iniciales de indicadores consumidas en la construcción. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Número de barras solicitadas por `load_latest` y las solicitudes de páginas más antiguas. |
 | `overlay_toolbar` | `bool` | `false` | Renderiza la barra de herramientas de Overlays con ajuste de línea sobre el gráfico cuando es `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Precisión de precio, agrupamiento, ceros finales, zona horaria y sufijo del tooltip. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Precisión global de precio y volumen, agrupamiento, ceros finales, zona horaria y sufijo del tooltip; la precisión por símbolo es una sobrescritura de tiempo de ejecución, no un campo de `ChartConfig`. |
 | `theme_toggle` | `bool` | `false` | Añade un botón de tema cuando `overlay_toolbar` también es `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Pliega las 18 herramientas de dibujo en cuatro menús agrupados cuando se muestra la barra de herramientas. |
 | `overlay_style_editor` | `bool` | `false` | Muestra el panel de estilo del Overlay seleccionado en la parte superior derecha del gráfico. |
@@ -32,6 +32,8 @@ description: Cada campo de ChartConfig y su valor predeterminado, además del di
 | `tooltip_formatter` | `TooltipFormatter` | vacío | Callback opcional de líneas del tooltip OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vacío | Sobrescrituras parciales de tokens aplicadas sobre el tema base. |
 | `hotkeys` | `HotkeyBindings` | predeterminado | Teclas de navegación integradas habilitadas y sin vinculaciones personalizadas. |
+
+`display` sigue siendo el respaldo global, también para `price_precision` y `volume_precision`. `SymbolMeta` no forma parte de `ChartConfig`; se instala en tiempo de ejecución con `set_symbol_meta(meta, cx)`. La precisión del símbolo sobrescribe la precisión global correspondiente, mientras que los campos del símbolo no definidos recurren a `display`.
 
 ## Constructores
 

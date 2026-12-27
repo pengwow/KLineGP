@@ -82,15 +82,18 @@ Die `*_on_axis`-Umwandlungen verwenden die aufgelöste Skala dieser Achse, sodas
 
 ## Anzeigeoptionen
 
-`DisplayOptions` steuert die Darstellung von Zahlen und Zeiten. Die Standardwerte sind `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` und `show_timezone_suffix = false`.
+`DisplayOptions` steuert die numerische und zeitliche Darstellung. Standardwerte sind `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` und `show_timezone_suffix = false`.
 
 | Feld | Typ | Standard | Bedeutung |
 |---|---|---|---|
 | `price_precision` | `Option<u8>` | `None` | `None` passt 2..=12 Nachkommastellen an den Tick-Schritt oder Tooltip-Wert an; `Some` erzwingt diese Anzahl, begrenzt auf `0..=MAX_PRICE_PRECISION`. |
+| `volume_precision` | `Option<u8>` | `None` | `None` behält das bisherige Volumenformat mit zwei Nachkommastellen; `Some` erzwingt diese Anzahl Dezimalstellen, begrenzt auf `0..=MAX_PRICE_PRECISION`. |
 | `group_thousands` | `bool` | `true` | Fügt `,`-Tausendertrennzeichen nur in den ganzzahligen Teil ein. |
 | `trim_trailing_zeros` | `bool` | `true` | Entfernt nachgestellte Bruch-Nullen und einen nachgestellten Dezimalpunkt. |
 | `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Fester UTC-Versatz für Zeitachsenbeschriftungen und Tooltip-Zeiten. |
 | `show_timezone_suffix` | `bool` | `false` | Hängt die Zeitzonenbeschriftung (zum Beispiel ` UTC+8`) an Tooltip-Zeiten an. |
+
+Beide Genauigkeitsfelder werden auf `0..=MAX_PRICE_PRECISION` (12) begrenzt: `Some(255)` formatiert beispielsweise mit 12 Nachkommastellen. `SymbolMeta` hat Vorrang vor den globalen `DisplayOptions`; eine nicht gesetzte symbolbezogene Genauigkeit fällt auf den globalen Wert zurück. `DisplayOptions::with_symbol_meta(meta)` ist der einzige Zusammenführungspunkt und wendet `meta.price_precision.or(display.price_precision)` sowie `meta.volume_precision.or(display.volume_precision)` an. Ansichten führen die aktuellen Symbolmetadaten in ihren effektiven Anzeigeoptionen zusammen; Hosts setzen daher normalerweise das eine oder andere, statt beides manuell zu kombinieren.
 
 `TimeZoneOffset` speichert einen festen Versatz in Minuten, östlich von UTC positiv. `TimeZoneOffset::new(minutes)` akzeptiert `-840..=840` und liefert außerhalb dieses Bereichs `None`; `TimeZoneOffset::UTC` ist der Nullversatz. `label()` erzeugt Beschriftungen der Art `UTC`, `UTC+8`, `UTC+5:30` oder `UTC-3`. Alle Datenzeitstempel bleiben UTC-Millisekunden; der Versatz wird nur bei der Formatierung angewendet.
 

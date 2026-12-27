@@ -82,15 +82,18 @@ description: 同窗格多 Y 轴、价格轴模式、轴布局选项、显示精�
 
 ## 显示选项
 
-`DisplayOptions` 控制数值与时间展示。其默认值为 `price_precision = None`、`group_thousands = true`、`trim_trailing_zeros = true`、`timezone = TimeZoneOffset::UTC`、`show_timezone_suffix = false`。
+`DisplayOptions` 控制数值与时间显示。默认值为 `price_precision = None`、`volume_precision = None`、`group_thousands = true`、`trim_trailing_zeros = true`、`timezone = TimeZoneOffset::UTC`、`show_timezone_suffix = false`。
 
 | 字段 | 类型 | 默认值 | 含义 |
 |---|---|---|---|
 | `price_precision` | `Option<u8>` | `None` | `None` 按刻度步长或 tooltip 数值自适应 2..=12 位小数；`Some` 强制该小数位并夹到 `0..=MAX_PRICE_PRECISION`。 |
+| `volume_precision` | `Option<u8>` | `None` | `None` 保持旧的两位成交量小数格式；`Some` 强制该小数位，并夹到 `0..=MAX_PRICE_PRECISION`。 |
 | `group_thousands` | `bool` | `true` | 只在整数部分插入 `,` 千分位分隔符。 |
 | `trim_trailing_zeros` | `bool` | `true` | 折叠小数尾零与末尾小数点。 |
 | `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | 用于时间轴标签与 tooltip 时间的固定 UTC 偏移。 |
 | `show_timezone_suffix` | `bool` | `false` | 在 tooltip 时间末尾追加时区标签（如 ` UTC+8`）。 |
+
+两个精度字段都会夹到 `0..=MAX_PRICE_PRECISION`（12）：例如 `Some(255)` 按 12 位小数格式化。`SymbolMeta` 优先于全局 `DisplayOptions`；标的精度未设置时回退到全局值。`DisplayOptions::with_symbol_meta(meta)` 是唯一的合并入口，执行 `meta.price_precision.or(display.price_precision)` 与 `meta.volume_precision.or(display.volume_precision)`。视图会在有效显示选项中合并当前标的元数据，因此宿主通常只设置其中一层，不需要手动组合。
 
 `TimeZoneOffset` 以分钟保存固定偏移，东为正。`TimeZoneOffset::new(minutes)` 接受 `-840..=840`，超出范围返回 `None`；`TimeZoneOffset::UTC` 是零偏移。`label()` 生成 `UTC`、`UTC+8`、`UTC+5:30` 或 `UTC-3` 形式的标签。全部数据时间戳始终保持 UTC 毫秒，只在格式化时应用偏移。
 

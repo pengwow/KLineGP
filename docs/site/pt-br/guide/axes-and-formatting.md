@@ -82,15 +82,18 @@ As conversões `*_on_axis` usam a escala resolvida desse eixo, então `reverse` 
 
 ## Opções de exibição
 
-`DisplayOptions` controla a apresentação numérica e temporal. Seus padrões são `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` e `show_timezone_suffix = false`.
+`DisplayOptions` controla a apresentação numérica e temporal. Os padrões são `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` e `show_timezone_suffix = false`.
 
 | Campo | Tipo | Padrão | Significado |
 |---|---|---|---|
 | `price_precision` | `Option<u8>` | `None` | `None` adapta 2..=12 casas decimais ao passo do tick ou ao valor do tooltip; `Some` força esse número de casas, limitado a `0..=MAX_PRICE_PRECISION`. |
+| `volume_precision` | `Option<u8>` | `None` | `None` mantém o formato legado de duas casas decimais para volume; `Some` força essa quantidade de casas, limitada a `0..=MAX_PRICE_PRECISION`. |
 | `group_thousands` | `bool` | `true` | Insere separadores de milhares `,` apenas na parte inteira. |
 | `trim_trailing_zeros` | `bool` | `true` | Remove zeros fracionários finais e um ponto decimal final. |
 | `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Deslocamento UTC fixo usado para rótulos do eixo temporal e horas do tooltip. |
 | `show_timezone_suffix` | `bool` | `false` | Acrescenta o rótulo de fuso horário (por exemplo ` UTC+8`) às horas do tooltip. |
+
+Ambos os campos de precisão são limitados a `0..=MAX_PRICE_PRECISION` (12): por exemplo, `Some(255)` formata com 12 casas decimais. `SymbolMeta` tem prioridade sobre os `DisplayOptions` globais; uma precisão por símbolo não definida usa o valor global como fallback. `DisplayOptions::with_symbol_meta(meta)` é o único ponto de mesclagem e aplica `meta.price_precision.or(display.price_precision)` e `meta.volume_precision.or(display.volume_precision)`. As visualizações mesclam os metadados atuais do símbolo às opções efetivas de exibição, portanto os hosts normalmente definem um ou outro em vez de combiná-los manualmente.
 
 `TimeZoneOffset` armazena um deslocamento fixo em minutos, positivo a leste de UTC. `TimeZoneOffset::new(minutes)` aceita `-840..=840` e retorna `None` fora desse intervalo; `TimeZoneOffset::UTC` é o deslocamento zero. Seu `label()` produz rótulos no estilo `UTC`, `UTC+8`, `UTC+5:30` ou `UTC-3`. Todos os timestamps de dados permanecem em milissegundos UTC; o deslocamento é aplicado apenas na formatação.
 

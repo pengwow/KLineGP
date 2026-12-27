@@ -54,21 +54,18 @@ description: 数据模型、周期、异步 DataLoader 分页、push_tick、品�
 
 ## 周期
 
-`Period` 定义九个固定周期；库内所有时间戳均为 UTC 毫秒。
+`Period` 是 `#[non_exhaustive]` 枚举。除原有的 `Min1`、`Min5`、`Min15`、`Min30`、`Hour1`、`Hour4`、`Day1`、`Week1`、`Month1` 外，还定义 `Second1`、`Second5`、`Second15`、`Second30`、`Year1` 与 `Custom(PeriodSpec)`。库内所有时间戳均为 UTC 毫秒。`Period` 只表达请求与展示的元数据：`Series` 不会把 tick 对齐到周期边界，也不会把 tick 聚合成 bar；宿主应提供已按请求周期分桶的 bar。
 
-| 枚举值 | 标签 | 名义长度 |
+`PeriodSpec { unit: PeriodUnit, span: u32 }` 将跨度与 `PeriodUnit::{Second, Minute, Hour, Day, Week, Month, Year}` 组合。例如，`Period::Custom(PeriodSpec { unit: PeriodUnit::Minute, span: 2 }).label()` 返回 `2m`，而 `Period::Custom(PeriodSpec { unit: PeriodUnit::Second, span: 5 })` 在 UTC 时间轴上的标签为 `HH:mm:ss`。
+
+| 变体 | `label()` 示例 | `nominal_ms()` |
 |---|---|---|
-| `Min1` | `1m` | 60,000 ms |
-| `Min5` | `5m` | 300,000 ms |
-| `Min15` | `15m` | 900,000 ms |
-| `Min30` | `30m` | 1,800,000 ms |
-| `Hour1` | `1h` | 3,600,000 ms |
-| `Hour4` | `4h` | 14,400,000 ms |
-| `Day1` | `1d` | 86,400,000 ms |
-| `Week1` | `1w` | 随日历变化 |
-| `Month1` | `1M` | 随日历变化 |
+| `Min1`..`Day1` | `1m`、`5m`、`15m`、`30m`、`1h`、`4h`、`1d` | 固定毫秒长度，返回 `Some(...)` |
+| `Week1`、`Month1`、`Year1` | `1w`、`1M`、`1Y` | `None`，长度随日历变化 |
+| `Second1`、`Second5`、`Second15`、`Second30` | `1s`、`5s`、`15s`、`30s` | `Some(1000)`..`Some(30000)` |
+| `Custom(PeriodSpec)` | `{span}` 加单位后缀（`s`、`m`、`h`、`d`、`w`、`M`、`Y`） | 仅 Second/Minute/Hour/Day 且跨度非零、无溢出时为 `Some(...)`；Week/Month/Year、跨度为 0 或溢出时为 `None` |
 
-`Period::nominal_ms()` 对 `Min1` 到 `Day1` 返回固定的毫秒长度，对长度随日历变化的 `Week1` / `Month1` 返回 `None`。`Period::is_intraday()` 对 `Min1` 到 `Hour4` 为真。
+`nominal_ms()` 对 `Week1` / `Month1` / `Year1` 以及自定义的 `Week` / `Month` / `Year` 单位、跨度为 0 和乘法溢出返回 `None`。`is_intraday()` 对所有秒、分钟、小时变体，以及单位为 Second、Minute、Hour 且 `span >= 1` 的自定义周期为真。`label()` 返回表中的短标签，例如 `15s`、`1Y` 或 `2m`。自定义周期使用默认外部标签形状序列化为 `{"Custom":{"unit":"Minute","span":2}}`；`"Min1"` 等旧 JSON 值仍可读取。
 
 ## 历史加载
 

@@ -16,7 +16,7 @@
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Initial indicator bindings consumed at construction. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Number of bars requested by `load_latest` and older-page requests. |
 | `overlay_toolbar` | `bool` | `false` | Renders the wrapping Overlay toolbar above the chart when `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Price precision, grouping, trailing zeros, time zone and tooltip suffix. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Global price and volume precision, grouping, trailing zeros, time zone and tooltip suffix; per-symbol precision is a runtime override, not a `ChartConfig` field. |
 | `theme_toggle` | `bool` | `false` | Appends a theme button when `overlay_toolbar` is also `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Folds the 18 drawing tools into four grouped menus when the toolbar is shown. |
 | `overlay_style_editor` | `bool` | `false` | Shows the selected-overlay style panel at the top-right of the chart. |
@@ -27,6 +27,8 @@
 | `tooltip_formatter` | `TooltipFormatter` | empty | Optional OHLC tooltip line callback. |
 | `theme_overrides` | `ThemeOverrides` | empty | Partial token overrides applied on top of the base theme. |
 | `hotkeys` | `HotkeyBindings` | default | Built-in navigation keys enabled and no custom bindings. |
+
+`display` is the global fallback, including for `price_precision` and `volume_precision`. `SymbolMeta` is not part of `ChartConfig`; install it at runtime with `set_symbol_meta(meta, cx)`. Symbol precision overrides the matching global precision, while unset symbol fields fall back to `display`.
 
 ## Constructors
 

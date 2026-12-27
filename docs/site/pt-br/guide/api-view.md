@@ -180,8 +180,10 @@ Os marcadores são apenas dados de exibição e separados dos Overlays; consulte
 | `clear_theme_overrides(cx)` | Limpa todas as sobrescritas e restaura o tema base. |
 | `locale()` | Idioma atual da interface. |
 | `set_locale(locale, cx)` | Troca o idioma da interface, retraduz um diálogo de parâmetros aberto e limpa os caches de texto/cena. |
-| `display_options()` | Opções de exibição atuais: precisão de preço, agrupamento de milhares, dobra de zeros finais, deslocamento de fuso horário e sufixo de tooltip. |
+| `display_options()` | Opções globais de exibição: precisão de preço, precisão de volume, agrupamento de milhares, dobra de zeros finais, deslocamento de fuso horário e sufixo do tooltip. Substituições por símbolo são expostas por `symbol_meta()`. |
 | `set_display_options(options, cx)` | Substitui as opções de exibição; retorna `false` para um valor igual. |
+| `symbol_meta()` | Metadados atuais de exibição por símbolo, ou `None`. |
+| `set_symbol_meta(meta, cx)` | Substitui ou limpa os metadados por símbolo. Os dois campos de precisão são limitados a `0..=MAX_PRICE_PRECISION`; um valor normalizado igual retorna `false` sem invalidar o cache de cena, incrementar `ui_revision` ou notificar. Uma alteração invalida o cache, incrementa `ui_revision`, notifica e retorna `true` sem alterar a série, os indicadores, o viewport ou os overlays. |
 | `chart_style()` | Estilo atual do gráfico principal. |
 | `set_chart_style(style, cx)` | Troca o estilo do gráfico principal (velas, OHLC, área, ...); retorna `false` para um valor igual. |
 | `tick_formatters()` | Formatadores atuais de ticks dos eixos de preço e tempo. |
@@ -190,6 +192,8 @@ Os marcadores são apenas dados de exibição e separados dos Overlays; consulte
 | `set_tooltip_formatter(formatter, cx)` | Substitui o formatador do tooltip de OHLC; não definido mantém as sete linhas integradas. |
 | `hotkeys()` | Vinculações atuais de teclas de atalho. |
 | `set_hotkeys(hotkeys)` | Substitui as vinculações de teclas de atalho; retorna `false` para vinculações iguais. |
+
+`set_data` e um `switch_symbol` bem-sucedido limpam `symbol_meta`; `switch_period` preserva os metadados, e uma troca de símbolo recusada por falta de loader os mantém inalterados. A cena usa `DisplayOptions::with_symbol_meta` para mesclar a precisão do símbolo às opções globais. `SymbolMeta::display_name` alimenta apenas `accessibility_summary()`; rótulos de eixo e tooltips continuam usando a formatação numérica.
 
 ## Assinaturas de eventos
 

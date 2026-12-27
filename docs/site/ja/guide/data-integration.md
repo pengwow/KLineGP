@@ -54,21 +54,18 @@ description: データモデル、期間、非同期 DataLoader のページン�
 
 ## 期間
 
-`Period` は 9 つの固定期間を定義します。ライブラリ内のタイムスタンプはすべて UTC ミリ秒です。
+`Period` は `#[non_exhaustive]` の列挙型です。従来の `Min1`、`Min5`、`Min15`、`Min30`、`Hour1`、`Hour4`、`Day1`、`Week1`、`Month1` に加えて、`Second1`、`Second5`、`Second15`、`Second30`、`Year1`、`Custom(PeriodSpec)` を定義します。ライブラリ内のタイムスタンプはすべて UTC ミリ秒です。`Period` はリクエストと表示の意味論のためのメタデータにすぎません。`Series` はティックを期間境界に揃えたり、バーへ集計したりしません。ホストはリクエストされた期間で既に集約済みのバーを提供します。
 
-| バリアント | ラベル | 公称長 |
+`PeriodSpec { unit: PeriodUnit, span: u32 }` はスパンと `PeriodUnit::{Second, Minute, Hour, Day, Week, Month, Year}` を組み合わせます。たとえば `Period::Custom(PeriodSpec { unit: PeriodUnit::Minute, span: 2 }).label()` は `2m` を返し、`Period::Custom(PeriodSpec { unit: PeriodUnit::Second, span: 5 })` は UTC の時刻ラベルを `HH:mm:ss` として整形します。
+
+| バリアント | `label()` の例 | `nominal_ms()` |
 |---|---|---|
-| `Min1` | `1m` | 60,000 ms |
-| `Min5` | `5m` | 300,000 ms |
-| `Min15` | `15m` | 900,000 ms |
-| `Min30` | `30m` | 1,800,000 ms |
-| `Hour1` | `1h` | 3,600,000 ms |
-| `Hour4` | `4h` | 14,400,000 ms |
-| `Day1` | `1d` | 86,400,000 ms |
-| `Week1` | `1w` | カレンダーに依存して変動 |
-| `Month1` | `1M` | カレンダーに依存して変動 |
+| `Min1`..`Day1` | `1m`、`5m`、`15m`、`30m`、`1h`、`4h`、`1d` | 固定のミリ秒長で `Some(...)` |
+| `Week1`、`Month1`、`Year1` | `1w`、`1M`、`1Y` | `None`。暦に依存 |
+| `Second1`、`Second5`、`Second15`、`Second30` | `1s`、`5s`、`15s`、`30s` | `Some(1000)`..`Some(30000)` |
+| `Custom(PeriodSpec)` | `{span}` と単位接尾辞（`s`、`m`、`h`、`d`、`w`、`M`、`Y`） | Second/Minute/Hour/Day かつ span が 0 でなくオーバーフローしない場合のみ `Some(...)`。Week/Month/Year、span 0、オーバーフローは `None` |
 
-`Period::nominal_ms()` は `Min1` から `Day1` まで固定のミリ秒長を返し、長さがカレンダーに依存する `Week1` / `Month1` には `None` を返します。`Period::is_intraday()` は `Min1` から `Hour4` まで true です。
+`nominal_ms()` は `Week1` / `Month1` / `Year1`、カスタムの `Week` / `Month` / `Year` 単位、span 0、オーバーフローに `None` を返します。`is_intraday()` は秒・分・時間のすべてのバリアントと、単位が Second、Minute、Hour で `span >= 1` のカスタム期間に true です。`label()` は表のような短いラベル（`15s`、`1Y`、`2m` など）を返します。カスタム期間は既定の外部タグ形式 `{"Custom":{"unit":"Minute","span":2}}` でシリアライズされ、`"Min1"` などの既存 JSON も読み込めます。
 
 ## 履歴ロード
 

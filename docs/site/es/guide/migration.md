@@ -14,6 +14,38 @@ KLineGP sigue el versionado semántico. La versión actual es `0.2.0` (2026-12-2
 - El historial de versiones y las notas por versión están en el [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) del repositorio.
 - Las firmas de API de la versión publicada se publican en [docs.rs/klinegp](https://docs.rs/klinegp) y [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
 
+## Compatibilidad de 0.3 (sin publicar)
+
+La siguiente versión menor (0.3, sin publicar) introduce los siguientes cambios a nivel de código fuente. La versión publicada actual sigue siendo `0.2.0`.
+
+- `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` y `Period` ahora son `#[non_exhaustive]`. Las coincidencias exhaustivas en código descendente deben añadir una rama comodín (`_`).
+- `Period` añade `Second1`, `Second5`, `Second15`, `Second30`, `Year1` y `Custom(PeriodSpec)`, junto con los nuevos tipos públicos `PeriodSpec { unit: PeriodUnit, span: u32 }` y `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Los valores JSON de período existentes como `"Min1"` siguen siendo legibles; los períodos personalizados usan la forma etiquetada externa `{"Custom":{"unit":"Minute","span":2}}`.
+- `DisplayOptions` añade `volume_precision: Option<u8>` entre `price_precision` y `group_thousands`. Cualquier literal de estructura completo debe añadir el campo o usar `..Default::default()`.
+- `SymbolMeta` se exporta desde el crate core y la fachada, y la vista añade `set_symbol_meta(meta, cx)` y `symbol_meta()`. `set_symbol_meta` limita ambos campos de precisión a `0..=12`; un valor normalizado igual devuelve `false` sin invalidar la caché de escena, incrementar `ui_revision` ni notificar. Un cambio invalida la caché, incrementa `ui_revision` y notifica. `set_data` y un `switch_symbol` exitoso borran los metadatos, `switch_period` los conserva y un cambio de símbolo fallido por falta de cargador los deja intactos. `SymbolMeta::display_name` solo afecta al resumen de accesibilidad. `DisplayOptions::with_symbol_meta` es el único punto de fusión: la precisión del símbolo tiene prioridad y las opciones globales sirven de respaldo.
+
+Ejemplo de migración:
+
+```rust
+match event {
+    ChartEvent::VisibleRangeChanged { .. } => {}
+    _ => {}
+}
+
+let display = DisplayOptions {
+    volume_precision: None,
+    ..Default::default()
+};
+let effective = display.with_symbol_meta(Some(&SymbolMeta {
+    price_precision: Some(4),
+    ..Default::default()
+}));
+let period = Period::Custom(PeriodSpec {
+    unit: PeriodUnit::Minute,
+    span: 2,
+});
+let label = period.label();
+```
+
 ## Cambios disruptivos en 0.2.0
 
 La versión `0.2.0` añade la capa de marcadores de eventos de solo lectura, lo que introduce dos cambios disruptivos a nivel de código fuente para el código descendente que hace coincidir de forma exhaustiva:

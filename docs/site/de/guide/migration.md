@@ -14,6 +14,38 @@ KLineGP folgt der semantischen Versionierung. Das aktuelle Release ist `0.2.0` (
 - Versionshistorie und Hinweise pro Release stehen im Repository unter [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 - API-Signaturen der veröffentlichten Version sind auf [docs.rs/klinegp](https://docs.rs/klinegp) und [docs.rs/klinegp-core](https://docs.rs/klinegp-core) veröffentlicht.
 
+## Kompatibilität in 0.3 (unveröffentlicht)
+
+Die nächste Minor-Version (0.3, unveröffentlicht) führt die folgenden Änderungen auf Quellcodeebene ein. Die derzeit veröffentlichte Version bleibt `0.2.0`.
+
+- `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` und `Period` sind jetzt `#[non_exhaustive]`. Vollständige Matches in nachgelagertem Code müssen einen Wildcard-Zweig (`_`) erhalten.
+- `Period` ergänzt `Second1`, `Second5`, `Second15`, `Second30`, `Year1` und `Custom(PeriodSpec)` sowie die neuen öffentlichen Typen `PeriodSpec { unit: PeriodUnit, span: u32 }` und `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Bestehende Perioden-JSON-Werte wie `"Min1"` bleiben lesbar; benutzerdefinierte Perioden verwenden die extern getaggte Form `{"Custom":{"unit":"Minute","span":2}}`.
+- `DisplayOptions` erhält `volume_precision: Option<u8>` zwischen `price_precision` und `group_thousands`. Jedes vollständige Struktur-Literal muss das Feld ergänzen oder `..Default::default()` verwenden.
+- `SymbolMeta` wird aus dem Core-Crate und der Fassade exportiert; die Ansicht ergänzt `set_symbol_meta(meta, cx)` und `symbol_meta()`. `set_symbol_meta` begrenzt beide Genauigkeitsfelder auf `0..=12`; ein gleicher normalisierter Wert liefert `false`, ohne den Szenen-Cache zu invalidieren, `ui_revision` zu erhöhen oder zu benachrichtigen. Eine Änderung invalidiert den Cache, erhöht `ui_revision` und benachrichtigt. `set_data` und ein erfolgreicher `switch_symbol` löschen die Metadaten, `switch_period` behält sie bei, und ein wegen fehlendem Loader fehlgeschlagener Symbolwechsel lässt sie unverändert. `SymbolMeta::display_name` beeinflusst nur die Barrierefreiheits-Zusammenfassung. `DisplayOptions::with_symbol_meta` ist der einzige Zusammenführungspunkt; Symbolgenauigkeit hat Vorrang, globale Optionen dienen als Rückfall.
+
+Migrationsbeispiel:
+
+```rust
+match event {
+    ChartEvent::VisibleRangeChanged { .. } => {}
+    _ => {}
+}
+
+let display = DisplayOptions {
+    volume_precision: None,
+    ..Default::default()
+};
+let effective = display.with_symbol_meta(Some(&SymbolMeta {
+    price_precision: Some(4),
+    ..Default::default()
+}));
+let period = Period::Custom(PeriodSpec {
+    unit: PeriodUnit::Minute,
+    span: 2,
+});
+let label = period.label();
+```
+
 ## Brechende Änderungen in 0.2.0
 
 Das Release `0.2.0` ergänzt die schreibgeschützte Ebene der Ereignismarkierungen, was zwei brechende Änderungen auf Quellcodeebene für Downstream-Code mit erschöpfendem Matching mit sich bringt:

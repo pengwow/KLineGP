@@ -82,15 +82,18 @@ description: ペインごとの複数 Y 軸、価格スケールモード、軸�
 
 ## 表示オプション
 
-`DisplayOptions` は数値と時刻の表示を制御します。既定値は `price_precision = None`、`group_thousands = true`、`trim_trailing_zeros = true`、`timezone = TimeZoneOffset::UTC`、`show_timezone_suffix = false` です。
+`DisplayOptions` は数値と時刻の表示を制御します。既定値は `price_precision = None`、`volume_precision = None`、`group_thousands = true`、`trim_trailing_zeros = true`、`timezone = TimeZoneOffset::UTC`、`show_timezone_suffix = false` です。
 
 | フィールド | 型 | 既定値 | 意味 |
 |---|---|---|---|
 | `price_precision` | `Option<u8>` | `None` | `None` は目盛り間隔または tooltip の値から 2..=12 桁の小数を適応させます。`Some` はその桁数を強制し、`0..=MAX_PRICE_PRECISION` にクランプします。 |
+| `volume_precision` | `Option<u8>` | `None` | `None` は従来の小数点以下 2 桁の出来高形式を維持します。`Some` はその桁数を強制し、`0..=MAX_PRICE_PRECISION` にクランプします。 |
 | `group_thousands` | `bool` | `true` | 整数部分にのみ `,` の桁区切りを挿入します。 |
 | `trim_trailing_zeros` | `bool` | `true` | 末尾の小数ゼロと末尾の小数点を折り畳みます。 |
 | `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | 時間軸ラベルと tooltip の時刻に使う固定 UTC オフセット。 |
 | `show_timezone_suffix` | `bool` | `false` | tooltip の時刻にタイムゾーンラベル（例：` UTC+8`）を追加します。 |
+
+精度フィールドはどちらも `0..=MAX_PRICE_PRECISION`（12）にクランプされます。たとえば `Some(255)` は 12 桁で整形されます。`SymbolMeta` はグローバルの `DisplayOptions` より優先され、銘柄側の精度が未設定ならグローバル値にフォールバックします。`DisplayOptions::with_symbol_meta(meta)` が唯一の結合入口で、`meta.price_precision.or(display.price_precision)` と `meta.volume_precision.or(display.volume_precision)` を適用します。ビューは現在の銘柄メタデータを実効表示オプションに結合するため、ホストは通常どちらか一方を設定し、手動で組み合わせる必要はありません。
 
 `TimeZoneOffset` は分単位の固定オフセットを保持し、UTC より東が正です。`TimeZoneOffset::new(minutes)` は `-840..=840` を受け付け、範囲外では `None` を返します。`TimeZoneOffset::UTC` はゼロオフセットです。その `label()` は `UTC`、`UTC+8`、`UTC+5:30`、`UTC-3` 形式のラベルを生成します。すべてのデータタイムスタンプは UTC ミリ秒のままで、オフセットはフォーマット時のみ適用されます。
 
