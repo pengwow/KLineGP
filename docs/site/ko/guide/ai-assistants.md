@@ -18,16 +18,14 @@ description: "대규모 언어 모델과 AI 코딩 어시스턴트를 위한 기
 
 ## 대규모 언어 모델용
 
-- 먼저 <a href="../llms.txt">llms.txt</a> 인덱스를 읽고, 필요할 때만 `llms/` 아래의 단일 페이지를 가져오세요. 긴 컨텍스트 모델일 때만 <a href="../llms-full.txt">llms-full.txt</a>를 사용합니다.
-- 모든 언어는 같은 접두사 아래에 자체 세트를 제공합니다: `/zh/`, `/ja/`, `/ko/`, `/de/`, `/fr/`, `/es/`, `/pt-br/`. 예를 들어 <a href="../llms/getting-started.md">getting-started.md</a>는 현재 언어로 연결됩니다.
+- 먼저 <a href="../../llms.txt">llms.txt</a> 인덱스를 읽고, 필요할 때만 `llms/` 아래의 단일 페이지를 가져오세요. 긴 컨텍스트 모델일 때만 <a href="../../llms-full.txt">llms-full.txt</a>를 사용합니다.
+- 사이트 루트에 영어 공통 세트 하나만 게시되며 모든 언어 페이지가 이를 공유합니다. 예를 들어 <a href="../../llms/getting-started.md">getting-started.md</a>는 모든 언어에서 같은 파일입니다.
 - 인덱스는 llmstxt.org 구성을 따릅니다: 제목, 요약, 설명이 포함된 그룹 링크, 그리고 선택적인 Optional 섹션.
 
 ```text
 https://pengwow.github.io/KLineGP/llms.txt
 https://pengwow.github.io/KLineGP/llms-full.txt
 https://pengwow.github.io/KLineGP/llms/getting-started.md
-https://pengwow.github.io/KLineGP/zh/llms.txt
-https://pengwow.github.io/KLineGP/zh/llms-full.txt
 ```
 
 ## AI 코딩 어시스턴트용

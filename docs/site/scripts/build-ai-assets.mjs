@@ -68,7 +68,7 @@ if (isEntrypoint) {
         base: process.env.SITE_BASE_PATH ?? DEFAULT_BASE
       });
       process.stdout.write(
-        `Generated llms.txt artifacts for ${result.locales} locales and ${result.pages} pages in ${outDir}\n`
+        `Generated English llms.txt artifacts for ${result.pages} pages in ${outDir}\n`
       );
     }
   } catch (error) {

@@ -134,53 +134,57 @@ test('the sidebar keeps every localized topic grouped and the localized reposito
   }
 });
 
-test('every locale publishes llms.txt artifacts and the KLineGP skill', async ({ request }) => {
+test('the site publishes one English llms.txt set and the KLineGP skill', async ({ request }) => {
   test.setTimeout(120_000);
   const doubledBase = BASE + BASE.slice(1);
-  for (const locale of LOCALES) {
-    const indexResponse = await request.get(BASE + locale.prefix + 'llms.txt');
-    expect(indexResponse.status(), locale.code + ' llms.txt status').toBe(200);
-    const indexText = await indexResponse.text();
-    expect(indexText.split('\n')[0], locale.code + ' llms.txt heading').toBe('# KLineGP');
-    for (const section of SECTIONS) {
-      expect(indexText, locale.code + ' section ' + section.id).toContain(
-        '## ' + locale.sectionLabels[section.id]
-      );
-    }
-    const linkedSlugs = [
-      ...indexText.matchAll(/\]\(https?:\/\/[^)\s]+?\/llms\/([a-z0-9-]+)\.md\)/g)
-    ].map((match) => match[1]);
-    expect(linkedSlugs, locale.code + ' llms slug order').toEqual(SLUGS);
-    const siteLinks = [];
-    for (const match of indexText.matchAll(/\]\(([^)\s]+)\)/g)) {
-      const url = new URL(match[1]);
-      if (url.hostname !== 'pengwow.github.io') continue;
-      siteLinks.push(url);
-      expect(url.pathname.startsWith(BASE), locale.code + ' keeps base: ' + url.href).toBe(true);
-      expect(url.pathname.includes(doubledBase), locale.code + ' doubled base: ' + url.href).toBe(
-        false
-      );
-    }
-    for (const slug of SLUGS) {
-      expect(
-        siteLinks.some((url) => url.pathname === BASE + locale.prefix + 'llms/' + slug + '.md'),
-        locale.code + ' llms link for ' + slug
-      ).toBe(true);
-    }
-    expect(indexText, locale.code + ' doubled base').not.toContain(doubledBase);
+  const en = LOCALES.find((locale) => locale.code === 'en');
 
-    const fullResponse = await request.get(BASE + locale.prefix + 'llms-full.txt');
-    expect(fullResponse.status(), locale.code + ' llms-full.txt status').toBe(200);
-    const fullText = await fullResponse.text();
-    expect(fullText, locale.code + ' llms-full contents').toContain('## Contents');
-    expect(fullText, locale.code + ' llms-full first guide').toContain('# ' + locale.h1s[0]);
-    expect(fullText, locale.code + ' llms-full second guide').toContain('# ' + locale.h1s[1]);
+  const indexResponse = await request.get(BASE + 'llms.txt');
+  expect(indexResponse.status(), 'llms.txt status').toBe(200);
+  const indexText = await indexResponse.text();
+  expect(indexText.split('\n')[0], 'llms.txt heading').toBe('# KLineGP');
+  for (const section of SECTIONS) {
+    expect(indexText, 'section ' + section.id).toContain('## ' + en.sectionLabels[section.id]);
+  }
+  const linkedSlugs = [
+    ...indexText.matchAll(/\]\(https?:\/\/[^)\s]+?\/llms\/([a-z0-9-]+)\.md\)/g)
+  ].map((match) => match[1]);
+  expect(linkedSlugs, 'llms slug order').toEqual(SLUGS);
+  const siteLinks = [];
+  for (const match of indexText.matchAll(/\]\(([^)\s]+)\)/g)) {
+    const url = new URL(match[1]);
+    if (url.hostname !== 'pengwow.github.io') continue;
+    siteLinks.push(url);
+    expect(url.pathname.startsWith(BASE), 'keeps base: ' + url.href).toBe(true);
+    expect(url.pathname.includes(doubledBase), 'doubled base: ' + url.href).toBe(false);
+  }
+  for (const slug of SLUGS) {
+    expect(
+      siteLinks.some((url) => url.pathname === BASE + 'llms/' + slug + '.md'),
+      'llms link for ' + slug
+    ).toBe(true);
+  }
+  expect(indexText, 'doubled base').not.toContain(doubledBase);
+  expect(FORBIDDEN_KEYWORD.test(indexText), 'forbidden keyword').toBe(false);
 
-    const pageResponse = await request.get(BASE + locale.prefix + 'llms/getting-started.md');
-    expect(pageResponse.status(), locale.code + ' llms/getting-started.md status').toBe(200);
-    const pageText = await pageResponse.text();
-    expect(pageText, locale.code + ' single page heading').toContain('# ' + locale.h1s[0]);
-    expect(pageText.startsWith('---\n'), locale.code + ' single page frontmatter').toBe(false);
+  const fullResponse = await request.get(BASE + 'llms-full.txt');
+  expect(fullResponse.status(), 'llms-full.txt status').toBe(200);
+  const fullText = await fullResponse.text();
+  expect(fullText, 'llms-full contents').toContain('## Contents');
+  expect(fullText, 'llms-full first guide').toContain('# ' + en.h1s[0]);
+  expect(fullText, 'llms-full second guide').toContain('# ' + en.h1s[1]);
+
+  const pageResponse = await request.get(BASE + 'llms/getting-started.md');
+  expect(pageResponse.status(), 'llms/getting-started.md status').toBe(200);
+  const pageText = await pageResponse.text();
+  expect(pageText, 'single page heading').toContain('# ' + en.h1s[0]);
+  expect(pageText.startsWith('---\n'), 'single page frontmatter').toBe(false);
+
+  for (const locale of LOCALES.filter((locale) => locale.prefix)) {
+    for (const path of ['llms.txt', 'llms-full.txt', 'llms/getting-started.md']) {
+      const response = await request.get(BASE + locale.prefix + path);
+      expect(response.status(), locale.code + ' ' + path + ' must not be published').toBe(404);
+    }
   }
 
   const skillResponse = await request.get(BASE + 'ai/skills/klinegp/SKILL.md');
@@ -196,9 +200,6 @@ test('every locale publishes llms.txt artifacts and the KLineGP skill', async ({
     );
     expect(referenceResponse.status(), 'skill reference ' + slug).toBe(200);
   }
-
-  const englishIndex = await request.get(BASE + 'llms.txt');
-  expect(FORBIDDEN_KEYWORD.test(await englishIndex.text()), 'forbidden keyword').toBe(false);
 });
 
 test('Getting Started documents the install, toolchain, commands and examples', async ({ page }) => {

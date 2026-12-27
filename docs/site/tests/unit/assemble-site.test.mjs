@@ -57,10 +57,12 @@ function writeDocsFixture(docsDir, base = DEFAULT_BASE) {
         locale.routePrefix + 'guide/' + slug + '.html',
         htmlPage(base)
       );
-      writeTreeFile(docsDir, locale.routePrefix + 'llms/' + slug + '.md', '# KLineGP\n');
     }
-    writeTreeFile(docsDir, locale.routePrefix + 'llms.txt', '# KLineGP\n');
-    writeTreeFile(docsDir, locale.routePrefix + 'llms-full.txt', '# KLineGP\n');
+  }
+  writeTreeFile(docsDir, 'llms.txt', '# KLineGP\n');
+  writeTreeFile(docsDir, 'llms-full.txt', '# KLineGP\n');
+  for (const slug of GUIDE_SLUGS) {
+    writeTreeFile(docsDir, 'llms/' + slug + '.md', '# KLineGP\n');
   }
   writeTreeFile(docsDir, SKILL_ROOT + '/SKILL.md', '---\nname: klinegp\n---\n');
   for (const slug of SKILL_REFERENCE_SLUGS) {
@@ -259,11 +261,9 @@ const requiredEntries = [
   ...LOCALES.flatMap((locale) =>
     GUIDE_SLUGS.map((slug) => locale.routePrefix + 'guide/' + slug + '.html')
   ),
-  ...LOCALES.flatMap((locale) => [
-    locale.routePrefix + 'llms.txt',
-    locale.routePrefix + 'llms-full.txt',
-    ...GUIDE_SLUGS.map((slug) => locale.routePrefix + 'llms/' + slug + '.md')
-  ]),
+  'llms.txt',
+  'llms-full.txt',
+  ...GUIDE_SLUGS.map((slug) => 'llms/' + slug + '.md'),
   SKILL_ROOT + '/SKILL.md',
   ...SKILL_REFERENCE_SLUGS.map((slug) => SKILL_ROOT + '/references/' + slug + '.md')
 ];

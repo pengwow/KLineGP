@@ -15,11 +15,10 @@ const REQUIRED_SITE_ENTRIES = [
   ...LOCALES.flatMap((locale) =>
     GUIDE_SLUGS.map((slug) => locale.routePrefix + 'guide/' + slug + '.html')
   ),
-  ...LOCALES.flatMap((locale) => [
-    locale.routePrefix + 'llms.txt',
-    locale.routePrefix + 'llms-full.txt',
-    ...GUIDE_SLUGS.map((slug) => locale.routePrefix + 'llms/' + slug + '.md')
-  ]),
+  // llms 系列只发布英文通用一套，所有语言页面共享。
+  'llms.txt',
+  'llms-full.txt',
+  ...GUIDE_SLUGS.map((slug) => 'llms/' + slug + '.md'),
   SKILL_ROOT + '/SKILL.md',
   ...SKILL_REFERENCE_SLUGS.map((slug) => SKILL_ROOT + '/references/' + slug + '.md')
 ];
