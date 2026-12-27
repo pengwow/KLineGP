@@ -1,0 +1,111 @@
+---
+title: Gráficos y paneles
+description: Estilos de gráfico, diseño de varios paneles, línea de último precio, tooltips de retícula y umbrales de renderizado LOD.
+---
+
+# Gráficos y paneles
+
+Esta página describe qué dibuja el panel de precio principal y cómo se descompone el gráfico en paneles: las seis formas de `ChartStyle`, la configuración de `ChartLayout` y `Pane`, la línea de último precio opcional, la retícula y su tooltip OHLC, y los umbrales de nivel de detalle que mantienen fluidas las series grandes. Los datos, los indicadores y las escalas de ejes tienen sus propias guías; consulte los enlaces relacionados al final.
+
+## Estilos de gráfico
+
+`ChartStyle` selecciona cómo se dibuja la serie principal. Solo afecta a la serie principal de velas: las salidas de indicadores, los ejes, el panel de volumen y los datos subyacentes no cambian. `ChartStyle::CandleSolid` es el valor predeterminado y coincide con el renderizado histórico.
+
+| Estilo | Dibujo |
+|---|---|
+| `ChartStyle::CandleSolid` | Velas rellenas con mechas de altura completa; el valor predeterminado. |
+| `ChartStyle::CandleStroke` | Todas las velas son contornos huecos, con las mechas superior e inferior dibujadas por separado alrededor del cuerpo. |
+| `ChartStyle::CandleUpStroke` | Las velas alcistas (`close > open`) son huecas y el resto rellenas. |
+| `ChartStyle::CandleDownStroke` | Las velas bajistas (`close < open`) son huecas y el resto rellenas. |
+| `ChartStyle::Ohlc` | Barra vertical alto-bajo con una muesca de apertura a la izquierda y una de cierre a la derecha, sin relleno del cuerpo. |
+| `ChartStyle::Area` | Polilínea de cierre con relleno translúcido hasta el borde inferior del área de trazado; los puntos aislados dibujan un punto pequeño. |
+
+- Los colores provienen del tema: `close >= open` usa `Theme::up` (las barras planas se tratan como alcistas); en caso contrario, `Theme::down`; `Area` usa `Theme::series_palette[0]` para su línea. No hay ajustes independientes de borde, mecha, barra plana ni degradado.
+- `ChartStyle::ALL` enumera los seis estilos en un orden fijo: relleno, completamente hueco, alcista hueco, bajista hueco, OHLC, área.
+- `ChartStyle::as_str()` devuelve el nombre snake_case estable (`candle_solid`, `candle_stroke`, `candle_up_stroke`, `candle_down_stroke`, `ohlc`, `area`), idéntico a la forma serializada, para la visualización o persistencia del anfitrión.
+- En tiempo de ejecución, `chart_style()` lee el estilo actual y `set_chart_style(style, cx) -> bool` lo cambia. Un cambio real solo invalida la caché de escena y solicita un redibujo; no toca los datos ni el viewport. `ChartConfig.chart_style` establece el estilo inicial.
+
+## Paneles y diseño
+
+`ChartLayout { panes, x_axis_height, y_axis_width, gap }` describe los paneles apilados de arriba abajo, más el eje temporal compartido inferior, el ancho del eje de precios externo y el espacio entre paneles. La resolución del diseño es una función pura; nunca entra en pánico y fija un espacio degenerado en cero.
+
+| Constante | Predeterminado | Significado |
+|---|---|---|
+| `DEFAULT_TIME_AXIS_HEIGHT` | 28.0 | Altura del eje temporal compartido inferior, px lógicos. |
+| `DEFAULT_PRICE_AXIS_WIDTH` | 76.0 | Ancho de cada eje de precios externo, px lógicos. |
+| `DEFAULT_PANE_GAP` | 0.0 | Espacio entre paneles adyacentes, px lógicos. |
+| `MIN_PANE_HEIGHT` | 60.0 | Altura mínima de cada panel, px lógicos. |
+| `DIVIDER_HIT_TOLERANCE` | 4.0 | Semialtura de la banda de impacto del separador, px lógicos. |
+
+- `Pane { id: PaneId, kind: PaneKind, height_ratio, y_axes, indicators }` contiene el id del panel, su tipo semántico, su peso de altura antes de la normalización, sus ejes de precios y los ids de instancias de indicador que muestra (en orden de leyenda).
+- `PaneKind` tiene tres variantes: `Main` (velas e indicadores del gráfico principal), `Volume` (subpanel de volumen) e `Indicator(IndicatorId)` (subpanel de indicador vinculado a esa instancia). `PaneId` es un identificador opaco basado en cero asignado en el orden del diseño.
+- `ChartLayout::analysis_default()` construye el diseño de análisis de cuatro paneles con proporciones `[0.52, 0.16, 0.16, 0.16]`: `PaneId(0)` es `Main` vinculado a MA20/MA60, `PaneId(1)` es `Volume` vinculado a VOL, `PaneId(2)` es el panel MACD y `PaneId(3)` es el panel RSI. Cada panel usa un único eje `YAxis::right_linear()`.
+- `ChartLayout::single_main()` construye un único panel `Main` con proporción 1.0 y sin indicadores; `ChartConfig::single_pane()` lo usa junto con una lista de indicadores vacía.
+- Arrastrar un separador: una pulsación dentro de `DIVIDER_HIT_TOLERANCE` (4.0 px lógicos) del límite entre dos paneles inicia un arrastre que solo ajusta las proporciones de altura de esos dos paneles adyacentes. Cada panel conserva al menos `MIN_PANE_HEIGHT` (60 px lógicos); un par cuya altura combinada es demasiado pequeña se divide por igual.
+- La vista expone `layout()`, `solved_layout()` (el diseño resuelto desde el fotograma más reciente, `None` antes del primer dibujo) y `resizing_divider()` (el índice del separador que se está arrastrando).
+
+`ChartConfig.responsive_price_axis` (predeterminado `false`) cambia el eje de precios a un estilo compacto cuando el ancho del viewport es inferior a 1280 px lógicos, incluido un ancho de eje de 56 px y textos de tick y globo más pequeños; el `layout.y_axis_width` configurado sigue siendo la base de pantalla ancha. Consulte [Configuración y diseño](api-config.md) para los umbrales y tamaños exactos.
+
+## Línea de último precio
+
+`ChartConfig.show_last_price_line` tiene como valor predeterminado `false`. Cuando se activa, el panel principal dibuja una línea discontinua horizontal en el último cierre y muestra una etiqueta del mismo color en el eje de precios derecho.
+
+- La línea sigue el cierre de la última barra y se actualiza mediante `push_tick` y `set_data`; cuando el precio sale del rango visible, tanto la línea como la etiqueta se ocultan en lugar de fijarse a un borde.
+- Es una primitiva de visualización dibujada sobre el área de trazado, no un Overlay editable: no está en la lista de Overlays y no se puede seleccionar, arrastrar, cambiar de estilo ni eliminar.
+- El borde derecho del globo de la etiqueta queda alineado con el borde derecho del eje de precios y su ancho nunca es menor que el ancho del eje. Cuando el eje es demasiado estrecho, el globo se extiende hacia la izquierda dentro del área de trazado principal; su ancho se estima a partir del texto reservado antes de plegar los ceros finales, de modo que no oscila entre ticks dentro del mismo rango de valores.
+- Las etiquetas de tick del eje de precios que intersecan verticalmente el globo no se dibujan, de modo que el globo nunca muestra valores parciales o duplicados.
+
+## Retícula y tooltips
+
+Mover el puntero actualiza la retícula, que se ajusta a la barra más cercana y emite `CrosshairChanged`. Al pasar sobre una barra se muestra el tooltip OHLC, siete líneas por defecto.
+
+- `TooltipFormatter` solo reemplaza el texto y el número de líneas del tooltip; no cambia la retícula, los globos de eje, el panel de impacto, los datos ni el viewport.
+- Un formateador puede devolver como máximo `MAX_TOOLTIP_LINES = 32` líneas; las líneas sobrantes se truncan a las 32 primeras. Devolver una lista vacía oculta el tooltip. Si alguna línea conservada está en blanco o contiene caracteres de control (incluidos saltos de línea o tabulaciones), todo el resultado vuelve a las siete líneas integradas.
+- Mientras la tarjeta de detalle fijada de un marcador de evento está visible, el tooltip OHLC se suprime; al cerrar la tarjeta se restaura el comportamiento original de `TooltipFormatter`.
+
+## LOD y datos grandes
+
+`LodLevel` elige una estrategia de dibujo a partir de `bar_width` (px lógicos por barra). `decide_lod(bar_width)` asigna el valor a un nivel; NaN, los valores negativos y 0 se asignan a `Column`.
+
+| Nivel | `bar_width` (px lógicos por barra) | Dibujo |
+|---|---|---|
+| `LodLevel::Full` | `>= 3.0` | Quad de cuerpo más línea de mecha por barra. |
+| `LodLevel::Thin` | `[1.5, 3.0)` | Cuerpo de un píxel más línea de mecha. |
+| `LodLevel::Line` | `[0.6, 1.5)` | Solo línea vertical alto-bajo. |
+| `LodLevel::Column` | `< 0.6` (también NaN, negativo o 0) | Agregación por columna de píxeles; una línea vertical por columna. |
+
+- Respaldo de `ChartStyle`: todos los estilos excepto `Area` vuelven al cuerpo fino en `Thin`; todos los estilos vuelven a líneas verticales alto-bajo o a la agregación por columna en `Line` y `Column`.
+- `Area` dibuja la polilínea de cierre y el relleno en `Full` y `Thin`, y usa el mismo respaldo denso en `Line` y `Column`, de modo que la alta densidad nunca paga costes de contorno o relleno por barra.
+- `Series` mantiene resúmenes de bloques de `64-bar` para las barras cerradas (extremos globales y mínimo/máximo/apertura/cierre por bloque). Junto con la sincronización incremental de indicadores y la agregación exacta por columna, mantienen rápidas las series grandes; consulte [Rendimiento](performance.md) para las cargas fijas y las puertas.
+
+## Ejemplo: estilo inicial, cambio en tiempo de ejecución y consultas
+
+Establezca la forma inicial en `ChartConfig` y luego cámbiela en tiempo de ejecución una vez creada la vista:
+
+```rust
+let config = ChartConfig {
+    chart_style: ChartStyle::CandleStroke,
+    show_last_price_line: true,
+    ..ChartConfig::default()
+};
+// Switch styles at runtime: only the scene cache is invalidated and a repaint requested.
+view.set_chart_style(ChartStyle::Ohlc, cx);
+```
+
+`chart_style()` devuelve el valor actual, `set_chart_style` devuelve `false` cuando el estilo no cambia, y ninguna de las dos llamadas modifica los datos, los indicadores, los Overlays ni el viewport. La geometría de los paneles se puede consultar mediante `layout()` y `solved_layout()`, y los arrastres de separador mediante `resizing_divider()`.
+
+## Límites
+
+- Los colores de las velas están fijados a `Theme::up` y `Theme::down`, y `Area` a `Theme::series_palette[0]`; no hay ajustes independientes de borde, mecha, barra plana ni degradado.
+- La línea de último precio es solo de visualización: no es un Overlay, no se puede editar y desaparece cuando el último precio está fuera del rango visible del eje.
+- La altura mínima de un panel es de 60 px lógicos; cuando la altura disponible es demasiado pequeña, los paneles degradan a una división uniforme en lugar de entrar en pánico.
+- Mientras una tarjeta de detalle de marcador está fijada, el tooltip OHLC se suprime.
+
+## Relacionado
+
+- [Configuración y diseño](api-config.md) — campos de `ChartConfig` incluidos `chart_style`, `show_last_price_line`, `layout` y `single_pane`.
+- [Ejes y formato](axes-and-formatting.md) — `YAxis`, modos de escala de precio y formateadores de etiquetas.
+- [Temas y apariencia](theming.md) — los tokens de tema que colorean las velas, el relleno de área y la línea de último precio.
+- [Rendimiento](performance.md) — los niveles LOD, los resúmenes de bloques `64-bar` y las puertas de regresión.
+- [Dibujo y Overlays](overlays.md) — en qué se diferencia la línea de último precio de los Overlays editables.
+- [Referencia de la API de View](api-view.md) — la lista completa de métodos para consultas de diseño, estilo y exportación.

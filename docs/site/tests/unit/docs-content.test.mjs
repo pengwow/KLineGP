@@ -301,6 +301,144 @@ const PAGES = {
       'active_marker', 'dismiss_marker_detail', 'overlay_store', 'gpui = "=0.3.0"',
       '1.100', 'edition 2024', 'Apache-2.0', 'macOS arm64'
     ]
+  },
+  charts: {
+    title: {
+      en: 'Charts & Panes',
+      zh: '图表与窗格',
+      ja: 'チャートとペイン',
+      ko: '차트와 패널',
+      de: 'Charts & Bereiche',
+      fr: 'Graphiques et panneaux',
+      es: 'Gráficos y paneles',
+      'pt-br': 'Gráficos e painéis'
+    },
+    tokens: [
+      'ChartStyle', 'CandleSolid', 'CandleStroke', 'CandleUpStroke', 'CandleDownStroke',
+      'Ohlc', 'Area', 'set_chart_style', 'ChartStyle::ALL', 'as_str', 'ChartLayout', 'Pane',
+      'PaneKind', 'PaneId', 'height_ratio', 'DIVIDER_HIT_TOLERANCE', 'MIN_PANE_HEIGHT',
+      'DEFAULT_TIME_AXIS_HEIGHT', 'DEFAULT_PRICE_AXIS_WIDTH', 'DEFAULT_PANE_GAP',
+      'analysis_default', 'single_pane', 'solved_layout', 'resizing_divider',
+      'show_last_price_line', 'push_tick', 'set_data', 'TooltipFormatter',
+      'MAX_TOOLTIP_LINES', 'CrosshairChanged', 'LodLevel', 'Full', 'Thin', 'Line',
+      'Column', 'decide_lod', '64-bar', 'bar_width'
+    ]
+  },
+  interaction: {
+    title: {
+      en: 'Interaction & Hotkeys',
+      zh: '交互与快捷键',
+      ja: '操作とショートカット',
+      ko: '상호작용과 단축키',
+      de: 'Interaktion & Tastenkürzel',
+      fr: 'Interaction et raccourcis',
+      es: 'Interacción y atajos',
+      'pt-br': 'Interação e atalhos'
+    },
+    tokens: [
+      'HotkeyKey', 'HotkeyAction', 'HotkeyBinding', 'HotkeyBindings', 'Modifiers',
+      'Character', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown',
+      'Plus', 'Minus', 'Escape', 'Delete', 'Tab', 'Space', 'ScrollLeft', 'ScrollRight',
+      'ScrollPageUp', 'ScrollPageDown', 'ScrollToStart', 'ScrollToEnd',
+      'ScrollToRealTime', 'ZoomIn', 'ZoomOut', 'Cancel', 'DeleteSelectedOverlay',
+      'ToggleTheme', 'Suppress', 'with_builtin_enabled', 'with_binding', 'action_for',
+      'set_hotkeys', 'hotkeys', 'DRAG_START_THRESHOLD_PX', 'WHEEL_ZOOM_SENSITIVITY',
+      'KEYBOARD_PAN_FRACTION', 'KEYBOARD_ZOOM_FACTOR', 'FocusLost',
+      'accessibility_summary', 'resizing_divider', 'CrosshairChanged'
+    ]
+  },
+  examples: {
+    title: {
+      en: 'Examples & Recipes',
+      zh: '示例与配方',
+      ja: 'サンプルとレシピ',
+      ko: '예제와 레시피',
+      de: 'Beispiele & Rezepte',
+      fr: 'Exemples et recettes',
+      es: 'Ejemplos y recetas',
+      'pt-br': 'Exemplos e receitas'
+    },
+    tokens: [
+      'basic_candles', 'loader_demo', 'realtime_feed', 'p6_overlay_demo',
+      'custom_indicator', 'p0_spike', 'p7_bench', 'p8_scale_bench',
+      'p10_fullview_bench', 'p17b_workloads', '--crosshair-demo', '--frame-bench',
+      '--p6-demo', '--showcase', 'ChartConfig', 'Series::new', 'Period', 'set_data',
+      'push_tick', 'Tick', 'serialize_overlays', 'deserialize_overlays',
+      'replace_overlays', 'overlay_store', 'CustomIndicatorKey', 'register_indicator',
+      'create_registered_indicator', 'ChartEvent', 'VisibleRangeChanged',
+      'subscribe_chart_events', 'unsubscribe_chart_events', 'ThemeOverrides',
+      'set_theme_overrides', 'AxisTickFormatters', 'TooltipFormatter',
+      'SvgExportOptions', 'export_svg', 'set_chart_style', 'ChartStyle', 'toggle_theme'
+    ]
+  },
+  errors: {
+    title: {
+      en: 'Errors & Validation',
+      zh: '错误与校验',
+      ja: 'エラーと検証',
+      ko: '오류와 검증',
+      de: 'Fehler & Validierung',
+      fr: 'Erreurs et validation',
+      es: 'Errores y validación',
+      'pt-br': 'Erros e validação'
+    },
+    tokens: [
+      'BarError', 'TickError', 'SeriesError', 'LoadError', 'LoadStatus', 'ScaleError',
+      'ScaleWarning', 'OverlayError', 'MarkerError', 'IndicatorParamError',
+      'IndicatorDefinitionError', 'IndicatorBuildError', 'OverlayEnvelopeError',
+      'SvgExportError', 'NonFinite', 'InvalidOhlc', 'NegativeVolume',
+      'NonIncreasingTimestamp', 'PrependNotOlder', 'InvalidTick', 'TurnoverLength',
+      'InvalidTurnover', 'WrongCount', 'NotInteger', 'OutOfRange', 'InvalidRelation',
+      'localized_message', 'UnknownDefinition', 'Duplicate', 'WrongAnchorCount',
+      'InvalidLineWidth', 'TooManyAnchors', 'UnexpectedText', 'IdExhausted',
+      'UnsupportedVersion', 'InvalidOverlay', 'InvalidDetail', 'InvalidColorIndex',
+      'NonFiniteAnchor', 'NonPositiveLogRange', 'NonPositiveForLog',
+      'PercentReferenceFallback', 'NotRendered', 'OVERLAY_FORMAT_VERSION', 'validate',
+      'validate_overlays', 'validate_markers', 'retryable', 'retry_load', 'LoadApply',
+      'Stale', 'Ignored'
+    ]
+  },
+  environment: {
+    title: {
+      en: 'Environment & Platforms',
+      zh: '环境与平台',
+      ja: '環境とプラットフォーム',
+      ko: '환경과 플랫폼',
+      de: 'Umgebung & Plattformen',
+      fr: 'Environnement et plateformes',
+      es: 'Entorno y plataformas',
+      'pt-br': 'Ambiente e plataformas'
+    },
+    tokens: [
+      '1.100.0', 'edition 2024', 'rust-toolchain.toml', 'gpui = "=0.3.0"',
+      'gpui_platform', 'font-kit', 'wayland', 'runtime_shaders', 'x11', 'multithreaded',
+      'wasm32-unknown-unknown', 'gpui-test-support', 'p17-present-probe',
+      'TestAppContext', 'gpui/profiler', 'WebGPU', 'WebGL2', 'Node 22', 'VitePress',
+      'Trunk', '0.22.2', 'wasm-bindgen-cli', '0.2.130', 'embed=1', '1280', '596',
+      'macOS arm64', 'Apple M4', '15%', 'P95', 'package.json', 'node_modules'
+    ]
+  },
+  'local-development': {
+    title: {
+      en: 'Local Development',
+      zh: '本地开发与贡献',
+      ja: 'ローカル開発と貢献',
+      ko: '로컬 개발과 기여',
+      de: 'Lokale Entwicklung',
+      fr: 'Développement local',
+      es: 'Desarrollo local',
+      'pt-br': 'Desenvolvimento local'
+    },
+    tokens: [
+      'klinegp-core', 'klinegp-gpui', 'klinegp', 'preview-web', 'preview-desktop',
+      'preview-data', 'docs/site', 'cargo fmt', 'cargo clippy', 'cargo test',
+      'gpui-test-support', 'trunk', 'wasm32-unknown-unknown', 'bench_gate.sh',
+      'frame_gate.sh', 'fullview_gate.sh', '--update', '15%', 'P95', 'npm ci',
+      'docs:dev', 'docs:build', 'test:unit', 'test:browser', 'assemble', 'check:site',
+      'docs-map.mjs', 'allSlugs', 'docs-content.test.mjs', 'Node 22', 'VitePress',
+      'docs/benchmark.md', 'docs/releasing.md', 'CHANGELOG.md', 'feat', 'fix', 'docs',
+      'refactor', 'test', 'chore', 'demo/preview-desktop/Cargo.toml'
+    ]
   }
 };
 

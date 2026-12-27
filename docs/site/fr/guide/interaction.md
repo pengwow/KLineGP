@@ -1,0 +1,149 @@
+---
+title: Interaction et raccourcis
+description: Interaction avec le pointeur, la molette et le clavier, liaisons de raccourcis par défaut, navigation clavier des dialogues et barres d’outils, et priorité des interactions.
+---
+
+# Interaction et raccourcis
+
+Cette page décrit comment le graphique réagit une fois qu’il a le focus : entrées souris, molette et clavier, les liaisons de raccourcis par défaut, la façon dont les dialogues, menus et marqueurs d’événements prennent la priorité, et ce que l’hôte doit fournir. L’hôte possède la fenêtre, le focus et la capture du pointeur ; KLineGP n’enregistre aucun raccourci global et ne traite les entrées qu’à l’intérieur des limites du graphique focalisé.
+
+## Pointeur et molette
+
+- Le bouton gauche sert à sélectionner, placer et glisser. Sur le panneau principal, le déplacement ne commence qu’après que le pointeur s’est déplacé de plus de `DRAG_START_THRESHOLD_PX = 3.0` px logiques, de sorte qu’un clic ne se transforme pas accidentellement en glissement.
+- Le zoom à la molette utilise `WHEEL_ZOOM_SENSITIVITY = 0.002` ; le facteur de zoom est exponentiel par rapport au delta de molette.
+- Le mouvement du pointeur met à jour le réticule, qui s’aimante à une barre et émet `CrosshairChanged`.
+- Cliquer sur une entrée de légende bascule la visibilité de cette sortie d’indicateur ; l’entrée de paramètres de la légende ouvre le dialogue de paramètres.
+- Un séparateur de panneau peut être glissé quand l’appui tombe dans la tolérance de ciblage du séparateur ; `resizing_divider()` signale le glissement actif d’un séparateur.
+- Le placement, la sélection, le glissement global, l’édition des poignées d’ancrage et le comportement de verrouillage/masquage des Overlays sont couverts dans [Dessin et Overlays](overlays.md) ; le survol et l’épinglage au clic des marqueurs dans [Marqueurs d’événements](markers.md).
+- Un clic à l’extérieur du menu groupé déroulé le replie ; le panneau de style, le dialogue de paramètres et le menu groupé déroulé prennent le pas sur les clics dans le graphique.
+
+## Raccourcis clavier
+
+Les raccourcis utilisent des touches normalisées et un ensemble fixe d’actions. L’énumération des touches sépare les touches nommées des caractères imprimables afin que les noms physiques de touches n’entrent jamais dans la configuration.
+
+### Touches de raccourci
+
+| Variante `HotkeyKey` | Touche normalisée |
+|---|---|
+| `Character(char)` | Un seul caractère ASCII imprimable ; les lettres sont mises en minuscules. |
+| `ArrowLeft` | Flèche gauche. |
+| `ArrowRight` | Flèche droite. |
+| `ArrowUp` | Flèche haut. |
+| `ArrowDown` | Flèche bas. |
+| `Home` | Home. |
+| `End` | End. |
+| `PageUp` | PageUp. |
+| `PageDown` | PageDown. |
+| `Plus` | `+` ou `=`. |
+| `Minus` | `-` ou `_`. |
+| `Escape` | Échap. |
+| `Delete` | Suppr. |
+| `Backspace` | Retour arrière. |
+| `Enter` | Entrée ou Return. |
+| `Tab` | Tab. |
+| `Space` | Barre d’espace. |
+
+### Actions de raccourci
+
+| Variante `HotkeyAction` | Comportement |
+|---|---|
+| `ScrollLeft` | Défile d’un petit pas vers la gauche (défaut Gauche). |
+| `ScrollRight` | Défile d’un petit pas vers la droite (défaut Droite). |
+| `ScrollPageUp` | Défile d’une page vers la gauche (défaut PageUp). |
+| `ScrollPageDown` | Défile d’une page vers la droite (défaut PageDown). |
+| `ScrollToStart` | Va à la position autorisée la plus à gauche (défaut Home). |
+| `ScrollToEnd` | Va à la position la plus à droite en suivi automatique (défaut End). |
+| `ScrollToRealTime` | Revient à la position la plus récente et réactive le suivi automatique. |
+| `ZoomIn` | Zoome autour du centre de la zone de tracé (défaut `+`/`=`). |
+| `ZoomOut` | Dézoome autour du centre de la zone de tracé (défaut `-`/`_`). |
+| `Cancel` | Annule l’interaction courante ou efface le réticule (défaut Échap). |
+| `DeleteSelectedOverlay` | Supprime l’Overlay sélectionné quand il n’est pas verrouillé. |
+| `ToggleTheme` | Bascule entre les thèmes de base sombre et clair en conservant les surcharges. |
+| `Suppress` | Avale la touche sans exécuter d’action. |
+
+### Liaisons par défaut
+
+Avec les touches intégrées activées et sans liaison personnalisée, le graphique mappe les touches ainsi :
+
+| Touche | Action par défaut |
+|---|---|
+| `ArrowLeft` | `ScrollLeft` |
+| `ArrowRight` | `ScrollRight` |
+| `PageUp` | `ScrollPageUp` |
+| `PageDown` | `ScrollPageDown` |
+| `Home` | `ScrollToStart` |
+| `End` | `ScrollToEnd` |
+| `Plus` (`+`/`=`) | `ZoomIn` |
+| `Minus` (`-`/`_`) | `ZoomOut` |
+| `Escape` | `Cancel` : annule l’interaction, ferme les menus et dialogues et efface le réticule. |
+| `Delete` | `DeleteSelectedOverlay` : n’agit que si un Overlay sélectionné est déverrouillé. |
+
+- `ScrollToRealTime` et `ToggleTheme` n’ont pas de liaison par défaut ; liez-les à des touches via des liaisons personnalisées.
+- Le défilement au clavier avance de `KEYBOARD_PAN_FRACTION = 0.1` de la largeur de la zone de tracé par pas, et le zoom au clavier multiplie ou divise par `KEYBOARD_ZOOM_FACTOR = 1.2` ; ce sont deux constantes de la machine à états du cœur.
+
+### Liaisons personnalisées et remplacement à l’exécution
+
+- Une liaison associe une `HotkeyKey`, une valeur `Modifiers` et une `HotkeyAction` ; `HotkeyBinding::new(key, modifiers, action)` la construit. La correspondance exige que les cinq indicateurs de modificateur (`control`, `alt`, `shift`, `platform`, `function`) correspondent exactement.
+- `HotkeyBindings::new()` commence avec les touches intégrées activées et sans liaison personnalisée. `with_builtin_enabled(bool)` contrôle si la navigation intégrée s’exécute quand aucune liaison personnalisée ne correspond ; `with_binding(...)` ajoute une liaison et renvoie une nouvelle valeur ; quand la même touche et les mêmes modificateurs sont liés plusieurs fois, la dernière liaison ajoutée gagne ; `bindings()` renvoie la liste et `action_for(key, modifiers)` résout une correspondance.
+- `ChartConfig.hotkeys` définit les liaisons initiales ; `hotkeys()` lit la valeur courante et `set_hotkeys(hotkeys) -> bool` la remplace à l’exécution, en renvoyant `false` pour une valeur égale.
+- La correspondance se fait après l’édition dans le dialogue de paramètres et avant la machine à états d’entrée du cœur. Quand les touches intégrées sont désactivées et qu’aucune liaison personnalisée ne correspond, la navigation intégrée ne s’exécute pas.
+
+```rust
+use klinegp_core::Modifiers;
+use klinegp_gpui::{HotkeyAction, ChartConfig, HotkeyBindings, HotkeyKey};
+
+// All five Modifiers flags must match exactly; this binding presses only Shift.
+let shift = Modifiers {
+    shift: true,
+    ..Modifiers::default()
+};
+
+let hotkeys = HotkeyBindings::new()
+    .with_binding(HotkeyKey::Character('l'), shift, HotkeyAction::ScrollLeft)
+    .with_binding(HotkeyKey::Character('t'), Modifiers::default(), HotkeyAction::ToggleTheme)
+    .with_builtin_enabled(true);
+
+let config = ChartConfig {
+    hotkeys: hotkeys.clone(),
+    ..ChartConfig::default()
+};
+
+// Replace at runtime: returns false when the value is equal.
+let changed = view.set_hotkeys(config.hotkeys.clone());
+```
+
+## Dialogues, menus et clavier de la barre d’outils groupée
+
+- L’édition dans le dialogue de paramètres prend le pas sur les raccourcis. Tant que le dialogue est ouvert, il accepte la saisie, y compris un signe moins en tête dans un champ vide pour les indicateurs personnalisés, et prend en charge la confirmation, l’annulation et l’affichage des erreurs.
+- Quand le menu groupé de la barre d’outils est déroulé et que le conteneur du graphique a le focus, les flèches sans modificateur, `Home`/`End` ou `Tab`/`Shift+Tab` parcourent la surbrillance en attente dans le menu sans déplacer le focus hors du conteneur du graphique ; `Enter`/`Space` valident l’outil surligné, `Escape` replie le menu, et `Enter`/`Space` sans surbrillance ne valide rien.
+- Cliquer à la souris sur un bouton de groupe ou un élément de menu renvoie le focus au conteneur du graphique afin que l’utilisation du clavier puisse reprendre immédiatement.
+- Tant que le menu est déroulé, survoler un autre bouton de groupe bascule le menu ; le premier clic après un basculement par survol le fige comme un déploiement normal, et un second clic le replie. Quand le menu est fermé, le survol ne le déploie pas.
+
+## Priorité des interactions, focus et accessibilité
+
+- L’interaction avec les marqueurs d’événements cède la place à l’outil de dessin actif, aux objets ou poignées d’Overlay, à une session de dessin ou de glissement en cours, au glissement d’un séparateur, au dialogue de paramètres, au panneau de style et au menu groupé déroulé.
+- Perdre le focus (`FocusLost`) termine un glissement de séparateur et efface l’état des dialogues et menus ainsi que toute session de pointeur en cours.
+- Le départ du pointeur efface le réticule et l’état de survol et réinitialise les transitoires d’interaction en cours ; un détail de marqueur épinglé reste ouvert, et un glissement avec le bouton gauche maintenu n’envoie pas `Leave`.
+- `Tab` peut focaliser le graphique ; `accessibility_summary() -> SharedString` renvoie un résumé localisé du symbole, de la période, du nombre de barres, du nombre d’Overlays, de la sélection, de l’outil actif et du thème ; le mappage des actions clavier ne s’applique que tant que le graphique a le focus.
+
+## Tactile et petits écrans
+
+- Sous 960 px ou avec un pointeur grossier, le terminal de la page d’accueil de la documentation et l’aperçu intégré passent à la disposition tactile, et les contrôles de l’hôte (lecture/pause, thème, période, vitesse, réinitialisation) pilotent l’iframe intégrée ; la démo complète elle-même n’a pas de disposition tactile.
+- L’iframe conserve un viewport logique fixe de 1280×596 et se met à l’échelle proportionnellement, de sorte que les touchers n’opèrent pas directement le graphique dans le cadre.
+- L’interaction directe avec le graphique nécessite la démo complète ; voir [Démo Web](web-demo.md).
+
+## Limites
+
+- Les raccourcis ne se mappent qu’aux variantes prédéfinies de `HotkeyAction` ; il n’y a pas d’enregistrement de rappel arbitraire, pas de raccourci global et pas de séquence multi-touches.
+- Les modificateurs doivent correspondre exactement ; il n’y a pas de correspondance partielle ou par préfixe.
+- La barre d’outils groupée n’a pas de groupes personnalisés, de réordonnancement ni de recherche.
+- Il n’y a pas de piège de focus clavier programmatique qui parcourt chaque contrôle un par un.
+- L’interaction tactile et petits écrans n’est fournie que par les hôtes d’aperçu, pas par la vue du graphique elle-même.
+
+## Voir aussi
+
+- [Configuration et mise en page](api-config.md) — `ChartConfig.hotkeys` et les autres champs de configuration de la vue.
+- [Dessin et Overlays](overlays.md) — dessin, sélection, glissement et contrôles de la barre d’outils.
+- [Marqueurs d’événements](markers.md) — survol, épinglage et fermeture par Échap des marqueurs.
+- [Démo Web](web-demo.md) — la disposition tactile et les contrôles de l’hôte de l’aperçu intégré.
+- [Événements](events.md) — `CrosshairChanged` et les autres événements du graphique.
