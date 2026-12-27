@@ -400,6 +400,60 @@ fn pending_future_resolving_after_stop_is_unsubscribed_without_overwriting_statu
 }
 
 #[gpui::test]
+fn restart_while_pending_detaches_old_subscribe_and_explicitly_unsubscribes_late_handle(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(
+            series_with_closed(4),
+            ChartConfig::single_pane(),
+            Theme::dark(),
+            cx,
+        )
+    });
+    let loader = Arc::new(FakeRealtimeLoader::new());
+    loader.set_subscribe_reply(SubscribeReply::Pending);
+    cx.update(|_, cx| {
+        view.update(cx, |view, _| view.set_loader(loader.clone()));
+    });
+
+    let started = cx.update(|_, cx| view.update(cx, |view, cx| view.restart_realtime(cx)));
+    assert!(started);
+    assert_eq!(status(cx, &view), RealtimeStatus::Subscribing);
+    assert_eq!(loader.subscribe_requests().len(), 1);
+
+    // 旧 subscribe future 仍挂起时再次重启：新 epoch 受理，旧任务不得被取消。
+    let started = cx.update(|_, cx| view.update(cx, |view, cx| view.restart_realtime(cx)));
+    assert!(started);
+    assert_eq!(status(cx, &view), RealtimeStatus::Subscribing);
+    assert_eq!(loader.subscribe_requests().len(), 2);
+    assert_eq!(loader.explicit_unsubscribe_count(), 0);
+
+    // 旧 future 迟到完成：必须显式 unsubscribe，且不改变新 epoch 的状态。
+    loader.complete_subscribe_ok();
+    cx.run_until_parked();
+    assert_eq!(
+        loader.explicit_unsubscribe_count(),
+        1,
+        "stale subscribe handle must be explicitly unsubscribed"
+    );
+    assert_eq!(status(cx, &view), RealtimeStatus::Subscribing);
+    assert_eq!(loader.subscribe_requests().len(), 2);
+    assert_eq!(
+        loader.sink(0).send(tick(BASE_TS + 4 * STEP, 100.0, 1.0)),
+        Err(RealtimeSinkClosed)
+    );
+
+    // 新 future 仍在等待；完成后接管订阅。
+    loader.complete_subscribe_ok();
+    cx.run_until_parked();
+    assert_eq!(status(cx, &view), RealtimeStatus::Subscribed);
+    assert_eq!(loader.subscribe_requests().len(), 2);
+    assert_eq!(loader.explicit_unsubscribe_count(), 1);
+    assert_eq!(loader.unsubscribe_count(), 1);
+}
+
+#[gpui::test]
 fn closing_sink_channel_reports_retryable_error_and_allows_restart(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_window, cx| {
         KLineChartView::new(

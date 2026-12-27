@@ -48,6 +48,7 @@ struct FakeRealtimeLoaderState {
 pub struct FakeRealtimeLoader {
     state: Mutex<FakeRealtimeLoaderState>,
     unsubscribe_count: Arc<AtomicUsize>,
+    explicit_unsubscribe_count: Arc<AtomicUsize>,
 }
 
 impl FakeRealtimeLoader {
@@ -64,6 +65,7 @@ impl FakeRealtimeLoader {
                 pending_subscribes: VecDeque::new(),
             }),
             unsubscribe_count: Arc::new(AtomicUsize::new(0)),
+            explicit_unsubscribe_count: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -112,6 +114,12 @@ impl FakeRealtimeLoader {
         self.unsubscribe_count.load(Ordering::SeqCst)
     }
 
+    /// 仅统计显式 `RealtimeSubscription::unsubscribe` 调用（不含 `Drop` 清理），
+    /// 用于区分迟到句柄是否被显式退订。
+    pub fn explicit_unsubscribe_count(&self) -> usize {
+        self.explicit_unsubscribe_count.load(Ordering::SeqCst)
+    }
+
     /// 完成队首挂起的 load。
     pub fn complete_load(&self, result: LoadResult) {
         let sender = self
@@ -124,8 +132,10 @@ impl FakeRealtimeLoader {
 
     /// 以可用的假订阅句柄完成队首挂起的 subscribe。
     pub fn complete_subscribe_ok(&self) {
-        let subscription: Box<dyn RealtimeSubscription> =
-            Box::new(FakeSubscription::new(Arc::clone(&self.unsubscribe_count)));
+        let subscription: Box<dyn RealtimeSubscription> = Box::new(FakeSubscription::new(
+            Arc::clone(&self.unsubscribe_count),
+            Arc::clone(&self.explicit_unsubscribe_count),
+        ));
         let sender = self
             .lock()
             .pending_subscribes
@@ -194,8 +204,10 @@ impl DataLoader for FakeRealtimeLoader {
                 Err(LoadError::new("subscribe failed", true))
             })),
             SubscribeReply::Ready => {
-                let subscription: Box<dyn RealtimeSubscription> =
-                    Box::new(FakeSubscription::new(Arc::clone(&self.unsubscribe_count)));
+                let subscription: Box<dyn RealtimeSubscription> = Box::new(FakeSubscription::new(
+                    Arc::clone(&self.unsubscribe_count),
+                    Arc::clone(&self.explicit_unsubscribe_count),
+                ));
                 Some(Box::pin(async move { Ok(subscription) }))
             }
             SubscribeReply::Pending => {
@@ -214,14 +226,19 @@ impl DataLoader for FakeRealtimeLoader {
 /// 幂等的假订阅句柄：`unsubscribe()` 与 `Drop` 共享同一释放标志，只计一次。
 pub struct FakeSubscription {
     unsubscribe_count: Arc<AtomicUsize>,
+    explicit_unsubscribe_count: Arc<AtomicUsize>,
     active: AtomicBool,
 }
 
 impl FakeSubscription {
     /// 以共享的释放计数器创建仍处于活跃状态的订阅。
-    pub fn new(unsubscribe_count: Arc<AtomicUsize>) -> Self {
+    pub fn new(
+        unsubscribe_count: Arc<AtomicUsize>,
+        explicit_unsubscribe_count: Arc<AtomicUsize>,
+    ) -> Self {
         Self {
             unsubscribe_count,
+            explicit_unsubscribe_count,
             active: AtomicBool::new(true),
         }
     }
@@ -231,12 +248,16 @@ impl RealtimeSubscription for FakeSubscription {
     fn unsubscribe(&self) {
         if self.active.swap(false, Ordering::SeqCst) {
             self.unsubscribe_count.fetch_add(1, Ordering::SeqCst);
+            self.explicit_unsubscribe_count
+                .fetch_add(1, Ordering::SeqCst);
         }
     }
 }
 
 impl Drop for FakeSubscription {
     fn drop(&mut self) {
-        self.unsubscribe();
+        if self.active.swap(false, Ordering::SeqCst) {
+            self.unsubscribe_count.fetch_add(1, Ordering::SeqCst);
+        }
     }
 }

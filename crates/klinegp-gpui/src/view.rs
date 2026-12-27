@@ -1057,6 +1057,12 @@ impl KLineChartView {
                 });
             }
         });
+        // 替换前分离旧任务：直接覆盖会 Drop 并取消仍在等待的旧 subscribe future，
+        // 使迟到句柄只随通道丢弃而未经 `unsubscribe()`；分离后旧任务继续运行到完成，
+        // 由 epoch 不匹配路径的 `SubscriptionGuard` 显式退订。
+        if let Some(previous) = self.realtime_task.take() {
+            previous.detach();
+        }
         self.realtime_task = Some(task);
         true
     }
