@@ -13,5 +13,5 @@ pub(crate) use blocks::{BAR_BLOCK_SIZE, BarBlock};
 pub use error::SeriesError;
 pub use period::Period;
 pub use series::Series;
-pub use symbol::SymbolId;
+pub use symbol::{SymbolId, SymbolMeta};
 pub use tick::{DropReason, Tick, TickError, TickOutcome};

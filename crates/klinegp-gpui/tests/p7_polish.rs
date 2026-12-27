@@ -257,6 +257,7 @@ fn custom_display_options_update_axis_and_tooltip_texts(cx: &mut TestAppContext)
     let timezone = TimeZoneOffset::new(480).expect("UTC+8 offset");
     let options = DisplayOptions {
         price_precision: Some(4),
+        volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: false,
         timezone,
@@ -414,6 +415,7 @@ fn set_display_options_repaints_same_entity_and_keeps_overlay_state(cx: &mut Tes
 
     let options = DisplayOptions {
         price_precision: Some(3),
+        volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: true,
         timezone: TimeZoneOffset::new(480).expect("UTC+8"),

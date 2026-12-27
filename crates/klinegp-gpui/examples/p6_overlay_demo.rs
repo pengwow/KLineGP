@@ -337,6 +337,7 @@ pub fn main() {
     };
     let display = core::DisplayOptions {
         price_precision: Some(2),
+        volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: true,
         timezone: core::TimeZoneOffset::new(480).unwrap_or(core::TimeZoneOffset::UTC),
