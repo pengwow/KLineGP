@@ -5033,30 +5033,44 @@ fn dialog_key_from_event(event: &KeyDownEvent) -> (Key, Option<char>) {
     (key, key_char)
 }
 
-fn period_summary_label(period: Period, locale: Locale) -> &'static str {
+fn period_summary_label(period: Period, locale: Locale) -> String {
     if locale == Locale::EnUs {
         return match period {
-            Period::Min1 => "1 minute",
-            Period::Min5 => "5 minutes",
-            Period::Min15 => "15 minutes",
-            Period::Min30 => "30 minutes",
-            Period::Hour1 => "1 hour",
-            Period::Hour4 => "4 hours",
-            Period::Day1 => "1 day",
-            Period::Week1 => "1 week",
-            Period::Month1 => "1 month",
+            Period::Min1 => "1 minute".to_owned(),
+            Period::Min5 => "5 minutes".to_owned(),
+            Period::Min15 => "15 minutes".to_owned(),
+            Period::Min30 => "30 minutes".to_owned(),
+            Period::Hour1 => "1 hour".to_owned(),
+            Period::Hour4 => "4 hours".to_owned(),
+            Period::Day1 => "1 day".to_owned(),
+            Period::Week1 => "1 week".to_owned(),
+            Period::Month1 => "1 month".to_owned(),
+            Period::Second1 => "1 second".to_owned(),
+            Period::Second5 => "5 seconds".to_owned(),
+            Period::Second15 => "15 seconds".to_owned(),
+            Period::Second30 => "30 seconds".to_owned(),
+            Period::Year1 => "1 year".to_owned(),
+            Period::Custom(_) => period.label(),
+            _ => period.label(),
         };
     }
     match period {
-        Period::Min1 => "1 分钟",
-        Period::Min5 => "5 分钟",
-        Period::Min15 => "15 分钟",
-        Period::Min30 => "30 分钟",
-        Period::Hour1 => "1 小时",
-        Period::Hour4 => "4 小时",
-        Period::Day1 => "日线",
-        Period::Week1 => "周线",
-        Period::Month1 => "月线",
+        Period::Min1 => "1 分钟".to_owned(),
+        Period::Min5 => "5 分钟".to_owned(),
+        Period::Min15 => "15 分钟".to_owned(),
+        Period::Min30 => "30 分钟".to_owned(),
+        Period::Hour1 => "1 小时".to_owned(),
+        Period::Hour4 => "4 小时".to_owned(),
+        Period::Day1 => "日线".to_owned(),
+        Period::Week1 => "周线".to_owned(),
+        Period::Month1 => "月线".to_owned(),
+        Period::Second1 => "1 秒".to_owned(),
+        Period::Second5 => "5 秒".to_owned(),
+        Period::Second15 => "15 秒".to_owned(),
+        Period::Second30 => "30 秒".to_owned(),
+        Period::Year1 => "年线".to_owned(),
+        Period::Custom(_) => period.label(),
+        _ => period.label(),
     }
 }
 

@@ -1,7 +1,8 @@
 //! P1.1 数据层与 geometry 公开 API 测试。
 
 use klinegp_core::data::{
-    Bar, BarError, DropReason, Period, Series, SeriesError, SymbolId, Tick, TickError, TickOutcome,
+    Bar, BarError, DropReason, Period, PeriodSpec, PeriodUnit, Series, SeriesError, SymbolId, Tick,
+    TickError, TickOutcome,
 };
 use klinegp_core::geometry::{Point, Rect};
 
@@ -209,6 +210,88 @@ fn period_nominal_and_intraday() {
     for p in [Period::Day1, Period::Week1, Period::Month1] {
         assert!(!p.is_intraday(), "{p:?} should not be intraday");
     }
+}
+
+#[test]
+fn period_extended_variants_custom_and_labels() {
+    assert_eq!(Period::Second1.nominal_ms(), Some(1_000));
+    assert_eq!(Period::Second30.nominal_ms(), Some(30_000));
+    assert_eq!(Period::Year1.nominal_ms(), None);
+    let custom = Period::Custom(PeriodSpec {
+        unit: PeriodUnit::Minute,
+        span: 2,
+    });
+    assert_eq!(custom.nominal_ms(), Some(120_000));
+    assert!(custom.is_intraday());
+    assert_eq!(custom.label(), "2m");
+    assert_eq!(
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Second,
+            span: 0,
+        })
+        .nominal_ms(),
+        None
+    );
+    let labels = [
+        (Period::Min1, "1m"),
+        (Period::Hour4, "4h"),
+        (Period::Day1, "1d"),
+        (Period::Week1, "1w"),
+        (Period::Month1, "1M"),
+        (Period::Second15, "15s"),
+        (Period::Year1, "1Y"),
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Day,
+                span: 10,
+            }),
+            "10d",
+        ),
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Week,
+                span: 2,
+            }),
+            "2w",
+        ),
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Month,
+                span: 3,
+            }),
+            "3M",
+        ),
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Year,
+                span: 2,
+            }),
+            "2Y",
+        ),
+    ];
+    for (period, expected) in labels {
+        assert_eq!(period.label(), expected);
+    }
+}
+
+#[test]
+fn period_serde_preserves_old_names_and_round_trips() {
+    let old: Period = serde_json::from_str("\"Min1\"").expect("old period json");
+    assert_eq!(old, Period::Min1);
+    assert_eq!(
+        serde_json::to_string(&Period::Second5).expect("serialize second period"),
+        "\"Second5\""
+    );
+    let custom = Period::Custom(PeriodSpec {
+        unit: PeriodUnit::Minute,
+        span: 2,
+    });
+    let json = serde_json::to_string(&custom).expect("serialize custom period");
+    assert_eq!(json, "{\"Custom\":{\"unit\":\"Minute\",\"span\":2}}");
+    assert_eq!(
+        serde_json::from_str::<Period>(&json).expect("round-trip custom period"),
+        custom
+    );
 }
 
 #[test]

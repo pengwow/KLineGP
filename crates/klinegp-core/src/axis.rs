@@ -1,6 +1,6 @@
 //! 价格/时间轴刻度生成与 UTC 时间标签格式化（scene-local 逻辑 px / UTC 毫秒）。
 
-use crate::data::{Period, Series};
+use crate::data::{Period, PeriodSpec, PeriodUnit, Series};
 use crate::format::{
     DisplayOptions, MAX_PRICE_PRECISION, format_decimal, format_time_label_in_zone,
 };
@@ -439,37 +439,79 @@ pub fn time_ticks_with_options(
 
 /// 将 UTC 毫秒时间戳按周期格式化为标签（不依赖系统时区/当前时间）。
 ///
-/// - 分钟/小时周期（`Min1`..`Hour4`）：`HH:mm`（UTC，分钟截断）；
-/// - `Day1`：`MM-DD`；
-/// - `Week1` / `Month1`：`YYYY-MM`。
+/// - 秒周期：`HH:mm:ss`；
+/// - 分钟/小时周期：`HH:mm`（UTC，分钟截断）；
+/// - 日周期：`MM-DD`；
+/// - 周/月周期：`YYYY-MM`；
+/// - 年周期：`YYYY`。
 ///
 /// 使用纯整数 UTC 日历换算，支持负时间戳（1970 年之前）。
 pub fn format_time_label(ts_ms: i64, period: Period) -> String {
     match period {
+        Period::Second1
+        | Period::Second5
+        | Period::Second15
+        | Period::Second30
+        | Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Second,
+            ..
+        }) => {
+            let total_seconds = ts_ms.rem_euclid(MS_PER_DAY) / 1_000;
+            let hour = total_seconds / 3_600;
+            let minute = (total_seconds % 3_600) / 60;
+            let second = total_seconds % 60;
+            format!("{hour:02}:{minute:02}:{second:02}")
+        }
         Period::Min1
         | Period::Min5
         | Period::Min15
         | Period::Min30
         | Period::Hour1
-        | Period::Hour4 => {
+        | Period::Hour4
+        | Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Minute | PeriodUnit::Hour,
+            ..
+        }) => {
             let ms_of_day = ts_ms.rem_euclid(MS_PER_DAY);
             let total_minutes = ms_of_day / 60_000;
             let hour = total_minutes / 60;
             let minute = total_minutes % 60;
             format!("{hour:02}:{minute:02}")
         }
-        Period::Day1 => {
+        Period::Day1
+        | Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Day,
+            ..
+        }) => {
             let days = ts_ms.div_euclid(MS_PER_DAY);
             let (_, month, day) = civil_from_days(days);
             format!("{month:02}-{day:02}")
         }
-        Period::Week1 | Period::Month1 => {
+        Period::Week1
+        | Period::Month1
+        | Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Week | PeriodUnit::Month,
+            ..
+        }) => {
             let days = ts_ms.div_euclid(MS_PER_DAY);
             let (year, month, _) = civil_from_days(days);
             if year < 0 {
                 format!("-{:04}-{month:02}", year.unsigned_abs())
             } else {
                 format!("{year:04}-{month:02}")
+            }
+        }
+        Period::Year1
+        | Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Year,
+            ..
+        }) => {
+            let days = ts_ms.div_euclid(MS_PER_DAY);
+            let (year, _, _) = civil_from_days(days);
+            if year < 0 {
+                format!("-{:04}", year.unsigned_abs())
+            } else {
+                format!("{year:04}")
             }
         }
     }
