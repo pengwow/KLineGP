@@ -3,7 +3,7 @@
 //! 生成算法为独立的 SplitMix64 随机游走，仅用于展示 KLineGP 的渲染与交互。
 //! 不同标的与周期使用固定种子；柱数与波动按周期调整，切换周期不访问网络。
 
-use klinegp_core::{Bar, Period, Series, SeriesError, Tick};
+use klinegp_core::{Bar, Period, PeriodSpec, PeriodUnit, Series, SeriesError, Tick};
 
 pub mod custom_indicator;
 pub mod matrix;
@@ -83,6 +83,12 @@ pub fn period_label(period: Period) -> &'static str {
         Period::Day1 => "D",
         Period::Week1 => "W",
         Period::Month1 => "M",
+        Period::Second1 => "1s",
+        Period::Second5 => "5s",
+        Period::Second15 => "15s",
+        Period::Second30 => "30s",
+        Period::Year1 => "1Y",
+        _ => "?",
     }
 }
 
@@ -101,13 +107,29 @@ fn bar_count(period: Period) -> usize {
         Period::Day1 => 1_200,
         Period::Week1 => 600,
         Period::Month1 => 360,
+        Period::Second1 | Period::Second5 | Period::Second15 | Period::Second30 => 20_000,
+        Period::Year1 => 360,
+        _ => 360,
     }
 }
 
 fn step_ms(period: Period) -> i64 {
     period.nominal_ms().unwrap_or(match period {
-        Period::Week1 => 7 * DAY_MS,
-        Period::Month1 => 30 * DAY_MS,
+        Period::Week1
+        | Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Week,
+            ..
+        }) => 7 * DAY_MS,
+        Period::Month1
+        | Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Month,
+            ..
+        }) => 30 * DAY_MS,
+        Period::Year1
+        | Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Year,
+            ..
+        }) => 365 * DAY_MS,
         _ => DAY_MS,
     })
 }
@@ -123,6 +145,12 @@ fn period_seed(period: Period) -> u64 {
         Period::Day1 => 6,
         Period::Week1 => 7,
         Period::Month1 => 8,
+        Period::Second1 => 9,
+        Period::Second5 => 10,
+        Period::Second15 => 11,
+        Period::Second30 => 12,
+        Period::Year1 => 13,
+        _ => 14,
     };
     0x9E37_79B9_7F4A_7C15_u64.wrapping_mul(ordinal)
 }

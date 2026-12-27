@@ -146,6 +146,9 @@ impl PeriodId {
             Period::Day1 => Self::Day1,
             Period::Week1 => Self::Week1,
             Period::Month1 => Self::Month1,
+            Period::Year1 => Self::Month1,
+            // 嵌入协议只定义旧九个周期；秒周期与自定义周期回退到最近的旧 ID。
+            _ => Self::Min1,
         }
     }
 
