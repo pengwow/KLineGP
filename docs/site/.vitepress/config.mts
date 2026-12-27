@@ -131,6 +131,8 @@ const defaultTheme = themeFor(DEFAULT_LOCALE);
 
 export default defineConfig({
   base,
+  // skill 源文件由 build-ai-assets 复制到产物目录，不能作为 VitePress 页面渲染。
+  srcExclude: ['skills/**'],
   title: 'KLineGP',
   description: defaultUi.site.description,
   appearance: 'dark',
