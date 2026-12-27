@@ -32,8 +32,8 @@ pub use axis::{
 pub use axis_formatter::{AxisTickFormatters, PriceLabelContext, TimeLabelContext};
 pub use axis_scale::{AxisScale, PaneAxisScales, compute_axis_scales, resolve_indicator_axis_id};
 pub use data::{
-    Bar, BarError, DropReason, Period, PeriodSpec, PeriodUnit, Series, SeriesError, SymbolId,
-    SymbolMeta, Tick, TickError, TickOutcome,
+    Bar, BarDropReason, BarError, BarOutcome, DropReason, Period, PeriodSpec, PeriodUnit, Series,
+    SeriesError, SymbolId, SymbolMeta, Tick, TickError, TickOutcome,
 };
 pub use format::{
     DisplayOptions, MAX_PRICE_PRECISION, TimeZoneOffset, format_change_percent_with_options,

@@ -32,7 +32,7 @@ use klinegp_core::overlay::{
 };
 use klinegp_core::scene::build_markers;
 use klinegp_core::{
-    AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters,
+    AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome,
     COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartState, ChartStyle,
     CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader,
     DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
@@ -911,6 +911,17 @@ impl KLineChartView {
     pub fn push_tick(&mut self, tick: Tick) -> Result<TickOutcome, SeriesError> {
         let outcome = self.series.apply_tick(tick)?;
         if !matches!(outcome, TickOutcome::Dropped(_)) {
+            self.dirty.mark();
+            self.pending_realtime_updates = self.pending_realtime_updates.saturating_add(1);
+        }
+        self.emit_chart_events();
+        Ok(outcome)
+    }
+
+    /// 推入一根完整实时 bar：有效更新只置脏并计数，由下一次 prepaint 消费（不 notify）。
+    pub fn push_bar(&mut self, bar: Bar, turnover: Option<f64>) -> Result<BarOutcome, SeriesError> {
+        let outcome = self.series.apply_bar(bar, turnover)?;
+        if !matches!(outcome, BarOutcome::Dropped(_)) {
             self.dirty.mark();
             self.pending_realtime_updates = self.pending_realtime_updates.saturating_add(1);
         }
