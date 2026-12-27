@@ -1,11 +1,11 @@
 ---
 title: Embedding
-description: Mount KLineChartView in a GPUI host, configure panes and themes, inject data, listen to chart events, and persist overlays.
+description: Mount KLineChartView in a GPUI host, configure its panes and theme, inject data, subscribe to events and persist overlays, with links to the topic guides.
 ---
 
 # Embedding
 
-KLineGP is embedded as a GPUI entity inside an application that owns the window. The host creates the `Entity<KLineChartView>`, keeps it in its own state, and mounts it in its layout from `Render`. KLineGP paints the chart into the bounds it is given.
+KLineGP is embedded as a GPUI entity inside an application that owns the window. The host creates the `Entity<KLineChartView>`, keeps it in its own state, and mounts it in its layout from `Render`; KLineGP paints the chart into the bounds it is given.
 
 ## Minimal host
 
@@ -50,32 +50,36 @@ This example only mounts the entity. A real application still creates its platfo
 
 `ChartConfig::default()` builds the four-pane analysis layout: main chart, volume, MACD, and RSI. `ChartConfig::single_pane()` keeps the other defaults but uses a single main pane with no indicators bound.
 
-The same config controls the chart style, initial indicators, the optional Overlay toolbar and selected-overlay style panel, display formatting, locale, tick and tooltip formatters, theme overrides, and hotkeys. Many fields can also be changed through runtime methods on the view.
+The config also controls the chart style, initial indicators, the optional Overlay toolbar and style panel, display formatting, locale, formatters, theme overrides, and hotkeys. Every field and default is listed in [Configuration & Layout](api-config.md); the runtime setters are in [View API Reference](api-view.md).
 
 ## Data
 
 The host supplies all market data. To start from empty data, construct an empty `Series`, pass it to `KLineChartView::new`, and inject the loaded bars with `set_data` when they are ready.
 
-`Series` supports closed bars, a forming bar, an optional turnover column, and self-scaling summaries. `Period` provides the fixed periods, with all times in UTC milliseconds.
-
-For incremental history loading, `DataLoader` provides asynchronous loading with request tickets and generations to reject stale responses, automatic requests for older pages near the left boundary, loading/failure/retry states, and symbol and period switching. `push_tick` merges a host-pushed tick into the forming bar or rolls it into a new bar; the upstream feed is responsible for aligning ticks to period buckets. KLineGP ships no market-data feed or subscription lifecycle — the host integrates its own and calls the loader and tick-push APIs.
+For incremental history loading, `DataLoader` provides asynchronous loading with request tickets and generations, automatic requests for older pages near the left boundary, and loading/failure/retry states. `push_tick` merges a host-pushed tick into the forming bar or rolls it into a new bar. KLineGP ships no market-data feed or subscription lifecycle — the host integrates its own and calls the loader and tick-push APIs. The loader, tick and paging APIs are covered in [Data Integration](data-integration.md).
 
 ## Theme and locale
 
-The `Theme` argument chooses the chart palette: `Theme::dark()` or `Theme::light()`. `Locale` chooses the chart's own UI strings: `Locale::ZhCn` for Simplified Chinese or `Locale::EnUs` for English. Both belong to the chart, and the host controls them — for example by calling `set_theme` or `set_locale` at runtime. `ThemeOverrides` applies partial token overrides and can reset them; `DisplayOptions` covers display precision, thousands grouping, and timezone offsets.
+The `Theme` argument chooses the chart palette: `Theme::dark()` or `Theme::light()`. `Locale` chooses the chart's own UI strings: `Locale::ZhCn` for Simplified Chinese or `Locale::EnUs` for English. Both belong to the chart, and the host controls them — for example by calling `set_theme` or `set_locale` at runtime.
 
-## Chart events
+`ThemeOverrides`, `DisplayOptions`, `ChartStyle` and the formatters are described in [Theming](theming.md) and [Axes & Formatting](axes-and-formatting.md).
 
-`ChartEvent` and `ChartEventListener` cover seven kinds of state changes: visible range (`VisibleRangeChanged`), crosshair (`CrosshairChanged`), the Overlay list (`OverlaysChanged`), the current selection (`SelectionChanged`), the active drawing tool (`OverlayToolChanged`), the marker list (`MarkersChanged`), and marker interaction (`MarkerInteractionChanged`). The original five keep their relative order; the two marker events are appended after `OverlayToolChanged`, and a new listener's baseline is the current state (history is not replayed). A listener supports shared multi-callback synchronous broadcast in registration order, subscription-ID removal, and clearing; the view exposes dynamic subscription APIs with baseline semantics.
+## Indicators and overlays
 
-Since 0.2.0, the view also accepts a read-only event-marker layer on the main price pane. Call `KLineChartView::replace_markers` with a complete list of `ChartMarker` values (transactional validation via `ChartMarker::validate` / `validate_markers`; an identical list is a no-op), `clear_markers` to withdraw it, and `markers()` to read it back in host order. Markers use `MarkerAnchor::Bar` or `MarkerAnchor::Point` with `MarkerSide::Above` / `MarkerSide::Below`; an optional `MarkerDetail` adds a hover summary and a click-pinned detail card, and an open marker card suppresses the OHLC tooltip until it closes. Markers are display-only and separate from `Overlay`, the drawing toolbar, and `overlay_store`; see [Capabilities](capabilities.md) for the full behavior and limits.
+Indicators keep their own guides: [Indicators](indicators.md) covers the 27 built-ins, legend output toggles, parameter dialogs and Y-axis binding, and [Custom Indicators](custom-indicators.md) covers compile-time Rust indicators. Overlays, the drawing toolbar, the style panel and `overlay_store` are covered in [Overlays & Drawing](overlays.md).
+
+## Chart events and markers
+
+`ChartEvent` and `ChartEventListener` cover seven kinds of state changes, with synchronous broadcast in registration order, subscription-ID removal and a new listener's baseline set to the current state. The variant list, payloads and dispatch order are in [Events](events.md).
+
+Since 0.2.0 the view also accepts a read-only event-marker layer on the main price pane. Call `KLineChartView::replace_markers` with a complete list of `ChartMarker` values, clear it with `clear_markers`, and read it back with `markers()`. Markers are display-only and separate from `Overlay`, the drawing toolbar and `overlay_store`; the data model, layout and interaction rules are in [Event Markers](markers.md).
 
 ## Overlay persistence
 
-`klinegp::overlay_store` turns a list of Overlays into versioned JSON. `serialize_overlays` validates and writes the current `OVERLAY_FORMAT_VERSION` (1); `deserialize_overlays` rejects unknown versions, invalid Overlays, and duplicate ids. Overlays keep their data-coordinate anchors and styles in the document.
+`klinegp::overlay_store` turns a list of Overlays into versioned JSON. `serialize_overlays` validates and writes the current `OVERLAY_FORMAT_VERSION` (1); `deserialize_overlays` rejects unknown versions, invalid Overlays, and duplicate ids. The JSON format is described in [Overlays & Drawing](overlays.md).
 
 ## Next steps
 
-- [Capabilities](capabilities.md) — the complete feature list and the known boundaries.
+- [Capabilities](capabilities.md) — the capability map and the global boundaries.
 - [Web Demo](web-demo.md) — the browser preview and its local build.
 - [Web preview guide](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) and [Desktop preview guide](https://github.com/pengwow/KLineGP/blob/main/demo/preview-desktop/README.md) — the two in-repository previews and their controls.

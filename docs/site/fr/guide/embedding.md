@@ -1,15 +1,15 @@
 ---
 title: Intégration
-description: Monter KLineChartView dans un hôte GPUI, configurer les panneaux et les thèmes, injecter des données, écouter les événements du graphique et persister les Overlays.
+description: Monter KLineChartView dans un hôte GPUI, configurer ses panneaux et son thème, injecter des données, écouter les événements et persister les Overlays, avec des liens vers les guides thématiques.
 ---
 
 # Intégration
 
-KLineGP s’intègre sous forme d’entité GPUI dans une application qui possède la fenêtre. L’hôte crée l’`Entity<KLineChartView>`, la conserve dans son propre état et la monte dans sa disposition depuis `Render`. KLineGP dessine le graphique dans les limites qui lui sont attribuées.
+KLineGP est intégré comme une entité GPUI dans une application propriétaire de la fenêtre. L’hôte crée l’`Entity<KLineChartView>`, la conserve dans son propre état et la monte dans sa disposition depuis `Render` ; KLineGP dessine le graphique dans les limites qui lui sont attribuées.
 
 ## Hôte minimal
 
-L’hôte crée la fenêtre et l’`Entity`, puis monte l’entité de graphique dans sa disposition au sein de `Render`. Exemple de montage minimal :
+L’hôte crée la fenêtre et l’`Entity`, puis monte l’entité graphique dans sa disposition au sein de `Render`. Exemple de montage minimal :
 
 ```rust
 use gpui::{Context, Entity, Render, Window, div, prelude::*};
@@ -50,32 +50,36 @@ Cet exemple ne fait que monter l’entité. Une vraie application crée toujours
 
 `ChartConfig::default()` construit la disposition d’analyse à quatre panneaux : graphique principal, volume, MACD et RSI. `ChartConfig::single_pane()` conserve les autres valeurs par défaut mais utilise un seul panneau principal sans indicateur lié.
 
-La même configuration contrôle le style du graphique, les indicateurs initiaux, la barre d’outils d’Overlay facultative et le panneau de style de l’Overlay sélectionné, le formatage d’affichage, la langue, les formateurs de ticks et d’infobulles, les surcharges de thème et les raccourcis clavier. De nombreux champs peuvent aussi être modifiés par les méthodes d’exécution de la vue.
+La même configuration contrôle le style du graphique, les indicateurs initiaux, la barre d’outils d’Overlay et le panneau de style facultatifs, le formatage d’affichage, la langue, les formateurs, les surcharges de thème et les raccourcis clavier. Tous les champs et leurs valeurs par défaut sont listés dans [Configuration et mise en page](api-config.md) ; les méthodes d’exécution dans [Référence de l’API View](api-view.md).
 
 ## Données
 
 L’hôte fournit toutes les données de marché. Pour partir de données vides, construisez un `Series` vide, passez-le à `KLineChartView::new`, puis injectez les barres chargées avec `set_data` lorsqu’elles sont prêtes.
 
-`Series` prend en charge les barres clôturées, une barre en formation, une colonne latérale de chiffre d’affaires facultative et des résumés à mise à l’échelle automatique. `Period` fournit les périodes fixes, tous les horodatages étant exprimés en millisecondes UTC.
-
-Pour le chargement incrémentiel de l’historique, `DataLoader` effectue un chargement asynchrone avec des tickets de requête et des générations pour rejeter les réponses obsolètes, des demandes automatiques de pages plus anciennes à l’approche de la limite gauche, des états de chargement, d’échec et de nouvelle tentative, ainsi que le changement de symbole et de période. `push_tick` fusionne un tick poussé par l’hôte dans la barre en formation ou le reporte dans une nouvelle barre ; c’est le flux amont qui est chargé d’aligner les ticks sur les intervalles de période. KLineGP ne fournit aucun flux de données de marché ni cycle de vie d’abonnement : l’hôte intègre le sien et appelle les API du chargeur et de poussée de ticks.
+Pour le chargement incrémentiel de l’historique, `DataLoader` effectue un chargement asynchrone avec des tickets de requête et des générations, des demandes automatiques de pages plus anciennes à l’approche de la limite gauche, et des états de chargement, d’échec et de nouvelle tentative. `push_tick` fusionne un tick poussé par l’hôte dans la barre en formation ou le reporte dans une nouvelle barre. KLineGP ne fournit aucun flux de données de marché ni cycle de vie d’abonnement : l’hôte intègre le sien et appelle les API du chargeur et de poussée de ticks. Les API du chargeur, des ticks et de la pagination sont décrites dans [Intégration des données](data-integration.md).
 
 ## Thème et langue
 
-L’argument `Theme` choisit la palette du graphique : `Theme::dark()` ou `Theme::light()`. `Locale` choisit les chaînes de l’interface propre au graphique : `Locale::ZhCn` pour le chinois simplifié ou `Locale::EnUs` pour l’anglais. Les deux appartiennent au graphique et sont contrôlés par l’hôte — par exemple en appelant `set_theme` ou `set_locale` à l’exécution. `ThemeOverrides` applique des surcharges partielles de jetons et permet de les réinitialiser ; `DisplayOptions` couvre la précision d’affichage, le groupement des milliers et les décalages de fuseau horaire.
+L’argument `Theme` choisit la palette du graphique : `Theme::dark()` ou `Theme::light()`. `Locale` choisit les chaînes de l’interface propre au graphique : `Locale::ZhCn` pour le chinois simplifié ou `Locale::EnUs` pour l’anglais. Les deux appartiennent au graphique et sont contrôlés par l’hôte — par exemple en appelant `set_theme` ou `set_locale` à l’exécution.
 
-## Événements du graphique
+`ThemeOverrides`, `DisplayOptions`, `ChartStyle` et les formateurs sont décrits dans [Thèmes et apparence](theming.md) et [Axes et formatage](axes-and-formatting.md).
 
-`ChartEvent` et `ChartEventListener` couvrent sept types de changements d’état : la plage visible (`VisibleRangeChanged`), le réticule (`CrosshairChanged`), la liste des Overlays (`OverlaysChanged`), la sélection courante (`SelectionChanged`), l’outil de dessin actif (`OverlayToolChanged`), la liste des marqueurs (`MarkersChanged`) et l’interaction avec les marqueurs (`MarkerInteractionChanged`). Les cinq événements d’origine conservent leur ordre relatif ; les deux événements de marqueurs sont ajoutés après `OverlayToolChanged`, et l’état de référence d’un nouvel écouteur est l’état courant (l’historique n’est pas rejoué). Un écouteur prend en charge la diffusion synchrone partagée à plusieurs fonctions de rappel dans l’ordre d’inscription, la suppression par identifiant d’abonnement et l’effacement ; la vue expose des API d’abonnement dynamiques avec une sémantique d’état de référence.
+## Indicateurs et Overlays
 
-Depuis 0.2.0, la vue accepte aussi une couche de marqueurs d’événements en lecture seule sur le panneau de prix principal. Appelez `KLineChartView::replace_markers` avec une liste complète de valeurs `ChartMarker` (validation transactionnelle via `ChartMarker::validate` / `validate_markers` ; une liste identique est sans effet), `clear_markers` pour la retirer, et `markers()` pour la relire dans l’ordre de l’hôte. Les marqueurs utilisent `MarkerAnchor::Bar` ou `MarkerAnchor::Point` avec `MarkerSide::Above` / `MarkerSide::Below` ; un `MarkerDetail` facultatif ajoute un résumé au survol et une carte de détail épinglée au clic, et une carte de marqueur ouverte masque l’infobulle OHLC jusqu’à sa fermeture. Les marqueurs sont uniquement destinés à l’affichage et distincts des `Overlay`, de la barre d’outils de dessin et d’`overlay_store` ; voir [Fonctionnalités](capabilities.md) pour le comportement complet et les limites.
+Les indicateurs ont leurs propres guides : [Indicateurs](indicators.md) traite les 27 indicateurs intégrés, les commutateurs de sortie de la légende, les boîtes de dialogue de paramètres et la liaison aux axes Y ; [Indicateurs personnalisés](custom-indicators.md) traite les indicateurs Rust à la compilation. Les Overlays, la barre d’outils de dessin, le panneau de style et `overlay_store` sont décrits dans [Dessin et Overlays](overlays.md).
+
+## Événements et marqueurs
+
+`ChartEvent` et `ChartEventListener` couvrent sept types de changements d’état, avec diffusion synchrone dans l’ordre d’inscription, suppression par identifiant d’abonnement et un état de référence pour un nouvel écouteur fixé à l’état courant. La liste des variantes, les charges utiles et l’ordre de diffusion sont dans [Événements](events.md).
+
+Depuis 0.2.0, la vue accepte aussi une couche de marqueurs d’événements en lecture seule sur le panneau de prix principal. Appelez `KLineChartView::replace_markers` avec une liste complète de valeurs `ChartMarker`, retirez-la avec `clear_markers` et relisez-la avec `markers()`. Les marqueurs sont uniquement destinés à l’affichage et distincts des `Overlay`, de la barre d’outils de dessin et d’`overlay_store` ; le modèle de données, la disposition et les règles d’interaction sont dans [Marqueurs d’événements](markers.md).
 
 ## Persistance des Overlays
 
-`klinegp::overlay_store` transforme une liste d’Overlays en JSON versionné. `serialize_overlays` valide et écrit la version courante `OVERLAY_FORMAT_VERSION` (1) ; `deserialize_overlays` rejette les versions inconnues, les Overlays invalides et les identifiants en double. Les Overlays conservent leurs ancrages en coordonnées de données et leurs styles dans le document.
+`klinegp::overlay_store` transforme une liste d’Overlays en JSON versionné. `serialize_overlays` valide et écrit la version courante `OVERLAY_FORMAT_VERSION` (1) ; `deserialize_overlays` rejette les versions inconnues, les Overlays invalides et les identifiants en double. Le format JSON est décrit dans [Dessin et Overlays](overlays.md).
 
 ## Étapes suivantes
 
-- [Fonctionnalités](capabilities.md) — la liste complète des fonctionnalités et les limites connues.
+- [Fonctionnalités](capabilities.md) — la carte des fonctionnalités et les limites globales.
 - [Démo Web](web-demo.md) — l’aperçu dans le navigateur et sa compilation locale.
 - [Guide de la prévisualisation Web](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) et [Guide de la prévisualisation bureau](https://github.com/pengwow/KLineGP/blob/main/demo/preview-desktop/README.md) — les deux aperçus du dépôt et leurs contrôles.

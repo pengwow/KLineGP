@@ -1,6 +1,6 @@
 ---
 title: はじめに
-description: KLineGP 0.2.0 をインストールし、固定された Rust と GPUI のバージョンに合わせて、最初のサンプルを実行します。
+description: KLineGP 0.2.0 をインストールし、固定された Rust と GPUI のバージョンに合わせて、最初のウィンドウを表示し、サンプルを確認します。
 ---
 
 # はじめに
@@ -38,6 +38,59 @@ klinegp-core = "0.2.0"
 
 API リファレンス：[docs.rs/klinegp](https://docs.rs/klinegp) と [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。バージョン履歴：[CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
 
+## 最初のウィンドウ
+
+最小構成のホストは、いくつかの有効な `Bar` から `Series` を構築し、`gpui_platform::application()` の中でチャートを作成して、`Render` を実装するホストエンティティにマウントします。`Bar` のタイムスタンプは UTC ミリ秒で厳密に増加する必要があり、各 bar は `high >= max(open, close)`、`low <= min(open, close)`、`volume >= 0` を満たす必要があります：
+
+```rust
+use gpui::{
+    Bounds, Context, Entity, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+};
+use klinegp_core::{Bar, Period, Series, Theme};
+use klinegp_gpui::{ChartConfig, KLineChartView};
+
+struct ChartHost {
+    chart: Entity<KLineChartView>,
+}
+
+impl Render for ChartHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.chart.clone())
+    }
+}
+
+fn main() {
+    // ts in UTC milliseconds, strictly increasing; high >= max(open, close), low <= min(open, close), volume >= 0.
+    let bars = [
+        Bar { ts: 1_704_067_200_000, open: 100.0, high: 101.2, low: 99.4, close: 100.8, volume: 1_200.0 },
+        Bar { ts: 1_704_067_260_000, open: 100.8, high: 102.0, low: 100.1, close: 101.5, volume: 980.0 },
+        Bar { ts: 1_704_067_320_000, open: 101.5, high: 101.9, low: 100.6, close: 101.0, volume: 1_450.0 },
+    ];
+    let series = Series::from_closed("DEMO", Period::Min1, bars).expect("valid bars");
+
+    gpui_platform::application().run(move |cx| {
+        let bounds = Bounds::centered(None, size(px(960.0), px(600.0)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            move |_window, cx| {
+                // Hand the series and single-pane config to the view and mount it in the Render host.
+                let chart = cx.new(|cx| {
+                    KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
+                });
+                cx.new(|_cx| ChartHost { chart })
+            },
+        )
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}
+```
+
+実際のネイティブウィンドウには、同じバージョンで、サンプルと同じ features を持つ `gpui_platform` も必要です：`gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"] }`。`klinegp-gpui` のサンプルは `klinegp_core` と `klinegp_gpui` からインポートします。`klinegp` ファサードに依存するホストは同じ型を `klinegp` からインポートします。タイトルバー、合成データ、CLI モードを含む完全な実ウィンドウのエントリーポイントは [`basic_candles`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/basic_candles.rs) を参照し、`cargo run --release -p klinegp-gpui --example basic_candles` で実行します。
+
 ## ビルドとテスト
 
 リポジトリのルートで次を実行します：
@@ -58,15 +111,24 @@ cargo run --release -p klinegp-gpui --example basic_candles
 
 実行可能なサンプルは `crates/klinegp-gpui/examples/` 以下にあります。`cargo run --release -p klinegp-gpui --example <name>` で実行でき、前の節では `basic_candles` を実行しています。
 
-- [`basic_candles`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/basic_candles.rs) — 実ウィンドウのエントリーポイント。`--crosshair-demo`、`--p6-demo --showcase`、`--zoom-check`、`--frame-bench` などの CLI モードも提供します。
-- [`loader_demo`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/loader_demo.rs) — 履歴の読み込みと自動ページング。
-- [`realtime_feed`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/realtime_feed.rs) — リアルタイムティック。
-- [`p6_overlay_demo`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p6_overlay_demo.rs) — オーバーレイの描画と編集。
-- [`custom_indicator`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/custom_indicator.rs) — 最小構成の、実行可能なコンパイル時 Rust カスタムインジケーター。
+| サンプル | 用途 | 実行コマンド |
+| --- | --- | --- |
+| [`basic_candles`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/basic_candles.rs) | 実ウィンドウのエントリーポイント。`--crosshair-demo`、`--p6-demo --showcase`、`--zoom-check`、`--frame-bench` などのモードも提供します。 | `cargo run --release -p klinegp-gpui --example basic_candles` |
+| [`loader_demo`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/loader_demo.rs) | 非同期の履歴読み込み、自動ページング、失敗時の再試行。 | `cargo run --release -p klinegp-gpui --example loader_demo` |
+| [`realtime_feed`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/realtime_feed.rs) | リアルタイム tick のプッシュ。 | `cargo run --release -p klinegp-gpui --example realtime_feed` |
+| [`p6_overlay_demo`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p6_overlay_demo.rs) | オーバーレイの描画と編集。 | `cargo run --release -p klinegp-gpui --example p6_overlay_demo` |
+| [`custom_indicator`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/custom_indicator.rs) | 最小構成のコンパイル時 Rust カスタムインジケーター。 | `cargo run --release -p klinegp-gpui --example custom_indicator` |
+| [`p0_spike`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p0_spike.rs) | 初期プロトタイプと検証。 | `cargo run --release -p klinegp-gpui --example p0_spike` |
+| [`p7_bench`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p7_bench.rs) | オフラインの純 core シーン構築ベンチマーク。 | `cargo run --release -p klinegp-gpui --example p7_bench` |
+| [`p8_scale_bench`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p8_scale_bench.rs) | 100k 規模のワークロード例。 | `cargo run --release -p klinegp-gpui --example p8_scale_bench` |
+| [`p10_fullview_bench`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p10_fullview_bench.rs) | 1M フルビューのベンチマーク。 | `cargo run --release -p klinegp-gpui --example p10_fullview_bench` |
+| [`p17b_workloads`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p17b_workloads.rs) | 補助ワークロードスクリプトに対応するサンプル。 | `cargo run --release -p klinegp-gpui --example p17b_workloads` |
 
 ## 次のステップ
 
 - [組み込み](embedding.md) — GPUI ホストに `KLineChartView` をマウントし、レイアウトを選び、データを注入して、イベントとオーバーレイ永続化を接続します。
+- [データ連携](data-integration.md) — `Series`、`DataLoader`、`Tick` でチャートにデータを供給し、tick をプッシュし、銘柄や期間を切り替えます。
+- [カスタムインジケーター](custom-indicators.md) — コンパイル時 Rust カスタムインジケーターを実装、登録、設定します。
 - [機能](capabilities.md) — データ読み込み、チャートスタイル、インジケーター、オーバーレイ、軸、イベント、現在の制限。
 - [Web デモ](web-demo.md) — ブラウザープレビューとローカルでの実行方法。
 - <a href="../../preview-web/" target="_blank" rel="noopener">完全版 Web デモ</a> — GPUI ヘッダーと独自のコントロールを備えた完全なプレビュー。
