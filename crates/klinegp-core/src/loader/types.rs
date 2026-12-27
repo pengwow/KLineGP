@@ -5,6 +5,8 @@ use std::pin::Pin;
 
 use crate::data::{Bar, Period, SymbolId};
 
+use super::realtime::{RealtimeSink, RealtimeSubscribeFuture, SubscribeRequest};
+
 /// 装箱的 `Send + 'static` 异步结果，用于屏蔽具体 future 类型（不依赖任何运行时）。
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
@@ -77,6 +79,19 @@ impl std::error::Error for LoadError {}
 pub trait DataLoader: Send + Sync {
     /// 发起一次加载并返回延迟就绪的 future；调用方按返回的请求结果交回状态机。
     fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>;
+
+    /// 发起实时订阅。
+    ///
+    /// 返回 `None` 表示该 loader 不支持实时订阅；返回 `Some(future)` 表示已受理异步订阅。
+    /// future 成功后，宿主通过 sink 推送 Tick/Bar；失败时不得再向 sink 发送。
+    fn subscribe(
+        &self,
+        req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        let _ = (req, sink);
+        None
+    }
 }
 
 /// 加载请求的类别：最新页替换或向前翻页。
