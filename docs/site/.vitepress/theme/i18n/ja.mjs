@@ -9,10 +9,19 @@ export default {
       { slug: 'data-integration', label: 'データ連携' },
       { slug: 'capabilities', label: '機能' },
       { slug: 'indicators', label: 'インジケーター' },
+      { slug: 'custom-indicators', label: 'カスタムインジケーター' },
       { slug: 'overlays', label: '描画とオーバーレイ' },
+      { slug: 'axes-and-formatting', label: '軸とフォーマット' },
+      { slug: 'events', label: 'イベント' },
+      { slug: 'markers', label: 'イベントマーカー' },
+      { slug: 'theming', label: 'テーマと外観' },
       { slug: 'api-view', label: 'View API リファレンス' },
+      { slug: 'api-config', label: '設定とレイアウト' },
+      { slug: 'api-types', label: 'コアデータ型' },
       { slug: 'performance', label: 'パフォーマンス' },
-      { slug: 'web-demo', label: 'Web デモ' }
+      { slug: 'web-demo', label: 'Web デモ' },
+      { slug: 'faq', label: 'FAQ とトラブルシューティング' },
+      { slug: 'migration', label: 'バージョンと互換性' }
     ],
     sectionLabels: {
       start: 'スタート',

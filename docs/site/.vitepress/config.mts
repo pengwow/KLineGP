@@ -18,6 +18,12 @@ function uiFor(locale) {
 function themeFor(locale) {
   const { site: copy } = uiFor(locale);
   const chrome = copy.chrome;
+  // 侧栏条目文本必须来自 locale UI；缺失时直接抛错，避免静默回退到 slug。
+  const labelFor = (slug: string) => {
+    const topic = copy.guideTopics.find((candidate) => candidate.slug === slug);
+    if (!topic) throw new Error('Missing guide topic label for ' + slug);
+    return topic.label;
+  };
   return {
     nav: [
       { text: copy.nav.docs, link: `${locale.path}guide/getting-started` },
@@ -35,7 +41,7 @@ function themeFor(locale) {
           text: copy.sectionLabels[section.id],
           collapsed: false,
           items: section.slugs.map((slug) => ({
-            text: copy.guideTopics.find((topic) => topic.slug === slug)?.label ?? slug,
+            text: labelFor(slug),
             link: `${locale.path}guide/${slug}`
           }))
         })),

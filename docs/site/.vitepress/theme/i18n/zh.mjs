@@ -9,10 +9,19 @@ export default {
       { slug: 'data-integration', label: '数据接入' },
       { slug: 'capabilities', label: '能力' },
       { slug: 'indicators', label: '指标' },
+      { slug: 'custom-indicators', label: '自定义指标' },
       { slug: 'overlays', label: '画线与覆盖物' },
+      { slug: 'axes-and-formatting', label: '坐标轴与显示' },
+      { slug: 'events', label: '事件' },
+      { slug: 'markers', label: '事件标记' },
+      { slug: 'theming', label: '主题与外观' },
       { slug: 'api-view', label: 'View API 速查' },
+      { slug: 'api-config', label: '配置与布局' },
+      { slug: 'api-types', label: '核心数据类型' },
       { slug: 'performance', label: '性能' },
-      { slug: 'web-demo', label: 'Web 演示' }
+      { slug: 'web-demo', label: 'Web 演示' },
+      { slug: 'faq', label: '常见问题' },
+      { slug: 'migration', label: '版本与兼容' }
     ],
     sectionLabels: {
       start: '开始',

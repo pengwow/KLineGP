@@ -28,21 +28,20 @@ const ZH_SPECS = [
   ['04', '编译期自定义指标', '用 Rust 提供自己的指标逻辑']
 ];
 
-const EN_TOPICS = [
-  ['Getting started ↗', 'guide/getting-started.html'],
-  ['Data integration ↗', 'guide/data-integration.html'],
-  ['Indicators ↗', 'guide/indicators.html'],
-  ['View API reference ↗', 'guide/api-view.html'],
-  ['All docs →', 'guide/getting-started.html']
-].map(([text, path]) => ({ text, href: BASE + path }));
+// 首页文档入口从 locale UI 派生，避免手写标签与导航数据不一致。
+function railTopics(code, prefix) {
+  const { home } = UI[code];
+  return [
+    ...home.topics.map((topic) => ({
+      text: topic.label,
+      href: BASE + prefix + 'guide/' + topic.slug + '.html'
+    })),
+    { text: home.allDocs, href: BASE + prefix + 'guide/getting-started.html' }
+  ];
+}
 
-const ZH_TOPICS = [
-  ['快速开始 ↗', 'guide/getting-started.html'],
-  ['数据接入 ↗', 'guide/data-integration.html'],
-  ['指标 ↗', 'guide/indicators.html'],
-  ['View API 速查 ↗', 'guide/api-view.html'],
-  ['全部文档 →', 'guide/getting-started.html']
-].map(([text, path]) => ({ text, href: BASE + 'zh/' + path }));
+const EN_TOPICS = railTopics('en', '');
+const ZH_TOPICS = railTopics('zh', 'zh/');
 
 const ZH_LEFTOVERS = [
   'Read the docs',
@@ -231,7 +230,7 @@ test('English home renders the Deep Tape copy, poster and docs rail without load
 
     const rail = page.locator('.dt-rail');
     await expect(rail.locator('.dt-rail__kicker')).toHaveText('DOCUMENTATION');
-    await expect(rail.locator('.dt-rail__summary')).toHaveText('Four sections · 8 languages');
+    await expect(rail.locator('.dt-rail__summary')).toHaveText(UI.en.home.railSummary);
     await expect(rail.locator('a')).toHaveCount(5);
     expect(await readRailLinks(page)).toEqual(EN_TOPICS);
 
@@ -352,7 +351,7 @@ test('Chinese home localizes every functional label and links to the Chinese gui
 
     const rail = page.locator('.dt-rail');
     await expect(rail.locator('.dt-rail__kicker')).toHaveText('文档');
-    await expect(rail.locator('.dt-rail__summary')).toHaveText('四组文档 · 8 种语言');
+    await expect(rail.locator('.dt-rail__summary')).toHaveText(UI.zh.home.railSummary);
     await expect(rail.locator('a')).toHaveCount(5);
     expect(await readRailLinks(page)).toEqual(ZH_TOPICS);
 

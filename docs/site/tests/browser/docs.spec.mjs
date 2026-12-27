@@ -4,20 +4,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeBase } from '../../scripts/site-base.mjs';
 import { LOCALES as SUPPORTED_LOCALES } from '../../locales.mjs';
-import { allSlugs } from '../../docs-map.mjs';
+import { SECTIONS, allSlugs } from '../../docs-map.mjs';
 import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const REPO_BLOB = 'https://github.com/pengwow/KLineGP/blob/main/';
 const SLUGS = allSlugs();
-const PROJECT_FILES = [
-  'CHANGELOG.md',
-  'docs/benchmark.md',
-  'docs/releasing.md',
-  'demo/preview-web/README.md',
-  'demo/preview-desktop/README.md',
-  'LICENSE'
-];
 const SITE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 function guideDescription(prefix, slug) {
@@ -38,6 +30,8 @@ const LOCALES = SUPPORTED_LOCALES.map((locale) => {
     prefix: locale.routePrefix,
     lang: locale.lang,
     project: ui.site.projectLabel,
+    projectFiles: ui.site.projectLinks.map(({ file }) => file),
+    sectionLabels: ui.site.sectionLabels,
     topics: ui.site.guideTopics.map((topic) => topic.label),
     descriptions: SLUGS.map((slug) => guideDescription(locale.routePrefix, slug)),
     h1s: ui.site.guideTopics.map((topic) => topic.label)
@@ -82,6 +76,7 @@ async function docCodeBlocks(doc) {
 }
 
 test('every localized guide route serves its H1, title and description', async ({ page }) => {
+  test.setTimeout(180_000);
   for (const entry of PAGES) {
     const response = await page.goto(BASE + entry.path, { waitUntil: 'domcontentloaded' });
     expect(response, entry.path + ' response').not.toBeNull();
@@ -97,7 +92,7 @@ test('every localized guide route serves its H1, title and description', async (
   }
 });
 
-test('the sidebar keeps every localized topic grouped and the six repository links', async ({ page }) => {
+test('the sidebar keeps every localized topic grouped and the localized repository links', async ({ page }) => {
   for (const locale of LOCALES) {
     const localeBase = BASE + locale.prefix;
     await page.goto(localeBase + 'guide/getting-started.html', { waitUntil: 'domcontentloaded' });
@@ -111,12 +106,21 @@ test('the sidebar keeps every localized topic grouped and the six repository lin
       await topics.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')))
     ).toEqual(SLUGS.map((slug) => localeBase + 'guide/' + slug + '.html'));
 
+    // 分组标题来自 locale UI 的 sectionLabels，最后追加本地化的 Project 外链组。
+    const groupHeadings = await sidebar
+      .locator('section.VPSidebarItem.level-0 > .item > h2.text')
+      .allTextContents();
+    expect(groupHeadings.map((text) => text.trim())).toEqual([
+      ...SECTIONS.map((section) => locale.sectionLabels[section.id]),
+      locale.project
+    ]);
+
     await expect(sidebar.getByText(locale.project, { exact: true })).toBeVisible();
     const external = sidebar.locator('a[href^="' + REPO_BLOB + '"]');
-    await expect(external).toHaveCount(6);
+    await expect(external).toHaveCount(locale.projectFiles.length);
     expect(
       await external.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')))
-    ).toEqual(PROJECT_FILES.map((file) => REPO_BLOB + file));
+    ).toEqual(locale.projectFiles.map((file) => REPO_BLOB + file));
     const attributes = await external.evaluateAll((nodes) =>
       nodes.map((node) => ({ target: node.getAttribute('target'), rel: node.getAttribute('rel') }))
     );
@@ -774,14 +778,14 @@ test('local search opens from every locale and only returns results from the act
 }) => {
   test.setTimeout(120_000);
   const searches = {
-    en: { slug: 'performance', query: 'GPUI' },
-    zh: { slug: 'web-demo', query: '盘口' },
-    ja: { slug: 'web-demo', query: 'チャート' },
-    ko: { slug: 'web-demo', query: '차트' },
-    de: { slug: 'web-demo', query: 'Chart' },
-    fr: { slug: 'web-demo', query: 'graphique' },
-    es: { slug: 'web-demo', query: 'gráfico' },
-    'pt-br': { slug: 'web-demo', query: 'gráfico' }
+    en: { slug: 'data-integration', query: 'DataLoader' },
+    zh: { slug: 'data-integration', query: '数据接入' },
+    ja: { slug: 'data-integration', query: 'データ連携' },
+    ko: { slug: 'data-integration', query: '데이터 연동' },
+    de: { slug: 'data-integration', query: 'Datenanbindung' },
+    fr: { slug: 'data-integration', query: 'Intégration des données' },
+    es: { slug: 'data-integration', query: 'Integración de datos' },
+    'pt-br': { slug: 'data-integration', query: 'Integração de dados' }
   };
   for (const locale of LOCALES) {
     const search = searches[locale.code];

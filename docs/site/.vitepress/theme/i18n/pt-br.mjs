@@ -9,10 +9,19 @@ export default {
       { slug: 'data-integration', label: 'Integração de dados' },
       { slug: 'capabilities', label: 'Capacidades' },
       { slug: 'indicators', label: 'Indicadores' },
+      { slug: 'custom-indicators', label: 'Indicadores personalizados' },
       { slug: 'overlays', label: 'Desenho e Overlays' },
+      { slug: 'axes-and-formatting', label: 'Eixos e formatação' },
+      { slug: 'events', label: 'Eventos' },
+      { slug: 'markers', label: 'Marcadores de eventos' },
+      { slug: 'theming', label: 'Temas e aparência' },
       { slug: 'api-view', label: 'Referência da API View' },
+      { slug: 'api-config', label: 'Configuração e layout' },
+      { slug: 'api-types', label: 'Tipos de dados principais' },
       { slug: 'performance', label: 'Desempenho' },
-      { slug: 'web-demo', label: 'Demo Web' }
+      { slug: 'web-demo', label: 'Demo Web' },
+      { slug: 'faq', label: 'Perguntas frequentes' },
+      { slug: 'migration', label: 'Versões e compatibilidade' }
     ],
     sectionLabels: {
       start: 'Início',

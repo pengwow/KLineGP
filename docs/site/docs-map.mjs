@@ -7,15 +7,24 @@ export const SECTIONS = [
   },
   {
     id: 'features',
-    slugs: ['capabilities', 'indicators', 'overlays']
+    slugs: [
+      'capabilities',
+      'indicators',
+      'custom-indicators',
+      'overlays',
+      'axes-and-formatting',
+      'events',
+      'markers',
+      'theming'
+    ]
   },
   {
     id: 'reference',
-    slugs: ['api-view']
+    slugs: ['api-view', 'api-config', 'api-types']
   },
   {
     id: 'project',
-    slugs: ['performance', 'web-demo']
+    slugs: ['performance', 'web-demo', 'faq', 'migration']
   }
 ];
 

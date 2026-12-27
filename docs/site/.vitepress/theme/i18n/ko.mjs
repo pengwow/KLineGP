@@ -9,10 +9,19 @@ export default {
       { slug: 'data-integration', label: '데이터 연동' },
       { slug: 'capabilities', label: '기능' },
       { slug: 'indicators', label: '지표' },
+      { slug: 'custom-indicators', label: '사용자 정의 지표' },
       { slug: 'overlays', label: '드로잉과 오버레이' },
+      { slug: 'axes-and-formatting', label: '축과 서식' },
+      { slug: 'events', label: '이벤트' },
+      { slug: 'markers', label: '이벤트 마커' },
+      { slug: 'theming', label: '테마와 화면 표시' },
       { slug: 'api-view', label: 'View API 빠른 참조' },
+      { slug: 'api-config', label: '설정과 레이아웃' },
+      { slug: 'api-types', label: '핵심 데이터 타입' },
       { slug: 'performance', label: '성능' },
-      { slug: 'web-demo', label: '웹 데모' }
+      { slug: 'web-demo', label: '웹 데모' },
+      { slug: 'faq', label: 'FAQ 및 문제 해결' },
+      { slug: 'migration', label: '버전과 호환성' }
     ],
     sectionLabels: {
       start: '시작',

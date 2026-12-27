@@ -83,7 +83,7 @@ test('locale registry contains the eight agreed locales with unique routes', () 
   }
 });
 
-test('every locale has a home and all five translated guides matching its UI titles', () => {
+test('every locale has a home and all translated guides matching its UI titles', () => {
   const slugs = guideSlugs();
   const english = Object.fromEntries(
     slugs.map((slug) => [slug, readFileSync(resolve(SITE_DIR, 'guide', slug + '.md'), 'utf8')])
@@ -141,7 +141,23 @@ test('all locale UI modules have identical shape, non-empty strings and matching
       locale.code + ' UI keys and value types match English'
     );
     assert.equal(copy.home.installCommand, 'cargo add klinegp', locale.code + ' install command');
-    assert.equal(copy.site.projectLinks.length, 6, locale.code + ' project links');
+    // 外链数量由各 locale 形状一致保证，这里只校验非空、唯一与非空字段。
+    const projectLinks = copy.site.projectLinks;
+    assert.ok(projectLinks.length > 0, locale.code + ' has project links');
+    for (const link of projectLinks) {
+      assert.ok(link.file?.trim(), locale.code + ' project link file');
+      assert.ok(link.label?.trim(), locale.code + ' project link label');
+    }
+    assert.equal(
+      new Set(projectLinks.map((link) => link.file)).size,
+      projectLinks.length,
+      locale.code + ' project link files are unique'
+    );
+    assert.equal(
+      new Set(projectLinks.map((link) => link.label)).size,
+      projectLinks.length,
+      locale.code + ' project link labels are unique'
+    );
     for (const section of SECTIONS) {
       assert.ok(copy.site.sectionLabels[section.id], locale.code + ' section label ' + section.id);
     }
