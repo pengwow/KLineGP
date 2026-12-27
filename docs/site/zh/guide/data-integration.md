@@ -1,11 +1,11 @@
 ---
 title: 数据接入
-description: 数据模型、周期、异步 DataLoader 分页、push_tick、品种与周期切换以及常见陷阱。
+description: 数据模型、周期、异步 DataLoader 分页、push_tick、实时订阅、品种与周期切换以及常见陷阱。
 ---
 
 # 数据接入
 
-全部行情数据由宿主提供。KLineGP 负责存储、校验、聚合与渲染 bar 和 tick，但本身不内置行情源、网络客户端与实时订阅生命周期。本页覆盖数据模型（`Bar`、`Tick`、`Series`、`Period`）、通过 `DataLoader` 进行的异步历史加载、实时 `push_tick`、品种与周期切换，以及宿主接入时最常见的陷阱。视图挂载本身见[嵌入](embedding.md)。
+全部行情数据由宿主提供。KLineGP 负责存储、校验、聚合与渲染 bar 和 tick，但本身不内置行情源与网络客户端。`DataLoader` 可以选择实现 `subscribe` 来提供实时更新；视图随后负责管理订阅会话，并应用收到的 tick 与完整 bar。本页覆盖数据模型（`Bar`、`Tick`、`Series`、`Period`）、通过 `DataLoader` 进行的异步历史加载、实时 `push_tick` 与订阅、品种与周期切换，以及宿主接入时最常见的陷阱。视图挂载本身见[嵌入](embedding.md)。
 
 ## 数据模型
 
@@ -74,6 +74,15 @@ description: 数据模型、周期、异步 DataLoader 分页、push_tick、品�
 ```rust
 pub trait DataLoader: Send + Sync {
     fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>;
+
+    // Optional: the default returns None, meaning real-time subscription is unsupported.
+    fn subscribe(
+        &self,
+        req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        None
+    }
 }
 ```
 
@@ -190,6 +199,117 @@ match view.push_tick(tick) {
 cx.notify();
 ```
 
+## 实时订阅
+
+`DataLoader::subscribe` 是可选的实时契约。默认实现返回 `None`，因此只实现 `load` 的现有加载器无需修改，编译与行为保持不变。需要推送实时更新的加载器实现 `subscribe`；视图在需要订阅时以当前品种与周期调用它。
+
+| 类型 | 作用 |
+|---|---|
+| `SubscribeRequest` | 订阅参数 `{ symbol, period }`，对应视图当前显示的品种与周期。 |
+| `RealtimeSink` | 由视图创建的线程安全发送端。加载器在自己的行情线程中调用 `send(update)`；`send` 不阻塞 UI，订阅被停止或替换后返回 `Err(RealtimeSinkClosed)`。 |
+| `RealtimeUpdate` | 一条更新：`Tick(Tick)` 表示已按桶对齐的 tick，`Bar(RealtimeBar)` 表示完整 bar。 |
+| `RealtimeBar` | `{ bar: Bar, turnover: Option<f64> }`。`Some` 会把成交额写入当前 forming bar（必要时创建列）；`None` 保持当前成交额位置不变。 |
+| `RealtimeSubscription` | 订阅 future 完成时返回的句柄。`unsubscribe(&self)` 停止行情源，幂等、可从任意线程调用，且不得阻塞等待网络 IO。 |
+| `RealtimeSubscribeFuture` | `subscribe` 返回的装箱 future，解析为 `Result<Box<dyn RealtimeSubscription>, LoadError>`。 |
+
+`RealtimeStatus` 是 `#[non_exhaustive]` 枚举，共五种状态：`Idle`（没有订阅会话）、`Unsupported`（加载器的 `subscribe` 返回了 `None`）、`Subscribing`（订阅 future 仍在等待）、`Subscribed`（更新经 sink 流动）与 `Error { message, retryable }`（订阅失败或更新通道已关闭）。
+
+### 手动控制与自动生命周期
+
+`realtime_status()` 返回当前 `RealtimeStatus`。`restart_realtime(cx)` 先拆除当前会话，再为当前品种与周期发起新订阅；加载器受理请求时返回 `true`。没有加载器或序列为空时状态为 `Idle` 并返回 `false`；加载器未实现 `subscribe` 时进入 `Unsupported` 并返回 `false`。`stop_realtime(cx)` 停止会话并释放资源，返回是否确实停止了内容。
+
+视图也会自动管理订阅：
+
+- Latest 加载成功、序列非空且加载器实现了 `subscribe` 时，视图为新数据发起订阅。`load_latest`、`switch_symbol`、`switch_period`、`set_data`、`set_loader`、Latest 的 `retry_load` 与丢弃视图都会先拆除旧会话；`load_older` 与 Older 重试不影响当前订阅。
+- 订阅失败或不受支持不会改变 `LoadStatus` 或 `Series` 数据。订阅出错或更新通道关闭会进入 `Error { message, retryable }`；调用 `restart_realtime(cx)` 可重新订阅。
+- 拆除或替换后，旧 sink 会以 `RealtimeSinkClosed` 失败，不会污染新会话。订阅 future 若在其会话被替换后才完成，会立即退订且不改写当前状态。
+- `Unsupported` 不会自动重试；安装支持 `subscribe` 的加载器后，请调用 `restart_realtime(cx)`。
+
+### 应用更新与 bar 语义
+
+视图在 UI 执行器上按批排空更新队列。一批内按到达顺序通过 `Series::apply_tick` 或 `Series::apply_bar` 逐条应用；只有有效且未被丢弃的更新才置脏并递增待消费的实时更新计数。一批结束时只派发一次事件、至多通知一次重绘；非法、过期或丢弃的更新不改变任何状态，也不会 panic。sink 不会阻塞 UI：发送只入队而无需等待帧，发送频率由宿主控制，成功发送的更新不会被静默丢弃。
+
+`push_bar(&mut self, bar: Bar, turnover: Option<f64>) -> Result<BarOutcome, SeriesError>` 转发到 `Series::apply_bar`，与 `push_tick` 一样不通知视图，下一帧由宿主调度。`Series::apply_bar` 的语义：
+
+- 已有 forming bar 时：相同 `ts` 的 bar 全量替换 forming（`UpdatedForming`，不做 `max`/`min` 合并）；更晚的 `ts` 把旧 forming 原样收盘并建立新 forming（`RolledForming`）；更早的 `ts` 以 `StaleLowerTs { bar_ts, forming_ts }` 丢弃。
+- 没有 forming bar 时：`ts` 不晚于最后一根已收盘 bar 的 bar 以 `AlreadyClosed { bar_ts, last_closed_ts }` 丢弃；否则成为第一根 forming（`StartedForming`）。
+- `BarOutcome` 为 `UpdatedForming`、`RolledForming`、`StartedForming` 或 `Dropped(BarDropReason)`。bar 与显式的 `turnover` 都在修改前校验；被丢弃或非法的 bar 不改变序列及其 `revision`。
+- 成交额 sidecar 跟随 forming bar：首次 `Some` 会为历史 bar 建立列（未知位置为 `NaN`）并推进 `epoch`；后续 `Some` 覆盖当前 forming 位置，`None` 保留原值，新 forming bar 追加未知位置。已收盘 bar 不会被改写。
+
+不依赖任何异步运行时的最小 `subscribe` 实现：
+
+```rust
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use klinegp_core::loader::{
+    BoxFuture, DataLoader, LoadError, LoadRequest, LoadResponse, RealtimeSink,
+    RealtimeSubscribeFuture, RealtimeSubscription, RealtimeUpdate, SubscribeRequest,
+};
+use klinegp_core::{Bar, RealtimeBar};
+
+struct DemoLoader;
+
+struct DemoSubscription {
+    stop: Arc<AtomicBool>,
+}
+
+impl RealtimeSubscription for DemoSubscription {
+    fn unsubscribe(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl DataLoader for DemoLoader {
+    fn load(&self, _req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>> {
+        // A non-empty Latest page lets the view start the subscription automatically.
+        let bars = vec![Bar {
+            ts: 1_704_067_200_000,
+            open: 100.0,
+            high: 101.0,
+            low: 99.0,
+            close: 100.5,
+            volume: 10.0,
+        }];
+        Box::pin(async move { Ok(LoadResponse::new(bars, false)) })
+    }
+
+    fn subscribe(
+        &self,
+        _req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut ts = 1_704_067_260_000_i64;
+            while !thread_stop.load(Ordering::SeqCst) {
+                let update = RealtimeUpdate::Bar(RealtimeBar {
+                    bar: Bar {
+                        ts,
+                        open: 100.0,
+                        high: 101.0,
+                        low: 99.0,
+                        close: 100.5,
+                        volume: 10.0,
+                    },
+                    turnover: Some(1_000.0),
+                });
+                if sink.send(update).is_err() {
+                    break; // Unsubscribed or replaced: the sink is closed.
+                }
+                ts += 60_000;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let subscription: Box<dyn RealtimeSubscription> = Box::new(DemoSubscription { stop });
+        Some(Box::pin(async move { Ok(subscription) }))
+    }
+}
+```
+
+安装该加载器后，`view.set_loader(Arc::new(DemoLoader)); view.load_latest(cx);` 会加载初始页，并在 Latest 响应成功且序列非空时自动开始订阅。行情线程持续通过 sink 发送更新，直到 `unsubscribe` 设置停止标志或 `send` 返回 `RealtimeSinkClosed`。
+
 ## 切换品种与周期
 
 `switch_symbol(symbol, cx)` 与 `switch_period(period, cx)` 要求已经用 `set_loader` 安装加载器；没有加载器时返回 `false` 且不改变视图。切换成功时，视图会：
@@ -210,7 +330,7 @@ cx.notify();
 - **非有限数值与负成交量会被拒绝。** NaN 或无穷的 OHLCV、负成交量、负 tick 增量以及非递增时间戳都会被拒绝而不是被修复。宿主应先校验数据再交给库；非法的 Latest 页会表现为可重试的 `Error`。
 - **时区。** 展示仅支持固定 UTC 偏移（`DisplayOptions`），不支持 IANA 时区与夏令时切换。
 - **更早页按时间过滤。** Older 响应只贡献严格早于当前最老 bar 的数据；如果没有更早的 bar，`has_more_older` 会变为 false 且不前插任何数据。
-- **不内置行情源、订阅生命周期与定时器。** 库不会建立 socket、轮询或重订阅。连接、传输层重试（暴露为 `LoadError { retryable: true }` 即可复用内置横幅重试）与 tick 分发都由宿主负责。
+- **不内置行情源、网络客户端与定时器。** 库不会自行建立 socket、轮询或重订阅。连接、传输层重试（暴露为 `LoadError { retryable: true }` 即可复用内置横幅重试）与真正的 `subscribe` 实现都由宿主负责；只有当 `DataLoader::subscribe` 已实现时，视图才会驱动订阅会话。
 
 ## 相关链接
 

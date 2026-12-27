@@ -1,11 +1,11 @@
 ---
 title: Integração de dados
-description: Modelo de dados, períodos, paginação assíncrona com DataLoader, push_tick, troca de símbolo e período, e armadilhas comuns.
+description: Modelo de dados, períodos, paginação assíncrona com DataLoader, push_tick, assinaturas em tempo real, troca de símbolo e período, e armadilhas comuns.
 ---
 
 # Integração de dados
 
-Todos os dados de mercado são fornecidos pelo host. O KLineGP armazena, valida, agrega e desenha barras e ticks, mas não inclui feed de dados de mercado, cliente de rede nem ciclo de vida de assinatura em tempo real. Esta página cobre o modelo de dados (`Bar`, `Tick`, `Series`, `Period`), o carregamento assíncrono de histórico por `DataLoader`, o `push_tick` em tempo real, a troca de símbolo e período e as armadilhas que mais bloqueiam as integrações do host. Para montar a própria visualização, comece por [Incorporação](embedding.md).
+Todos os dados de mercado são fornecidos pelo host. O KLineGP armazena, valida, agrega e desenha barras e ticks, mas não inclui feed de dados de mercado nem cliente de rede. O `DataLoader` pode implementar opcionalmente `subscribe` para atualizações em tempo real; a visualização então gerencia a sessão de assinatura e aplica os ticks e barras completas recebidos. Esta página cobre o modelo de dados (`Bar`, `Tick`, `Series`, `Period`), o carregamento assíncrono de histórico por `DataLoader`, o `push_tick` e as assinaturas em tempo real, a troca de símbolo e período e as armadilhas que mais bloqueiam as integrações do host. Para montar a própria visualização, comece por [Incorporação](embedding.md).
 
 ## Modelo de dados
 
@@ -74,6 +74,15 @@ Um `Tick` é um incremento de mercado que o feed upstream já alinhou a um inter
 ```rust
 pub trait DataLoader: Send + Sync {
     fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>;
+
+    // Optional: the default returns None, meaning real-time subscription is unsupported.
+    fn subscribe(
+        &self,
+        req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        None
+    }
 }
 ```
 
@@ -190,6 +199,117 @@ match view.push_tick(tick) {
 cx.notify();
 ```
 
+## Assinaturas em tempo real
+
+`DataLoader::subscribe` é um contrato opcional em tempo real. Sua implementação padrão retorna `None`, então carregadores existentes que só implementam `load` continuam compilando e se comportando como antes. Um carregador que deseja enviar atualizações ao vivo implementa `subscribe`; a visualização o chama com o símbolo e o período atuais quando precisa de uma assinatura.
+
+| Tipo | Papel |
+|---|---|
+| `SubscribeRequest` | Parâmetros de assinatura `{ symbol, period }` para o símbolo e o período exibidos no momento. |
+| `RealtimeSink` | Emissor seguro para threads criado pela visualização. O carregador chama `send(update)` da sua thread de feed; `send` não bloqueia a interface e retorna `Err(RealtimeSinkClosed)` quando a assinatura foi interrompida ou substituída. |
+| `RealtimeUpdate` | Uma atualização: `Tick(Tick)` para um tick alinhado ao intervalo, ou `Bar(RealtimeBar)` para uma barra completa. |
+| `RealtimeBar` | `{ bar: Bar, turnover: Option<f64> }`. Com `Some`, o volume financeiro é escrito para a barra em formação (criando a coluna se necessário); com `None`, a posição atual do volume financeiro fica inalterada. |
+| `RealtimeSubscription` | Handle retornado quando o future de assinatura conclui. `unsubscribe(&self)` interrompe o feed, é idempotente, pode ser chamado de qualquer thread e não deve bloquear em E/S de rede. |
+| `RealtimeSubscribeFuture` | Future boxeado retornado por `subscribe`; resolve para `Result<Box<dyn RealtimeSubscription>, LoadError>`. |
+
+`RealtimeStatus` é um enum `#[non_exhaustive]` com cinco estados: `Idle` (sem sessão de assinatura), `Unsupported` (`subscribe` do carregador retornou `None`), `Subscribing` (o future de assinatura está pendente), `Subscribed` (as atualizações fluem pelo sink) e `Error { message, retryable }` (a assinatura falhou ou o canal de atualizações fechou).
+
+### Controle manual e ciclo de vida automático
+
+`realtime_status()` retorna o `RealtimeStatus` atual. `restart_realtime(cx)` desmonta qualquer sessão atual e inicia uma nova assinatura para o símbolo e o período atuais; retorna `true` quando o carregador aceitou a solicitação. Sem carregador ou com a série vazia, termina em `Idle` e retorna `false`; quando o carregador não implementa `subscribe`, passa a `Unsupported` e retorna `false`. `stop_realtime(cx)` interrompe a sessão, libera seus recursos e retorna se algo foi realmente interrompido.
+
+A visualização também gerencia assinaturas automaticamente:
+
+- Um carregamento Latest bem-sucedido inicia uma assinatura para os novos dados quando a série não está vazia e o carregador implementa `subscribe`. `load_latest`, `switch_symbol`, `switch_period`, `set_data`, `set_loader`, um `retry_load` Latest e descartar a visualização desmontam primeiro a sessão anterior. `load_older` e uma nova tentativa Older deixam a assinatura atual intacta.
+- Uma assinatura com falha ou sem suporte nunca altera `LoadStatus` nem os dados de `Series`. Um erro de assinatura ou um canal de atualizações fechado passa a `Error { message, retryable }`; chame `restart_realtime(cx)` para assinar novamente.
+- Após desmontar ou substituir, sinks antigos falham com `RealtimeSinkClosed` e não podem contaminar a nova sessão. Um future de assinatura que conclui depois que sua sessão foi substituída é cancelado imediatamente e não sobrescreve o status atual.
+- `Unsupported` não é repetido automaticamente; chame `restart_realtime(cx)` depois de instalar um carregador que suporte `subscribe`.
+
+### Aplicação de atualizações e semântica das barras
+
+A visualização drena as atualizações enfileiradas em lotes no executor da interface. Dentro de um lote, as atualizações são aplicadas na ordem de chegada via `Series::apply_tick` ou `Series::apply_bar`; apenas atualizações válidas e não descartadas marcam a visualização como suja e incrementam o contador de atualizações em tempo real pendentes. Um lote termina com uma única emissão de eventos e no máximo uma notificação de redesenho; atualizações inválidas, obsoletas ou descartadas não mudam nada e não causam pânico. O sink nunca bloqueia a interface: os envios são enfileirados sem esperar um quadro, o host controla a taxa de envio e um envio bem-sucedido não é descartado silenciosamente.
+
+`push_bar(&mut self, bar: Bar, turnover: Option<f64>) -> Result<BarOutcome, SeriesError>` encaminha para `Series::apply_bar` e, como `push_tick`, não notifica a visualização; o host agenda o próximo redesenho. Semântica de `Series::apply_bar`:
+
+- Com uma barra em formação: uma barra com o mesmo `ts` substitui totalmente a barra em formação (`UpdatedForming`, sem mescla `max`/`min`); uma barra com `ts` posterior fecha a antiga barra em formação sem alterações e inicia uma nova (`RolledForming`); uma barra com `ts` anterior é descartada com `StaleLowerTs { bar_ts, forming_ts }`.
+- Sem barra em formação: uma barra cujo `ts` não é posterior à última barra fechada é descartada com `AlreadyClosed { bar_ts, last_closed_ts }`; caso contrário, inicia a primeira barra em formação (`StartedForming`).
+- `BarOutcome` é `UpdatedForming`, `RolledForming`, `StartedForming` ou `Dropped(BarDropReason)`. A barra e o `turnover` explícito são validados antes da mutação; uma barra descartada ou inválida deixa a série e sua `revision` inalteradas.
+- A coluna lateral de volume financeiro acompanha a barra em formação: o primeiro valor `Some` cria a coluna para as barras históricas (posições desconhecidas são `NaN`) e avança `epoch`; valores `Some` posteriores sobrescrevem a posição de formação atual, `None` mantém o valor existente e uma nova barra em formação acrescenta uma posição desconhecida. Barras fechadas nunca são reescritas.
+
+Uma implementação mínima de `subscribe` sem nenhum runtime assíncrono:
+
+```rust
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use klinegp_core::loader::{
+    BoxFuture, DataLoader, LoadError, LoadRequest, LoadResponse, RealtimeSink,
+    RealtimeSubscribeFuture, RealtimeSubscription, RealtimeUpdate, SubscribeRequest,
+};
+use klinegp_core::{Bar, RealtimeBar};
+
+struct DemoLoader;
+
+struct DemoSubscription {
+    stop: Arc<AtomicBool>,
+}
+
+impl RealtimeSubscription for DemoSubscription {
+    fn unsubscribe(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl DataLoader for DemoLoader {
+    fn load(&self, _req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>> {
+        // A non-empty Latest page lets the view start the subscription automatically.
+        let bars = vec![Bar {
+            ts: 1_704_067_200_000,
+            open: 100.0,
+            high: 101.0,
+            low: 99.0,
+            close: 100.5,
+            volume: 10.0,
+        }];
+        Box::pin(async move { Ok(LoadResponse::new(bars, false)) })
+    }
+
+    fn subscribe(
+        &self,
+        _req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut ts = 1_704_067_260_000_i64;
+            while !thread_stop.load(Ordering::SeqCst) {
+                let update = RealtimeUpdate::Bar(RealtimeBar {
+                    bar: Bar {
+                        ts,
+                        open: 100.0,
+                        high: 101.0,
+                        low: 99.0,
+                        close: 100.5,
+                        volume: 10.0,
+                    },
+                    turnover: Some(1_000.0),
+                });
+                if sink.send(update).is_err() {
+                    break; // Unsubscribed or replaced: the sink is closed.
+                }
+                ts += 60_000;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let subscription: Box<dyn RealtimeSubscription> = Box::new(DemoSubscription { stop });
+        Some(Box::pin(async move { Ok(subscription) }))
+    }
+}
+```
+
+Com este carregador instalado, `view.set_loader(Arc::new(DemoLoader)); view.load_latest(cx);` carrega a primeira página e inicia a assinatura automaticamente quando a resposta Latest tem sucesso com uma série não vazia. A thread de feed envia atualizações pelo sink até `unsubscribe` ativar a marca de parada ou `send` retornar `RealtimeSinkClosed`.
+
 ## Troca de símbolo e período
 
 `switch_symbol(symbol, cx)` e `switch_period(period, cx)` exigem um carregador instalado com `set_loader`; sem ele retornam `false` e deixam a visualização inalterada. Quando têm sucesso, a visualização:
@@ -210,7 +330,7 @@ Nenhuma API adicional é exposta para seletores de símbolos ricos; o host decid
 - **Números não finitos e volume negativo são rejeitados.** NaN ou infinito no OHLCV, volume negativo, incrementos de tick negativos e horários não crescentes são rejeitados em vez de reparados. Valide os dados do host antes de entregá-los à biblioteca; páginas Latest inválidas aparecem como um `Error` repetível.
 - **Fuso horário.** Apenas deslocamentos UTC fixos são suportados para exibição (`DisplayOptions`); não há zonas IANA nem transições de horário de verão.
 - **Páginas mais antigas são filtradas por tempo.** Uma resposta Older só contribui com barras estritamente mais antigas que a barra mais antiga atual. Se nada mais antigo retornar, `has_more_older` fica falso e nenhuma barra é prefixada.
-- **Sem feed, sem ciclo de vida de assinatura, sem temporizadores.** A biblioteca nunca abre sockets, não faz polling nem reassina. O host é dono da conectividade, das novas tentativas na camada de transporte (exponha-as como `LoadError { retryable: true }` para usar a nova tentativa integrada do banner) e da distribuição de ticks.
+- **Sem feed, sem cliente de rede, sem temporizadores.** A biblioteca nunca abre sockets, não faz polling nem reassina por conta própria. O host é dono da conectividade, das novas tentativas na camada de transporte (exponha-as como `LoadError { retryable: true }` para usar a nova tentativa integrada do banner) e da implementação real de `subscribe`; a visualização só gerencia a sessão de assinatura quando `DataLoader::subscribe` está implementado.
 
 ## Relacionado
 

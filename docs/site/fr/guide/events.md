@@ -1,11 +1,11 @@
 ---
 title: Événements
-description: Les sept variantes de ChartEvent, l’ordre de diffusion fixe, ChartEventListener et la sémantique de référence des abonnements dynamiques.
+description: Les huit variantes de ChartEvent, l’ordre de diffusion fixe, ChartEventListener et la sémantique de référence des abonnements dynamiques.
 ---
 
 # Événements
 
-KLineGP notifie le code de l’hôte des changements d’état public au moyen de sept variantes de `ChartEvent`. Les événements ne transportent que les valeurs d’état modifiées, jamais une entité ni une référence mutable. La diffusion est synchrone et se produit une fois que la vue a appliqué le changement, de sorte que les callbacks observent un instantané cohérent de l’état public.
+KLineGP notifie le code de l’hôte des changements d’état public au moyen de huit variantes de `ChartEvent`. Les événements ne transportent que les valeurs d’état modifiées, jamais une entité ni une référence mutable. La diffusion est synchrone et se produit une fois que la vue a appliqué le changement, de sorte que les callbacks observent un instantané cohérent de l’état public.
 
 ## Modèle d’événements
 
@@ -25,11 +25,13 @@ KLineGP notifie le code de l’hôte des changements d’état public au moyen d
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | L’outil de dessin actif a changé, y compris le retour au mode sélection (`None`). |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | La liste de marqueurs a réellement changé via `replace_markers` ou `clear_markers`. La charge utile est une copie de tous les marqueurs dans l’ordre de l’hôte. |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | L’état d’aperçu au survol ou de détail épinglé a changé, y compris quand il est effacé. |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | Le statut d’abonnement temps réel a réellement changé : démarrage ou arrêt, succès ou échec de l’abonnement, fermeture du canal de mises à jour, ou nettoyage automatique par un chargement, un changement ou un remplacement de données. Émis une seule fois par changement réel de statut. |
 
 ## Ordre de diffusion et règles
 
-- L’ordre fixe est `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`.
+- L’ordre fixe est `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`.
 - L’ordre relatif des cinq événements d’origine est inchangé. Les deux événements de marqueurs sont ajoutés après `OverlayToolChanged`, d’abord `MarkersChanged` puis `MarkerInteractionChanged`.
+- `RealtimeStatusChanged` est ajouté après les sept types d’événements existants et n’est émis que lorsque `RealtimeStatus` change réellement (y compris les échecs et la fermeture du canal). Un lot de mises à jour temps réel vidé depuis un abonnement est appliqué dans l’ordre d’arrivée et émet ses événements une seule fois à la fin du lot, pas à chaque mise à jour.
 - La diffusion est une radiodiffusion synchrone dans l’ordre d’enregistrement. Les gestionnaires sont collectés dans un instantané au début de la diffusion, ainsi les callbacks ajoutés ou supprimés pendant un callback n’affectent pas le tour courant.
 - Les callbacks doivent revenir rapidement et ne doivent pas modifier la vue courante de façon synchrone ni déclencher une mise à jour réentrante de la même entité.
 - L’instantané d’événements ne stocke que la révision des marqueurs et les ids de marqueur survolé/actif, ainsi un hôte qui n’a jamais appelé `replace_markers` ne reçoit aucun événement de marqueur.
@@ -89,7 +91,7 @@ chart.update(cx, |view, _cx| {
 
 ## Limites
 
-- Il n’existe que sept sortes d’événements d’état. Il n’y a pas de domaine séparé pour des interactions plus fines, les changements de thème ou les mises à jour d’indicateurs.
+- Il n’existe que huit sortes d’événements d’état. Il n’y a pas de domaine séparé pour des interactions plus fines, les changements de thème ou les mises à jour d’indicateurs.
 - Les priorités, filtres conditionnels, temporisations et files asynchrones ne sont pas pris en charge ; les callbacks s’exécutent de façon synchrone dans l’appel émetteur.
 - Il n’existe pas d’abonnement générique : un callback reçoit chaque événement et doit filtrer les variantes qui l’intéressent.
 - Les charges utiles d’événements ne contiennent que des valeurs d’état public ; elles n’exposent ni la vue, ni la scène, ni des poignées mutables.

@@ -1,6 +1,6 @@
 # Events
 
-KLineGP notifies host code about public state changes through seven `ChartEvent` variants. Events carry only the changed state values, never an entity or a mutable reference. Dispatch is synchronous and happens after the view has applied the change, so callbacks observe a consistent snapshot of the public state.
+KLineGP notifies host code about public state changes through eight `ChartEvent` variants. Events carry only the changed state values, never an entity or a mutable reference. Dispatch is synchronous and happens after the view has applied the change, so callbacks observe a consistent snapshot of the public state.
 
 ## Event model
 
@@ -20,11 +20,13 @@ KLineGP notifies host code about public state changes through seven `ChartEvent`
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | The active drawing tool changed, including returning to selection mode (`None`). |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | The marker list actually changed through `replace_markers` or `clear_markers`. The payload is a copy of all markers in host order. |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | The hovered preview or pinned detail state changed, including when it is cleared. |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | The realtime subscription status actually changed: start or stop, subscription success or failure, channel closure, or automatic cleanup by a load, switch or data replacement. Fires once per actual status change. |
 
 ## Dispatch order and rules
 
-- The fixed order is `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`.
+- The fixed order is `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`.
 - The relative order of the original five events is unchanged. The two marker events are appended after `OverlayToolChanged`, first `MarkersChanged` and then `MarkerInteractionChanged`.
+- `RealtimeStatusChanged` is appended after the existing seven event kinds and fires only when `RealtimeStatus` actually changes (including failures and channel closure). A batch of realtime updates drained from a subscription is applied in arrival order and emits its events once at the end of the batch, not once per update.
 - Dispatch is a synchronous broadcast in registration order. Handlers are collected into a snapshot when dispatch starts, so callbacks added or removed during a callback do not affect the current round.
 - Callbacks should return quickly and must not synchronously modify the current view or trigger a re-entrant update of the same entity.
 - The event snapshot stores only the marker revision and the hovered/active marker ids, so a host that never called `replace_markers` receives no marker events.
@@ -84,7 +86,7 @@ chart.update(cx, |view, _cx| {
 
 ## Limits
 
-- There are only seven state event kinds. There is no separate domain for finer interactions, theme changes or indicator updates.
+- There are only eight state event kinds. There is no separate domain for finer interactions, theme changes or indicator updates.
 - No priorities, conditional filters, debouncing or asynchronous queues are supported; callbacks run synchronously on the emitting call.
 - There is no wildcard subscription: a callback receives every event and must match the variants it cares about.
 - Event payloads contain public state values only; they do not expose the view, the scene or mutable handles.

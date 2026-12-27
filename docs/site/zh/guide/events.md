@@ -1,11 +1,11 @@
 ---
 title: 事件
-description: 七类 ChartEvent 的负载与固定派发顺序、ChartEventListener 以及动态订阅的基线语义。
+description: 八类 ChartEvent 的负载与固定派发顺序、ChartEventListener 以及动态订阅的基线语义。
 ---
 
 # 事件
 
-KLineGP 通过七个 `ChartEvent` 变体向宿主代码通知公开状态变化。事件只携带变化后的状态值，从不携带实体或可变引用。派发是同步的，发生在视图应用变化之后，因此回调看到的是公开状态的一致快照。
+KLineGP 通过八个 `ChartEvent` 变体向宿主代码通知公开状态变化。事件只携带变化后的状态值，从不携带实体或可变引用。派发是同步的，发生在视图应用变化之后，因此回调看到的是公开状态的一致快照。
 
 ## 事件模型
 
@@ -25,11 +25,13 @@ KLineGP 通过七个 `ChartEvent` 变体向宿主代码通知公开状态变化�
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | 活动画线工具变化，包括回到选择模式（`None`）。 |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | 通过 `replace_markers` 或 `clear_markers` 实际改变了标记列表。负载是全部标记的副本，保持宿主顺序。 |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | 悬停预览或点击固定状态变化，包括被清理。 |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | 实时订阅状态实际发生变化：启动或停止、订阅成功或失败、更新通道关闭，或由加载、切换、替换数据触发的自动清理。每次实际状态变化只派发一次。 |
 
 ## 派发顺序与规则
 
-- 固定顺序为 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`。
+- 固定顺序为 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`。
 - 原有五类事件的相对顺序不变。两个标记事件追加在 `OverlayToolChanged` 之后，先 `MarkersChanged` 后 `MarkerInteractionChanged`。
+- `RealtimeStatusChanged` 追加在既有七类事件之后，仅在 `RealtimeStatus` 实际变化时派发（包括失败与通道关闭）。从订阅排空的一批实时更新按到达顺序应用，并在批末统一派发一次事件，而不是每条更新各派发一次。
 - 派发是按注册顺序执行的同步广播。派发开始时会把回调收集成快照，因此回调内新增或移除的回调不会影响本轮派发。
 - 回调应快速返回，不得在回调内同步修改当前视图或触发同一实体的重入更新。
 - 事件快照只保存标记 revision 与悬停/固定标记 id，因此从未调用 `replace_markers` 的宿主不会收到标记事件。
@@ -89,7 +91,7 @@ chart.update(cx, |view, _cx| {
 
 ## 限制
 
-- 只有七类状态事件，没有更细粒度交互、主题变化或指标更新的独立事件域。
+- 只有八类状态事件，没有更细粒度交互、主题变化或指标更新的独立事件域。
 - 不支持优先级、条件过滤、防抖或异步队列；回调在触发调用中同步执行。
 - 不支持通配订阅：回调会收到每个事件，需要自行匹配关心的变体。
 - 事件负载只包含公开状态值，不暴露视图、场景或可变句柄。

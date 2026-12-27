@@ -11,12 +11,12 @@ This page maps what KLineGP `0.2.0` offers, area by area, and points to the guid
 
 | Area | What you can do | Guides |
 | --- | --- | --- |
-| Data and loading | Feed `Series` with closed and forming bars across the fixed, second/year and custom `Period` variants, merge live updates with `push_tick` and `Tick`, and page history asynchronously with `DataLoader`, request generations and retry states. | [Data Integration](data-integration.md), [Core Data Types](api-types.md) |
+| Data and loading | Feed `Series` with closed and forming bars across the fixed, second/year and custom `Period` variants, merge live updates with `push_tick` and `Tick`, apply complete bars with `push_bar`, or automatically subscribe to live `Tick`/`Bar` updates through `DataLoader::subscribe`, and page history asynchronously with `DataLoader`, request generations and retry states. | [Data Integration](data-integration.md), [Core Data Types](api-types.md) |
 | Charts and panes | Use the four-pane analysis layout or a single pane, switch between 6 main-chart shapes through `ChartStyle`, show the last-price line, hover the crosshair tooltip and stay responsive with `LOD` and `64-bar` block summaries. | [Configuration & Layout](api-config.md), [View API Reference](api-view.md), [Performance](performance.md) |
 | Indicators | Pick from 27 built-in indicators or write compile-time Rust custom indicators, toggle outputs from the legend, edit parameters in the dialog and bind each indicator to a Y axis. | [Indicators](indicators.md), [Custom Indicators](custom-indicators.md) |
 | Drawing and overlays | Draw with 18 built-in tools, edit anchors with snapping, lock or hide objects, restyle the selection from the style panel, fold the toolbar into groups and save overlays as `overlay_store` v1 JSON. | [Overlays & Drawing](overlays.md), [View API Reference](api-view.md) |
 | Axes and display | Place several Y axes in one pane in Linear, Log or Percent mode, tune `AxisLayoutOptions` and `DisplayOptions`, and format labels with `AxisTickFormatters` and `TooltipFormatter`. | [Axes & Formatting](axes-and-formatting.md) |
-| Events and markers | Subscribe to 7 kinds of `ChartEvent` through `ChartEventListener`, and show host-owned, read-only `ChartMarker` bubbles with hover summaries and pinned detail cards. | [Events](events.md), [Event Markers](markers.md) |
+| Events and markers | Subscribe to 8 kinds of `ChartEvent` through `ChartEventListener`, and show host-owned, read-only `ChartMarker` bubbles with hover summaries and pinned detail cards. | [Events](events.md), [Event Markers](markers.md) |
 | Theming and locale | Switch between the dark and light `Theme` presets, override individual tokens with `ThemeOverrides`, choose a `Locale`, and pair `ChartStyle` with a font family. | [Theming](theming.md) |
 | Export and accessibility | Export the solved scene with `export_svg`, read `accessibility_summary`, and operate the chart from the keyboard with hotkeys. | [View API Reference](api-view.md) |
 | Performance and scale | Work from 100k to 1M bars with four `LOD` tiers, `64-bar` block summaries, incremental indicator synchronization, and the P7/P8/P10 regression gates with their `P95` budgets. | [Performance](performance.md) |
@@ -25,16 +25,16 @@ This page maps what KLineGP `0.2.0` offers, area by area, and points to the guid
 
 - The host owns the window, the GPUI entity, the layout and all market data. It creates the `Entity<KLineChartView>`, keeps it in its own state and decides where the chart sits.
 - KLineGP supplies the chart view, scene building, input handling and painting inside the bounds it receives; it does not open windows or arrange the host layout.
-- No market-data feed or real-time subscription lifecycle is built in. The host injects data through `Series`, `DataLoader` and `Tick`, and calls `push_tick` for live updates.
+- No market-data feed or network client is built in. The host injects data through `Series`, `DataLoader` and `Tick`; it calls `push_tick` or `push_bar` for live updates, and may optionally implement `DataLoader::subscribe` so the view can drive the real-time subscription session automatically.
 - The Web and desktop previews in this repository run on synthetic data only.
 
 ## Global boundaries
 
 - **Time zones:** time labels support fixed UTC offsets only, not IANA zones or daylight saving time; see [Axes & Formatting](axes-and-formatting.md).
-- **Data:** there is no real market-data source and no real-time subscription lifecycle; the host integrates both and calls the loader and tick-push APIs; see [Data Integration](data-integration.md).
+- **Data:** there is no real market-data source or network client; the host integrates the feed and implements `DataLoader::subscribe` for real-time updates. The view can then drive the subscription lifecycle automatically; see [Data Integration](data-integration.md).
 - **Extensibility:** custom indicators are compile-time only. There is no script/DSL/Python, dynamic library, hot reload or custom graphics, and Custom Overlay/graphic registration is unavailable; see [Custom Indicators](custom-indicators.md).
 - **Export:** `export_svg` returns a scene-level SVG string only; there is no PNG/JPEG/BMP bitmap export; see [View API Reference](api-view.md).
-- **Events:** `ChartEventListener` covers seven kinds of state events with no extra event domains, priority, filtering or asynchronous queue, and listeners broadcast synchronous in registration order; see [Events](events.md).
+- **Events:** `ChartEventListener` covers eight kinds of state events with no extra event domains, priority, filtering or asynchronous queue, and listeners broadcast synchronously in registration order; see [Events](events.md).
 - **Event markers:** the marker layer is read-only and draws on the main price pane only. It offers no per-marker keyboard navigation or Tab focus, dense markers may be skipped at the plot edge, and markers never enter `overlay_store`; see [Event Markers](markers.md).
 - **Platform:** the release is verified on macOS arm64 only.
 

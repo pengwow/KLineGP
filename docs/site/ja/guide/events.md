@@ -1,11 +1,11 @@
 ---
 title: イベント
-description: 7 種類の ChartEvent バリアント、固定のディスパッチ順、ChartEventListener、動的サブスクリプションのベースライン意味論を説明します。
+description: 8 種類の ChartEvent バリアント、固定のディスパッチ順、ChartEventListener、動的サブスクリプションのベースライン意味論を説明します。
 ---
 
 # イベント
 
-KLineGP は 7 種類の `ChartEvent` バリアントを通じて、公開状態の変化をホストコードへ通知します。イベントは変化後の状態値だけを運び、エンティティや可変参照は含みません。ディスパッチは同期的で、ビューが変更を適用した後に実行されるため、コールバックは公開状態の一貫したスナップショットを観察します。
+KLineGP は 8 種類の `ChartEvent` バリアントを通じて、公開状態の変化をホストコードへ通知します。イベントは変化後の状態値だけを運び、エンティティや可変参照は含みません。ディスパッチは同期的で、ビューが変更を適用した後に実行されるため、コールバックは公開状態の一貫したスナップショットを観察します。
 
 ## イベントモデル
 
@@ -25,11 +25,13 @@ KLineGP は 7 種類の `ChartEvent` バリアントを通じて、公開状態�
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | アクティブな描画ツールが変わったとき。選択モード（`None`）に戻った場合も含みます。 |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | `replace_markers` または `clear_markers` でマーカーリストが実際に変わったとき。ペイロードはホスト順の全マーカーのコピーです。 |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | ホバープレビューまたは固定詳細の状態が変わったとき。クリアされた場合も含みます。 |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | リアルタイム購読の状態が実際に変わったとき：開始・停止、購読の成功・失敗、更新チャネルの閉鎖、またはロード・切り替え・データ置換による自動クリーンアップ。実際の状態変化ごとに 1 回だけ発火します。 |
 
 ## ディスパッチ順とルール
 
-- 固定順は `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged` です。
+- 固定順は `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged` です。
 - 元の 5 イベントの相対順は変わりません。2 つのマーカーイベントは `OverlayToolChanged` の後に追加され、先に `MarkersChanged`、次に `MarkerInteractionChanged` が来ます。
+- `RealtimeStatusChanged` は既存の 7 種類のイベントの後に追加され、`RealtimeStatus` が実際に変わったとき（失敗とチャネル閉鎖を含む）にのみ発火します。購読からドレインされたリアルタイム更新のバッチは到着順に適用され、更新ごとではなくバッチ末尾で 1 回だけイベントを発行します。
 - ディスパッチは登録順による同期ブロードキャストです。ハンドラーはディスパッチ開始時にスナップショットへ集められるため、コールバック中に追加または削除されたコールバックは現在のラウンドに影響しません。
 - コールバックはすばやく戻るべきで、現在のビューを同期的に変更したり、同じエンティティの再入更新を引き起こしたりしてはいけません。
 - イベントスナップショットはマーカーのリビジョンとホバー/アクティブのマーカー id だけを保存するため、`replace_markers` を一度も呼ばないホストはマーカーイベントを受け取りません。
@@ -89,7 +91,7 @@ chart.update(cx, |view, _cx| {
 
 ## 制限
 
-- 状態イベントは 7 種類だけです。より細かなインタラクション、テーマ変更、インジケーター更新のための別ドメインはありません。
+- 状態イベントは 8 種類だけです。より細かなインタラクション、テーマ変更、インジケーター更新のための別ドメインはありません。
 - 優先度、条件フィルター、デバウンス、非同期キューはサポートされません。コールバックは発行元の呼び出し内で同期的に実行されます。
 - ワイルドカードサブスクリプションはありません。コールバックはすべてのイベントを受け取り、関心のあるバリアントを自分で照合する必要があります。
 - イベントのペイロードは公開状態の値のみを含み、ビュー、シーン、可変ハンドルを公開しません。

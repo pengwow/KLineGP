@@ -1,11 +1,11 @@
 ---
 title: Ereignisse
-description: Die sieben ChartEvent-Varianten, feste Dispatch-Reihenfolge, ChartEventListener und Basislinien-Semantik dynamischer Abonnements.
+description: Die acht ChartEvent-Varianten, feste Dispatch-Reihenfolge, ChartEventListener und Basislinien-Semantik dynamischer Abonnements.
 ---
 
 # Ereignisse
 
-KLineGP benachrichtigt Host-Code über Änderungen des öffentlichen Zustands durch sieben `ChartEvent`-Varianten. Ereignisse tragen nur die geänderten Zustandswerte, niemals eine Entität oder eine veränderliche Referenz. Der Dispatch ist synchron und erfolgt, nachdem die Ansicht die Änderung angewendet hat, sodass Callbacks einen konsistenten Snapshot des öffentlichen Zustands beobachten.
+KLineGP benachrichtigt Host-Code über Änderungen des öffentlichen Zustands durch acht `ChartEvent`-Varianten. Ereignisse tragen nur die geänderten Zustandswerte, niemals eine Entität oder eine veränderliche Referenz. Der Dispatch ist synchron und erfolgt, nachdem die Ansicht die Änderung angewendet hat, sodass Callbacks einen konsistenten Snapshot des öffentlichen Zustands beobachten.
 
 ## Ereignismodell
 
@@ -25,11 +25,13 @@ KLineGP benachrichtigt Host-Code über Änderungen des öffentlichen Zustands du
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | Das aktive Zeichenwerkzeug hat sich geändert, einschließlich der Rückkehr in den Auswahlmodus (`None`). |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | Die Markerliste hat sich durch `replace_markers` oder `clear_markers` tatsächlich geändert. Die Nutzlast ist eine Kopie aller Marker in Host-Reihenfolge. |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | Der Hover-Vorschau- oder angeheftete Detailzustand hat sich geändert, einschließlich des Zurücksetzens. |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | Der Echtzeit-Abonnementstatus hat sich tatsächlich geändert: Start oder Stopp, Erfolg oder Fehler des Abonnements, Schließen des Aktualisierungskanals oder automatisches Aufräumen durch Laden, Wechsel oder Datenaustausch. Wird pro tatsächlicher Statusänderung genau einmal ausgelöst. |
 
 ## Dispatch-Reihenfolge und Regeln
 
-- Die feste Reihenfolge lautet `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`.
+- Die feste Reihenfolge lautet `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`.
 - Die relative Reihenfolge der ursprünglichen fünf Ereignisse bleibt unverändert. Die beiden Marker-Ereignisse werden nach `OverlayToolChanged` angehängt, zuerst `MarkersChanged`, dann `MarkerInteractionChanged`.
+- `RealtimeStatusChanged` wird nach den bestehenden sieben Ereignisarten angehängt und löst nur aus, wenn sich `RealtimeStatus` tatsächlich ändert (einschließlich Fehlern und Kanalschließung). Ein aus einem Abonnement entnommener Stapel von Echtzeit-Aktualisierungen wird in Ankunftsreihenfolge angewendet und gibt seine Ereignisse einmal am Ende des Stapels aus, nicht pro Aktualisierung.
 - Der Dispatch ist ein synchroner Broadcast in Registrierungsreihenfolge. Handler werden beim Start des Dispatches in einem Snapshot gesammelt, sodass während eines Callbacks hinzugefügte oder entfernte Callbacks die aktuelle Runde nicht beeinflussen.
 - Callbacks sollten schnell zurückkehren und dürfen die aktuelle Ansicht nicht synchron verändern oder eine wiedereintretende Aktualisierung derselben Entität auslösen.
 - Der Ereignis-Snapshot speichert nur die Marker-Revision und die Hover-/Aktiv-Marker-IDs, sodass ein Host, der `replace_markers` nie aufgerufen hat, keine Marker-Ereignisse erhält.
@@ -89,7 +91,7 @@ chart.update(cx, |view, _cx| {
 
 ## Grenzen
 
-- Es gibt nur sieben Zustandsereignisarten. Es gibt keine separate Domäne für feinere Interaktionen, Theme-Änderungen oder Indikatoraktualisierungen.
+- Es gibt nur acht Zustandsereignisarten. Es gibt keine separate Domäne für feinere Interaktionen, Theme-Änderungen oder Indikatoraktualisierungen.
 - Prioritäten, bedingte Filter, Entprellung oder asynchrone Warteschlangen werden nicht unterstützt; Callbacks laufen synchron im auslösenden Aufruf.
 - Es gibt kein Wildcard-Abonnement: Ein Callback erhält jedes Ereignis und muss die Varianten selbst abgleichen, die es betrifft.
 - Ereignis-Nutzlasten enthalten nur öffentliche Zustandswerte; sie legen die Ansicht, die Szene oder veränderliche Handles nicht offen.

@@ -11,12 +11,12 @@ Esta página organiza por área o que o KLineGP `0.2.0` oferece e aponta o guia 
 
 | Área | O que você pode fazer | Guias |
 | --- | --- | --- |
-| Dados e carregamento | Alimentar `Series` com barras fechadas e em formação nos valores `Period` fixos, de segundos/anos e personalizados, mesclar atualizações ao vivo com `push_tick` e `Tick` e paginar o histórico de forma assíncrona com `DataLoader`, gerações de requisição e estados de nova tentativa. | [Integração de dados](data-integration.md), [Tipos de dados principais](api-types.md) |
+| Dados e carregamento | Alimentar `Series` com barras fechadas e em formação nos valores `Period` fixos, de segundos/anos e personalizados, mesclar atualizações ao vivo com `push_tick` e `Tick`, aplicar barras completas com `push_bar` ou assinar automaticamente atualizações `Tick`/`Bar` ao vivo via `DataLoader::subscribe`, e paginar o histórico de forma assíncrona com `DataLoader`, gerações de requisição e estados de nova tentativa. | [Integração de dados](data-integration.md), [Tipos de dados principais](api-types.md) |
 | Gráficos e painéis | Usar o layout de análise com quatro painéis ou um único painel, alternar entre 6 estilos de gráfico principal via `ChartStyle`, exibir a linha do último preço, passar o mouse sobre o tooltip do cursor em cruz e manter a fluidez com `LOD` e resumos de blocos de `64-bar`. | [Configuração e layout](api-config.md), [Referência da API View](api-view.md), [Desempenho](performance.md) |
 | Indicadores | Escolher entre 27 indicadores integrados ou escrever indicadores Rust personalizados em tempo de compilação, alternar saídas pela legenda, editar parâmetros no diálogo e vincular cada indicador a um eixo Y. | [Indicadores](indicators.md), [Indicadores personalizados](custom-indicators.md) |
 | Desenho e Overlays | Desenhar com 18 ferramentas integradas, editar âncoras com encaixe, bloquear ou ocultar objetos, alterar o estilo da seleção no painel de estilo, agrupar a barra de ferramentas e salvar Overlays como JSON `overlay_store` v1. | [Desenho e Overlays](overlays.md), [Referência da API View](api-view.md) |
 | Eixos e exibição | Posicionar vários eixos Y em um painel nos modos Linear, Log ou Percent, ajustar `AxisLayoutOptions` e `DisplayOptions` e formatar rótulos com `AxisTickFormatters` e `TooltipFormatter`. | [Eixos e formatação](axes-and-formatting.md) |
-| Eventos e marcadores | Assinar 7 tipos de `ChartEvent` via `ChartEventListener` e exibir balões `ChartMarker` somente leitura do host, com resumo ao passar o mouse e cartão de detalhes fixado. | [Eventos](events.md), [Marcadores de eventos](markers.md) |
+| Eventos e marcadores | Assinar 8 tipos de `ChartEvent` via `ChartEventListener` e exibir balões `ChartMarker` somente leitura do host, com resumo ao passar o mouse e cartão de detalhes fixado. | [Eventos](events.md), [Marcadores de eventos](markers.md) |
 | Temas e idioma | Alternar entre os predefinidos escuro e claro de `Theme`, sobrescrever tokens individuais com `ThemeOverrides`, escolher uma `Locale` e combinar `ChartStyle` com uma família de fontes. | [Temas e aparência](theming.md) |
 | Exportação e acessibilidade | Exportar a cena resolvida com `export_svg`, ler `accessibility_summary` e operar o gráfico pelo teclado com atalhos. | [Referência da API View](api-view.md) |
 | Desempenho e escala | Trabalhar de 100k a 1M de barras com quatro níveis de `LOD`, resumos de blocos de `64-bar`, sincronização incremental de indicadores e os portões de regressão P7/P8/P10 com seus orçamentos `P95`. | [Desempenho](performance.md) |
@@ -25,16 +25,16 @@ Esta página organiza por área o que o KLineGP `0.2.0` oferece e aponta o guia 
 
 - O host é dono da janela, da entidade GPUI, do layout e de todos os dados de mercado. Ele cria a `Entity<KLineChartView>`, mantém-na em seu próprio estado e decide onde o gráfico fica.
 - O KLineGP fornece a visualização do gráfico, a construção de cena, o tratamento de entrada e a pintura dentro dos limites recebidos; não abre janelas nem organiza o layout do host.
-- Não há feed de dados de mercado nem ciclo de vida de assinatura em tempo real integrados. O host injeta dados por `Series`, `DataLoader` e `Tick` e chama `push_tick` para atualizações ao vivo.
+- Não há feed de dados de mercado nem cliente de rede integrados. O host injeta dados por `Series`, `DataLoader` e `Tick`; chama `push_tick` ou `push_bar` para atualizações ao vivo e pode implementar opcionalmente `DataLoader::subscribe` para que a visualização gerencie automaticamente a sessão de assinatura em tempo real.
 - As prévias Web e para desktop deste repositório usam somente dados sintéticos.
 
 ## Limites globais
 
 - **Fusos horários:** os rótulos de tempo aceitam apenas deslocamentos UTC fixos, não fusos IANA nem horário de verão; consulte [Eixos e formatação](axes-and-formatting.md).
-- **Dados:** não existe fonte real de dados de mercado nem ciclo de vida de assinatura em tempo real; o host integra ambos e chama as APIs do loader e de envio de ticks; consulte [Integração de dados](data-integration.md).
+- **Dados:** não existe fonte real de dados de mercado nem cliente de rede; o host integra o feed e implementa `DataLoader::subscribe` para atualizações em tempo real. A visualização pode então gerenciar automaticamente o ciclo de vida da assinatura; consulte [Integração de dados](data-integration.md).
 - **Extensibilidade:** indicadores personalizados existem apenas em tempo de compilação. Não há script/DSL/Python, biblioteca dinâmica, recarga a quente nem gráficos personalizados, e o registro de Overlays/gráficos personalizados não está disponível; consulte [Indicadores personalizados](custom-indicators.md).
 - **Exportação:** `export_svg` retorna apenas uma string SVG de nível de cena; não há exportação de bitmap PNG/JPEG/BMP; consulte [Referência da API View](api-view.md).
-- **Eventos:** `ChartEventListener` cobre sete tipos de eventos de estado, sem domínios de eventos adicionais, prioridade, filtragem ou fila assíncrona; os listeners transmitem de forma síncrona na ordem de registro; consulte [Eventos](events.md).
+- **Eventos:** `ChartEventListener` cobre oito tipos de eventos de estado, sem domínios de eventos adicionais, prioridade, filtragem ou fila assíncrona; os listeners transmitem de forma síncrona na ordem de registro; consulte [Eventos](events.md).
 - **Marcadores de eventos:** a camada de marcadores é somente leitura e é desenhada apenas no painel de preços principal. Não oferece navegação por teclado por marcador nem foco com Tab, marcadores densos podem ser ignorados na borda do plot e marcadores nunca entram em `overlay_store`; consulte [Marcadores de eventos](markers.md).
 - **Plataforma:** a versão é verificada apenas em macOS arm64.
 

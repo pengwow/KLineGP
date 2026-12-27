@@ -27,7 +27,10 @@ const PAGES = {
       'before_ts', 'has_more_older', 'generation', 'push_tick', 'set_loader', 'load_latest',
       'load_older', 'retry_load', 'switch_symbol', 'switch_period', 'load_page_size',
       'Second1', 'Second5', 'Second15', 'Second30', 'Year1', 'PeriodSpec', 'PeriodUnit',
-      'Custom', 'label'
+      'Custom', 'label', 'RealtimeStatus', 'RealtimeSink', 'RealtimeSinkClosed',
+      'RealtimeUpdate', 'RealtimeBar', 'RealtimeSubscription', 'SubscribeRequest',
+      'restart_realtime', 'stop_realtime', 'realtime_status', 'push_bar', 'apply_bar',
+      'BarOutcome', 'BarDropReason', 'subscribe'
     ]
   },
   indicators: {
@@ -104,7 +107,8 @@ const PAGES = {
       'set_display_options', 'set_chart_style', 'set_tick_formatters',
       'set_tooltip_formatter', 'set_hotkeys', 'event_listener',
       'subscribe_chart_events', 'unsubscribe_chart_events', 'export_svg',
-      'frame_stats', 'accessibility_summary', 'handle_input_event'
+      'frame_stats', 'accessibility_summary', 'handle_input_event',
+      'push_bar', 'realtime_status', 'restart_realtime', 'stop_realtime'
     ]
   },
   'custom-indicators': {
@@ -169,7 +173,7 @@ const PAGES = {
       'OverlayKind', 'ChartMarker', 'MarkerId', 'event_listener', 'set_event_listener',
       'subscribe_chart_events', 'unsubscribe_chart_events', 'clear_chart_event_subscriptions',
       'chart_event_subscription_count', 'with_handler', 'add_handler', 'remove_handler',
-      'dispatch'
+      'dispatch', 'RealtimeStatusChanged', 'RealtimeStatus'
     ]
   },
   markers: {

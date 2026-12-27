@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé (une valeur identique, un identifiant inconnu ou une action indisponible renvoient `false`) ; les méthodes qui allouent une instance ou acceptent une liste entière renvoient `Option`, `Result` ou un nouvel identifiant. Les méthodes mutantes qui nécessitent un redessin prennent le contexte GPUI `cx` et notifient la vue elles-mêmes, sauf `push_tick`, qui marque seulement la vue comme sale et s’en remet à l’hôte pour déclencher le redessin.
+Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé (une valeur identique, un identifiant inconnu ou une action indisponible renvoient `false`) ; les méthodes qui allouent une instance ou acceptent une liste entière renvoient `Option`, `Result` ou un nouvel identifiant. Les méthodes mutantes qui nécessitent un redessin prennent le contexte GPUI `cx` et notifient la vue elles-mêmes, sauf `push_tick` et `push_bar`, qui marquent seulement la vue comme sale et s’en remettent à l’hôte pour déclencher le redessin.
 
 ## Constructeurs et requêtes d’état
 
@@ -51,6 +51,10 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `set_data(series, cx)` | Remplace la série : réinitialise le chargeur à `Idle`, reconstruit les indicateurs, efface les caches et le réticule, et notifie. Le suivi automatique décide si la fenêtre d’affichage revient au bord droit. |
 | `set_turnover(turnover, cx)` | Définit ou efface la colonne de chiffre d’affaires de la série courante et reconstruit les indicateurs ; renvoie `Result<(), SeriesError>`. |
 | `push_tick(tick)` | Applique un tick aligné sur l’intervalle à la barre en formation ; les mises à jour valides marquent seulement la vue comme sale et ne notifient jamais. |
+| `push_bar(bar, turnover)` | Applique une barre temps réel complète via `Series::apply_bar` ; les mises à jour valides marquent seulement la vue comme sale et ne notifient jamais. Renvoie `Result<BarOutcome, SeriesError>`. |
+| `realtime_status()` | `RealtimeStatus` courant : `Idle`, `Unsupported`, `Subscribing`, `Subscribed` ou `Error`. |
+| `restart_realtime(cx)` | Détruit la session courante et lance un abonnement pour le symbole et la période courants ; renvoie si le chargeur l’a accepté. Sans chargeur ou avec une série vide, le statut aboutit à `Idle` et la méthode renvoie `false` ; un chargeur non compatible passe à `Unsupported` et renvoie `false`. |
+| `stop_realtime(cx)` | Arrête la session d’abonnement courante et renvoie si l’état ou des ressources ont réellement été libérés ; le statut revient à `Idle`. |
 | `series()` | Référence vers la `Series` courante. |
 | `set_loader(loader)` | Installe le `DataLoader` asynchrone utilisé par les API de chargement. |
 | `load_latest(cx)` | Demande la page la plus récente ; renvoie `false` sans chargeur. |
@@ -67,6 +71,8 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `is_realtime_dirty()` | Indique si des mises à jour de ticks temps réel attendent le prochain paint préparatoire. |
 | `load_retry_rect()` | Zone cliquable de nouvelle tentative mise en cache pour la bannière de chargement, si la bannière est actuellement valide. |
 | `load_banner_layout()` | Disposition mise en cache de la bannière de chargement, ou `None` si elle n’est pas encore dessinée ou est obsolète. |
+
+`push_bar` suit la même règle que `push_tick` : les mises à jour valides marquent seulement la vue comme sale et comptent une mise à jour en attente ; l’hôte planifie la trame suivante. Un chargement Latest réussi démarre automatiquement un abonnement temps réel lorsque le chargeur implémente `subscribe` : `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, un `retry_load` Latest et la destruction de la vue détruisent d’abord la session courante ; `load_older` et une nouvelle tentative Older la laissent intacte. Un abonnement échoué ou non pris en charge ne modifie jamais `LoadStatus` ni la série. Les changements d’abonnement sont signalés par l’événement `RealtimeStatusChanged` après les autres types d’événements.
 
 ## Fenêtre d’affichage et coordonnées
 
@@ -219,7 +225,7 @@ Les marqueurs sont de pures données d’affichage, distinctes des Overlays ; vo
 - Les utilitaires `*_for_tests` réservés aux tests sont compilés derrière une fonctionnalité de test et sont volontairement omis ici.
 - Les signatures ne sont pas développées en ligne ; lorsqu’un type de paramètre est flou, consultez docs.rs pour la signature exacte à `0.2.0`.
 - La configuration se fait normalement au moment de la construction via `ChartConfig` ; les setters d’exécution (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) renvoient `false` quand la valeur ne change pas réellement.
-- `push_tick` et `set_hotkeys` ne demandent pas eux-mêmes de redessin ; l’hôte planifie la trame suivante pour les ticks et configure la correspondance des touches pour les raccourcis.
+- `push_tick`, `push_bar` et `set_hotkeys` ne demandent pas eux-mêmes de redessin ; l’hôte planifie la trame suivante pour les ticks en temps réel ou les barres complètes et configure la correspondance des touches pour les raccourcis.
 
 ## Voir aussi
 

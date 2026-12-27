@@ -1,11 +1,11 @@
 ---
 title: Eventos
-description: Las siete variantes de ChartEvent, orden fijo de despacho, ChartEventListener y semántica de línea base de las suscripciones dinámicas.
+description: Las ocho variantes de ChartEvent, orden fijo de despacho, ChartEventListener y semántica de línea base de las suscripciones dinámicas.
 ---
 
 # Eventos
 
-KLineGP notifica al código del anfitrión los cambios de estado público mediante siete variantes de `ChartEvent`. Los eventos transportan solo los valores de estado cambiados, nunca una entidad ni una referencia mutable. El despacho es síncrono y ocurre después de que la vista haya aplicado el cambio, de modo que los callbacks observan una instantánea coherente del estado público.
+KLineGP notifica al código del anfitrión los cambios de estado público mediante ocho variantes de `ChartEvent`. Los eventos transportan solo los valores de estado cambiados, nunca una entidad ni una referencia mutable. El despacho es síncrono y ocurre después de que la vista haya aplicado el cambio, de modo que los callbacks observan una instantánea coherente del estado público.
 
 ## Modelo de eventos
 
@@ -25,11 +25,13 @@ KLineGP notifica al código del anfitrión los cambios de estado público median
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | Cambió la herramienta de dibujo activa, incluido el regreso al modo de selección (`None`). |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | La lista de marcadores cambió realmente mediante `replace_markers` o `clear_markers`. La carga útil es una copia de todos los marcadores en el orden del anfitrión. |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | Cambió el estado de vista previa al pasar el puntero o de detalle fijado, incluido cuando se borra. |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | El estado de suscripción en tiempo real cambió realmente: inicio o detención, éxito o fallo de la suscripción, cierre del canal de actualizaciones o limpieza automática por una carga, cambio o reemplazo de datos. Se emite una sola vez por cada cambio real de estado. |
 
 ## Orden de despacho y reglas
 
-- El orden fijo es `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`.
-- El orden relativo de los cinco eventos originales no cambia. Los dos eventos de marcadores se añaden después de `OverlayToolChanged`, primero `MarkersChanged` y luego `MarkerInteractionChanged`.
+- El orden fijo es `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`.
+- El orden relativo de los cinco eventos originales no cambia. Los dos eventos de marcadores se añaden después de `OverlayToolChanged`, primero `MarkersChanged` y después `MarkerInteractionChanged`.
+- `RealtimeStatusChanged` se añade después de los siete tipos de evento existentes y solo se emite cuando `RealtimeStatus` cambia realmente (incluidos fallos y cierre del canal). Un lote de actualizaciones en tiempo real drenado de una suscripción se aplica en orden de llegada y emite sus eventos una sola vez al final del lote, no una vez por actualización.
 - El despacho es una difusión síncrona en orden de registro. Los manejadores se recopilan en una instantánea al comenzar el despacho, por lo que los callbacks añadidos o eliminados durante un callback no afectan a la ronda actual.
 - Los callbacks deben volver rápido y no deben modificar la vista actual de forma síncrona ni provocar una actualización reentrante de la misma entidad.
 - La instantánea de eventos solo guarda la revisión de marcadores y los ids de marcador con foco/activo, por lo que un anfitrión que nunca llamó a `replace_markers` no recibe eventos de marcadores.
@@ -89,7 +91,7 @@ chart.update(cx, |view, _cx| {
 
 ## Límites
 
-- Solo existen siete tipos de eventos de estado. No hay un dominio separado para interacciones más finas, cambios de tema o actualizaciones de indicadores.
+- Solo existen ocho tipos de eventos de estado. No hay un dominio separado para interacciones más finas, cambios de tema o actualizaciones de indicadores.
 - No se admiten prioridades, filtros condicionales, debounce ni colas asíncronas; los callbacks se ejecutan de forma síncrona en la llamada emisora.
 - No hay suscripción comodín: un callback recibe todos los eventos y debe filtrar las variantes que le interesan.
 - Las cargas útiles de los eventos contienen solo valores de estado público; no exponen la vista, la escena ni manejadores mutables.

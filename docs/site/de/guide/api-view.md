@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert hat (ein gleicher Wert, eine unbekannte ID oder eine nicht verfügbare Aktion liefert `false`); Methoden, die eine Instanz anlegen oder eine ganze Liste annehmen, liefern `Option`, `Result` oder eine neue ID. Mutierende Methoden, die ein Neuzeichnen brauchen, nehmen den GPUI-Kontext `cx` entgegen und benachrichtigen die Ansicht selbst — außer `push_tick`, der die Ansicht nur als schmutzig markiert und sich für das Neuzeichnen auf den Host verlässt.
+Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert hat (ein gleicher Wert, eine unbekannte ID oder eine nicht verfügbare Aktion liefert `false`); Methoden, die eine Instanz anlegen oder eine ganze Liste annehmen, liefern `Option`, `Result` oder eine neue ID. Mutierende Methoden, die ein Neuzeichnen brauchen, nehmen den GPUI-Kontext `cx` entgegen und benachrichtigen die Ansicht selbst — außer `push_tick` und `push_bar`, die die Ansicht nur als schmutzig markieren und sich für das Neuzeichnen auf den Host verlassen.
 
 ## Konstruktoren und Zustandsabfragen
 
@@ -51,6 +51,10 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `set_data(series, cx)` | Ersetzt die Serie: setzt den Loader auf `Idle` zurück, baut Indikatoren neu auf, leert Caches und Fadenkreuz und benachrichtigt. Auto-Follow entscheidet, ob der Viewport an die rechte Kante zurückspringt. |
 | `set_turnover(turnover, cx)` | Setzt oder entfernt die Umsatzspalte der aktuellen Serie und baut Indikatoren neu auf; liefert `Result<(), SeriesError>`. |
 | `push_tick(tick)` | Wendet einen intervallausgerichteten Tick auf den sich bildenden Balken an; gültige Aktualisierungen markieren die Ansicht nur als schmutzig und benachrichtigen nie. |
+| `push_bar(bar, turnover)` | Wendet einen vollständigen Echtzeitbalken über `Series::apply_bar` an; gültige Aktualisierungen markieren die Ansicht nur als schmutzig und benachrichtigen nie. Liefert `Result<BarOutcome, SeriesError>`. |
+| `realtime_status()` | Aktueller `RealtimeStatus`: `Idle`, `Unsupported`, `Subscribing`, `Subscribed` oder `Error`. |
+| `restart_realtime(cx)` | Verwirft die aktuelle Sitzung und startet ein Abonnement für das aktuelle Symbol und die aktuelle Periode; liefert, ob der Loader es angenommen hat. Ohne Loader oder bei leerer Serie endet der Status in `Idle` und die Methode liefert `false`; ein nicht unterstützender Loader setzt `Unsupported` und liefert `false`. |
+| `stop_realtime(cx)` | Beendet die aktuelle Abonnement-Sitzung und liefert, ob Zustand oder Ressourcen tatsächlich freigegeben wurden; der Status kehrt zu `Idle` zurück. |
 | `series()` | Referenz auf die aktuelle `Series`. |
 | `set_loader(loader)` | Installiert den asynchronen `DataLoader`, den die Lade-APIs nutzen. |
 | `load_latest(cx)` | Fordert die neueste Seite an; liefert `false` ohne Loader. |
@@ -67,6 +71,8 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `is_realtime_dirty()` | Ob Echtzeit-Tick-Aktualisierungen auf das nächste Prepaint warten. |
 | `load_retry_rect()` | Gecachte Wiederholungs-Trefferfläche des Ladebanners, falls das Banner aktuell gültig ist. |
 | `load_banner_layout()` | Gecachtes Layout des Ladebanners oder `None`, wenn noch nicht gezeichnet oder veraltet. |
+
+`push_bar` folgt derselben Regel wie `push_tick`: Gültige Aktualisierungen markieren die Ansicht nur als schmutzig und zählen eine ausstehende Aktualisierung; der Host plant den nächsten Frame. Ein erfolgreicher Latest-Load startet automatisch ein Echtzeit-Abonnement, wenn der Loader `subscribe` implementiert: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, ein Latest-`retry_load` und das Verwerfen der Ansicht verwerfen zuerst die aktuelle Sitzung; `load_older` und eine Older-Wiederholung lassen sie unberührt. Ein fehlgeschlagenes oder nicht unterstütztes Abonnement ändert niemals `LoadStatus` oder die Serie. Abonnementänderungen werden über das Ereignis `RealtimeStatusChanged` nach den anderen Ereignisarten gemeldet.
 
 ## Viewport und Koordinaten
 
@@ -219,7 +225,7 @@ Markierungen sind reine Anzeigedaten und getrennt von Overlays; Semantik und Gre
 - Test-Helfer `*_for_tests` werden hinter einem Test-Feature kompiliert und hier absichtlich weggelassen.
 - Signaturen werden nicht inline ausgeschrieben; wenn ein Parametertyp unklar ist, prüfen Sie auf docs.rs die genaue Signatur für `0.2.0`.
 - Die Konfiguration erfolgt normalerweise beim Erstellen über `ChartConfig`; Laufzeit-Setter (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) liefern `false`, wenn sich der Wert nicht tatsächlich ändert.
-- `push_tick` und `set_hotkeys` fordern selbst kein Neuzeichnen an; der Host plant den nächsten Frame für Ticks und konfiguriert die Tastenabgleichung für Hotkeys.
+- `push_tick`, `push_bar` und `set_hotkeys` fordern selbst kein Neuzeichnen an; der Host plant den nächsten Frame für Echtzeit-Ticks oder vollständige Balken und konfiguriert die Tastenabgleichung für Hotkeys.
 
 ## Verwandte Themen
 

@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-`bool`을 반환하는 메서드는 상태가 실제로 바뀌었는지 보고합니다(같은 값, 알 수 없는 id, 실행할 수 없는 동작은 `false` 반환). 인스턴스를 할당하거나 목록 전체를 받는 메서드는 `Option`, `Result`, 또는 새 id를 반환합니다. 다시 그리기가 필요한 변경 메서드는 GPUI `cx` 컨텍스트를 받아 스스로 뷰에 알리지만, `push_tick`만 예외로 뷰를 더티로 표시할 뿐 다시 그리기 트리거는 호스트에 맡깁니다.
+`bool`을 반환하는 메서드는 상태가 실제로 바뀌었는지 보고합니다(같은 값, 알 수 없는 id, 실행할 수 없는 동작은 `false` 반환). 인스턴스를 할당하거나 목록 전체를 받는 메서드는 `Option`, `Result`, 또는 새 id를 반환합니다. 다시 그리기가 필요한 변경 메서드는 GPUI `cx` 컨텍스트를 받아 스스로 뷰에 알리지만, `push_tick`과 `push_bar`는 예외로 뷰를 더티로 표시할 뿐 다시 그리기 트리거는 호스트에 맡깁니다.
 
 ## 생성자와 상태 쿼리
 
@@ -51,6 +51,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_data(series, cx)` | 시리즈를 교체합니다: 로더를 `Idle`로 재설정, 지표를 다시 작성, 캐시와 십자선을 지우고 알립니다. 자동 추적이 뷰포트를 오른쪽 끝으로 되돌릴지 결정합니다. |
 | `set_turnover(turnover, cx)` | 현재 시리즈의 거래대금 열을 설정하거나 해제하고 지표를 다시 작성합니다. `Result<(), SeriesError>` 반환. |
 | `push_tick(tick)` | 버킷에 정렬된 틱을 형성 중인 바에 적용합니다. 유효한 업데이트는 뷰를 더티로 표시할 뿐 알리지 않습니다. |
+| `push_bar(bar, turnover)` | `Series::apply_bar`를 통해 완전한 실시간 바를 적용합니다. 유효한 업데이트는 뷰를 더티로 표시할 뿐 알리지 않습니다. `Result<BarOutcome, SeriesError>`를 반환합니다. |
+| `realtime_status()` | 현재 `RealtimeStatus`: `Idle`, `Unsupported`, `Subscribing`, `Subscribed`, `Error`. |
+| `restart_realtime(cx)` | 현재 세션을 해체하고 현재 심볼과 주기로 구독을 시작합니다. 로더가 요청을 수락했는지 반환합니다. 로더가 없거나 시리즈가 비어 있으면 `Idle`이 되고 `false`를 반환하며, 로더가 구독을 지원하지 않으면 `Unsupported`가 되고 `false`를 반환합니다. |
+| `stop_realtime(cx)` | 현재 구독 세션을 중지하고 상태나 리소스가 실제로 해제되었는지 반환합니다. 상태는 `Idle`로 돌아갑니다. |
 | `series()` | 현재 `Series` 참조. |
 | `set_loader(loader)` | 로드 API가 사용하는 비동기 `DataLoader`를 설치합니다. |
 | `load_latest(cx)` | 최신 페이지를 요청합니다. 로더가 없으면 `false`. |
@@ -67,6 +71,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `is_realtime_dirty()` | 실시간 틱 업데이트가 다음 prepaint를 기다리는지 여부. |
 | `load_retry_rect()` | 로드 배너의 재시도 히트 영역 캐시(배너가 현재 유효한 경우). |
 | `load_banner_layout()` | 로드 배너 레이아웃 캐시. 아직 그리지 않았거나 오래되면 `None`. |
+
+`push_bar`는 `push_tick`과 같은 규칙을 따릅니다. 유효한 업데이트는 뷰를 더티로 표시하고 대기 중인 업데이트를 셀 뿐이며, 다음 프레임은 호스트가 스케줄합니다. 로더가 `subscribe`를 구현하면 Latest 로드가 성공할 때 실시간 구독이 자동으로 시작됩니다. `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, Latest의 `retry_load`, 뷰 삭제는 현재 세션을 먼저 해체합니다. `load_older`와 Older 재시도는 구독을 건드리지 않습니다. 구독 실패나 미지원은 `LoadStatus`나 시리즈를 변경하지 않습니다. 구독 상태 변화는 다른 이벤트 종류 뒤에 `RealtimeStatusChanged` 이벤트로 보고됩니다.
 
 ## 뷰포트와 좌표
 
@@ -219,7 +225,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 테스트 전용 `*_for_tests` 헬퍼는 테스트 기능 뒤에 컴파일되며 여기서 의도적으로 생략합니다.
 - 시그니처는 인라인으로 펼치지 않습니다. 매개변수 타입이 불분명하면 docs.rs에서 `0.2.0`의 정확한 시그니처를 확인하세요.
 - 구성은 보통 생성 시 `ChartConfig`로 합니다. 런타임 setter(`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...)는 값이 실제로 바뀌지 않으면 `false`를 반환합니다.
-- `push_tick`과 `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 틱의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
+- `push_tick`, `push_bar`, `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 실시간 틱이나 완전한 바의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
 
 ## 관련 링크
 

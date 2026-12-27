@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-返回 `bool` 的方法用于报告状态是否真的发生变化（值未改变、未知 id 或动作不可用时返回 `false`）；分配实例或接收整份列表的方法返回 `Option`、`Result` 或新分配的 id。需要重绘的修改方法接收 GPUI 的 `cx` 上下文并自行通知视图，唯一的例外是 `push_tick`：它只把视图标记为脏，由宿主调度重绘。
+返回 `bool` 的方法用于报告状态是否真的发生变化（值未改变、未知 id 或动作不可用时返回 `false`）；分配实例或接收整份列表的方法返回 `Option`、`Result` 或新分配的 id。需要重绘的修改方法接收 GPUI 的 `cx` 上下文并自行通知视图，例外是 `push_tick` 与 `push_bar`：它们只把视图标记为脏，由宿主调度重绘。
 
 ## 构造与状态查询
 
@@ -51,6 +51,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_data(series, cx)` | 替换序列：把加载控制器重置为 `Idle`、重建指标、清理缓存与十字光标并通知视图。是否贴回右边界由自动跟随决定。 |
 | `set_turnover(turnover, cx)` | 设置或清除当前序列的成交额列，并重建指标；返回 `Result<(), SeriesError>`。 |
 | `push_tick(tick)` | 把已按桶对齐的 tick 应用到 forming bar；有效更新只置脏并计数，不通知视图。 |
+| `push_bar(bar, turnover)` | 通过 `Series::apply_bar` 应用一根完整实时 bar；有效更新只置脏并计数，不通知视图。返回 `Result<BarOutcome, SeriesError>`。 |
+| `realtime_status()` | 当前 `RealtimeStatus`：`Idle`、`Unsupported`、`Subscribing`、`Subscribed` 或 `Error`。 |
+| `restart_realtime(cx)` | 拆除当前会话并为当前品种与周期发起订阅；返回加载器是否受理。没有加载器或序列为空时状态为 `Idle` 并返回 `false`；加载器不支持订阅时进入 `Unsupported` 并返回 `false`。 |
+| `stop_realtime(cx)` | 停止当前订阅会话，返回是否确实释放了状态或资源；状态回到 `Idle`。 |
 | `series()` | 当前 `Series` 引用。 |
 | `set_loader(loader)` | 安装加载 API 使用的异步 `DataLoader`。 |
 | `load_latest(cx)` | 请求最新一页；没有加载器时返回 `false`。 |
@@ -67,6 +71,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `is_realtime_dirty()` | 是否有尚未被 prepaint 消费的实时 tick 更新。 |
 | `load_retry_rect()` | 加载横幅的重试命中区域（横幅当前有效时）。 |
 | `load_banner_layout()` | 缓存的加载横幅布局；尚未绘制或已过期时为 `None`。 |
+
+`push_bar` 与 `push_tick` 遵循同一规则：有效更新只置脏并计数，下一帧由宿主调度。当加载器实现了 `subscribe` 时，Latest 加载成功会自动发起实时订阅：`set_loader`、`set_data`、`switch_symbol`、`switch_period`、`load_latest`、Latest 的 `retry_load` 以及丢弃视图都会先拆除当前会话；`load_older` 与 Older 重试不会影响它。订阅失败或不受支持不会改变 `LoadStatus` 或序列。订阅状态变化通过 `RealtimeStatusChanged` 事件报告，位于其他事件类型之后。
 
 ## 视口与坐标
 
@@ -219,7 +225,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 仅测试使用的 `*_for_tests` 辅助方法位于测试 feature 之后，本页有意不列出。
 - 本页不展开参数签名；当参数类型不明确时，请以 docs.rs 上 `0.2.0` 的签名为准。
 - 配置通常在构造时通过 `ChartConfig` 完成；运行时 setter（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys` 等）在值未实际变化时返回 `false`。
-- `push_tick` 与 `set_hotkeys` 自身不请求重绘：实时 tick 的下一帧由宿主调度，快捷键只影响后续按键匹配。
+- `push_tick`、`push_bar` 与 `set_hotkeys` 自身不请求重绘：实时 tick 或完整 bar 的下一帧由宿主调度，快捷键只影响后续按键匹配。
 
 ## 相关链接
 

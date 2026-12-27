@@ -9,6 +9,10 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 - `SymbolMeta` display metadata (`price_precision`, `volume_precision`, `display_name`) exported from `klinegp-core` and the `klinegp` facade; the view API adds `set_symbol_meta(meta, cx)` and `symbol_meta()`.
 - Global `DisplayOptions.volume_precision: Option<u8>` and `DisplayOptions::with_symbol_meta(Option<&SymbolMeta>)`, the single merge point for per-symbol price and volume precision overrides.
 - `Period` variants `Second1`, `Second5`, `Second15`, `Second30`, `Year1` and `Custom(PeriodSpec)`, plus `Period::label()` and the new public types `PeriodSpec { unit, span }` and `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`.
+- `DataLoader::subscribe` for optional real-time updates, with `SubscribeRequest`, `RealtimeSink`, `RealtimeSinkClosed`, `RealtimeUpdate`, `RealtimeBar`, `RealtimeSubscription` and `RealtimeSubscribeFuture`; the default implementation returns `None`.
+- `Series::apply_bar` and the view's `push_bar` for complete real-time bars, with `BarOutcome` and `BarDropReason`.
+- `KLineChartView::realtime_status`, `restart_realtime` and `stop_realtime`, the `RealtimeStatus` enum, and the automatic subscription lifecycle across Latest loads, symbol and period switches, `set_data`, `set_loader` and drop.
+- `ChartEvent::RealtimeStatusChanged`, dispatched after the existing seven event kinds only when the real-time status actually changes.
 
 ### Compatibility
 
@@ -16,6 +20,9 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 - `Period` gains new variants and custom spans; existing JSON values such as `"Min1"` remain readable, while custom periods serialize as `{"Custom":{"unit":"Minute","span":2}}`. Because `Custom(PeriodSpec)` carries data, `Period` is no longer a fieldless enum: integer casts such as `period as u8` no longer compile; replace them with an explicit `match`, `label()` or serde.
 - `DisplayOptions` gains `volume_precision: Option<u8>` after `price_precision`. Full struct literals must add the field or use `..Default::default()`; exhaustive destructuring patterns likewise need the field or `..`.
 - `set_symbol_meta` clamps both precision fields to `0..=12`; an equal normalized value returns `false` without invalidating the scene cache, incrementing `ui_revision` or notifying. `set_data` and a successful `switch_symbol` clear metadata, `switch_period` preserves it, and a symbol switch rejected without a loader leaves it unchanged.
+- `DataLoader::subscribe` has a default implementation returning `None`, so existing loaders need no changes. `RealtimeStatus` is `#[non_exhaustive]`.
+- `ChartEvent` is `#[non_exhaustive]`; the new `RealtimeStatusChanged` variant only affects exhaustive matches without a wildcard arm.
+- `klinegp-gpui` now directly depends on `async-channel = "2"` (previously pulled in transitively by gpui).
 
 ```rust
 match event {

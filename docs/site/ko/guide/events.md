@@ -1,11 +1,11 @@
 ---
 title: 이벤트
-description: 7가지 ChartEvent 배리언트, 고정 디스패치 순서, ChartEventListener, 동적 구독의 기준선 의미를 설명합니다.
+description: 8가지 ChartEvent 배리언트, 고정 디스패치 순서, ChartEventListener, 동적 구독의 기준선 의미를 설명합니다.
 ---
 
 # 이벤트
 
-KLineGP는 7가지 `ChartEvent` 배리언트를 통해 공개 상태 변경을 호스트 코드에 알립니다. 이벤트는 변경된 상태 값만 전달하며 엔티티나 가변 참조는 포함하지 않습니다. 디스패치는 동기적으로 뷰가 변경을 적용한 뒤 발생하므로 콜백은 공개 상태의 일관된 스냅샷을 관찰합니다.
+KLineGP는 8가지 `ChartEvent` 배리언트를 통해 공개 상태 변경을 호스트 코드에 알립니다. 이벤트는 변경된 상태 값만 전달하며 엔티티나 가변 참조는 포함하지 않습니다. 디스패치는 동기적으로 뷰가 변경을 적용한 뒤 발생하므로 콜백은 공개 상태의 일관된 스냅샷을 관찰합니다.
 
 ## 이벤트 모델
 
@@ -25,11 +25,13 @@ KLineGP는 7가지 `ChartEvent` 배리언트를 통해 공개 상태 변경을 �
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | 활성 그리기 도구가 바뀌었을 때. 선택 모드(`None`)로 돌아갈 때도 포함합니다. |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | `replace_markers` 또는 `clear_markers`를 통해 마커 목록이 실제로 바뀌었을 때. 페이로드는 호스트 순서의 모든 마커 복사본입니다. |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | 호버 미리보기 또는 고정 세부 상태가 바뀌었을 때. 지워졌을 때도 포함합니다. |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | 실시간 구독 상태가 실제로 바뀌었을 때: 시작 또는 중지, 구독 성공 또는 실패, 업데이트 채널 종료, 또는 로드·전환·데이터 교체로 인한 자동 정리. 실제 상태 변화마다 한 번만 발생합니다. |
 
 ## 디스패치 순서와 규칙
 
-- 고정 순서는 `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`입니다.
+- 고정 순서는 `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`입니다.
 - 원래 다섯 이벤트의 상대적 순서는 그대로입니다. 두 마커 이벤트는 `OverlayToolChanged` 뒤에 추가되며 먼저 `MarkersChanged`, 다음 `MarkerInteractionChanged`가 옵니다.
+- `RealtimeStatusChanged`는 기존 7가지 이벤트 뒤에 추가되며 `RealtimeStatus`가 실제로 바뀔 때(실패와 채널 종료 포함)에만 발생합니다. 구독에서 드레인된 실시간 업데이트 배치는 도착 순서대로 적용되며 업데이트마다가 아니라 배치 끝에서 한 번만 이벤트를 내보냅니다.
 - 디스패치는 등록 순서에 따른 동기 브로드캐스트입니다. 핸들러는 디스패치가 시작될 때 스냅샷으로 수집되므로 콜백 중에 추가되거나 제거된 콜백은 현재 라운드에 영향을 주지 않습니다.
 - 콜백은 빨리 반환해야 하며 현재 뷰를 동기적으로 수정하거나 같은 엔티티의 재진입 업데이트를 유발해서는 안 됩니다.
 - 이벤트 스냅샷은 마커 리비전과 호버/활성 마커 ID만 저장하므로 `replace_markers`를 한 번도 호출하지 않은 호스트는 마커 이벤트를 받지 않습니다.
@@ -89,7 +91,7 @@ chart.update(cx, |view, _cx| {
 
 ## 제한
 
-- 상태 이벤트는 7가지뿐입니다. 더 세밀한 인터랙션, 테마 변경, 지표 업데이트를 위한 별도 도메인은 없습니다.
+- 상태 이벤트는 8가지뿐입니다. 더 세밀한 인터랙션, 테마 변경, 지표 업데이트를 위한 별도 도메인은 없습니다.
 - 우선순위, 조건 필터, 디바운스, 비동기 큐는 지원되지 않습니다. 콜백은 발생 호출 안에서 동기적으로 실행됩니다.
 - 와일드카드 구독은 없습니다. 콜백은 모든 이벤트를 받으며 관심 있는 배리언트를 직접 일치시켜야 합니다.
 - 이벤트 페이로드는 공개 상태 값만 포함하며 뷰, 씬, 가변 핸들을 노출하지 않습니다.

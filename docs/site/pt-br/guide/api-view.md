@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-Métodos que retornam `bool` informam se o estado realmente mudou (um valor igual, um ID desconhecido ou uma ação indisponível retorna `false`); métodos que alocam uma instância ou aceitam uma lista inteira retornam `Option`, `Result` ou um novo ID. Métodos mutadores que precisam de um redesenho recebem o contexto `cx` do GPUI e notificam a visualização por conta própria, exceto `push_tick`, que apenas marca a visualização como suja e depende do host para disparar o redesenho.
+Métodos que retornam `bool` informam se o estado realmente mudou (um valor igual, um ID desconhecido ou uma ação indisponível retorna `false`); métodos que alocam uma instância ou aceitam uma lista inteira retornam `Option`, `Result` ou um novo ID. Métodos mutadores que precisam de um redesenho recebem o contexto `cx` do GPUI e notificam a visualização por conta própria, exceto `push_tick` e `push_bar`, que apenas marcam a visualização como suja e dependem do host para disparar o redesenho.
 
 ## Construtores e consultas de estado
 
@@ -51,6 +51,10 @@ Métodos que retornam `bool` informam se o estado realmente mudou (um valor igua
 | `set_data(series, cx)` | Substitui a série: redefine o carregador para `Idle`, reconstrói os indicadores, limpa caches e cursor em cruz, e notifica. O acompanhamento automático decide se o viewport volta à borda direita. |
 | `set_turnover(turnover, cx)` | Define ou limpa a coluna de volume financeiro da série atual e reconstrói os indicadores; retorna `Result<(), SeriesError>`. |
 | `push_tick(tick)` | Aplica um tick alinhado ao intervalo à barra em formação; atualizações válidas apenas marcam a visualização como suja e nunca notificam. |
+| `push_bar(bar, turnover)` | Aplica uma barra completa em tempo real via `Series::apply_bar`; atualizações válidas apenas marcam a visualização como suja e nunca notificam. Retorna `Result<BarOutcome, SeriesError>`. |
+| `realtime_status()` | `RealtimeStatus` atual: `Idle`, `Unsupported`, `Subscribing`, `Subscribed` ou `Error`. |
+| `restart_realtime(cx)` | Desmonta a sessão atual e inicia uma assinatura para o símbolo e o período atuais; retorna se o carregador a aceitou. Sem carregador ou com série vazia termina em `Idle` e retorna `false`; um carregador sem suporte passa a `Unsupported` e retorna `false`. |
+| `stop_realtime(cx)` | Interrompe a sessão de assinatura atual e retorna se estado ou recursos foram realmente liberados; o status volta a `Idle`. |
 | `series()` | Referência à `Series` atual. |
 | `set_loader(loader)` | Instala o `DataLoader` assíncrono usado pelas APIs de carregamento. |
 | `load_latest(cx)` | Solicita a página mais recente; retorna `false` sem carregador. |
@@ -67,6 +71,8 @@ Métodos que retornam `bool` informam se o estado realmente mudou (um valor igua
 | `is_realtime_dirty()` | Se atualizações de ticks em tempo real estão esperando o próximo prepaint. |
 | `load_retry_rect()` | Área de acerto da nova tentativa em cache do banner de carregamento, se o banner estiver válido no momento. |
 | `load_banner_layout()` | Layout em cache do banner de carregamento, ou `None` se ainda não foi desenhado ou está obsoleto. |
+
+`push_bar` segue a mesma regra de `push_tick`: atualizações válidas apenas marcam a visualização como suja e contam uma atualização pendente; o host agenda o próximo quadro. Um carregamento Latest bem-sucedido inicia automaticamente uma assinatura em tempo real quando o carregador implementa `subscribe`: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, um `retry_load` Latest e descartar a visualização desmontam primeiro a sessão atual; `load_older` e uma nova tentativa Older a deixam intacta. Uma assinatura com falha ou sem suporte nunca altera `LoadStatus` nem a série. Mudanças de assinatura são relatadas pelo evento `RealtimeStatusChanged` após os outros tipos de evento.
 
 ## Viewport e coordenadas
 
@@ -219,7 +225,7 @@ Os marcadores são apenas dados de exibição e separados dos Overlays; consulte
 - Auxiliares `*_for_tests` apenas de teste são compilados atrás de um recurso de teste e são omitidos intencionalmente aqui.
 - As assinaturas não são expandidas inline; quando um tipo de parâmetro estiver pouco claro, verifique o docs.rs para a assinatura exata na `0.2.0`.
 - A configuração é normalmente feita na construção via `ChartConfig`; setters de tempo de execução (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) retornam `false` quando o valor não muda de fato.
-- `push_tick` e `set_hotkeys` não solicitam um redesenho por conta própria; o host agenda o próximo quadro para os ticks e configura a correspondência de teclas para os atalhos.
+- `push_tick`, `push_bar` e `set_hotkeys` não solicitam um redesenho por conta própria; o host agenda o próximo quadro para ticks em tempo real ou barras completas e configura a correspondência de teclas para os atalhos.
 
 ## Relacionado
 

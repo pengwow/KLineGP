@@ -1,11 +1,11 @@
 ---
 title: 데이터 연동
-description: 데이터 모델, 주기, 비동기 DataLoader 페이징, push_tick, 심볼과 주기 전환, 일반적인 함정을 설명합니다.
+description: 데이터 모델, 주기, 비동기 DataLoader 페이징, push_tick, 실시간 구독, 심볼과 주기 전환, 일반적인 함정을 설명합니다.
 ---
 
 # 데이터 연동
 
-모든 시장 데이터는 호스트가 제공합니다. KLineGP는 바와 틱을 저장, 검증, 집계, 렌더링하지만 시장 데이터 피드, 네트워크 클라이언트, 실시간 구독 라이프사이클은 포함하지 않습니다. 이 페이지에서는 데이터 모델(`Bar`, `Tick`, `Series`, `Period`), `DataLoader`를 통한 비동기 기록 로드, 실시간 `push_tick`, 심볼과 주기 전환, 그리고 호스트 통합에서 가장 자주 걸리는 함정을 다룹니다. 뷰 자체의 마운트는 [임베딩](embedding.md)부터 시작하세요.
+모든 시장 데이터는 호스트가 제공합니다. KLineGP는 바와 틱을 저장, 검증, 집계, 렌더링하지만 시장 데이터 피드와 네트워크 클라이언트는 포함하지 않습니다. `DataLoader`는 선택적으로 `subscribe`를 구현해 실시간 업데이트를 제공할 수 있으며, 뷰가 구독 세션을 관리하고 수신한 틱과 완전한 바를 적용합니다. 이 페이지에서는 데이터 모델(`Bar`, `Tick`, `Series`, `Period`), `DataLoader`를 통한 비동기 기록 로드, 실시간 `push_tick`과 구독, 심볼과 주기 전환, 그리고 호스트 통합에서 가장 자주 걸리는 함정을 다룹니다. 뷰 자체의 마운트는 [임베딩](embedding.md)부터 시작하세요.
 
 ## 데이터 모델
 
@@ -74,6 +74,15 @@ description: 데이터 모델, 주기, 비동기 DataLoader 페이징, push_tick
 ```rust
 pub trait DataLoader: Send + Sync {
     fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>;
+
+    // Optional: the default returns None, meaning real-time subscription is unsupported.
+    fn subscribe(
+        &self,
+        req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        None
+    }
 }
 ```
 
@@ -190,6 +199,117 @@ match view.push_tick(tick) {
 cx.notify();
 ```
 
+## 실시간 구독
+
+`DataLoader::subscribe`는 선택적 실시간 계약입니다. 기본 구현이 `None`을 반환하므로 `load`만 구현한 기존 로더는 수정 없이 컴파일되고 이전과 동일하게 동작합니다. 실시간 업데이트를 푸시해야 하는 로더가 `subscribe`를 구현하며, 뷰는 구독이 필요할 때 현재 심볼과 주기로 호출합니다.
+
+| 타입 | 역할 |
+|---|---|
+| `SubscribeRequest` | 뷰가 현재 표시 중인 심볼과 주기에 대한 구독 매개변수 `{ symbol, period }`. |
+| `RealtimeSink` | 뷰가 만드는 스레드 안전 전송기. 로더는 자체 피드 스레드에서 `send(update)`를 호출합니다. `send`는 UI를 차단하지 않으며 구독이 중지되거나 대체되면 `Err(RealtimeSinkClosed)`를 반환합니다. |
+| `RealtimeUpdate` | 업데이트 하나: 버킷에 정렬된 틱은 `Tick(Tick)`, 완전한 바는 `Bar(RealtimeBar)`. |
+| `RealtimeBar` | `{ bar: Bar, turnover: Option<f64> }`. `Some`은 형성 중인 바에 거래대금을 기록하고(필요하면 열을 생성), `None`은 현재 거래대금 위치를 그대로 둡니다. |
+| `RealtimeSubscription` | 구독 future가 완료될 때 반환되는 핸들. `unsubscribe(&self)`는 피드를 중지하며 멱등하고 어떤 스레드에서도 호출할 수 있으며 네트워크 IO를 기다리며 블록하면 안 됩니다. |
+| `RealtimeSubscribeFuture` | `subscribe`가 반환하는 박싱된 future. `Result<Box<dyn RealtimeSubscription>, LoadError>`로 완료됩니다. |
+
+`RealtimeStatus`는 다섯 가지 상태를 가진 `#[non_exhaustive]` 열거형입니다: `Idle`(구독 세션 없음), `Unsupported`(로더의 `subscribe`가 `None` 반환), `Subscribing`(구독 future 대기 중), `Subscribed`(업데이트가 sink를 통해 흐름), `Error { message, retryable }`(구독 실패 또는 업데이트 채널 종료).
+
+### 수동 제어와 자동 수명 주기
+
+`realtime_status()`는 현재 `RealtimeStatus`를 반환합니다. `restart_realtime(cx)`는 현재 세션을 해체하고 현재 심볼과 주기로 새 구독을 시작합니다. 로더가 요청을 수락하면 `true`를 반환합니다. 로더가 없거나 시리즈가 비어 있으면 `Idle`이 되고 `false`를 반환하며, 로더가 `subscribe`를 구현하지 않으면 `Unsupported`가 되고 `false`를 반환합니다. `stop_realtime(cx)`는 세션을 중지하고 리소스를 해제하며 실제로 중지된 내용이 있었는지 반환합니다.
+
+뷰는 구독도 자동으로 관리합니다:
+
+- Latest 로드가 성공하고 시리즈가 비어 있지 않으며 로더가 `subscribe`를 구현하면 뷰는 새 데이터에 대한 구독을 시작합니다. `load_latest`, `switch_symbol`, `switch_period`, `set_data`, `set_loader`, Latest의 `retry_load`, 뷰 삭제는 먼저 이전 세션을 해체합니다. `load_older`와 Older 재시도는 현재 구독을 건드리지 않습니다.
+- 구독 실패나 미지원은 `LoadStatus`나 `Series` 데이터를 바꾸지 않습니다. 구독 오류나 업데이트 채널 종료는 `Error { message, retryable }`가 됩니다. `restart_realtime(cx)`로 다시 구독하세요.
+- 해체 또는 대체 후에는 이전 sink가 `RealtimeSinkClosed`로 실패하며 새 세션을 오염시키지 않습니다. 세션이 대체된 뒤 완료된 구독 future는 즉시 해지되며 현재 상태를 덮어쓰지 않습니다.
+- `Unsupported`는 자동으로 재시도되지 않습니다. `subscribe`를 지원하는 로더를 설치한 뒤 `restart_realtime(cx)`를 호출하세요.
+
+### 업데이트 적용과 바 의미론
+
+뷰는 UI 실행기에서 대기 중인 업데이트를 배치로 드레인합니다. 배치 안에서는 `Series::apply_tick` 또는 `Series::apply_bar`를 통해 도착 순서대로 적용되며, 유효하고 버려지지 않은 업데이트만 뷰를 더티로 표시하고 대기 중인 실시간 업데이트 카운터를 증가시킵니다. 배치가 끝나면 이벤트를 한 번만 내보내고 다시 그리기 알림은 최대 한 번입니다. 잘못되거나 오래되었거나 버려진 업데이트는 아무것도 바꾸지 않으며 panic하지 않습니다. sink는 UI를 차단하지 않습니다. 전송은 프레임을 기다리지 않고 큐에 들어가며, 전송 속도는 호스트가 제어하고 성공한 전송은 조용히 폐기되지 않습니다.
+
+`push_bar(&mut self, bar: Bar, turnover: Option<f64>) -> Result<BarOutcome, SeriesError>`는 `Series::apply_bar`로 전달되며 `push_tick`처럼 뷰에 알리지 않습니다. 다음 다시 그리기는 호스트가 스케줄합니다. `Series::apply_bar` 의미론:
+
+- 형성 중인 바가 있을 때: 같은 `ts`의 바는 형성 바를 전량 대체(`UpdatedForming`, `max`/`min` 병합 없음); 더 늦은 `ts`는 이전 형성 바를 그대로 마감하고 새 형성 바를 시작(`RolledForming`); 더 이른 `ts`는 `StaleLowerTs { bar_ts, forming_ts }`로 버려집니다.
+- 형성 중인 바가 없을 때: `ts`가 마지막 마감 바보다 늦지 않은 바는 `AlreadyClosed { bar_ts, last_closed_ts }`로 버려집니다. 그렇지 않으면 첫 형성 바가 됩니다(`StartedForming`).
+- `BarOutcome`은 `UpdatedForming`, `RolledForming`, `StartedForming`, `Dropped(BarDropReason)`입니다. 바와 명시적 `turnover`는 변경 전에 검증되며, 버려지거나 잘못된 바는 시리즈와 `revision`을 바꾸지 않습니다.
+- 거래대금 sidecar는 형성 바를 따라갑니다. 첫 `Some`은 히스토리 바의 열을 만들고(알 수 없는 위치는 `NaN`) `epoch`를 전진시킵니다. 이후 `Some`은 현재 형성 위치를 덮어쓰고, `None`은 기존 값을 유지하며, 새 형성 바는 알 수 없는 위치를 추가합니다. 마감된 바는 다시 쓰이지 않습니다.
+
+비동기 런타임에 의존하지 않는 최소 `subscribe` 구현:
+
+```rust
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use klinegp_core::loader::{
+    BoxFuture, DataLoader, LoadError, LoadRequest, LoadResponse, RealtimeSink,
+    RealtimeSubscribeFuture, RealtimeSubscription, RealtimeUpdate, SubscribeRequest,
+};
+use klinegp_core::{Bar, RealtimeBar};
+
+struct DemoLoader;
+
+struct DemoSubscription {
+    stop: Arc<AtomicBool>,
+}
+
+impl RealtimeSubscription for DemoSubscription {
+    fn unsubscribe(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl DataLoader for DemoLoader {
+    fn load(&self, _req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>> {
+        // A non-empty Latest page lets the view start the subscription automatically.
+        let bars = vec![Bar {
+            ts: 1_704_067_200_000,
+            open: 100.0,
+            high: 101.0,
+            low: 99.0,
+            close: 100.5,
+            volume: 10.0,
+        }];
+        Box::pin(async move { Ok(LoadResponse::new(bars, false)) })
+    }
+
+    fn subscribe(
+        &self,
+        _req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut ts = 1_704_067_260_000_i64;
+            while !thread_stop.load(Ordering::SeqCst) {
+                let update = RealtimeUpdate::Bar(RealtimeBar {
+                    bar: Bar {
+                        ts,
+                        open: 100.0,
+                        high: 101.0,
+                        low: 99.0,
+                        close: 100.5,
+                        volume: 10.0,
+                    },
+                    turnover: Some(1_000.0),
+                });
+                if sink.send(update).is_err() {
+                    break; // Unsubscribed or replaced: the sink is closed.
+                }
+                ts += 60_000;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let subscription: Box<dyn RealtimeSubscription> = Box::new(DemoSubscription { stop });
+        Some(Box::pin(async move { Ok(subscription) }))
+    }
+}
+```
+
+이 로더를 설치하면 `view.set_loader(Arc::new(DemoLoader)); view.load_latest(cx);`가 초기 페이지를 로드하고, Latest 응답이 성공해 시리즈가 비어 있지 않을 때 구독을 자동으로 시작합니다. 피드 스레드는 `unsubscribe`가 중지 플래그를 설정하거나 `send`가 `RealtimeSinkClosed`를 반환할 때까지 sink로 업데이트를 보냅니다.
+
 ## 심볼과 주기 전환
 
 `switch_symbol(symbol, cx)`와 `switch_period(period, cx)`는 `set_loader`로 설치된 로더가 필요하며, 없으면 `false`를 반환하고 뷰를 변경하지 않습니다. 성공하면 뷰는 다음을 수행합니다:
@@ -210,7 +330,7 @@ cx.notify();
 - **비유한 숫자와 음수 거래량은 거부됩니다.** NaN 또는 무한대 OHLCV, 음수 거래량, 음수 틱 증분, 증가하지 않는 타임스탬프는 복구되지 않고 거부됩니다. 호스트 데이터는 라이브러리에 넘기기 전에 검증하세요. 잘못된 Latest 페이지는 재시도 가능한 `Error`로 드러납니다.
 - **시간대.** 표시에는 고정 UTC 오프셋(`DisplayOptions`)만 지원됩니다. IANA 시간대와 일광 절약 시간 전환은 없습니다.
 - **이전 페이지는 시간으로 필터링됩니다.** Older 응답은 현재 가장 오래된 바보다 엄격히 이전인 바만 기여합니다. 더 이전 바가 반환되지 않으면 `has_more_older`가 false가 되고 바가 삽입되지 않습니다.
-- **피드도, 구독 라이프사이클도, 타이머도 없습니다.** 라이브러리는 소켓을 열거나 폴링하거나 재구독하지 않습니다. 연결, 전송 계층 재시도(`LoadError { retryable: true }`로 노출하면 내장 배너 재시도를 활용할 수 있음), 틱 팬아웃은 호스트가 소유합니다.
+- **피드도, 네트워크 클라이언트도, 타이머도 없습니다.** 라이브러리가 소켓을 열거나 폴링하거나 재구독하지 않습니다. 연결, 전송 계층 재시도(`LoadError { retryable: true }`로 노출하면 내장 배너 재시도를 활용할 수 있음), 실제 `subscribe` 구현은 호스트가 소유합니다. `DataLoader::subscribe`가 구현된 경우에만 뷰가 구독 세션을 구동합니다.
 
 ## 관련 링크
 

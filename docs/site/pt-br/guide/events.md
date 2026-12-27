@@ -1,11 +1,11 @@
 ---
 title: Eventos
-description: As sete variantes de ChartEvent, ordem fixa de despacho, ChartEventListener e semântica de estado de referência das assinaturas dinâmicas.
+description: As oito variantes de ChartEvent, ordem fixa de despacho, ChartEventListener e semântica de estado de referência das assinaturas dinâmicas.
 ---
 
 # Eventos
 
-O KLineGP notifica o código do host sobre mudanças de estado público por meio de sete variantes de `ChartEvent`. Os eventos carregam apenas os valores de estado alterados, nunca uma entidade ou referência mutável. O despacho é síncrono e ocorre depois que a visualização aplicou a mudança, então os callbacks observam um instantâneo consistente do estado público.
+O KLineGP notifica o código do host sobre mudanças de estado público por meio de oito variantes de `ChartEvent`. Os eventos carregam apenas os valores de estado alterados, nunca uma entidade ou referência mutável. O despacho é síncrono e ocorre depois que a visualização aplicou a mudança, então os callbacks observam um instantâneo consistente do estado público.
 
 ## Modelo de eventos
 
@@ -25,11 +25,13 @@ O KLineGP notifica o código do host sobre mudanças de estado público por meio
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | A ferramenta de desenho ativa mudou, incluindo o retorno ao modo de seleção (`None`). |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | A lista de marcadores mudou de fato via `replace_markers` ou `clear_markers`. A carga útil é uma cópia de todos os marcadores na ordem do host. |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | O estado de prévia de hover ou de detalhe fixado mudou, incluindo quando é limpo. |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | O status de assinatura em tempo real realmente mudou: início ou parada, sucesso ou falha da assinatura, fechamento do canal de atualizações ou limpeza automática por carregamento, troca ou substituição de dados. É emitido uma única vez por mudança real de status. |
 
 ## Ordem de despacho e regras
 
-- A ordem fixa é `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`.
+- A ordem fixa é `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`.
 - A ordem relativa dos cinco eventos originais não muda. Os dois eventos de marcadores são acrescentados depois de `OverlayToolChanged`, primeiro `MarkersChanged` e depois `MarkerInteractionChanged`.
+- `RealtimeStatusChanged` é acrescentado após os sete tipos de evento existentes e só é emitido quando `RealtimeStatus` realmente muda (incluindo falhas e fechamento do canal). Um lote de atualizações em tempo real drenado de uma assinatura é aplicado na ordem de chegada e emite seus eventos uma única vez no fim do lote, não uma vez por atualização.
 - O despacho é uma transmissão síncrona na ordem de registro. Os handlers são coletados em um instantâneo no início do despacho, então callbacks adicionados ou removidos durante um callback não afetam a rodada atual.
 - Os callbacks devem retornar rapidamente e não devem modificar a visualização atual de forma síncrona nem provocar uma atualização reentrante da mesma entidade.
 - O instantâneo de eventos armazena apenas a revisão dos marcadores e os IDs de marcador em hover/ativo, então um host que nunca chamou `replace_markers` não recebe eventos de marcadores.
@@ -89,7 +91,7 @@ chart.update(cx, |view, _cx| {
 
 ## Limites
 
-- Existem apenas sete tipos de eventos de estado. Não há domínio separado para interações mais finas, mudanças de tema ou atualizações de indicadores.
+- Existem apenas oito tipos de eventos de estado. Não há domínio separado para interações mais finas, mudanças de tema ou atualizações de indicadores.
 - Prioridades, filtros condicionais, debounce e filas assíncronas não são suportados; os callbacks são executados de forma síncrona na chamada emissora.
 - Não há assinatura curinga: um callback recebe todos os eventos e deve corresponder às variantes de seu interesse.
 - As cargas úteis dos eventos contêm apenas valores de estado público; não expõem a visualização, a cena nem handles mutáveis.

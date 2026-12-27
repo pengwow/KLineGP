@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-Los métodos que devuelven `bool` indican si el estado cambió realmente (un valor igual, un identificador desconocido o una acción no disponible devuelven `false`); los métodos que asignan una instancia o aceptan una lista completa devuelven `Option`, `Result` o un identificador nuevo. Los métodos mutadores que necesitan un redibujo toman el contexto `cx` de GPUI y notifican a la vista por sí mismos, excepto `push_tick`, que solo marca la vista como sucia y delega en el anfitrión para desencadenar el redibujo.
+Los métodos que devuelven `bool` indican si el estado cambió realmente (un valor igual, un identificador desconocido o una acción no disponible devuelven `false`); los métodos que asignan una instancia o aceptan una lista completa devuelven `Option`, `Result` o un identificador nuevo. Los métodos mutadores que necesitan un redibujo toman el contexto `cx` de GPUI y notifican a la vista por sí mismos, excepto `push_tick` y `push_bar`, que solo marcan la vista como sucia y delegan en el anfitrión para desencadenar el redibujo.
 
 ## Constructores y consultas de estado
 
@@ -51,6 +51,10 @@ Los métodos que devuelven `bool` indican si el estado cambió realmente (un val
 | `set_data(series, cx)` | Reemplaza la serie: restablece el cargador a `Idle`, reconstruye los indicadores, borra las cachés y la retícula, y notifica. El seguimiento automático decide si la ventana de visualización vuelve al borde derecho. |
 | `set_turnover(turnover, cx)` | Establece o borra la columna de importe de la serie actual y reconstruye los indicadores; devuelve `Result<(), SeriesError>`. |
 | `push_tick(tick)` | Aplica un tick alineado con el intervalo a la barra en formación; las actualizaciones válidas solo marcan la vista como sucia y nunca notifican. |
+| `push_bar(bar, turnover)` | Aplica una barra completa en tiempo real mediante `Series::apply_bar`; las actualizaciones válidas solo marcan la vista como sucia y nunca notifican. Devuelve `Result<BarOutcome, SeriesError>`. |
+| `realtime_status()` | `RealtimeStatus` actual: `Idle`, `Unsupported`, `Subscribing`, `Subscribed` o `Error`. |
+| `restart_realtime(cx)` | Desmonta la sesión actual e inicia una suscripción para el símbolo y el período actuales; devuelve si el cargador la aceptó. Sin cargador o con una serie vacía termina en `Idle` y devuelve `false`; un cargador no compatible pasa a `Unsupported` y devuelve `false`. |
+| `stop_realtime(cx)` | Detiene la sesión de suscripción actual y devuelve si se liberaron realmente estado o recursos; el estado vuelve a `Idle`. |
 | `series()` | Referencia a la `Series` actual. |
 | `set_loader(loader)` | Instala el `DataLoader` asíncrono que usan las API de carga. |
 | `load_latest(cx)` | Solicita la página más reciente; devuelve `false` sin cargador. |
@@ -67,6 +71,8 @@ Los métodos que devuelven `bool` indican si el estado cambió realmente (un val
 | `is_realtime_dirty()` | Indica si hay actualizaciones de ticks en tiempo real esperando el próximo prepaint. |
 | `load_retry_rect()` | Área de clic de reintento en caché del cartel de carga, si el cartel es válido actualmente. |
 | `load_banner_layout()` | Disposición en caché del cartel de carga, o `None` si aún no se ha dibujado o está obsoleta. |
+
+`push_bar` sigue la misma regla que `push_tick`: las actualizaciones válidas solo marcan la vista como sucia y cuentan una actualización pendiente; el anfitrión programa la siguiente trama. Una carga Latest correcta inicia automáticamente una suscripción en tiempo real cuando el cargador implementa `subscribe`: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, un `retry_load` Latest y destruir la vista desmontan primero la sesión actual; `load_older` y un reintento Older la dejan intacta. Una suscripción fallida o no admitida nunca cambia `LoadStatus` ni la serie. Los cambios de suscripción se notifican mediante el evento `RealtimeStatusChanged` después de los demás tipos de evento.
 
 ## Ventana de visualización y coordenadas
 
@@ -219,7 +225,7 @@ Los marcadores son datos de solo visualización y están separados de los Overla
 - Los ayudantes `*_for_tests` solo para pruebas se compilan detrás de una característica de prueba y se omiten deliberadamente aquí.
 - Las firmas no se desarrollan en línea; cuando un tipo de parámetro no esté claro, consulta docs.rs para la firma exacta en `0.2.0`.
 - La configuración se realiza normalmente en la construcción mediante `ChartConfig`; los definidores en tiempo de ejecución (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) devuelven `false` cuando el valor no cambia realmente.
-- `push_tick` y `set_hotkeys` no solicitan un redibujo por sí mismos; el anfitrión programa la siguiente trama para los ticks y configura la coincidencia de teclas para las teclas de acceso rápido.
+- `push_tick`, `push_bar` y `set_hotkeys` no solicitan un redibujo por sí mismos; el anfitrión programa la siguiente trama para ticks en tiempo real o barras completas y configura la coincidencia de teclas para los atajos.
 
 ## Relacionado
 

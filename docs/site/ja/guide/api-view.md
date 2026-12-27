@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-`bool` を返すメソッドは状態が実際に変わったかどうかを報告します（同じ値、未知の id、実行できないアクションは `false` を返します）。インスタンスを割り当てたりリスト全体を受け取ったりするメソッドは `Option`、`Result`、または新しい id を返します。再描画が必要な変更系メソッドは GPUI の `cx` コンテキストを受け取り自らビューに通知しますが、`push_tick` だけは例外で、ビューをダーティとしてマークするだけで、再描画のトリガーはホストに委ねます。
+`bool` を返すメソッドは状態が実際に変わったかどうかを報告します（同じ値、未知の id、実行できないアクションは `false` を返します）。インスタンスを割り当てたりリスト全体を受け取ったりするメソッドは `Option`、`Result`、または新しい id を返します。再描画が必要な変更系メソッドは GPUI の `cx` コンテキストを受け取り自らビューに通知しますが、`push_tick` と `push_bar` は例外で、ビューをダーティとしてマークするだけで、再描画のトリガーはホストに委ねます。
 
 ## コンストラクタと状態クエリ
 
@@ -51,6 +51,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_data(series, cx)` | シリーズを置き換えます：ローダーを `Idle` にリセットし、インジケーターを再構築し、キャッシュとクロスヘアをクリアし、通知します。自動追従がビューポートを右端に戻すかどうかを決めます。 |
 | `set_turnover(turnover, cx)` | 現在のシリーズの売買代金列を設定または解除し、インジケーターを再構築します。`Result<(), SeriesError>` を返します。 |
 | `push_tick(tick)` | バケットに揃えられたティックを形成中のバーに適用します。有効な更新はビューをダーティとしてマークするだけで、通知は決して行いません。 |
+| `push_bar(bar, turnover)` | `Series::apply_bar` を通じて完全なリアルタイムバーを適用します。有効な更新はビューをダーティとしてマークするだけで、通知は決して行いません。`Result<BarOutcome, SeriesError>` を返します。 |
+| `realtime_status()` | 現在の `RealtimeStatus`：`Idle`、`Unsupported`、`Subscribing`、`Subscribed`、`Error`。 |
+| `restart_realtime(cx)` | 現在のセッションを破棄し、現在の銘柄と期間で購読を開始します。ローダーが受理したかどうかを返します。ローダーがない場合やシリーズが空の場合は `Idle` になって `false` を返し、ローダーが購読非対応の場合は `Unsupported` になって `false` を返します。 |
+| `stop_realtime(cx)` | 現在の購読セッションを停止し、状態やリソースが実際に解放されたかどうかを返します。状態は `Idle` に戻ります。 |
 | `series()` | 現在の `Series` の参照。 |
 | `set_loader(loader)` | ロード API が使う非同期の `DataLoader` をインストールします。 |
 | `load_latest(cx)` | 最新ページを要求します。ローダーがなければ `false` を返します。 |
@@ -67,6 +71,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `is_realtime_dirty()` | リアルタイムのティック更新が次の prepaint を待っているかどうか。 |
 | `load_retry_rect()` | ロードバナーの再試行ヒット領域のキャッシュ（バナーが現在有効な場合）。 |
 | `load_banner_layout()` | ロードバナーのレイアウトのキャッシュ。まだ描画されていないか古い場合は `None`。 |
+
+`push_bar` は `push_tick` と同じ規則に従います。有効な更新はビューをダーティとしてマークし保留中の更新を数えるだけで、次のフレームはホストがスケジュールします。ローダーが `subscribe` を実装している場合、Latest のロード成功時にリアルタイム購読が自動的に開始されます。`set_loader`、`set_data`、`switch_symbol`、`switch_period`、`load_latest`、Latest の `retry_load`、ビューの破棄は現在のセッションを先に破棄します。`load_older` と Older の再試行は購読に触れません。購読の失敗や非対応は `LoadStatus` やシリーズを変更しません。購読状態の変化は他のイベント種別の後に `RealtimeStatusChanged` イベントで報告されます。
 
 ## ビューポートと座標
 
@@ -219,7 +225,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - テスト専用の `*_for_tests` ヘルパーはテスト機能の背後でコンパイルされ、ここでは意図的に省略しています。
 - シグネチャはインラインで展開していません。パラメーター型が不明な場合は docs.rs で `0.2.0` の正確なシグネチャを確認してください。
 - 構成は通常、構築時に `ChartConfig` で行います。実行時のセッター（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys`、...）は値が実際に変わらない場合 `false` を返します。
-- `push_tick` と `set_hotkeys` は自ら再描画を要求しません。ティックの次のフレームはホストがスケジュールし、ホットキーのキーマッチングはホストが構成します。
+- `push_tick`、`push_bar`、`set_hotkeys` は自ら再描画を要求しません。リアルタイムのティックや完全なバーの次のフレームはホストがスケジュールし、ホットキーのキーマッチングはホストが構成します。
 
 ## 関連リンク
 

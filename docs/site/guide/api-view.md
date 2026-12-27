@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-Methods that return `bool` report whether state actually changed (an equal value, an unknown id or an unavailable action returns `false`); methods that allocate an instance or accept a whole list return `Option`, `Result` or a new id. Mutating methods that need a repaint take the GPUI `cx` context and notify the view themselves, except `push_tick`, which only marks the view dirty and relies on the host to trigger the redraw.
+Methods that return `bool` report whether state actually changed (an equal value, an unknown id or an unavailable action returns `false`); methods that allocate an instance or accept a whole list return `Option`, `Result` or a new id. Mutating methods that need a repaint take the GPUI `cx` context and notify the view themselves, except `push_tick` and `push_bar`, which only mark the view dirty and rely on the host to trigger the redraw.
 
 ## Constructors and state queries
 
@@ -51,6 +51,10 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `set_data(series, cx)` | Replaces the series: resets the loader to `Idle`, rebuilds indicators, clears caches and crosshair, and notifies. Auto-follow decides whether the viewport snaps back to the right edge. |
 | `set_turnover(turnover, cx)` | Sets or clears the turnover column on the current series and rebuilds indicators; returns `Result<(), SeriesError>`. |
 | `push_tick(tick)` | Applies a bucket-aligned tick to the forming bar; valid updates only mark the view dirty and never notify. |
+| `push_bar(bar, turnover)` | Applies a complete realtime bar through `Series::apply_bar`; valid updates only mark the view dirty and never notify. Returns `Result<BarOutcome, SeriesError>`. |
+| `realtime_status()` | Current `RealtimeStatus`: `Idle`, `Unsupported`, `Subscribing`, `Subscribed` or `Error`. |
+| `restart_realtime(cx)` | Tears down the current session and starts a subscription for the current symbol and period; returns whether the loader accepted it. Without a loader or with an empty series it ends in `Idle` and returns `false`; an unsupported loader becomes `Unsupported` and returns `false`. |
+| `stop_realtime(cx)` | Stops the current subscription session and returns whether state or resources were actually released; the status returns to `Idle`. |
 | `series()` | Current `Series` reference. |
 | `set_loader(loader)` | Installs the async `DataLoader` used by the loading APIs. |
 | `load_latest(cx)` | Requests the newest page; returns `false` without a loader. |
@@ -67,6 +71,8 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `is_realtime_dirty()` | Whether realtime tick updates are waiting for the next prepaint. |
 | `load_retry_rect()` | Cached retry hit area of the loading banner, if the banner is currently valid. |
 | `load_banner_layout()` | Cached loading banner layout, or `None` if not yet drawn or stale. |
+
+`push_bar` follows the same rule as `push_tick`: valid updates only mark the view dirty and count a pending update; the host schedules the next frame. A successful Latest load starts a realtime subscription automatically when the loader implements `subscribe`: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, a Latest `retry_load` and dropping the view tear down the current session first; `load_older` and an Older retry leave it untouched. A failed or unsupported subscription never changes `LoadStatus` or the series. Subscription changes are reported through the `RealtimeStatusChanged` event after the other event kinds.
 
 ## Viewport and coordinates
 
@@ -219,7 +225,7 @@ Markers are display-only and separate from Overlays; see [Capabilities](capabili
 - Test-only `*_for_tests` helpers are compiled behind a test feature and are intentionally omitted here.
 - Signatures are not expanded inline; when a parameter type is unclear, check docs.rs for the exact signature at `0.2.0`.
 - Configuration is normally done through `ChartConfig` at construction; runtime setters (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) return `false` when the value does not actually change.
-- `push_tick` and `set_hotkeys` do not request a repaint by themselves; the host schedules the next frame for ticks and configures key matching for hotkeys.
+- `push_tick`, `push_bar` and `set_hotkeys` do not request a repaint by themselves; the host schedules the next frame for realtime ticks or complete bars and configures key matching for hotkeys.
 
 ## Related
 
