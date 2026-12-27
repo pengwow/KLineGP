@@ -263,28 +263,27 @@ export function buildAiAssets({ siteDir, outDir, origin = DEFAULT_ORIGIN, base =
     throw new Error('Missing skill definition: ' + join(skillDir, 'SKILL.md'));
   }
   const facts = readProjectFacts(siteDir);
+  // 只发布一份英文通用 llms 产物，所有语言页面共享，不生成多语言副本。
+  const locale = LOCALES[0];
 
-  for (const locale of LOCALES) {
-    const prefix = locale.routePrefix;
+  writeTreeFile(
+    outRoot,
+    'llms.txt',
+    renderLlmsIndex({ siteDir, locale, origin, base, facts })
+  );
+  writeTreeFile(
+    outRoot,
+    'llms-full.txt',
+    renderLlmsFull({ siteDir, locale, origin, base, facts })
+  );
+  for (const slug of allSlugs()) {
     writeTreeFile(
       outRoot,
-      prefix + 'llms.txt',
-      renderLlmsIndex({ siteDir, locale, origin, base, facts })
+      `llms/${slug}.md`,
+      renderPageMarkdown({ siteDir, locale, slug, origin, base })
     );
-    writeTreeFile(
-      outRoot,
-      prefix + 'llms-full.txt',
-      renderLlmsFull({ siteDir, locale, origin, base, facts })
-    );
-    for (const slug of allSlugs()) {
-      writeTreeFile(
-        outRoot,
-        `${prefix}llms/${slug}.md`,
-        renderPageMarkdown({ siteDir, locale, slug, origin, base })
-      );
-    }
   }
 
   cpSync(skillDir, join(outRoot, SKILL_ROOT), { recursive: true });
-  return { locales: LOCALES.length, pages: allSlugs().length };
+  return { pages: allSlugs().length };
 }

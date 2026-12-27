@@ -19,15 +19,13 @@ This page lists the machine-readable entry points for large language models and 
 ## For large language models
 
 - Prefer the index at <a href="../llms.txt">llms.txt</a> first, then fetch a single page from `llms/` only when needed; use <a href="../llms-full.txt">llms-full.txt</a> only for long-context models.
-- Every locale publishes its own set under the same prefix: `/zh/`, `/ja/`, `/ko/`, `/de/`, `/fr/`, `/es/` and `/pt-br/`. For example, <a href="../llms/getting-started.md">getting-started.md</a> resolves to the current language.
+- One canonical English set is published at the site root and shared by every language; localized pages link back to it. For example, <a href="../llms/getting-started.md">getting-started.md</a> is the same file for all locales.
 - The index follows the llmstxt.org layout: a title, a summary, grouped links with descriptions and an Optional section.
 
 ```text
 https://pengwow.github.io/KLineGP/llms.txt
 https://pengwow.github.io/KLineGP/llms-full.txt
 https://pengwow.github.io/KLineGP/llms/getting-started.md
-https://pengwow.github.io/KLineGP/zh/llms.txt
-https://pengwow.github.io/KLineGP/zh/llms-full.txt
 ```
 
 ## For AI coding assistants

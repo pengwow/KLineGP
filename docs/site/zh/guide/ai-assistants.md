@@ -18,16 +18,14 @@ description: "面向大语言模型与 AI 编码助手的机器可读入口：ll
 
 ## 给大语言模型使用
 
-- 优先读取 <a href="../llms.txt">llms.txt</a> 索引，只在需要时按需抓取 `llms/` 下的单页；仅在长上下文模型场景使用 <a href="../llms-full.txt">llms-full.txt</a>。
-- 每种语言都在相同前缀下发布各自的一套：`/zh/`、`/ja/`、`/ko/`、`/de/`、`/fr/`、`/es/` 与 `/pt-br/`。例如 <a href="../llms/getting-started.md">getting-started.md</a> 会解析到当前语言。
+- 优先读取 <a href="../../llms.txt">llms.txt</a> 索引，只在需要时按需抓取 `llms/` 下的单页；仅在长上下文模型场景使用 <a href="../../llms-full.txt">llms-full.txt</a>。
+- 站点根路径只发布一套英文通用产物，所有语言页面共享；例如 <a href="../../llms/getting-started.md">getting-started.md</a> 在各语言下指向同一个文件。
 - 索引遵循 llmstxt.org 结构：标题、摘要、带描述的分组链接以及可选的 Optional 分组。
 
 ```text
 https://pengwow.github.io/KLineGP/llms.txt
 https://pengwow.github.io/KLineGP/llms-full.txt
 https://pengwow.github.io/KLineGP/llms/getting-started.md
-https://pengwow.github.io/KLineGP/zh/llms.txt
-https://pengwow.github.io/KLineGP/zh/llms-full.txt
 ```
 
 ## 给 AI 编码助手使用

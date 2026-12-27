@@ -18,16 +18,14 @@ Esta página reúne os pontos de entrada legíveis por máquina para grandes mod
 
 ## Para grandes modelos de linguagem
 
-- Leia primeiro o índice <a href="../llms.txt">llms.txt</a> e busque uma página de `llms/` somente quando necessário; use <a href="../llms-full.txt">llms-full.txt</a> apenas com modelos de contexto longo.
-- Cada idioma publica seu próprio conjunto sob o mesmo prefixo: `/zh/`, `/ja/`, `/ko/`, `/de/`, `/fr/`, `/es/` e `/pt-br/`. Por exemplo, <a href="../llms/getting-started.md">getting-started.md</a> aponta para o idioma atual.
+- Leia primeiro o índice <a href="../../llms.txt">llms.txt</a> e busque uma página de `llms/` somente quando necessário; use <a href="../../llms-full.txt">llms-full.txt</a> apenas com modelos de contexto longo.
+- Na raiz do site é publicado um único conjunto comum em inglês, compartilhado por todas as páginas localizadas. Por exemplo, <a href="../../llms/getting-started.md">getting-started.md</a> é o mesmo arquivo para todos os idiomas.
 - O índice segue a estrutura do llmstxt.org: título, resumo, links agrupados com descrições e uma seção Optional opcional.
 
 ```text
 https://pengwow.github.io/KLineGP/llms.txt
 https://pengwow.github.io/KLineGP/llms-full.txt
 https://pengwow.github.io/KLineGP/llms/getting-started.md
-https://pengwow.github.io/KLineGP/zh/llms.txt
-https://pengwow.github.io/KLineGP/zh/llms-full.txt
 ```
 
 ## Para assistentes de código com IA

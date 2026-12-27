@@ -18,16 +18,14 @@ Diese Seite listet die maschinenlesbaren Einstiegspunkte für große Sprachmodel
 
 ## Für große Sprachmodelle
 
-- Lies zuerst den Index unter <a href="../llms.txt">llms.txt</a> und lade einzelne Seiten aus `llms/` nur bei Bedarf; nutze <a href="../llms-full.txt">llms-full.txt</a> nur für Modelle mit langem Kontext.
-- Jede Sprache veröffentlicht ihr eigenes Set unter demselben Präfix: `/zh/`, `/ja/`, `/ko/`, `/de/`, `/fr/`, `/es/` und `/pt-br/`. Zum Beispiel wird <a href="../llms/getting-started.md">getting-started.md</a> zur aktuellen Sprache aufgelöst.
+- Lies zuerst den Index unter <a href="../../llms.txt">llms.txt</a> und lade einzelne Seiten aus `llms/` nur bei Bedarf; nutze <a href="../../llms-full.txt">llms-full.txt</a> nur für Modelle mit langem Kontext.
+- Am Site-Root wird genau ein gemeinsames englisches Set veröffentlicht, das alle Sprachseiten teilen. Zum Beispiel verweist <a href="../../llms/getting-started.md">getting-started.md</a> in jeder Sprache auf dieselbe Datei.
 - Der Index folgt dem llmstxt.org-Aufbau: Titel, Zusammenfassung, gruppierte Links mit Beschreibungen und ein optionaler Abschnitt Optional.
 
 ```text
 https://pengwow.github.io/KLineGP/llms.txt
 https://pengwow.github.io/KLineGP/llms-full.txt
 https://pengwow.github.io/KLineGP/llms/getting-started.md
-https://pengwow.github.io/KLineGP/zh/llms.txt
-https://pengwow.github.io/KLineGP/zh/llms-full.txt
 ```
 
 ## Für KI-Coding-Assistenten

@@ -18,16 +18,14 @@ description: "大規模言語モデルと AI コーディングアシスタン�
 
 ## 大規模言語モデル向け
 
-- まず <a href="../llms.txt">llms.txt</a> のインデックスを読み、必要なときだけ `llms/` の単一ページを取得してください。長コンテキストモデルの場合のみ <a href="../llms-full.txt">llms-full.txt</a> を使ってください。
-- 各言語は同じ接頭辞の下に独自のセットを公開しています：`/zh/`、`/ja/`、`/ko/`、`/de/`、`/fr/`、`/es/`、`/pt-br/`。たとえば <a href="../llms/getting-started.md">getting-started.md</a> は現在の言語に解決されます。
+- まず <a href="../../llms.txt">llms.txt</a> のインデックスを読み、必要なときだけ `llms/` の単一ページを取得してください。長コンテキストモデルの場合のみ <a href="../../llms-full.txt">llms-full.txt</a> を使ってください。
+- 英語の共通セットがサイトルートに 1 つだけ公開され、すべての言語ページで共有されます。たとえば <a href="../../llms/getting-started.md">getting-started.md</a> はどの言語でも同じファイルです。
 - インデックスは llmstxt.org の構成に従います：タイトル、要約、説明付きのグループ化リンク、そして任意の Optional セクション。
 
 ```text
 https://pengwow.github.io/KLineGP/llms.txt
 https://pengwow.github.io/KLineGP/llms-full.txt
 https://pengwow.github.io/KLineGP/llms/getting-started.md
-https://pengwow.github.io/KLineGP/zh/llms.txt
-https://pengwow.github.io/KLineGP/zh/llms-full.txt
 ```
 
 ## AI コーディングアシスタント向け
