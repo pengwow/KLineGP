@@ -3,28 +3,22 @@
 export const SECTIONS = [
   {
     id: 'start',
-    slugs: ['getting-started', 'embedding', 'data-integration']
+    slugs: ['getting-started', 'embedding', 'data-integration', 'examples', 'environment']
   },
   {
     id: 'features',
     slugs: [
-      'capabilities',
-      'indicators',
-      'custom-indicators',
-      'overlays',
-      'axes-and-formatting',
-      'events',
-      'markers',
-      'theming'
+      'capabilities', 'charts', 'indicators', 'custom-indicators', 'overlays',
+      'axes-and-formatting', 'events', 'markers', 'theming', 'interaction'
     ]
   },
   {
     id: 'reference',
-    slugs: ['api-view', 'api-config', 'api-types']
+    slugs: ['api-view', 'api-config', 'api-types', 'errors']
   },
   {
     id: 'project',
-    slugs: ['performance', 'web-demo', 'faq', 'migration']
+    slugs: ['performance', 'web-demo', 'faq', 'migration', 'local-development']
   }
 ];
 

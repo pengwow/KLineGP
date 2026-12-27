@@ -7,7 +7,10 @@ export default {
       { slug: 'getting-started', label: 'Primeros pasos' },
       { slug: 'embedding', label: 'Integración' },
       { slug: 'data-integration', label: 'Integración de datos' },
+      { slug: 'examples', label: 'Ejemplos y recetas' },
+      { slug: 'environment', label: 'Entorno y plataformas' },
       { slug: 'capabilities', label: 'Capacidades' },
+      { slug: 'charts', label: 'Gráficos y paneles' },
       { slug: 'indicators', label: 'Indicadores' },
       { slug: 'custom-indicators', label: 'Indicadores personalizados' },
       { slug: 'overlays', label: 'Dibujo y Overlays' },
@@ -15,13 +18,16 @@ export default {
       { slug: 'events', label: 'Eventos' },
       { slug: 'markers', label: 'Marcadores de eventos' },
       { slug: 'theming', label: 'Temas y apariencia' },
+      { slug: 'interaction', label: 'Interacción y atajos' },
       { slug: 'api-view', label: 'Referencia de la API de View' },
       { slug: 'api-config', label: 'Configuración y diseño' },
       { slug: 'api-types', label: 'Tipos de datos base' },
+      { slug: 'errors', label: 'Errores y validación' },
       { slug: 'performance', label: 'Rendimiento' },
       { slug: 'web-demo', label: 'Demo web' },
       { slug: 'faq', label: 'Preguntas frecuentes' },
-      { slug: 'migration', label: 'Versiones y compatibilidad' }
+      { slug: 'migration', label: 'Versiones y compatibilidad' },
+      { slug: 'local-development', label: 'Desarrollo local' }
     ],
     sectionLabels: {
       start: 'Inicio',
