@@ -301,6 +301,7 @@ fn build_frame_scene(
                         theme,
                     );
                 }
+                _ => {}
             }
         }
     }

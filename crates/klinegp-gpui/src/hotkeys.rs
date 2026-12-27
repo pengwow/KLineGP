@@ -94,6 +94,7 @@ impl HotkeyKey {
 
 /// 可由快捷键触发的图表动作。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum HotkeyAction {
     /// 向左平移一小步（默认 Left）。
     ScrollLeft,

@@ -4765,6 +4765,7 @@ fn build_scene_data(
                         theme,
                     ),
                 },
+                _ => 0,
             };
         }
     }

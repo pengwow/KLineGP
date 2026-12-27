@@ -21,6 +21,7 @@ use klinegp_core::{
 /// `SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、
 /// `MarkerInteractionChanged` 的固定顺序派发。
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum ChartEvent {
     /// 视口、自动跟随、主图可见数据范围或序列长度发生变化。
     ///

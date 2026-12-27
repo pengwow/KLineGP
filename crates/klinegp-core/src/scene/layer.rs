@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// 场景图层，声明顺序即 z 序（前者在下）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum Layer {
     /// 背景。
     Background,

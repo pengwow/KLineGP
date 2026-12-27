@@ -370,6 +370,7 @@ fn build_frame_scene(
                         );
                     }
                 },
+                _ => {}
             }
         }
     }
