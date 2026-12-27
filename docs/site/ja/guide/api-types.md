@@ -118,7 +118,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | 型 | フィールドと意味論 |
 |---|---|
-| `ChartEvent` | 7 つのバリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`。 |
+| `ChartEvent` | 8 つのバリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`。 |
 | `ChartEventListener` | クローン可能なコールバックテーブル。`new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler`、`dispatch` を持ちます。 |
 | `ChartEventSubscriptionId` | `ChartEventListener` が割り当てる単調なサブスクリプション id。削除後に再利用されません。 |
 

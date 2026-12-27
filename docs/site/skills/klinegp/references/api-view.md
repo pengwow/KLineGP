@@ -63,11 +63,11 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `has_more_older()` | Whether older history is available for paging. |
 | `is_loading_latest()` | Whether a Latest request is in flight. |
 | `is_loading_older()` | Whether an older-page request is in flight. |
-| `is_realtime_dirty()` | Whether realtime tick updates are waiting for the next prepaint. |
+| `is_realtime_dirty()` | Whether realtime tick or bar updates are waiting for the next prepaint. |
 | `load_retry_rect()` | Cached retry hit area of the loading banner, if the banner is currently valid. |
 | `load_banner_layout()` | Cached loading banner layout, or `None` if not yet drawn or stale. |
 
-`push_bar` follows the same rule as `push_tick`: valid updates only mark the view dirty and count a pending update; the host schedules the next frame. A successful Latest load starts a realtime subscription automatically when the loader implements `subscribe`: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, a Latest `retry_load` and dropping the view tear down the current session first; `load_older` and an Older retry leave it untouched. A failed or unsupported subscription never changes `LoadStatus` or the series. Subscription changes are reported through the `RealtimeStatusChanged` event after the other event kinds.
+`push_bar` follows the same rule as `push_tick`: valid updates only mark the view dirty and count a pending update; the host schedules the next frame. A successful Latest load starts a realtime subscription automatically when the loader implements `subscribe` and the loaded series is non-empty: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, a Latest `retry_load` and dropping the view tear down the current session first; `load_older` and an Older retry leave it untouched. A failed or unsupported subscription never changes `LoadStatus` or the series. Subscription changes are reported through the `RealtimeStatusChanged` event after the other event kinds.
 
 ## Viewport and coordinates
 

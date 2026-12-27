@@ -265,7 +265,8 @@ const PAGES = {
       'PriceScale', 'Theme', 'ThemeOverrides', 'Color', 'DisplayOptions', 'TimeZoneOffset',
       'Locale', 'AxisTickFormatters', 'TimeLabelContext', 'TooltipFormatter', 'TooltipContext',
       'MAX_TOOLTIP_LINES', 'ChartEvent', 'ChartEventListener', 'ChartEventSubscriptionId',
-      'overlay_store', 'SymbolMeta', 'PeriodSpec', 'PeriodUnit', 'volume_precision'
+      'RealtimeStatusChanged', 'overlay_store', 'SymbolMeta', 'PeriodSpec', 'PeriodUnit',
+      'volume_precision'
     ]
   },
   faq: {

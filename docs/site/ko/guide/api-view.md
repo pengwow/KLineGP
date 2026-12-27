@@ -68,11 +68,11 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `has_more_older()` | 페이징을 위해 더 이전 기록이 있는지 여부. |
 | `is_loading_latest()` | Latest 요청이 진행 중인지 여부. |
 | `is_loading_older()` | 이전 페이지 요청이 진행 중인지 여부. |
-| `is_realtime_dirty()` | 실시간 틱 업데이트가 다음 prepaint를 기다리는지 여부. |
+| `is_realtime_dirty()` | 실시간 틱 또는 바 업데이트가 다음 prepaint를 기다리는지 여부. |
 | `load_retry_rect()` | 로드 배너의 재시도 히트 영역 캐시(배너가 현재 유효한 경우). |
 | `load_banner_layout()` | 로드 배너 레이아웃 캐시. 아직 그리지 않았거나 오래되면 `None`. |
 
-`push_bar`는 `push_tick`과 같은 규칙을 따릅니다. 유효한 업데이트는 뷰를 더티로 표시하고 대기 중인 업데이트를 셀 뿐이며, 다음 프레임은 호스트가 스케줄합니다. 로더가 `subscribe`를 구현하면 Latest 로드가 성공할 때 실시간 구독이 자동으로 시작됩니다. `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, Latest의 `retry_load`, 뷰 삭제는 현재 세션을 먼저 해체합니다. `load_older`와 Older 재시도는 구독을 건드리지 않습니다. 구독 실패나 미지원은 `LoadStatus`나 시리즈를 변경하지 않습니다. 구독 상태 변화는 다른 이벤트 종류 뒤에 `RealtimeStatusChanged` 이벤트로 보고됩니다.
+`push_bar`는 `push_tick`과 같은 규칙을 따릅니다. 유효한 업데이트는 뷰를 더티로 표시하고 대기 중인 업데이트를 셀 뿐이며, 다음 프레임은 호스트가 스케줄합니다. 로더가 `subscribe`를 구현하고 로드된 시리즈가 비어 있지 않으면 Latest 로드가 성공할 때 실시간 구독이 자동으로 시작됩니다. `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, Latest의 `retry_load`, 뷰 삭제는 현재 세션을 먼저 해체합니다. `load_older`와 Older 재시도는 구독을 건드리지 않습니다. 구독 실패나 미지원은 `LoadStatus`나 시리즈를 변경하지 않습니다. 구독 상태 변화는 다른 이벤트 종류 뒤에 `RealtimeStatusChanged` 이벤트로 보고됩니다.
 
 ## 뷰포트와 좌표
 

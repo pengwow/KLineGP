@@ -152,7 +152,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 
 ## 関連リンク
 
-- [イベント](events.md) — 7 つのチャートイベントとマーカーイベントのディスパッチ方法。
+- [イベント](events.md) — 8 つのチャートイベントとマーカーイベントのディスパッチ方法。
 - [描画とオーバーレイ](overlays.md) — 読み取り専用マーカーとは別のユーザー描画オブジェクト。
 - [機能](capabilities.md) — 全機能面とグローバルな境界。
 - [View API リファレンス](api-view.md) — `KLineChartView` のグループ別マーカーメソッド。

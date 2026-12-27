@@ -113,7 +113,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | Type | Fields and semantics |
 |---|---|
-| `ChartEvent` | Seven variants: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`. |
+| `ChartEvent` | Eight variants: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`. |
 | `ChartEventListener` | Cloneable callback table with `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` and `dispatch`. |
 | `ChartEventSubscriptionId` | Monotonic subscription id allocated by a `ChartEventListener`; never reused after removal. |
 

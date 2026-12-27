@@ -152,7 +152,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 
 ## 관련 링크
 
-- [이벤트](events.md) — 7가지 차트 이벤트와 마커 이벤트 디스패치 방법.
+- [이벤트](events.md) — 8가지 차트 이벤트와 마커 이벤트 디스패치 방법.
 - [드로잉과 오버레이](overlays.md) — 읽기 전용 마커와 별개인 사용자 그리기 객체.
 - [기능](capabilities.md) — 전체 기능 표면과 전역 경계.
 - [View API 빠른 참조](api-view.md) — `KLineChartView`의 그룹별 마커 메서드.

@@ -152,7 +152,7 @@ Consulte [Eventos](events.md) para cargas úteis, ordem de despacho e APIs de as
 
 ## Relacionado
 
-- [Eventos](events.md) — os sete eventos do gráfico e como os eventos de marcadores são despachados.
+- [Eventos](events.md) — os oito eventos do gráfico e como os eventos de marcadores são despachados.
 - [Desenho e Overlays](overlays.md) — objetos desenhados pelo usuário, separados dos marcadores somente leitura.
 - [Capacidades](capabilities.md) — a superfície completa de recursos e os limites globais.
 - [Referência da API View](api-view.md) — os métodos agrupados de marcadores em `KLineChartView`.

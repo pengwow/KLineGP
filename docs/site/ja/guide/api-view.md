@@ -68,11 +68,11 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `has_more_older()` | ページングのためにさらに古い履歴が利用可能かどうか。 |
 | `is_loading_latest()` | Latest リクエストが実行中かどうか。 |
 | `is_loading_older()` | 古いページのリクエストが実行中かどうか。 |
-| `is_realtime_dirty()` | リアルタイムのティック更新が次の prepaint を待っているかどうか。 |
+| `is_realtime_dirty()` | リアルタイムのティックまたはバー更新が次の prepaint を待っているかどうか。 |
 | `load_retry_rect()` | ロードバナーの再試行ヒット領域のキャッシュ（バナーが現在有効な場合）。 |
 | `load_banner_layout()` | ロードバナーのレイアウトのキャッシュ。まだ描画されていないか古い場合は `None`。 |
 
-`push_bar` は `push_tick` と同じ規則に従います。有効な更新はビューをダーティとしてマークし保留中の更新を数えるだけで、次のフレームはホストがスケジュールします。ローダーが `subscribe` を実装している場合、Latest のロード成功時にリアルタイム購読が自動的に開始されます。`set_loader`、`set_data`、`switch_symbol`、`switch_period`、`load_latest`、Latest の `retry_load`、ビューの破棄は現在のセッションを先に破棄します。`load_older` と Older の再試行は購読に触れません。購読の失敗や非対応は `LoadStatus` やシリーズを変更しません。購読状態の変化は他のイベント種別の後に `RealtimeStatusChanged` イベントで報告されます。
+`push_bar` は `push_tick` と同じ規則に従います。有効な更新はビューをダーティとしてマークし保留中の更新を数えるだけで、次のフレームはホストがスケジュールします。ローダーが `subscribe` を実装しており、読み込まれたシリーズが空でない場合、Latest のロード成功時にリアルタイム購読が自動的に開始されます。`set_loader`、`set_data`、`switch_symbol`、`switch_period`、`load_latest`、Latest の `retry_load`、ビューの破棄は現在のセッションを先に破棄します。`load_older` と Older の再試行は購読に触れません。購読の失敗や非対応は `LoadStatus` やシリーズを変更しません。購読状態の変化は他のイベント種別の後に `RealtimeStatusChanged` イベントで報告されます。
 
 ## ビューポートと座標
 

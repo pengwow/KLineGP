@@ -56,7 +56,7 @@ impl Render for ChartHost {
 
 全部行情数据由宿主提供。要从空数据开始，可先构造空的 `Series` 并传给 `KLineChartView::new`，等数据就绪后再用 `set_data` 注入已加载的 bar。
 
-需要增量加载历史数据时，`DataLoader` 提供异步加载、用于拒绝过期响应的请求票据与 generation、接近左边界时自动请求更早分页，以及加载中/失败/重试状态。`push_tick` 把宿主推送的 tick 合并到正在形成的 bar，或滚动出新 bar。KLineGP 不内置行情源或实时订阅生命周期，宿主需自行接入并调用加载器与 tick 推送 API。加载、tick 与分页 API 详见[数据接入](data-integration.md)。
+需要增量加载历史数据时，`DataLoader` 提供异步加载、用于拒绝过期响应的请求票据与 generation、接近左边界时自动请求更早分页，以及加载中/失败/重试状态。`push_tick` 把宿主推送的 tick 合并到正在形成的 bar，或滚动出新 bar。KLineGP 不内置行情源或网络客户端。宿主自行接入行情源，并调用加载器、tick 推送与完整 bar 推送 API；宿主也可以实现 `DataLoader::subscribe`，随后视图会自动管理实时订阅会话。加载、tick、完整 bar 推送与分页 API 详见[数据接入](data-integration.md)。
 
 ## 主题与语言
 
@@ -70,7 +70,7 @@ impl Render for ChartHost {
 
 ## 事件与标记
 
-`ChartEvent` 与 `ChartEventListener` 覆盖七类状态变化，支持按注册顺序同步广播、按订阅 ID 移除，新监听器以当前状态为基线。事件变体、负载与派发顺序见[事件](events.md)。
+`ChartEvent` 与 `ChartEventListener` 覆盖八类状态变化，支持按注册顺序同步广播、按订阅 ID 移除，新监听器以当前状态为基线。事件变体、负载与派发顺序见[事件](events.md)。
 
 自 0.2.0 起，视图还接受主价格窗格上的只读事件标记层。用 `KLineChartView::replace_markers` 全量提交 `ChartMarker` 列表，用 `clear_markers` 撤回，并用 `markers()` 按宿主顺序读回。标记是展示数据，与 `Overlay`、画线工具栏和 `overlay_store` 分离；数据模型、布局与交互规则见[事件标记](markers.md)。
 

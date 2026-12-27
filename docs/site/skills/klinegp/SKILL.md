@@ -166,7 +166,7 @@ Before claiming a KLineGP task is done:
 ## Boundaries
 
 - Documentation and references describe version `0.2.0`; signatures follow docs.rs and the references. For version differences see `references/migration.md`.
-- KLineGP ships no market-data feed, network client, matching engine or real-time subscription lifecycle. Demo data is deterministic synthetic data.
+- KLineGP ships no market-data feed, network client or matching engine. The host supplies market data, calls the loader, tick-push and bar-push APIs, and may implement `DataLoader::subscribe`; the view can then manage the real-time subscription session automatically. Demo data is deterministic synthetic data.
 - Indicators are compile-time Rust only; there is no script/DSL engine or hot reload.
 - Custom overlay registration is unavailable; `export_svg` produces scene-level SVG only.
 - Time labels support fixed UTC offsets only, not IANA zones or daylight saving time.

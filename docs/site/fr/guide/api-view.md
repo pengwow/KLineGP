@@ -68,11 +68,11 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `has_more_older()` | Indique si un historique plus ancien est disponible pour la pagination. |
 | `is_loading_latest()` | Indique si une requête Latest est en cours. |
 | `is_loading_older()` | Indique si une requête de page plus ancienne est en cours. |
-| `is_realtime_dirty()` | Indique si des mises à jour de ticks temps réel attendent le prochain paint préparatoire. |
+| `is_realtime_dirty()` | Indique si des mises à jour de ticks ou de barres temps réel attendent le prochain paint préparatoire. |
 | `load_retry_rect()` | Zone cliquable de nouvelle tentative mise en cache pour la bannière de chargement, si la bannière est actuellement valide. |
 | `load_banner_layout()` | Disposition mise en cache de la bannière de chargement, ou `None` si elle n’est pas encore dessinée ou est obsolète. |
 
-`push_bar` suit la même règle que `push_tick` : les mises à jour valides marquent seulement la vue comme sale et comptent une mise à jour en attente ; l’hôte planifie la trame suivante. Un chargement Latest réussi démarre automatiquement un abonnement temps réel lorsque le chargeur implémente `subscribe` : `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, un `retry_load` Latest et la destruction de la vue détruisent d’abord la session courante ; `load_older` et une nouvelle tentative Older la laissent intacte. Un abonnement échoué ou non pris en charge ne modifie jamais `LoadStatus` ni la série. Les changements d’abonnement sont signalés par l’événement `RealtimeStatusChanged` après les autres types d’événements.
+`push_bar` suit la même règle que `push_tick` : les mises à jour valides marquent seulement la vue comme sale et comptent une mise à jour en attente ; l’hôte planifie la trame suivante. Un chargement Latest réussi démarre automatiquement un abonnement temps réel lorsque le chargeur implémente `subscribe` et que la série chargée n’est pas vide : `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, un `retry_load` Latest et la destruction de la vue détruisent d’abord la session courante ; `load_older` et une nouvelle tentative Older la laissent intacte. Un abonnement échoué ou non pris en charge ne modifie jamais `LoadStatus` ni la série. Les changements d’abonnement sont signalés par l’événement `RealtimeStatusChanged` après les autres types d’événements.
 
 ## Fenêtre d’affichage et coordonnées
 

@@ -147,7 +147,7 @@ See [Events](https://pengwow.github.io/KLineGP/guide/events.html) for payloads, 
 
 ## Related
 
-- [Events](https://pengwow.github.io/KLineGP/guide/events.html) — the seven chart events and how marker events are dispatched.
+- [Events](https://pengwow.github.io/KLineGP/guide/events.html) — the eight chart events and how marker events are dispatched.
 - [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html) — user-drawn objects that are separate from read-only markers.
 - [Capabilities](https://pengwow.github.io/KLineGP/guide/capabilities.html) — the full feature surface and global boundaries.
 - [View API Reference](https://pengwow.github.io/KLineGP/guide/api-view.html) — the grouped marker methods on `KLineChartView`.

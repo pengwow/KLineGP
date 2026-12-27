@@ -68,11 +68,11 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `has_more_older()` | Ob älterer Verlauf für Paging verfügbar ist. |
 | `is_loading_latest()` | Ob eine Latest-Anfrage läuft. |
 | `is_loading_older()` | Ob eine Anfrage für eine ältere Seite läuft. |
-| `is_realtime_dirty()` | Ob Echtzeit-Tick-Aktualisierungen auf das nächste Prepaint warten. |
+| `is_realtime_dirty()` | Ob Echtzeit-Tick- oder Balken-Aktualisierungen auf das nächste Prepaint warten. |
 | `load_retry_rect()` | Gecachte Wiederholungs-Trefferfläche des Ladebanners, falls das Banner aktuell gültig ist. |
 | `load_banner_layout()` | Gecachtes Layout des Ladebanners oder `None`, wenn noch nicht gezeichnet oder veraltet. |
 
-`push_bar` folgt derselben Regel wie `push_tick`: Gültige Aktualisierungen markieren die Ansicht nur als schmutzig und zählen eine ausstehende Aktualisierung; der Host plant den nächsten Frame. Ein erfolgreicher Latest-Load startet automatisch ein Echtzeit-Abonnement, wenn der Loader `subscribe` implementiert: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, ein Latest-`retry_load` und das Verwerfen der Ansicht verwerfen zuerst die aktuelle Sitzung; `load_older` und eine Older-Wiederholung lassen sie unberührt. Ein fehlgeschlagenes oder nicht unterstütztes Abonnement ändert niemals `LoadStatus` oder die Serie. Abonnementänderungen werden über das Ereignis `RealtimeStatusChanged` nach den anderen Ereignisarten gemeldet.
+`push_bar` folgt derselben Regel wie `push_tick`: Gültige Aktualisierungen markieren die Ansicht nur als schmutzig und zählen eine ausstehende Aktualisierung; der Host plant den nächsten Frame. Ein erfolgreicher Latest-Load startet automatisch ein Echtzeit-Abonnement, wenn der Loader `subscribe` implementiert und die geladene Serie nicht leer ist: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, ein Latest-`retry_load` und das Verwerfen der Ansicht verwerfen zuerst die aktuelle Sitzung; `load_older` und eine Older-Wiederholung lassen sie unberührt. Ein fehlgeschlagenes oder nicht unterstütztes Abonnement ändert niemals `LoadStatus` oder die Serie. Abonnementänderungen werden über das Ereignis `RealtimeStatusChanged` nach den anderen Ereignisarten gemeldet.
 
 ## Viewport und Koordinaten
 

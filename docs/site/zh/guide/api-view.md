@@ -68,11 +68,11 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `has_more_older()` | 是否还有更早历史可继续向前翻页。 |
 | `is_loading_latest()` | 是否有 Latest 请求在途。 |
 | `is_loading_older()` | 是否有更早历史页请求在途。 |
-| `is_realtime_dirty()` | 是否有尚未被 prepaint 消费的实时 tick 更新。 |
+| `is_realtime_dirty()` | 是否有尚未被 prepaint 消费的实时 tick 或 bar 更新。 |
 | `load_retry_rect()` | 加载横幅的重试命中区域（横幅当前有效时）。 |
 | `load_banner_layout()` | 缓存的加载横幅布局；尚未绘制或已过期时为 `None`。 |
 
-`push_bar` 与 `push_tick` 遵循同一规则：有效更新只置脏并计数，下一帧由宿主调度。当加载器实现了 `subscribe` 时，Latest 加载成功会自动发起实时订阅：`set_loader`、`set_data`、`switch_symbol`、`switch_period`、`load_latest`、Latest 的 `retry_load` 以及丢弃视图都会先拆除当前会话；`load_older` 与 Older 重试不会影响它。订阅失败或不受支持不会改变 `LoadStatus` 或序列。订阅状态变化通过 `RealtimeStatusChanged` 事件报告，位于其他事件类型之后。
+`push_bar` 与 `push_tick` 遵循同一规则：有效更新只置脏并计数，下一帧由宿主调度。当加载器实现了 `subscribe` 且加载后的序列非空时，Latest 加载成功会自动发起实时订阅：`set_loader`、`set_data`、`switch_symbol`、`switch_period`、`load_latest`、Latest 的 `retry_load` 以及丢弃视图都会先拆除当前会话；`load_older` 与 Older 重试不会影响它。订阅失败或不受支持不会改变 `LoadStatus` 或序列。订阅状态变化通过 `RealtimeStatusChanged` 事件报告，位于其他事件类型之后。
 
 ## 视口与坐标
 

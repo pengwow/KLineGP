@@ -56,7 +56,7 @@ Dieselbe Konfiguration steuert den Chartstil, die anfänglichen Indikatoren, die
 
 Der Host liefert alle Marktdaten. Um mit leeren Daten zu beginnen, erstellen Sie eine leere `Series`, übergeben Sie sie an `KLineChartView::new` und speisen die geladenen Balken mit `set_data` ein, sobald sie bereit sind.
 
-Für inkrementelles Laden des Verlaufs bietet `DataLoader` asynchrones Laden mit Anfrage-Tickets und Generationen, automatische Anforderungen älterer Seiten in der Nähe des linken Randes sowie Lade-, Fehler- und Wiederholungszustände. `push_tick` führt einen vom Host gepushten Tick mit dem sich bildenden Balken zusammen oder überführt ihn in einen neuen Balken. KLineGP enthält keinen Marktdaten-Feed und keinen Abonnement-Lebenszyklus — der Host bindet seinen eigenen ein und ruft die Loader- und Tick-Push-APIs auf. Loader-, Tick- und Paging-APIs finden Sie unter [Datenanbindung](data-integration.md).
+Für inkrementelles Laden des Verlaufs bietet `DataLoader` asynchrones Laden mit Anfrage-Tickets und Generationen, automatische Anforderungen älterer Seiten in der Nähe des linken Randes sowie Lade-, Fehler- und Wiederholungszustände. `push_tick` führt einen vom Host gepushten Tick mit dem sich bildenden Balken zusammen oder überführt ihn in einen neuen Balken. KLineGP enthält keinen Marktdaten-Feed und keinen Netzwerk-Client. Der Host bindet seinen eigenen Feed ein und ruft die Loader-, Tick-Push- und Balken-Push-APIs auf; er kann außerdem `DataLoader::subscribe` implementieren, danach verwaltet die Ansicht die Echtzeit-Abonnement-Sitzung automatisch. Loader-, Tick-, Balken-Push- und Paging-APIs finden Sie unter [Datenanbindung](data-integration.md).
 
 ## Design und Sprache
 
@@ -70,7 +70,7 @@ Indikatoren haben eigene Leitfäden: [Indikatoren](indicators.md) behandelt die 
 
 ## Chart-Ereignisse und Marker
 
-`ChartEvent` und `ChartEventListener` decken sieben Arten von Zustandsänderungen ab, mit synchroner Verteilung in Registrierungsreihenfolge, Entfernen per Abonnement-ID und einer Basis für neue Listener, die dem aktuellen Zustand entspricht. Variantenliste, Nutzdaten und Verteilungsreihenfolge stehen unter [Ereignisse](events.md).
+`ChartEvent` und `ChartEventListener` decken acht Arten von Zustandsänderungen ab, mit synchroner Verteilung in Registrierungsreihenfolge, Entfernen per Abonnement-ID und einer Basis für neue Listener, die dem aktuellen Zustand entspricht. Variantenliste, Nutzdaten und Verteilungsreihenfolge stehen unter [Ereignisse](events.md).
 
 Seit 0.2.0 akzeptiert die Ansicht außerdem eine schreibgeschützte Ebene für Ereignismarkierungen im Haupt-Preisbereich. Rufen Sie `KLineChartView::replace_markers` mit einer vollständigen Liste von `ChartMarker`-Werten auf, ziehen Sie sie mit `clear_markers` zurück und lesen Sie sie mit `markers()` wieder aus. Marker sind reine Anzeigedaten und von `Overlay`, der Zeichenwerkzeugleiste und `overlay_store` getrennt; Datenmodell, Layout und Interaktionsregeln stehen unter [Ereignismarkierungen](markers.md).
 

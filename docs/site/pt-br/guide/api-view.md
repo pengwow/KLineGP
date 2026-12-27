@@ -68,11 +68,11 @@ Métodos que retornam `bool` informam se o estado realmente mudou (um valor igua
 | `has_more_older()` | Se existe histórico mais antigo disponível para paginação. |
 | `is_loading_latest()` | Se uma requisição Latest está em andamento. |
 | `is_loading_older()` | Se uma requisição de página mais antiga está em andamento. |
-| `is_realtime_dirty()` | Se atualizações de ticks em tempo real estão esperando o próximo prepaint. |
+| `is_realtime_dirty()` | Se atualizações de ticks ou barras em tempo real estão esperando o próximo prepaint. |
 | `load_retry_rect()` | Área de acerto da nova tentativa em cache do banner de carregamento, se o banner estiver válido no momento. |
 | `load_banner_layout()` | Layout em cache do banner de carregamento, ou `None` se ainda não foi desenhado ou está obsoleto. |
 
-`push_bar` segue a mesma regra de `push_tick`: atualizações válidas apenas marcam a visualização como suja e contam uma atualização pendente; o host agenda o próximo quadro. Um carregamento Latest bem-sucedido inicia automaticamente uma assinatura em tempo real quando o carregador implementa `subscribe`: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, um `retry_load` Latest e descartar a visualização desmontam primeiro a sessão atual; `load_older` e uma nova tentativa Older a deixam intacta. Uma assinatura com falha ou sem suporte nunca altera `LoadStatus` nem a série. Mudanças de assinatura são relatadas pelo evento `RealtimeStatusChanged` após os outros tipos de evento.
+`push_bar` segue a mesma regra de `push_tick`: atualizações válidas apenas marcam a visualização como suja e contam uma atualização pendente; o host agenda o próximo quadro. Um carregamento Latest bem-sucedido inicia automaticamente uma assinatura em tempo real quando o carregador implementa `subscribe` e a série carregada não está vazia: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, um `retry_load` Latest e descartar a visualização desmontam primeiro a sessão atual; `load_older` e uma nova tentativa Older a deixam intacta. Uma assinatura com falha ou sem suporte nunca altera `LoadStatus` nem a série. Mudanças de assinatura são relatadas pelo evento `RealtimeStatusChanged` após os outros tipos de evento.
 
 ## Viewport e coordenadas
 

@@ -68,11 +68,11 @@ Los métodos que devuelven `bool` indican si el estado cambió realmente (un val
 | `has_more_older()` | Indica si hay histórico más antiguo disponible para paginar. |
 | `is_loading_latest()` | Indica si hay una solicitud Latest en curso. |
 | `is_loading_older()` | Indica si hay una solicitud de página más antigua en curso. |
-| `is_realtime_dirty()` | Indica si hay actualizaciones de ticks en tiempo real esperando el próximo prepaint. |
+| `is_realtime_dirty()` | Indica si hay actualizaciones de ticks o barras en tiempo real esperando el próximo prepaint. |
 | `load_retry_rect()` | Área de clic de reintento en caché del cartel de carga, si el cartel es válido actualmente. |
 | `load_banner_layout()` | Disposición en caché del cartel de carga, o `None` si aún no se ha dibujado o está obsoleta. |
 
-`push_bar` sigue la misma regla que `push_tick`: las actualizaciones válidas solo marcan la vista como sucia y cuentan una actualización pendiente; el anfitrión programa la siguiente trama. Una carga Latest correcta inicia automáticamente una suscripción en tiempo real cuando el cargador implementa `subscribe`: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, un `retry_load` Latest y destruir la vista desmontan primero la sesión actual; `load_older` y un reintento Older la dejan intacta. Una suscripción fallida o no admitida nunca cambia `LoadStatus` ni la serie. Los cambios de suscripción se notifican mediante el evento `RealtimeStatusChanged` después de los demás tipos de evento.
+`push_bar` sigue la misma regla que `push_tick`: las actualizaciones válidas solo marcan la vista como sucia y cuentan una actualización pendiente; el anfitrión programa la siguiente trama. Una carga Latest correcta inicia automáticamente una suscripción en tiempo real cuando el cargador implementa `subscribe` y la serie cargada no está vacía: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, un `retry_load` Latest y destruir la vista desmontan primero la sesión actual; `load_older` y un reintento Older la dejan intacta. Una suscripción fallida o no admitida nunca cambia `LoadStatus` ni la serie. Los cambios de suscripción se notifican mediante el evento `RealtimeStatusChanged` después de los demás tipos de evento.
 
 ## Ventana de visualización y coordenadas
 
