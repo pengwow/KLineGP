@@ -755,6 +755,17 @@ fn period_extended_time_labels() {
     let ts = 1_704_067_215_000;
     assert_eq!(format_time_label(ts, Period::Second5), "00:00:15");
     assert_eq!(format_time_label(ts, Period::Year1), "2024");
+    assert_eq!(
+        format_time_label(
+            ts,
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Year,
+                span: 2,
+            })
+        ),
+        "2024"
+    );
+    assert_eq!(format_time_label(-2_208_988_800_000, Period::Year1), "1900");
     let custom_day = Period::Custom(PeriodSpec {
         unit: PeriodUnit::Day,
         span: 10,
@@ -775,6 +786,7 @@ fn period_extended_time_labels() {
         format_time_label_in_zone(ts, Period::Second5, tz),
         "08:00:15"
     );
+    assert_eq!(format_time_label_in_zone(ts, custom_second, tz), "08:00:15");
 }
 
 #[test]

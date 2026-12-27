@@ -217,12 +217,53 @@ fn period_extended_variants_custom_and_labels() {
     assert_eq!(Period::Second1.nominal_ms(), Some(1_000));
     assert_eq!(Period::Second30.nominal_ms(), Some(30_000));
     assert_eq!(Period::Year1.nominal_ms(), None);
+    assert_eq!(
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Week,
+            span: 1,
+        })
+        .nominal_ms(),
+        None
+    );
     let custom = Period::Custom(PeriodSpec {
         unit: PeriodUnit::Minute,
         span: 2,
     });
     assert_eq!(custom.nominal_ms(), Some(120_000));
     assert!(custom.is_intraday());
+    for period in [
+        Period::Second1,
+        Period::Second5,
+        Period::Second15,
+        Period::Second30,
+    ] {
+        assert!(period.is_intraday(), "{period:?}");
+    }
+    for period in [
+        Period::Year1,
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Day,
+            span: 2,
+        }),
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Week,
+            span: 1,
+        }),
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Month,
+            span: 1,
+        }),
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Year,
+            span: 1,
+        }),
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Minute,
+            span: 0,
+        }),
+    ] {
+        assert!(!period.is_intraday(), "{period:?}");
+    }
     assert_eq!(custom.label(), "2m");
     assert_eq!(
         Period::Custom(PeriodSpec {

@@ -43,6 +43,14 @@ fn period_summary_covers_seconds_year_and_custom(cx: &mut TestAppContext) {
     let second = Period::Second5;
     assert!(summary_for(cx, second, Locale::ZhCn).contains("5 秒"));
     assert!(summary_for(cx, second, Locale::EnUs).contains("5 seconds"));
+    for (period, zh, en) in [
+        (Period::Second1, "1 秒", "1 second"),
+        (Period::Second15, "15 秒", "15 seconds"),
+        (Period::Second30, "30 秒", "30 seconds"),
+    ] {
+        assert!(summary_for(cx, period, Locale::ZhCn).contains(zh));
+        assert!(summary_for(cx, period, Locale::EnUs).contains(en));
+    }
 
     let year = Period::Year1;
     assert!(summary_for(cx, year, Locale::ZhCn).contains("年线"));
@@ -54,4 +62,44 @@ fn period_summary_covers_seconds_year_and_custom(cx: &mut TestAppContext) {
     });
     assert!(summary_for(cx, custom, Locale::ZhCn).contains("2m"));
     assert!(summary_for(cx, custom, Locale::EnUs).contains("2m"));
+    for (period, label) in [
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Second,
+                span: 5,
+            }),
+            "5s",
+        ),
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Day,
+                span: 3,
+            }),
+            "3d",
+        ),
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Week,
+                span: 2,
+            }),
+            "2w",
+        ),
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Month,
+                span: 3,
+            }),
+            "3M",
+        ),
+        (
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Year,
+                span: 2,
+            }),
+            "2Y",
+        ),
+    ] {
+        assert!(summary_for(cx, period, Locale::ZhCn).contains(label));
+        assert!(summary_for(cx, period, Locale::EnUs).contains(label));
+    }
 }

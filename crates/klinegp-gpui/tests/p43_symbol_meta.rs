@@ -97,7 +97,7 @@ fn symbol_meta_overrides_axis_tooltip_and_accessibility(cx: &mut TestAppContext)
     config.show_last_price_line = true;
     config.display = DisplayOptions {
         price_precision: Some(2),
-        volume_precision: Some(2),
+        volume_precision: Some(4),
         trim_trailing_zeros: false,
         ..DisplayOptions::default()
     };
@@ -114,7 +114,7 @@ fn symbol_meta_overrides_axis_tooltip_and_accessibility(cx: &mut TestAppContext)
         "global price precision must format tooltip: {baseline:?}"
     );
     assert!(
-        baseline.iter().any(|text| text == "Vol 1,000.00"),
+        baseline.iter().any(|text| text == "Vol 1,000.0000"),
         "global volume precision must format tooltip: {baseline:?}"
     );
 
@@ -185,7 +185,7 @@ fn symbol_meta_overrides_axis_tooltip_and_accessibility(cx: &mut TestAppContext)
         "{restored:?}"
     );
     assert!(
-        restored.iter().any(|text| text == "Vol 1,000.00"),
+        restored.iter().any(|text| text == "Vol 1,000.0000"),
         "{restored:?}"
     );
     let summary = snapshot(cx, &view, |view| view.accessibility_summary().to_string());
@@ -211,6 +211,14 @@ fn symbol_meta_clamps_and_follows_switch_lifecycle(cx: &mut TestAppContext) {
     let stored = snapshot(cx, &view, |view| view.symbol_meta().cloned()).expect("stored meta");
     assert_eq!(stored.price_precision, Some(12));
     assert_eq!(stored.volume_precision, Some(12));
+    assert!(!view.update(cx, |view, cx| view.set_symbol_meta(
+        Some(SymbolMeta {
+            price_precision: Some(255),
+            volume_precision: Some(12),
+            display_name: Some("CLAMPED".into()),
+        }),
+        cx,
+    )));
 
     assert!(view.update(cx, |view, cx| {
         view.set_data(make_series("P43-DATA", 30), cx);
@@ -222,6 +230,10 @@ fn symbol_meta_clamps_and_follows_switch_lifecycle(cx: &mut TestAppContext) {
         display_name: Some("PERSIST".into()),
     };
     assert!(view.update(cx, |view, cx| view.set_symbol_meta(Some(persisted), cx)));
+    assert!(!view.update(cx, |view, cx| {
+        view.switch_symbol(SymbolId::from("P43-NO-LOADER"), cx)
+    }));
+    assert!(snapshot(cx, &view, |view| view.symbol_meta().is_some()));
     view.update(cx, |view, _| view.set_loader(Arc::new(PendingLoader)));
     assert!(view.update(cx, |view, cx| view.switch_period(Period::Min5, cx)));
     assert!(snapshot(cx, &view, |view| view.symbol_meta().is_some()));
