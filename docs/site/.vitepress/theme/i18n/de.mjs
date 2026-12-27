@@ -23,6 +23,7 @@ export default {
       { slug: 'api-config', label: 'Konfiguration & Layout' },
       { slug: 'api-types', label: 'Kern-Datentypen' },
       { slug: 'errors', label: 'Fehler & Validierung' },
+      { slug: 'ai-assistants', label: 'KI-Assistenten & LLMs' },
       { slug: 'performance', label: 'Leistung' },
       { slug: 'web-demo', label: 'Web-Demo' },
       { slug: 'faq', label: 'FAQ & Fehlerbehebung' },
@@ -33,6 +34,7 @@ export default {
       start: 'Start',
       features: 'Funktionsleitfäden',
       reference: 'Referenz',
+      ai: 'KI',
       project: 'Projektleitfäden'
     },
     projectLinks: [
@@ -99,7 +101,7 @@ export default {
     ],
     railAria: 'Dokumentation',
     railKicker: 'DOKUMENTATION',
-    railSummary: 'Vier Bereiche · 8 Sprachen',
+    railSummary: 'Fünf Bereiche · 8 Sprachen',
     topics: [
       { slug: 'getting-started', label: 'Erste Schritte ↗' },
       { slug: 'data-integration', label: 'Datenanbindung ↗' },

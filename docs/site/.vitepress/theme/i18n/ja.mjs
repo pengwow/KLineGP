@@ -23,6 +23,7 @@ export default {
       { slug: 'api-config', label: '設定とレイアウト' },
       { slug: 'api-types', label: 'コアデータ型' },
       { slug: 'errors', label: 'エラーと検証' },
+      { slug: 'ai-assistants', label: 'AI アシスタントと LLM' },
       { slug: 'performance', label: 'パフォーマンス' },
       { slug: 'web-demo', label: 'Web デモ' },
       { slug: 'faq', label: 'FAQ とトラブルシューティング' },
@@ -33,6 +34,7 @@ export default {
       start: 'スタート',
       features: '機能ガイド',
       reference: 'リファレンス',
+      ai: 'AI',
       project: 'プロジェクトガイド'
     },
     projectLinks: [
@@ -99,7 +101,7 @@ export default {
     ],
     railAria: 'ドキュメント',
     railKicker: 'ドキュメント',
-    railSummary: '4 つのセクション · 8 言語',
+    railSummary: '5 つのセクション · 8 言語',
     topics: [
       { slug: 'getting-started', label: 'はじめに ↗' },
       { slug: 'data-integration', label: 'データ連携 ↗' },

@@ -23,6 +23,7 @@ export default {
       { slug: 'api-config', label: '설정과 레이아웃' },
       { slug: 'api-types', label: '핵심 데이터 타입' },
       { slug: 'errors', label: '오류와 검증' },
+      { slug: 'ai-assistants', label: 'AI 어시스턴트와 LLM' },
       { slug: 'performance', label: '성능' },
       { slug: 'web-demo', label: '웹 데모' },
       { slug: 'faq', label: 'FAQ 및 문제 해결' },
@@ -33,6 +34,7 @@ export default {
       start: '시작',
       features: '기능 가이드',
       reference: '참고',
+      ai: 'AI',
       project: '프로젝트 가이드'
     },
     projectLinks: [
@@ -99,7 +101,7 @@ export default {
     ],
     railAria: '문서',
     railKicker: '문서',
-    railSummary: '4개 섹션 · 8개 언어',
+    railSummary: '5개 섹션 · 8개 언어',
     topics: [
       { slug: 'getting-started', label: '시작하기 ↗' },
       { slug: 'data-integration', label: '데이터 연동 ↗' },

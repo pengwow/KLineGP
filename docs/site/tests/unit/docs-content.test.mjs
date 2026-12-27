@@ -398,6 +398,24 @@ const PAGES = {
       'Stale', 'Ignored'
     ]
   },
+  'ai-assistants': {
+    title: {
+      en: 'AI Assistants & LLMs',
+      zh: 'AI 助手与大模型',
+      ja: 'AI アシスタントと LLM',
+      ko: 'AI 어시스턴트와 LLM',
+      de: 'KI-Assistenten & LLMs',
+      fr: 'Assistants IA et LLM',
+      es: 'Asistentes de IA y LLM',
+      'pt-br': 'Assistentes de IA e LLMs'
+    },
+    tokens: [
+      'llms.txt', 'llms-full.txt', 'SKILL.md', 'ai/skills/klinegp',
+      '0.2.0', 'gpui = "=0.3.0"', 'cargo check',
+      'https://pengwow.github.io/KLineGP/llms.txt',
+      'https://pengwow.github.io/KLineGP/ai/skills/klinegp/SKILL.md'
+    ]
+  },
   environment: {
     title: {
       en: 'Environment & Platforms',

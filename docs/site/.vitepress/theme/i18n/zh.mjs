@@ -23,6 +23,7 @@ export default {
       { slug: 'api-config', label: '配置与布局' },
       { slug: 'api-types', label: '核心数据类型' },
       { slug: 'errors', label: '错误与校验' },
+      { slug: 'ai-assistants', label: 'AI 助手与大模型' },
       { slug: 'performance', label: '性能' },
       { slug: 'web-demo', label: 'Web 演示' },
       { slug: 'faq', label: '常见问题' },
@@ -33,6 +34,7 @@ export default {
       start: '开始',
       features: '功能指南',
       reference: '参考',
+      ai: 'AI',
       project: '项目指南'
     },
     projectLinks: [
@@ -99,7 +101,7 @@ export default {
     ],
     railAria: '文档',
     railKicker: '文档',
-    railSummary: '四组文档 · 8 种语言',
+    railSummary: '五组文档 · 8 种语言',
     topics: [
       { slug: 'getting-started', label: '快速开始 ↗' },
       { slug: 'data-integration', label: '数据接入 ↗' },

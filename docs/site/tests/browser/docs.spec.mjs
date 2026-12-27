@@ -22,7 +22,8 @@ function guideDescription(prefix, slug) {
     .split(/\r?\n/)
     .find((candidate) => candidate.startsWith('description:'));
   if (!line) throw new Error(prefix + 'guide/' + slug + '.md has no description');
-  return line.slice('description:'.length).trim();
+  // 描述里含冒号时 frontmatter 会加 YAML 引号，浏览器读到的 meta 内容不带引号。
+  return line.slice('description:'.length).trim().replace(/^"|"$/g, '');
 }
 
 const LOCALES = SUPPORTED_LOCALES.map((locale) => {
