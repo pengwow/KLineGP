@@ -49,21 +49,18 @@ A `Tick` is a market increment that the upstream feed has already aligned to a b
 
 ## Periods
 
-`Period` defines nine fixed periods; all timestamps in the library are UTC milliseconds.
+`Period` is a `#[non_exhaustive]` enum. Alongside the original `Min1`, `Min5`, `Min15`, `Min30`, `Hour1`, `Hour4`, `Day1`, `Week1` and `Month1`, it defines `Second1`, `Second5`, `Second15`, `Second30`, `Year1` and `Custom(PeriodSpec)`. All timestamps in the library are UTC milliseconds. `Period` is metadata for request and display semantics only: `Series` does not align ticks to period boundaries, and it does not aggregate ticks into bars; the host supplies bars already bucketed for the requested period.
 
-| Variant | Label | Nominal length |
+`PeriodSpec { unit: PeriodUnit, span: u32 }` combines a span with `PeriodUnit::{Second, Minute, Hour, Day, Week, Month, Year}`. For example, `Period::Custom(PeriodSpec { unit: PeriodUnit::Minute, span: 2 }).label()` returns `2m`, while `Period::Custom(PeriodSpec { unit: PeriodUnit::Second, span: 5 })` formats UTC time labels as `HH:mm:ss`.
+
+| Variants | `label()` examples | `nominal_ms()` |
 |---|---|---|
-| `Min1` | `1m` | 60,000 ms |
-| `Min5` | `5m` | 300,000 ms |
-| `Min15` | `15m` | 900,000 ms |
-| `Min30` | `30m` | 1,800,000 ms |
-| `Hour1` | `1h` | 3,600,000 ms |
-| `Hour4` | `4h` | 14,400,000 ms |
-| `Day1` | `1d` | 86,400,000 ms |
-| `Week1` | `1w` | Varies with the calendar |
-| `Month1` | `1M` | Varies with the calendar |
+| `Min1`..`Day1` | `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `1d` | `Some(...)` with fixed millisecond lengths |
+| `Week1`, `Month1`, `Year1` | `1w`, `1M`, `1Y` | `None`; calendar-dependent |
+| `Second1`, `Second5`, `Second15`, `Second30` | `1s`, `5s`, `15s`, `30s` | `Some(1000)`..`Some(30000)` |
+| `Custom(PeriodSpec)` | `{span}` plus the unit suffix (`s`, `m`, `h`, `d`, `w`, `M`, `Y`) | `Some(...)` only for Second/Minute/Hour/Day with a non-zero span and no overflow; `None` for Week/Month/Year, a zero span or overflow |
 
-`Period::nominal_ms()` returns the fixed millisecond length for `Min1` through `Day1` and `None` for `Week1` / `Month1`, whose lengths depend on the calendar. `Period::is_intraday()` is true for `Min1` through `Hour4`.
+`nominal_ms()` returns `None` for `Week1` / `Month1` / `Year1` and for custom `Week` / `Month` / `Year` units, zero spans and overflow. `is_intraday()` is true for all second, minute and hour variants and for custom spans whose unit is Second, Minute or Hour with `span >= 1`. `label()` returns the short label shown in the table, such as `15s`, `1Y` or `2m`. Custom periods serialize with the default externally tagged shape `{"Custom":{"unit":"Minute","span":2}}`; existing JSON values such as `"Min1"` remain readable.
 
 ## Historical loading
 

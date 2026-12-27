@@ -82,15 +82,18 @@ Les conversions `*_on_axis` utilisent l’échelle résolue de cet axe, ainsi `r
 
 ## Options d’affichage
 
-`DisplayOptions` contrôle la présentation numérique et temporelle. Ses valeurs par défaut sont `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` et `show_timezone_suffix = false`.
+`DisplayOptions` contrôle la présentation numérique et temporelle. Ses valeurs par défaut sont `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` et `show_timezone_suffix = false`.
 
 | Champ | Type | Défaut | Signification |
 |---|---|---|---|
 | `price_precision` | `Option<u8>` | `None` | `None` adapte 2..=12 décimales selon le pas de graduation ou la valeur de l’infobulle ; `Some` impose ce nombre de décimales, borné à `0..=MAX_PRICE_PRECISION`. |
+| `volume_precision` | `Option<u8>` | `None` | `None` conserve le format historique à deux décimales pour le volume ; `Some` impose ce nombre de décimales, limité à `0..=MAX_PRICE_PRECISION`. |
 | `group_thousands` | `bool` | `true` | Insère des séparateurs de milliers `,` uniquement dans la partie entière. |
 | `trim_trailing_zeros` | `bool` | `true` | Supprime les zéros fractionnaires finaux et un point décimal final. |
 | `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Décalage UTC fixe utilisé pour les libellés de l’axe temporel et les heures des infobulles. |
 | `show_timezone_suffix` | `bool` | `false` | Ajoute le libellé de fuseau horaire (par exemple ` UTC+8`) aux heures des infobulles. |
+
+Les deux champs de précision sont limités à `0..=MAX_PRICE_PRECISION` (12) : par exemple, `Some(255)` formate avec 12 décimales. `SymbolMeta` prime sur les `DisplayOptions` globaux ; une précision par symbole non définie retombe sur la valeur globale. `DisplayOptions::with_symbol_meta(meta)` est le seul point de fusion et applique `meta.price_precision.or(display.price_precision)` et `meta.volume_precision.or(display.volume_precision)`. Les vues fusionnent les métadonnées courantes du symbole dans leurs options d’affichage effectives ; les hôtes définissent donc normalement l’un ou l’autre plutôt que de les combiner manuellement.
 
 `TimeZoneOffset` stocke un décalage fixe en minutes, positif à l’est d’UTC. `TimeZoneOffset::new(minutes)` accepte `-840..=840` et renvoie `None` hors de cette plage ; `TimeZoneOffset::UTC` est le décalage nul. Son `label()` produit des libellés de style `UTC`, `UTC+8`, `UTC+5:30` ou `UTC-3`. Tous les horodatages de données restent en millisecondes UTC ; le décalage n’est appliqué qu’au formatage.
 

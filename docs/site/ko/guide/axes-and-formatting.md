@@ -82,15 +82,18 @@ description: 패널별 다중 Y축, 가격 스케일 모드, 축 레이아웃 �
 
 ## 표시 옵션
 
-`DisplayOptions`는 숫자와 시간 표시를 제어합니다. 기본값은 `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC`, `show_timezone_suffix = false`입니다.
+`DisplayOptions`는 숫자와 시간 표시를 제어합니다. 기본값은 `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC`, `show_timezone_suffix = false`입니다.
 
 | 필드 | 타입 | 기본값 | 의미 |
 |---|---|---|---|
 | `price_precision` | `Option<u8>` | `None` | `None`은 눈금 간격이나 툴팁 값에서 2..=12자리 소수를 적응적으로 사용합니다. `Some`은 해당 자릿수를 강제하고 `0..=MAX_PRICE_PRECISION`으로 클램프합니다. |
+| `volume_precision` | `Option<u8>` | `None` | `None`은 기존의 소수점 두 자리 거래량 형식을 유지합니다. `Some`은 해당 소수 자릿수를 강제하며 `0..=MAX_PRICE_PRECISION`으로 클램프합니다. |
 | `group_thousands` | `bool` | `true` | 정수 부분에만 `,` 천 단위 구분 기호를 삽입합니다. |
 | `trim_trailing_zeros` | `bool` | `true` | 끝의 소수 0과 끝의 소수점을 접습니다. |
 | `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | 시간축 레이블과 툴팁 시간에 사용되는 고정 UTC 오프셋. |
 | `show_timezone_suffix` | `bool` | `false` | 툴팁 시간에 시간대 레이블(예: ` UTC+8`)을 추가합니다. |
+
+두 정밀도 필드 모두 `0..=MAX_PRICE_PRECISION`(12)으로 클램프됩니다. 예를 들어 `Some(255)`는 소수점 12자리로 서식화합니다. `SymbolMeta`는 전역 `DisplayOptions`보다 우선하며, 심볼 정밀도가 설정되지 않으면 전역 값으로 폴백합니다. `DisplayOptions::with_symbol_meta(meta)`가 유일한 병합 진입점이며 `meta.price_precision.or(display.price_precision)`과 `meta.volume_precision.or(display.volume_precision)`을 적용합니다. 뷰는 현재 심볼 메타데이터를 유효 표시 옵션에 병합하므로 호스트는 보통 둘 중 하나를 설정하고 수동으로 결합하지 않습니다.
 
 `TimeZoneOffset`은 분 단위의 고정 오프셋을 저장하며 UTC보다 동쪽이 양수입니다. `TimeZoneOffset::new(minutes)`는 `-840..=840`을 허용하고 범위를 벗어나면 `None`을 반환합니다. `TimeZoneOffset::UTC`는 0 오프셋입니다. `label()`은 `UTC`, `UTC+8`, `UTC+5:30`, `UTC-3` 형식의 레이블을 생성합니다. 모든 데이터 타임스탬프는 UTC 밀리초로 유지되며 오프셋은 서식할 때만 적용됩니다.
 

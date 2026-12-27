@@ -38,15 +38,16 @@ use klinegp_core::{
     DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
     DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
-    LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MIN_PRICE_LABEL_SPACING,
-    MIN_TIME_LABEL_SPACING, Modifiers, OutputDraw, OverlayRenderContext, PaneAxisScales, PaneId,
-    PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
-    PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, Rect,
-    RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SvgExportError,
-    SvgExportOptions, SymbolId, Theme, ThemeOverrides, Tick, TickOutcome, TimeLabelContext,
-    TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId, auto_follow_right,
-    build_candles_with_style, build_indicator_circles, build_indicator_circles_with_blocks,
-    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
+    LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION,
+    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers, OutputDraw, OverlayRenderContext,
+    PaneAxisScales, PaneId, PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period,
+    Point as CorePoint, PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick,
+    Prim, Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout,
+    SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick,
+    TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
+    auto_follow_right, build_candles_with_style, build_indicator_circles,
+    build_indicator_circles_with_blocks, build_indicator_histogram,
+    build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_last_price_line_with_style, build_legends_with_locale,
     build_load_banner_with_locale, build_overlays_with_context,
     build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
@@ -449,6 +450,8 @@ struct SceneCache {
 /// P4 多 pane 视图：Series、core 图表状态/交互状态机、指标集合、主题、配置与跨帧缓存。
 pub struct KLineChartView {
     series: Series,
+    /// 当前 symbol 的展示元数据；成功切换 symbol 或 set_data 时清空，切换周期保留。
+    symbol_meta: Option<SymbolMeta>,
     state: ChartState,
     machine: InteractionMachine,
     theme: Theme,
@@ -560,6 +563,7 @@ impl KLineChartView {
         let theme = config.theme_overrides.apply_to(&theme_base);
         Self {
             series,
+            symbol_meta: None,
             state: ChartState::new(initial_viewport, true),
             machine: InteractionMachine::new(),
             theme,
@@ -617,6 +621,7 @@ impl KLineChartView {
     pub fn set_data(&mut self, series: Series, cx: &mut Context<Self>) {
         let previous_solved = self.last_solved.clone();
         self.series = series;
+        self.symbol_meta = None;
         // 不复位 generation：旧 in-flight ticket 即使与新会话的首次 refresh/retry
         // 同为“第 0 代加一”也绝不能重逢；reset 继续递增并回到 Idle。
         self.loader_controller
@@ -769,6 +774,7 @@ impl KLineChartView {
         let Some(loader) = self.loader.clone() else {
             return false;
         };
+        self.symbol_meta = None;
         let period = self.loader_controller.period();
         self.switch_loaded(symbol, period, loader, cx);
         true
@@ -1003,9 +1009,46 @@ impl KLineChartView {
         true
     }
 
-    /// 当前展示格式选项（价格精度、千分位、尾零折叠、固定时区与 tooltip 后缀）。
+    /// 当前全局展示格式选项（价格精度、成交量精度、千分位、尾零折叠、固定时区与
+    /// tooltip 后缀）；标的级覆盖由 [`Self::symbol_meta`] 提供。
     pub fn display_options(&self) -> &DisplayOptions {
         &self.config.display
+    }
+
+    /// 当前 symbol 的展示元数据；没有设置时为 `None`。
+    pub fn symbol_meta(&self) -> Option<&SymbolMeta> {
+        self.symbol_meta.as_ref()
+    }
+
+    /// 设置或清除当前 symbol 的展示元数据。
+    ///
+    /// 两个精度字段会先夹到 `0..=MAX_PRICE_PRECISION`；归一化后与当前值相同则返回
+    /// `false`，不失效场景缓存、不递增 UI revision、不通知。值变化时失效场景缓存并
+    /// 请求重绘；不改变序列、指标、视口或 Overlay。
+    pub fn set_symbol_meta(&mut self, meta: Option<SymbolMeta>, cx: &mut Context<Self>) -> bool {
+        let normalized = meta.map(|mut meta| {
+            meta.price_precision = meta
+                .price_precision
+                .map(|precision| precision.min(MAX_PRICE_PRECISION as u8));
+            meta.volume_precision = meta
+                .volume_precision
+                .map(|precision| precision.min(MAX_PRICE_PRECISION as u8));
+            meta
+        });
+        if normalized == self.symbol_meta {
+            return false;
+        }
+        self.symbol_meta = normalized;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
+    fn effective_display_options(&self) -> DisplayOptions {
+        self.config
+            .display
+            .with_symbol_meta(self.symbol_meta.as_ref())
     }
 
     /// 更新展示格式选项；值真正变化时失效 Scene 缓存、递增 UI revision 并请求重绘。
@@ -1124,7 +1167,11 @@ impl KLineChartView {
     /// `aria_label` 与宿主状态播报使用；内容随当前状态更新。
     pub fn accessibility_summary(&self) -> SharedString {
         let locale = self.locale();
-        let symbol = self.series.symbol().0.as_str();
+        let symbol = self
+            .symbol_meta
+            .as_ref()
+            .and_then(|meta| meta.display_name.as_deref())
+            .unwrap_or(self.series.symbol().0.as_str());
         let period = period_summary_label(self.series.period(), locale);
         let selected = self
             .state
@@ -3812,6 +3859,7 @@ impl KLineChartView {
         let crosshair = self.state.crosshair();
         let load_status = self.loader_controller.status().clone();
         let load_generation = self.loader_controller.generation();
+        let display_options = self.effective_display_options();
         let axis_scales = compute_axis_scales(
             &self.series,
             &viewport,
@@ -3830,7 +3878,7 @@ impl KLineChartView {
             axis_scales: axis_scales.clone(),
             theme_revision: self.theme_revision,
             chart_style: self.config.chart_style,
-            display: self.config.display,
+            display: display_options,
             show_last_price_line: self.config.show_last_price_line,
             price_axis_compact: self.price_axis_compact,
             width_bits: width.to_bits(),
@@ -3872,7 +3920,7 @@ impl KLineChartView {
                 crosshair,
                 self.param_dialog.as_ref(),
                 &load_status,
-                &self.config.display,
+                &display_options,
                 self.config.locale,
                 &self.config.tick_formatters,
                 &self.config.tooltip_formatter,
@@ -4765,6 +4813,8 @@ fn build_scene_data(
                         theme,
                     ),
                 },
+                // 未知的未来绘制语义跳过，不构造无效图元。
+                _ => 0,
             };
         }
     }
@@ -4985,30 +5035,44 @@ fn dialog_key_from_event(event: &KeyDownEvent) -> (Key, Option<char>) {
     (key, key_char)
 }
 
-fn period_summary_label(period: Period, locale: Locale) -> &'static str {
+fn period_summary_label(period: Period, locale: Locale) -> String {
     if locale == Locale::EnUs {
         return match period {
-            Period::Min1 => "1 minute",
-            Period::Min5 => "5 minutes",
-            Period::Min15 => "15 minutes",
-            Period::Min30 => "30 minutes",
-            Period::Hour1 => "1 hour",
-            Period::Hour4 => "4 hours",
-            Period::Day1 => "1 day",
-            Period::Week1 => "1 week",
-            Period::Month1 => "1 month",
+            Period::Min1 => "1 minute".to_owned(),
+            Period::Min5 => "5 minutes".to_owned(),
+            Period::Min15 => "15 minutes".to_owned(),
+            Period::Min30 => "30 minutes".to_owned(),
+            Period::Hour1 => "1 hour".to_owned(),
+            Period::Hour4 => "4 hours".to_owned(),
+            Period::Day1 => "1 day".to_owned(),
+            Period::Week1 => "1 week".to_owned(),
+            Period::Month1 => "1 month".to_owned(),
+            Period::Second1 => "1 second".to_owned(),
+            Period::Second5 => "5 seconds".to_owned(),
+            Period::Second15 => "15 seconds".to_owned(),
+            Period::Second30 => "30 seconds".to_owned(),
+            Period::Year1 => "1 year".to_owned(),
+            Period::Custom(_) => period.label(),
+            _ => period.label(),
         };
     }
     match period {
-        Period::Min1 => "1 分钟",
-        Period::Min5 => "5 分钟",
-        Period::Min15 => "15 分钟",
-        Period::Min30 => "30 分钟",
-        Period::Hour1 => "1 小时",
-        Period::Hour4 => "4 小时",
-        Period::Day1 => "日线",
-        Period::Week1 => "周线",
-        Period::Month1 => "月线",
+        Period::Min1 => "1 分钟".to_owned(),
+        Period::Min5 => "5 分钟".to_owned(),
+        Period::Min15 => "15 分钟".to_owned(),
+        Period::Min30 => "30 分钟".to_owned(),
+        Period::Hour1 => "1 小时".to_owned(),
+        Period::Hour4 => "4 小时".to_owned(),
+        Period::Day1 => "日线".to_owned(),
+        Period::Week1 => "周线".to_owned(),
+        Period::Month1 => "月线".to_owned(),
+        Period::Second1 => "1 秒".to_owned(),
+        Period::Second5 => "5 秒".to_owned(),
+        Period::Second15 => "15 秒".to_owned(),
+        Period::Second30 => "30 秒".to_owned(),
+        Period::Year1 => "年线".to_owned(),
+        Period::Custom(_) => period.label(),
+        _ => period.label(),
     }
 }
 

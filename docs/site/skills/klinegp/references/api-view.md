@@ -175,8 +175,10 @@ Markers are display-only and separate from Overlays; see [Capabilities](https://
 | `clear_theme_overrides(cx)` | Clears all overrides and restores the base theme. |
 | `locale()` | Current UI language. |
 | `set_locale(locale, cx)` | Switches UI language, retranslating an open parameter dialog and clearing text/scene caches. |
-| `display_options()` | Current display options: price precision, thousands grouping, trailing-zero folding, timezone offset and tooltip suffix. |
+| `display_options()` | Global display options: price precision, volume precision, thousands grouping, trailing-zero folding, timezone offset and tooltip suffix. Per-symbol overrides are exposed by `symbol_meta()`. |
 | `set_display_options(options, cx)` | Replaces display options; returns `false` for an equal value. |
+| `symbol_meta()` | Current per-symbol display metadata, or `None`. |
+| `set_symbol_meta(meta, cx)` | Replaces or clears per-symbol metadata. Both precision fields are clamped to `0..=MAX_PRICE_PRECISION`; an equal normalized value returns `false` without invalidating the scene cache, incrementing `ui_revision` or notifying. A change invalidates the cache, increments `ui_revision`, notifies and returns `true` without changing the series, indicators, viewport or overlays. |
 | `chart_style()` | Current main-chart style. |
 | `set_chart_style(style, cx)` | Switches the main-chart style (candles, OHLC, area, ...); returns `false` for an equal value. |
 | `tick_formatters()` | Current price/time axis tick formatters. |
@@ -185,6 +187,8 @@ Markers are display-only and separate from Overlays; see [Capabilities](https://
 | `set_tooltip_formatter(formatter, cx)` | Replaces the OHLC tooltip formatter; unset keeps the built-in seven rows. |
 | `hotkeys()` | Current hotkey bindings. |
 | `set_hotkeys(hotkeys)` | Replaces hotkey bindings; returns `false` for equal bindings. |
+
+`set_data` and a successful `switch_symbol` clear `symbol_meta`; `switch_period` preserves it, and a symbol switch rejected because no loader is installed leaves it unchanged. The scene uses `DisplayOptions::with_symbol_meta` to merge symbol precision with the global options. `SymbolMeta::display_name` only feeds `accessibility_summary()`; axis labels and tooltips still use numeric formatting.
 
 ## Event subscriptions
 

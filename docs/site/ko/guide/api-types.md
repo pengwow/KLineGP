@@ -25,8 +25,9 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 |---|---|
 | `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`. `ts`는 UTC 밀리초입니다. 검증은 유한한 값, `volume >= 0`, `high >= max(open, close)`, `low <= min(open, close)`를 요구합니다. 메모리 레이아웃은 48바이트입니다. |
 | `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`. `ts`는 상류 피드가 정렬한 버킷 시작 타임스탬프이며 `volume_delta`는 유한하고 음수가 아니어야 합니다. |
-| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`. `nominal_ms()`는 `Option<i64>`를 반환하며 고정 길이 주기는 `Some(ms)`, `Week1` / `Month1`은 `None`을 반환합니다. `is_intraday()`는 장중 주기를 구별합니다. |
+| `Period` | `#[non_exhaustive]` 열거형: `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1, Second1, Second5, Second15, Second30, Year1, Custom(PeriodSpec) }`. `PeriodSpec`은 `{ unit: PeriodUnit, span: u32 }`, `PeriodUnit`은 `{ Second, Minute, Hour, Day, Week, Month, Year }`입니다. `nominal_ms()`는 고정 길이 주기(`Second*`, `Min*`, `Hour*`, `Day1` 및 고정 단위 사용자 정의 범위)에 `Some(ms)`를 반환하고, `Week1` / `Month1` / `Year1`, 달력 기반 사용자 정의 단위, span 0, 오버플로에는 `None`을 반환합니다. `is_intraday()`는 초·분·시간 주기와 해당 단위이면서 `span >= 1`인 사용자 정의 범위에 대해 true입니다. `label()`은 `1m`, `15s`, `1Y`, `2m` 같은 짧은 레이블을 반환합니다. 사용자 정의 주기 JSON은 기본 외부 태그 형식 `{"Custom":{"unit":"Minute","span":2}}`를 사용하며 `"Min1"` 같은 기존 JSON 값도 읽을 수 있습니다. |
 | `SymbolId` | `Series`가 보관하는 종목 식별자. |
+| `SymbolMeta` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, display_name: Option<SmolStr> }`. 심볼별 가격 정밀도, 거래량 정밀도, 접근성 이름을 덮어쓰는 표시 메타데이터입니다. 설정하지 않은 정밀도는 `DisplayOptions`로 폴백하며 `display_name`은 접근성 요약에만 영향을 줍니다. `Series`의 일부로 직렬화되지 않으며 로더에서 사용하지 않습니다. |
 | `Series` | 시간 오름차순 바, 최대 하나의 선택적 형성 중 바, 선택적 거래대금 사이드카. `new`, `from_closed`, `from_closed_with_turnover`로 구성하고 `len`, `get`, `last`, `closed`, `forming`, `turnover_at`으로 읽습니다. |
 | `TickOutcome` | 틱 푸시 결과: `UpdatedForming`, `RolledForming`, `StartedForming`, `Dropped(DropReason)`. |
 | `DropReason` | 틱이 버려진 이유: `StaleLowerTs` 또는 `AlreadyClosed`(둘 다 비교한 타임스탬프를 가짐). |
@@ -103,7 +104,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Theme` | 12개 토큰: `bg`, `grid`, `axis_line`, `axis_text`, `up`, `down`, `volume_up`, `volume_down`, `crosshair`, `tooltip_bg`, `tooltip_text`, `series_palette: [Color; 8]`. |
 | `ThemeOverrides` | 같은 12개 토큰을 `Option` 필드로 가짐. 설정하지 않은 토큰은 기본 테마를 따릅니다. |
 | `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`(sRGB, 사전 곱셈 없는 스트레이트 알파). |
-| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`. |
+| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`. `volume_precision`의 기본값은 `None`이며 기존의 소수점 두 자리 거래량 형식을 유지합니다. `with_symbol_meta(Option<&SymbolMeta>)`가 유일한 병합 진입점이며 심볼 값이 전역 값보다 우선합니다. |
 | `TimeZoneOffset` | 분 단위의 고정 UTC 오프셋(`-840..=840`, 동쪽 양수)이며 `UTC`와 `Option<Self>`를 반환하는 `new(minutes)`를 가집니다. |
 | `Locale` | `{ ZhCn, EnUs }`. `Locale::ALL`은 둘 다 나열하며 기본값은 `ZhCn`입니다. |
 | `AxisTickFormatters` | 선택적 가격 및 시간 눈금 레이블 콜백. `new`, `with_price`, `with_time`으로 만듭니다. |

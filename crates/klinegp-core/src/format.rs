@@ -1,10 +1,10 @@
-//! 展示层数字/时间格式化：千分位、小数折叠、symbol 精度与固定 UTC 偏移时区。
+//! 展示层数字/时间格式化：千分位、小数折叠、价格/成交量精度与固定 UTC 偏移时区。
 //!
 //! 本模块只做纯计算，不依赖系统时区、当前时间或外部日期库；时间戳单位始终为
 //! UTC 毫秒。时区只支持固定 UTC 偏移（分钟），不支持 IANA 规则或夏令时（DST）。
 
 use crate::axis::{format_time_label, format_tooltip_time};
-use crate::data::Period;
+use crate::data::{Period, SymbolMeta};
 
 /// 价格/小数允许的最大小数位（超出会被夹到该值）。
 pub const MAX_PRICE_PRECISION: usize = 12;
@@ -55,12 +55,15 @@ impl TimeZoneOffset {
     }
 }
 
-/// 展示格式化选项：价格精度、千分位、小数折叠、固定时区与 tooltip 时区后缀。
+/// 展示格式化选项：价格精度、成交量精度、千分位、小数折叠、固定时区与 tooltip 时区后缀。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplayOptions {
     /// symbol 价格精度；`None` 表示按刻度步长 / tooltip 数值自适应（2..=12），
     /// `Some` 时强制该小数位并夹到 `0..=MAX_PRICE_PRECISION`。
     pub price_precision: Option<u8>,
+    /// 全局成交量精度；`None` 表示现有固定 2 位小数，`Some` 时强制该小数位并夹到
+    /// `0..=MAX_PRICE_PRECISION`。
+    pub volume_precision: Option<u8>,
     /// 是否在整数部分插入千分位 `,`（只影响整数部分）。
     pub group_thousands: bool,
     /// 是否折叠小数尾零与末尾小数点（如 `1,234.00 -> 1,234`）。
@@ -75,6 +78,7 @@ impl Default for DisplayOptions {
     fn default() -> Self {
         Self {
             price_precision: None,
+            volume_precision: None,
             group_thousands: true,
             trim_trailing_zeros: true,
             timezone: TimeZoneOffset::UTC,
@@ -88,6 +92,7 @@ impl DisplayOptions {
     pub fn legacy() -> Self {
         Self {
             price_precision: None,
+            volume_precision: None,
             group_thousands: false,
             trim_trailing_zeros: false,
             timezone: TimeZoneOffset::UTC,
@@ -100,9 +105,25 @@ impl DisplayOptions {
         format_price_with_options(value, &self)
     }
 
-    /// 按本选项格式化成交量（固定 2 位小数，受 group/trim 影响，不含 `Vol ` 前缀）。
+    /// 按本选项格式化成交量（精度取 `volume_precision`，缺省 2 位；受 group/trim
+    /// 影响，不含 `Vol ` 前缀）。
     pub fn format_volume(self, value: f64) -> String {
         format_volume_with_options(value, &self)
+    }
+
+    /// 返回叠加标的元数据后的有效显示选项。
+    ///
+    /// 标的的价格/成交量精度优先于全局字段；标的字段为 `None` 时保留全局值，
+    /// `meta` 为 `None` 时返回当前选项的副本。
+    pub fn with_symbol_meta(self, meta: Option<&SymbolMeta>) -> Self {
+        let Some(meta) = meta else {
+            return self;
+        };
+        Self {
+            price_precision: meta.price_precision.or(self.price_precision),
+            volume_precision: meta.volume_precision.or(self.volume_precision),
+            ..self
+        }
     }
 
     /// 按本选项时区格式化 tooltip 时间（`YYYY-MM-DD HH:mm`），可选追加时区后缀。
@@ -213,12 +234,17 @@ pub fn format_price_with_options(value: f64, options: &DisplayOptions) -> String
     )
 }
 
-/// 按展示选项格式化成交量：固定 2 位小数，受 `group_thousands` 与
+/// 按展示选项格式化成交量：`volume_precision` 为 `Some` 时强制该小数位（夹到
+/// `0..=MAX_PRICE_PRECISION`），否则沿用固定 2 位；受 `group_thousands` 与
 /// `trim_trailing_zeros` 影响；`Vol ` 前缀由调用方拼接。
 pub fn format_volume_with_options(value: f64, options: &DisplayOptions) -> String {
+    let decimals = options
+        .volume_precision
+        .map(|precision| usize::from(precision).min(MAX_PRICE_PRECISION))
+        .unwrap_or(2);
     format_decimal(
         value,
-        2,
+        decimals,
         options.group_thousands,
         options.trim_trailing_zeros,
     )
@@ -256,7 +282,8 @@ fn shift_timestamp(ts_ms: i64, timezone: TimeZoneOffset) -> i64 {
 /// 按固定 UTC 偏移时区与 period 自适应格式格式化时间轴标签。
 ///
 /// 偏移后的时间复用既有 UTC 规则：分钟/小时周期 `HH:mm`、`Day1` `MM-DD`、
-/// `Week1`/`Month1` `YYYY-MM`。只支持固定偏移，不处理 DST / IANA 规则。
+/// `Week1`/`Month1` `YYYY-MM`、秒周期 `HH:mm:ss`、年周期 `YYYY`，以及自定义周期
+/// 按单位对应的相同规则。只支持固定偏移，不处理 DST / IANA 规则。
 pub fn format_time_label_in_zone(ts_ms: i64, period: Period, timezone: TimeZoneOffset) -> String {
     format_time_label(shift_timestamp(ts_ms, timezone), period)
 }

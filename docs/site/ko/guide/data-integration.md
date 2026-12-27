@@ -54,21 +54,18 @@ description: 데이터 모델, 주기, 비동기 DataLoader 페이징, push_tick
 
 ## 주기
 
-`Period`는 9개의 고정 주기를 정의합니다. 라이브러리의 모든 타임스탬프는 UTC 밀리초입니다.
+`Period`는 `#[non_exhaustive]` 열거형입니다. 기존 `Min1`, `Min5`, `Min15`, `Min30`, `Hour1`, `Hour4`, `Day1`, `Week1`, `Month1` 외에 `Second1`, `Second5`, `Second15`, `Second30`, `Year1`, `Custom(PeriodSpec)`을 정의합니다. 라이브러리의 모든 타임스탬프는 UTC 밀리초입니다. `Period`는 요청과 표시 의미론을 위한 메타데이터일 뿐입니다. `Series`는 틱을 주기 경계에 맞추거나 바으로 집계하지 않습니다. 호스트는 요청한 주기로 이미 버킷화된 바를 제공해야 합니다.
 
-| 변형 | 레이블 | 명목 길이 |
+`PeriodSpec { unit: PeriodUnit, span: u32 }`는 범위와 `PeriodUnit::{Second, Minute, Hour, Day, Week, Month, Year}`를 조합합니다. 예를 들어 `Period::Custom(PeriodSpec { unit: PeriodUnit::Minute, span: 2 }).label()`은 `2m`을 반환하고, `Period::Custom(PeriodSpec { unit: PeriodUnit::Second, span: 5 })`는 UTC 시간 레이블을 `HH:mm:ss`로 서식화합니다.
+
+| 변형 | `label()` 예 | `nominal_ms()` |
 |---|---|---|
-| `Min1` | `1m` | 60,000 ms |
-| `Min5` | `5m` | 300,000 ms |
-| `Min15` | `15m` | 900,000 ms |
-| `Min30` | `30m` | 1,800,000 ms |
-| `Hour1` | `1h` | 3,600,000 ms |
-| `Hour4` | `4h` | 14,400,000 ms |
-| `Day1` | `1d` | 86,400,000 ms |
-| `Week1` | `1w` | 달력에 따라 달라짐 |
-| `Month1` | `1M` | 달력에 따라 달라짐 |
+| `Min1`..`Day1` | `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `1d` | 고정 밀리초 길이의 `Some(...)` |
+| `Week1`, `Month1`, `Year1` | `1w`, `1M`, `1Y` | `None`; 달력에 따라 달라짐 |
+| `Second1`, `Second5`, `Second15`, `Second30` | `1s`, `5s`, `15s`, `30s` | `Some(1000)`..`Some(30000)` |
+| `Custom(PeriodSpec)` | `{span}`과 단위 접미사(`s`, `m`, `h`, `d`, `w`, `M`, `Y`) | Second/Minute/Hour/Day이고 span이 0이 아니며 오버플로가 없을 때만 `Some(...)`; Week/Month/Year, span 0 또는 오버플로는 `None` |
 
-`Period::nominal_ms()`는 `Min1`부터 `Day1`까지 고정된 밀리초 길이를 반환하고, 길이가 달력에 의존하는 `Week1` / `Month1`에는 `None`을 반환합니다. `Period::is_intraday()`는 `Min1`부터 `Hour4`까지 true입니다.
+`nominal_ms()`는 `Week1` / `Month1` / `Year1`, 사용자 정의 `Week` / `Month` / `Year` 단위, span 0, 오버플로에 대해 `None`을 반환합니다. `is_intraday()`는 모든 초·분·시간 변형과 단위가 Second, Minute, Hour이면서 `span >= 1`인 사용자 정의 범위에 대해 true입니다. `label()`은 표와 같은 짧은 레이블(`15s`, `1Y`, `2m` 등)을 반환합니다. 사용자 정의 주기는 기본 외부 태그 형식 `{"Custom":{"unit":"Minute","span":2}}`로 직렬화되며 `"Min1"` 같은 기존 JSON 값도 읽을 수 있습니다.
 
 ## 기록 로드
 

@@ -10,6 +10,7 @@ pub struct OutputId(pub usize);
 
 /// 输出的绘制语义。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum OutputDraw {
     /// 折线。
     Line,

@@ -11,7 +11,7 @@ description: KLineGP 0.2.0 기능 지도. 데이터, 차트, 지표, 그리기, 
 
 | 영역 | 할 수 있는 일 | 가이드 |
 | --- | --- | --- |
-| 데이터 및 로드 | `Series`에 마감된 바와 형성 중인 바를 저장하고 9개 고정 `Period`를 지원하며, `push_tick`과 `Tick`으로 실시간 업데이트를 병합하고 `DataLoader`의 요청 세대와 재시도 상태로 기록을 비동기 페이지징합니다. | [데이터 연동](data-integration.md), [핵심 데이터 타입](api-types.md) |
+| 데이터 및 로드 | `Series`에 마감된 바와 형성 중인 바를 저장하고 고정·초/년·사용자 정의 `Period` 변형을 지원하며, `push_tick`과 `Tick`으로 실시간 업데이트를 병합하고 `DataLoader`의 요청 세대와 재시도 상태로 기록을 비동기 페이지징합니다. | [데이터 연동](data-integration.md), [핵심 데이터 타입](api-types.md) |
 | 차트 및 패널 | 4패널 분석 레이아웃 또는 단일 패널을 사용하고 `ChartStyle`로 6가지 메인 차트 형태를 전환하며 최신 가격 점선을 표시하고 십자선 툴팁을 호버로 보여 주며 `LOD`와 `64-bar` 블록 요약으로 부드러움을 유지합니다. | [설정과 레이아웃](api-config.md), [View API 빠른 참조](api-view.md), [성능](performance.md) |
 | 지표 | 27개 내장 지표를 사용하거나 컴파일 타임 Rust 사용자 정의 지표를 작성하고, 범례에서 출력을 전환하며 대화상자에서 매개변수를 편집하고 지표를 Y축에 바인딩합니다. | [지표](indicators.md), [사용자 정의 지표](custom-indicators.md) |
 | 드로잉과 오버레이 | 18개 내장 도구로 그리고 앵커 편집과 스냅, 잠금과 표시 여부, 스타일 패널에서 선택 객체 스타일 변경, 도구 모음 그룹화, `overlay_store` v1 JSON 저장을 지원합니다. | [드로잉과 오버레이](overlays.md), [View API 빠른 참조](api-view.md) |

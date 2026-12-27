@@ -25,7 +25,9 @@ const PAGES = {
       'Bar', 'Tick', 'Series', 'Period', 'DataLoader', 'LoadRequest', 'LoadResponse',
       'LoadError', 'LoadStatus', 'RequestTicket', 'LoadKind', 'TickOutcome', 'DropReason',
       'before_ts', 'has_more_older', 'generation', 'push_tick', 'set_loader', 'load_latest',
-      'load_older', 'retry_load', 'switch_symbol', 'switch_period', 'load_page_size'
+      'load_older', 'retry_load', 'switch_symbol', 'switch_period', 'load_page_size',
+      'Second1', 'Second5', 'Second15', 'Second30', 'Year1', 'PeriodSpec', 'PeriodUnit',
+      'Custom', 'label'
     ]
   },
   indicators: {
@@ -146,7 +148,7 @@ const PAGES = {
       'TooltipContext', 'MAX_TOOLTIP_LINES', 'add_y_axis', 'update_y_axis', 'remove_y_axis',
       'set_indicator_axis', 'set_axis_layout_options', 'convert_to_pixel_on_axis',
       'convert_from_pixel_on_axis', 'set_tick_formatters', 'set_tooltip_formatter',
-      'set_display_options'
+      'set_display_options', 'SymbolMeta', 'volume_precision', 'with_symbol_meta'
     ]
   },
   events: {
@@ -232,7 +234,7 @@ const PAGES = {
       'default_analysis_indicators', 'AxisLayoutOptions', 'DEFAULT_BAR_WIDTH',
       'DEFAULT_RIGHT_PADDING_RATIO', 'DEFAULT_LOAD_LIMIT', 'DEFAULT_PRICE_AXIS_WIDTH',
       'DEFAULT_TIME_AXIS_HEIGHT', 'DEFAULT_PANE_GAP', 'MIN_PANE_HEIGHT',
-      'COMPACT_PRICE_AXIS_BREAKPOINT', 'COMPACT_PRICE_AXIS_WIDTH'
+      'COMPACT_PRICE_AXIS_BREAKPOINT', 'COMPACT_PRICE_AXIS_WIDTH', 'volume_precision'
     ]
   },
   'api-types': {
@@ -259,7 +261,7 @@ const PAGES = {
       'PriceScale', 'Theme', 'ThemeOverrides', 'Color', 'DisplayOptions', 'TimeZoneOffset',
       'Locale', 'AxisTickFormatters', 'TimeLabelContext', 'TooltipFormatter', 'TooltipContext',
       'MAX_TOOLTIP_LINES', 'ChartEvent', 'ChartEventListener', 'ChartEventSubscriptionId',
-      'overlay_store'
+      'overlay_store', 'SymbolMeta', 'PeriodSpec', 'PeriodUnit', 'volume_precision'
     ]
   },
   faq: {
@@ -299,7 +301,8 @@ const PAGES = {
       'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle', 'MarkerDetail', 'MarkerError',
       'validate_markers', 'markers', 'replace_markers', 'clear_markers', 'hovered_marker',
       'active_marker', 'dismiss_marker_detail', 'overlay_store', 'gpui = "=0.3.0"',
-      '1.100', 'edition 2024', 'Apache-2.0', 'macOS arm64'
+      '1.100', 'edition 2024', 'Apache-2.0', 'macOS arm64', 'non_exhaustive',
+      'volume_precision', 'PeriodSpec', 'PeriodUnit', 'set_symbol_meta'
     ]
   },
   charts: {

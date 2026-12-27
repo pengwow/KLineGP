@@ -180,8 +180,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `clear_theme_overrides(cx)` | 모든 재정의를 지우고 기본 테마를 복원합니다. |
 | `locale()` | 현재 UI 언어. |
 | `set_locale(locale, cx)` | UI 언어를 전환하고 열린 매개변수 대화상자를 다시 번역하며 텍스트/씬 캐시를 지웁니다. |
-| `display_options()` | 현재 표시 옵션: 가격 정밀도, 천 단위 구분, 후행 0 접기, 시간대 오프셋, 툴팁 접미사. |
+| `display_options()` | 전역 표시 옵션: 가격 정밀도, 거래량 정밀도, 천 단위 구분, 후행 0 접기, 시간대 오프셋, 툴팁 접미사. 심볼별 덮어쓰기는 `symbol_meta()`로 노출됩니다. |
 | `set_display_options(options, cx)` | 표시 옵션을 교체합니다. 같은 값이면 `false`. |
+| `symbol_meta()` | 현재 심볼별 표시 메타데이터. 설정되지 않으면 `None`. |
+| `set_symbol_meta(meta, cx)` | 심볼별 메타데이터를 교체하거나 지웁니다. 두 정밀도 필드는 `0..=MAX_PRICE_PRECISION`으로 클램프되며, 정규화된 값이 같으면 장면 캐시 무효화, `ui_revision` 증가, 알림 없이 `false`를 반환합니다. 값이 바뀌면 캐시를 무효화하고 `ui_revision`을 증가시키며 알림을 보내고 `true`를 반환합니다. 시리즈, 지표, 뷰포트, 오버레이는 변경하지 않습니다. |
 | `chart_style()` | 현재 메인 차트 스타일. |
 | `set_chart_style(style, cx)` | 메인 차트 스타일(캔들, OHLC, 영역, ...)을 전환합니다. 같은 값이면 `false`. |
 | `tick_formatters()` | 현재 가격축/시간축 눈금 포매터. |
@@ -190,6 +192,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_tooltip_formatter(formatter, cx)` | OHLC 툴팁 포매터를 교체합니다. 설정하지 않으면 내장 7행을 유지. |
 | `hotkeys()` | 현재 핫키 바인딩. |
 | `set_hotkeys(hotkeys)` | 핫키 바인딩을 교체합니다. 같은 바인딩이면 `false`. |
+
+`set_data`와 성공한 `switch_symbol`은 `symbol_meta`를 지우고, `switch_period`는 유지하며, 로더가 없어 거부된 심볼 전환은 변경하지 않습니다. 장면은 `DisplayOptions::with_symbol_meta`로 심볼 정밀도와 전역 옵션을 병합합니다. `SymbolMeta::display_name`은 `accessibility_summary()`에만 사용되며 축 레이블과 툴팁은 계속 숫자 서식을 사용합니다.
 
 ## 이벤트 구독
 

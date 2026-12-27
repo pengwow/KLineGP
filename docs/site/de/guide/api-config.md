@@ -21,7 +21,7 @@ description: Jedes ChartConfig-Feld mit Standardwert sowie das Standard-Analysel
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Anfängliche Indikatorbindungen, die bei der Erstellung konsumiert werden. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Anzahl der Balken, die `load_latest` und Anfragen für ältere Seiten anfordern. |
 | `overlay_toolbar` | `bool` | `false` | Zeichnet die umbrechende Overlay-Werkzeugleiste über dem Chart, wenn `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Preisgenauigkeit, Gruppierung, nachgestellte Nullen, Zeitzone und Tooltip-Suffix. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Globale Preis- und Volumengenauigkeit, Gruppierung, nachgestellte Nullen, Zeitzone und Tooltip-Suffix; symbolbezogene Genauigkeit ist eine Laufzeitüberschreibung und kein Feld von `ChartConfig`. |
 | `theme_toggle` | `bool` | `false` | Fügt eine Theme-Schaltfläche an, wenn `overlay_toolbar` ebenfalls `true` ist. |
 | `overlay_toolbar_groups` | `bool` | `false` | Faltet die 18 Zeichenwerkzeuge in vier gruppierte Menüs, wenn die Werkzeugleiste angezeigt wird. |
 | `overlay_style_editor` | `bool` | `false` | Zeigt das Stilpanel des ausgewählten Overlays oben rechts im Chart. |
@@ -32,6 +32,8 @@ description: Jedes ChartConfig-Feld mit Standardwert sowie das Standard-Analysel
 | `tooltip_formatter` | `TooltipFormatter` | leer | Optionaler Callback für OHLC-Tooltip-Zeilen. |
 | `theme_overrides` | `ThemeOverrides` | leer | Partielle Token-Überschreibungen, die über das Basis-Theme gelegt werden. |
 | `hotkeys` | `HotkeyBindings` | Standard | Integrierte Navigationskeys aktiviert und keine eigenen Bindungen. |
+
+`display` bleibt der globale Rückfall, auch für `price_precision` und `volume_precision`. `SymbolMeta` ist nicht Teil von `ChartConfig`; setzen Sie es zur Laufzeit über `set_symbol_meta(meta, cx)`. Die Symbolgenauigkeit überschreibt die entsprechende globale Genauigkeit, während nicht gesetzte Symbolfelder auf `display` zurückfallen.
 
 ## Konstruktoren
 

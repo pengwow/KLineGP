@@ -25,6 +25,21 @@ fn time_context() -> TimeLabelContext {
     }
 }
 
+fn period_tag(period: Period) -> u8 {
+    match period {
+        Period::Min1 => 0,
+        Period::Min5 => 1,
+        Period::Min15 => 2,
+        Period::Min30 => 3,
+        Period::Hour1 => 4,
+        Period::Hour4 => 5,
+        Period::Day1 => 6,
+        Period::Week1 => 7,
+        Period::Month1 => 8,
+        _ => 255,
+    }
+}
+
 #[test]
 fn default_formatters_are_no_ops_and_capabilities_are_introspectable() {
     fn assert_send_sync<T: Send + Sync>() {}
@@ -127,12 +142,15 @@ fn partial_formatters_leave_the_other_axis_builtin_and_receive_full_context() {
             context.index,
             context.timestamp_ms,
             context.timezone.minutes(),
-            context.period as u8,
+            period_tag(context.period),
         )
     });
     assert_eq!(
         time_only.format_time_label(time_context(), "2024-01-01"),
-        format!("5:1704067200000:480:{}:2024-01-01", Period::Day1 as u8),
+        format!(
+            "5:1704067200000:480:{}:2024-01-01",
+            period_tag(Period::Day1)
+        ),
         "time callback receives index, timestamp, timezone, period and built-in fallback"
     );
     assert_eq!(

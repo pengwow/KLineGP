@@ -180,8 +180,10 @@ Les marqueurs sont de pures données d’affichage, distinctes des Overlays ; vo
 | `clear_theme_overrides(cx)` | Efface toutes les surcharges et restaure le thème de base. |
 | `locale()` | Langue actuelle de l’interface. |
 | `set_locale(locale, cx)` | Change la langue de l’interface, retraduit une boîte de dialogue de paramètres ouverte et efface les caches de texte/scène. |
-| `display_options()` | Options d’affichage courantes : précision des prix, groupement des milliers, repli des zéros de fin, décalage de fuseau horaire et suffixe d’infobulle. |
+| `display_options()` | Options d’affichage globales : précision du prix, précision du volume, regroupement des milliers, repli des zéros finaux, décalage de fuseau horaire et suffixe d’infobulle. Les surcharges par symbole sont exposées par `symbol_meta()`. |
 | `set_display_options(options, cx)` | Remplace les options d’affichage ; renvoie `false` pour une valeur identique. |
+| `symbol_meta()` | Métadonnées d’affichage actuelles propres au symbole, ou `None`. |
+| `set_symbol_meta(meta, cx)` | Remplace ou efface les métadonnées propres au symbole. Les deux champs de précision sont limités à `0..=MAX_PRICE_PRECISION` ; une valeur normalisée identique renvoie `false` sans invalider le cache de scène, incrémenter `ui_revision` ni notifier. Une modification invalide le cache, incrémente `ui_revision`, notifie et renvoie `true` sans modifier la série, les indicateurs, la fenêtre d’affichage ni les overlays. |
 | `chart_style()` | Style actuel du graphique principal. |
 | `set_chart_style(style, cx)` | Change le style du graphique principal (bougies, OHLC, aire, ...) ; renvoie `false` pour une valeur identique. |
 | `tick_formatters()` | Formateurs courants des graduations des axes de prix et de temps. |
@@ -190,6 +192,8 @@ Les marqueurs sont de pures données d’affichage, distinctes des Overlays ; vo
 | `set_tooltip_formatter(formatter, cx)` | Remplace le formateur de l’infobulle OHLC ; non défini conserve les sept lignes intégrées. |
 | `hotkeys()` | Liaisons de touches de raccourci courantes. |
 | `set_hotkeys(hotkeys)` | Remplace les liaisons de touches de raccourci ; renvoie `false` pour des liaisons identiques. |
+
+`set_data` et un `switch_symbol` réussi effacent `symbol_meta` ; `switch_period` la conserve, et un changement de symbole refusé faute de chargeur la laisse inchangée. La scène utilise `DisplayOptions::with_symbol_meta` pour fusionner la précision du symbole avec les options globales. `SymbolMeta::display_name` alimente uniquement `accessibility_summary()` ; les libellés d’axe et les infobulles continuent d’utiliser le formatage numérique.
 
 ## Abonnements aux événements
 

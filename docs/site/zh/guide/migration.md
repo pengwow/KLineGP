@@ -14,6 +14,43 @@ KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.2.0`（2026-12-25
 - 版本历史与各版本说明见仓库 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
 - 已发布版本的 API 签名见 [docs.rs/klinegp](https://docs.rs/klinegp) 与 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。
 
+## 0.3 未发布版本的兼容性
+
+下一个小版本（0.3，尚未发布）引入以下源码级变更。当前已发布版本仍为 `0.2.0`。
+
+- `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 现在标记为 `#[non_exhaustive]`。下游穷尽 match 必须增加通配分支（`_`）。
+- `Period` 新增 `Second1`、`Second5`、`Second15`、`Second30`、`Year1` 与 `Custom(PeriodSpec)`，并新增公开类型 `PeriodSpec { unit: PeriodUnit, span: u32 }` 与 `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`。`"Min1"` 等旧周期 JSON 仍可读取；自定义周期使用外部标签形状 `{"Custom":{"unit":"Minute","span":2}}`。由于 `Custom(PeriodSpec)` 携带数据，`Period` 不再是无字段枚举：`period as u8` 等整数转换不再编译。请改用显式 `match`（例如下方 `tag` 映射）、`label()` 或 serde。
+- `DisplayOptions` 在 `price_precision` 与 `group_thousands` 之间新增 `volume_precision: Option<u8>`。所有完整结构体字面量都必须补上该字段，或改用 `..Default::default()`。穷尽解构同理：补上该字段，或使用 `..`。
+- `SymbolMeta` 由 core crate 与门面导出，视图新增 `set_symbol_meta(meta, cx)` 与 `symbol_meta()`。`set_symbol_meta` 把两个精度字段夹到 `0..=12`；归一化后的值相等时返回 `false`，不失效场景缓存、不递增 `ui_revision`、不发出通知。值变化时失效缓存、递增 `ui_revision` 并通知。`set_data` 与成功的 `switch_symbol` 会清空元数据，`switch_period` 保留它，因缺少加载器而失败的品种切换不会改动它。`SymbolMeta::display_name` 仅影响无障碍摘要。`DisplayOptions::with_symbol_meta` 是唯一合并入口，标的精度优先，全局选项兜底。
+
+迁移示例：
+
+```rust
+match event {
+    ChartEvent::VisibleRangeChanged { .. } => {}
+    _ => {}
+}
+
+let display = DisplayOptions {
+    volume_precision: None,
+    ..Default::default()
+};
+let effective = display.with_symbol_meta(Some(&SymbolMeta {
+    price_precision: Some(4),
+    ..Default::default()
+}));
+let period = Period::Custom(PeriodSpec {
+    unit: PeriodUnit::Minute,
+    span: 2,
+});
+let label = period.label();
+let tag = match period {
+    Period::Min1 => 0,
+    Period::Day1 => 6,
+    _ => 255,
+};
+```
+
 ## 0.2.0 的破坏性变更
 
 `0.2.0` 新增只读事件标记层，这对下游穷尽匹配代码引入了两项源码级破坏性变更：

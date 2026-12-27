@@ -14,6 +14,43 @@ KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.2.0`(2026
 - 버전 기록과 릴리스별 노트는 저장소 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)에 있습니다.
 - 릴리스된 버전의 API 시그니처는 [docs.rs/klinegp](https://docs.rs/klinegp)와 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)에 게시되어 있습니다.
 
+## 미출시 0.3 호환성
+
+다음 마이너 릴리스(0.3, 미출시)에는 다음과 같은 소스 수준 변경이 포함됩니다. 현재 공개된 버전은 여전히 `0.2.0`입니다.
+
+- `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw`, `Period`가 이제 `#[non_exhaustive]`입니다. 다운스트림 코드의 완전한 match에는 와일드카드(`_`) 갈래를 추가해야 합니다.
+- `Period`에 `Second1`, `Second5`, `Second15`, `Second30`, `Year1`, `Custom(PeriodSpec)`이 추가되고, 새 공개 타입 `PeriodSpec { unit: PeriodUnit, span: u32 }`와 `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`이 도입됩니다. `"Min1"` 같은 기존 주기 JSON 값은 계속 읽을 수 있으며 사용자 정의 주기는 외부 태그 형식 `{"Custom":{"unit":"Minute","span":2}}`를 사용합니다.`Custom(PeriodSpec)`이 데이터를 가지므로 `Period`는 더 이상 필드 없는 열거형이 아닙니다. `period as u8` 같은 정수 캐스트는 더 이상 컴파일되지 않습니다. 아래 `tag` 매핑과 같은 명시적 `match`, `label()`, 또는 serde로 바꾸세요.
+- `DisplayOptions`의 `price_precision`과 `group_thousands` 사이에 `volume_precision: Option<u8>`이 추가됩니다. 완전한 구조체 리터럴은 필드를 추가하거나 `..Default::default()`를 사용해야 합니다.완전한 구조 분해 패턴도 마찬가지로 필드를 추가하거나 `..`를 사용해야 합니다.
+- `SymbolMeta`는 core 크레이트와 파사드에서 내보내지며, 뷰에는 `set_symbol_meta(meta, cx)`와 `symbol_meta()`가 추가됩니다. `set_symbol_meta`는 두 정밀도 필드를 `0..=12`로 클램프하며, 정규화된 값이 같으면 장면 캐시 무효화, `ui_revision` 증가, 알림 없이 `false`를 반환합니다. 값이 바뀌면 캐시를 무효화하고 `ui_revision`을 증가시키며 알림을 보냅니다. `set_data`와 성공한 `switch_symbol`은 메타데이터를 지우고, `switch_period`는 유지하며, 로더가 없어 실패한 심볼 전환은 변경하지 않습니다. `SymbolMeta::display_name`은 접근성 요약에만 영향을 줍니다. `DisplayOptions::with_symbol_meta`가 유일한 병합 진입점이며 심볼 정밀도가 우선하고 전역 옵션이 폴백입니다.
+
+마이그레이션 예:
+
+```rust
+match event {
+    ChartEvent::VisibleRangeChanged { .. } => {}
+    _ => {}
+}
+
+let display = DisplayOptions {
+    volume_precision: None,
+    ..Default::default()
+};
+let effective = display.with_symbol_meta(Some(&SymbolMeta {
+    price_precision: Some(4),
+    ..Default::default()
+}));
+let period = Period::Custom(PeriodSpec {
+    unit: PeriodUnit::Minute,
+    span: 2,
+});
+let label = period.label();
+let tag = match period {
+    Period::Min1 => 0,
+    Period::Day1 => 6,
+    _ => 255,
+};
+```
+
 ## 0.2.0의 파괴적 변경
 
 `0.2.0` 릴리스는 읽기 전용 이벤트 마커 레이어를 추가하며, 이를 완전히 일치시키는 하류 코드에 두 가지 소스 수준 파괴적 변경을 가져옵니다:

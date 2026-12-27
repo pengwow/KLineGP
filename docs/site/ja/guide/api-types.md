@@ -25,8 +25,9 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 |---|---|
 | `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`。`ts` は UTC ミリ秒です。検証は値が有限であること、`volume >= 0`、`high >= max(open, close)`、`low <= min(open, close)` を要求します。メモリレイアウトは 48 バイトです。 |
 | `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`。`ts` は上流フィードが揃えたバケット開始タイムスタンプで、`volume_delta` は有限かつ非負である必要があります。 |
-| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`。`nominal_ms()` は `Option<i64>` を返し、固定長の期間は `Some(ms)`、`Week1` / `Month1` は `None` を返します。`is_intraday()` は日中の期間を区別します。 |
+| `Period` | `#[non_exhaustive]` の列挙型：`{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1, Second1, Second5, Second15, Second30, Year1, Custom(PeriodSpec) }`。`PeriodSpec` は `{ unit: PeriodUnit, span: u32 }`、`PeriodUnit` は `{ Second, Minute, Hour, Day, Week, Month, Year }` です。`nominal_ms()` は固定長の期間（`Second*`、`Min*`、`Hour*`、`Day1` と固定単位のカスタムスパン）に `Some(ms)` を返し、`Week1` / `Month1` / `Year1`、暦依存のカスタム単位、span 0、乗算オーバーフローには `None` を返します。`is_intraday()` は秒・分・時間の期間と、それらの単位で `span >= 1` のカスタム期間に true です。`label()` は `1m`、`15s`、`1Y`、`2m` などの短いラベルを返します。カスタム期間の JSON は既定の外部タグ形式 `{"Custom":{"unit":"Minute","span":2}}` を使用し、`"Min1"` などの既存 JSON も読み込めます。 |
 | `SymbolId` | `Series` が保持する銘柄識別子。 |
+| `SymbolMeta` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, display_name: Option<SmolStr> }`。銘柄ごとの価格精度、出来高精度、アクセシブル名の表示上書きです。未設定の精度は `DisplayOptions` にフォールバックし、`display_name` はアクセシビリティ要約にのみ影響します。`Series` の一部としてシリアライズされず、ローダーからも使用されません。 |
 | `Series` | 時間について昇順のバー、最大 1 本の省略可能な形成中バー、省略可能な売買代金サイドカー。`new`、`from_closed`、`from_closed_with_turnover` で構築し、`len`、`get`、`last`、`closed`、`forming`、`turnover_at` で読み取ります。 |
 | `TickOutcome` | ティック押し込みの結果：`UpdatedForming`、`RolledForming`、`StartedForming`、`Dropped(DropReason)`。 |
 | `DropReason` | ティックが破棄された理由：`StaleLowerTs` または `AlreadyClosed`（どちらも比較したタイムスタンプを運びます）。 |
@@ -103,7 +104,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Theme` | 12 個のトークン：`bg`、`grid`、`axis_line`、`axis_text`、`up`、`down`、`volume_up`、`volume_down`、`crosshair`、`tooltip_bg`、`tooltip_text`、`series_palette: [Color; 8]`。 |
 | `ThemeOverrides` | 同じ 12 個のトークンを `Option` フィールドとして持つ。未設定のトークンは基本テーマに従います。 |
 | `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`（sRGB、乗算前のストレートアルファ）。 |
-| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`。 |
+| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`。`volume_precision` の既定値は `None` で、従来の 2 桁の出来高表示を維持します。`with_symbol_meta(Option<&SymbolMeta>)` が唯一の結合入口で、銘柄の値がグローバル値より優先されます。 |
 | `TimeZoneOffset` | 分単位の固定 UTC オフセット（`-840..=840`、東が正）。`UTC` と、`Option<Self>` を返す `new(minutes)` を持ちます。 |
 | `Locale` | `{ ZhCn, EnUs }`。`Locale::ALL` は両方を列挙し、`ZhCn` が既定です。 |
 | `AxisTickFormatters` | 省略可能な価格と時刻の目盛りラベルコールバック。`new`、`with_price`、`with_time` で構築します。 |

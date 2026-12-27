@@ -21,7 +21,7 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | 생성 시 소비되는 초기 지표 바인딩. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT`(500) | `load_latest`와 이전 페이지 요청이 요청하는 바 수. |
 | `overlay_toolbar` | `bool` | `false` | `true`이면 차트 위에 줄바꿈되는 Overlay 도구 모음을 렌더링합니다. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | 가격 정밀도, 천 단위 구분, 후행 0, 시간대, 툴팁 접미사. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | 전역 가격 및 거래량 정밀도, 천 단위 구분, 후행 0, 시간대, 툴팁 접미사. 심볼별 정밀도는 런타임 덮어쓰기이며 `ChartConfig` 필드가 아닙니다. |
 | `theme_toggle` | `bool` | `false` | `overlay_toolbar`도 `true`이면 테마 버튼을 추가합니다. |
 | `overlay_toolbar_groups` | `bool` | `false` | 도구 모음이 표시될 때 18개 그리기 도구를 네 개의 그룹 메뉴로 접습니다. |
 | `overlay_style_editor` | `bool` | `false` | 선택한 Overlay의 스타일 패널을 차트 오른쪽 위에 표시합니다. |
@@ -32,6 +32,8 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 | `tooltip_formatter` | `TooltipFormatter` | 비어 있음 | 선택적 OHLC 툴팁 줄 콜백. |
 | `theme_overrides` | `ThemeOverrides` | 비어 있음 | 기본 테마 위에 적용되는 부분 토큰 오버라이드. |
 | `hotkeys` | `HotkeyBindings` | 기본 | 내장 탐색 키 활성화, 사용자 정의 바인딩 없음. |
+
+`display`는 `price_precision`과 `volume_precision`을 포함한 전역 폴백입니다. `SymbolMeta`는 `ChartConfig`의 일부가 아니므로 런타임에 `set_symbol_meta(meta, cx)`로 설정합니다. 심볼 정밀도는 해당 전역 정밀도를 덮어쓰고, 설정하지 않은 심볼 필드는 `display`로 폴백합니다.
 
 ## 생성자
 

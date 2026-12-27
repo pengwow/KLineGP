@@ -82,15 +82,18 @@ Las conversiones `*_on_axis` usan la escala resuelta de ese eje, por lo que `rev
 
 ## Opciones de visualización
 
-`DisplayOptions` controla la presentación numérica y temporal. Sus valores predeterminados son `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` y `show_timezone_suffix = false`.
+`DisplayOptions` controla la presentación numérica y temporal. Sus valores predeterminados son `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` y `show_timezone_suffix = false`.
 
 | Campo | Tipo | Predeterminado | Significado |
 |---|---|---|---|
 | `price_precision` | `Option<u8>` | `None` | `None` adapta 2..=12 decimales según el paso del tick o el valor del tooltip; `Some` fuerza ese número de decimales, limitado a `0..=MAX_PRICE_PRECISION`. |
+| `volume_precision` | `Option<u8>` | `None` | `None` conserva el formato heredado de dos decimales para el volumen; `Some` fuerza esa cantidad de decimales, limitada a `0..=MAX_PRICE_PRECISION`. |
 | `group_thousands` | `bool` | `true` | Inserta separadores de miles `,` solo en la parte entera. |
 | `trim_trailing_zeros` | `bool` | `true` | Elimina los ceros fraccionarios finales y un punto decimal final. |
 | `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Desplazamiento UTC fijo usado para las etiquetas del eje temporal y las horas del tooltip. |
 | `show_timezone_suffix` | `bool` | `false` | Añade la etiqueta de zona horaria (por ejemplo ` UTC+8`) a las horas del tooltip. |
+
+Ambos campos de precisión se limitan a `0..=MAX_PRICE_PRECISION` (12): por ejemplo, `Some(255)` formatea con 12 decimales. `SymbolMeta` tiene prioridad sobre los `DisplayOptions` globales; una precisión por símbolo no definida recurre al valor global. `DisplayOptions::with_symbol_meta(meta)` es el único punto de fusión y aplica `meta.price_precision.or(display.price_precision)` y `meta.volume_precision.or(display.volume_precision)`. Las vistas fusionan los metadatos actuales del símbolo en sus opciones efectivas de visualización, por lo que los anfitriones normalmente definen uno u otro en lugar de combinarlos manualmente.
 
 `TimeZoneOffset` almacena un desplazamiento fijo en minutos, positivo al este de UTC. `TimeZoneOffset::new(minutes)` acepta `-840..=840` y devuelve `None` fuera de ese rango; `TimeZoneOffset::UTC` es el desplazamiento cero. Su `label()` produce etiquetas con el estilo `UTC`, `UTC+8`, `UTC+5:30` o `UTC-3`. Todos los timestamps de datos siguen siendo milisegundos UTC; el desplazamiento se aplica solo al formatear.
 

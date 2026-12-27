@@ -25,8 +25,9 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 |---|---|
 | `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`。`ts` 为 UTC 毫秒。校验要求所有浮点值有限、`volume >= 0`、`high >= max(open, close)` 且 `low <= min(open, close)`；内存布局为 48 字节。 |
 | `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`。`ts` 是由上游行情适配器对齐的桶起始时间；`volume_delta` 必须有限且非负。 |
-| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`。`nominal_ms()` 返回 `Option<i64>`：固定长度周期返回 `Some(ms)`，`Week1` / `Month1` 返回 `None`；`is_intraday()` 区分日内周期。 |
+| `Period` | `#[non_exhaustive]` 枚举：`{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1, Second1, Second5, Second15, Second30, Year1, Custom(PeriodSpec) }`。`PeriodSpec` 为 `{ unit: PeriodUnit, span: u32 }`；`PeriodUnit` 为 `{ Second, Minute, Hour, Day, Week, Month, Year }`。`nominal_ms()` 对固定长度周期（`Second*`、`Min*`、`Hour*`、`Day1` 以及固定单位的自定义跨度）返回 `Some(ms)`，对 `Week1` / `Month1` / `Year1`、日历单位的自定义周期、跨度为 0 与乘法溢出返回 `None`。`is_intraday()` 对秒、分钟、小时周期以及使用这些单位且 `span >= 1` 的自定义周期为真；`label()` 返回 `1m`、`15s`、`1Y`、`2m` 这类短标签。自定义周期 JSON 使用默认外部标签形状 `{"Custom":{"unit":"Minute","span":2}}`；`"Min1"` 等旧 JSON 值仍可读取。 |
 | `SymbolId` | 由 `Series` 保存的标的标识。 |
+| `SymbolMeta` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, display_name: Option<SmolStr> }`。按标的覆盖价格精度、成交量精度与无障碍名称的展示元数据；精度为 `None` 时回退到 `DisplayOptions`，`display_name` 仅影响无障碍摘要。不作为 `Series` 的一部分序列化，也不被加载器消费。 |
 | `Series` | 时间严格递增的 bar 序列，最多包含一根可变的 forming bar 与可选成交额副列。用 `new`、`from_closed` 或 `from_closed_with_turnover` 构造；用 `len`、`get`、`last`、`closed`、`forming` 与 `turnover_at` 读取。 |
 | `TickOutcome` | tick 推入结果：`UpdatedForming`、`RolledForming`、`StartedForming` 或 `Dropped(DropReason)`。 |
 | `DropReason` | tick 被丢弃的原因：`StaleLowerTs` 或 `AlreadyClosed`，两者都携带被比较的时间戳。 |
@@ -103,7 +104,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Theme` | 十二个 token：`bg`、`grid`、`axis_line`、`axis_text`、`up`、`down`、`volume_up`、`volume_down`、`crosshair`、`tooltip_bg`、`tooltip_text` 与 `series_palette: [Color; 8]`。 |
 | `ThemeOverrides` | 同名十二个 token 的 `Option` 字段；未设置的 token 沿用基主题。 |
 | `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`，sRGB 直通（非预乘）alpha。 |
-| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`。 |
+| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`。`volume_precision` 默认为 `None`，保持两位成交量小数。`with_symbol_meta(Option<&SymbolMeta>)` 是唯一合并入口：标的精度优先于全局值。 |
 | `TimeZoneOffset` | 以分钟计的固定 UTC 偏移（`-840..=840`，东为正），带 `UTC` 常量与返回 `Option<Self>` 的 `new(minutes)`。 |
 | `Locale` | `{ ZhCn, EnUs }`；`Locale::ALL` 列出两者，默认 `ZhCn`。 |
 | `AxisTickFormatters` | 可选的价格与时间刻度标签回调，用 `new`、`with_price` 与 `with_time` 构造。 |

@@ -21,7 +21,7 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | 构造时消费的初始指标绑定。 |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT`（500） | `load_latest` 与更早分页请求每次请求的 bar 数量。 |
 | `overlay_toolbar` | `bool` | `false` | 为 `true` 时在图表上方渲染自动换行的 Overlay 工具栏。 |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | 价格精度、千分位、尾零折叠、时区与 tooltip 后缀。 |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | 全局价格与成交量精度、千分位、尾零、时区与 tooltip 后缀；按标的精度是运行时覆盖，不是 `ChartConfig` 字段。 |
 | `theme_toggle` | `bool` | `false` | `overlay_toolbar` 也为 `true` 时追加主题按钮。 |
 | `overlay_toolbar_groups` | `bool` | `false` | 显示工具栏时把 18 种画线工具折叠为四个分组菜单。 |
 | `overlay_style_editor` | `bool` | `false` | 在图表右上角显示选中 Overlay 的样式编辑面板。 |
@@ -32,6 +32,8 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 | `tooltip_formatter` | `TooltipFormatter` | 空 | 可选的 OHLC tooltip 行回调。 |
 | `theme_overrides` | `ThemeOverrides` | 空 | 叠加在基主题之上的局部 token 覆盖。 |
 | `hotkeys` | `HotkeyBindings` | 默认 | 启用内置导航键且没有自定义绑定。 |
+
+`display` 仍是全局兜底，包括 `price_precision` 与 `volume_precision`。`SymbolMeta` 不属于 `ChartConfig`，请在运行时用 `set_symbol_meta(meta, cx)` 设置。标的精度覆盖对应的全局精度，未设置的标的字段回退到 `display`。
 
 ## 构造器
 

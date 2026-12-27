@@ -21,7 +21,7 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | 構築時に消費される初期インジケーターバインディング。 |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT`（500） | `load_latest` と older ページリクエストが要求するバー数。 |
 | `overlay_toolbar` | `bool` | `false` | `true` のときラップする Overlay ツールバーをチャートの上に描画します。 |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | 価格精度、桁区切り、末尾ゼロ、タイムゾーン、tooltip 接尾辞。 |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | グローバルの価格・出来高精度、桁区切り、末尾ゼロ、タイムゾーン、tooltip 接尾辞。銘柄ごとの精度は実行時の上書きであり、`ChartConfig` のフィールドではありません。 |
 | `theme_toggle` | `bool` | `false` | `overlay_toolbar` も `true` のときテーマボタンを追加します。 |
 | `overlay_toolbar_groups` | `bool` | `false` | ツールバー表示時に 18 個の描画ツールを 4 つのグループ化メニューへ折り畳みます。 |
 | `overlay_style_editor` | `bool` | `false` | 選択した Overlay のスタイルパネルをチャート右上に表示します。 |
@@ -32,6 +32,8 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 | `tooltip_formatter` | `TooltipFormatter` | 空 | 省略可能な OHLC tooltip 行コールバック。 |
 | `theme_overrides` | `ThemeOverrides` | 空 | 基本テーマの上に適用する部分的なトークン上書き。 |
 | `hotkeys` | `HotkeyBindings` | 既定 | 組み込みのナビゲーションキーが有効で、カスタムバインディングなし。 |
+
+`display` は `price_precision` と `volume_precision` を含むグローバルのフォールバックです。`SymbolMeta` は `ChartConfig` の一部ではないため、実行時に `set_symbol_meta(meta, cx)` で設定します。銘柄の精度は対応するグローバル精度を上書きし、未設定の銘柄フィールドは `display` にフォールバックします。
 
 ## コンストラクター
 

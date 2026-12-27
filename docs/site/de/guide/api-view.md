@@ -180,8 +180,10 @@ Markierungen sind reine Anzeigedaten und getrennt von Overlays; Semantik und Gre
 | `clear_theme_overrides(cx)` | Löscht alle Überschreibungen und stellt das Basisdesign wieder her. |
 | `locale()` | Aktuelle UI-Sprache. |
 | `set_locale(locale, cx)` | Wechselt die UI-Sprache, übersetzt einen offenen Parameterdialog neu und leert Text-/Szenen-Caches. |
-| `display_options()` | Aktuelle Anzeigeoptionen: Preisgenauigkeit, Tausendertrennung, Falten nachfolgender Nullen, Zeitzonenversatz und Tooltip-Suffix. |
+| `display_options()` | Globale Anzeigeoptionen: Preisgenauigkeit, Volumengenauigkeit, Tausendergruppierung, Zusammenfalten nachgestellter Nullen, Zeitzonenversatz und Tooltip-Suffix. Symbolbezogene Überschreibungen liefert `symbol_meta()`. |
 | `set_display_options(options, cx)` | Ersetzt die Anzeigeoptionen; liefert `false` für einen gleichen Wert. |
+| `symbol_meta()` | Aktuelle symbolbezogene Anzeigemetadaten oder `None`. |
+| `set_symbol_meta(meta, cx)` | Ersetzt oder löscht symbolbezogene Metadaten. Beide Genauigkeitsfelder werden auf `0..=MAX_PRICE_PRECISION` begrenzt; ein gleicher normalisierter Wert liefert `false`, ohne den Szenen-Cache zu invalidieren, `ui_revision` zu erhöhen oder zu benachrichtigen. Eine Änderung invalidiert den Cache, erhöht `ui_revision`, benachrichtigt und liefert `true`, ohne Serie, Indikatoren, Viewport oder Overlays zu ändern. |
 | `chart_style()` | Aktueller Stil des Hauptcharts. |
 | `set_chart_style(style, cx)` | Wechselt den Stil des Hauptcharts (Kerzen, OHLC, Area, ...); liefert `false` für einen gleichen Wert. |
 | `tick_formatters()` | Aktuelle Formatter für Preis-/Zeitachsen-Ticks. |
@@ -190,6 +192,8 @@ Markierungen sind reine Anzeigedaten und getrennt von Overlays; Semantik und Gre
 | `set_tooltip_formatter(formatter, cx)` | Ersetzt den OHLC-Tooltip-Formatter; nicht gesetzt behält die integrierten sieben Zeilen. |
 | `hotkeys()` | Aktuelle Hotkey-Bindungen. |
 | `set_hotkeys(hotkeys)` | Ersetzt die Hotkey-Bindungen; liefert `false` für gleiche Bindungen. |
+
+`set_data` und ein erfolgreicher `switch_symbol` löschen `symbol_meta`; `switch_period` behält sie bei, und ein Symbolwechsel, der mangels Loader abgelehnt wird, lässt sie unverändert. Die Szene verwendet `DisplayOptions::with_symbol_meta`, um die Symbolgenauigkeit mit den globalen Optionen zusammenzuführen. `SymbolMeta::display_name` speist ausschließlich `accessibility_summary()`; Achsenlabels und Tooltips verwenden weiterhin die numerische Formatierung.
 
 ## Ereignis-Abonnements
 

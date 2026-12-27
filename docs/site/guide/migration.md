@@ -14,6 +14,43 @@ KLineGP follows Semantic Versioning. The current release is `0.2.0` (2026-12-25)
 - Version history and per-release notes live in the repository [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 - API signatures for the released version are published on [docs.rs/klinegp](https://docs.rs/klinegp) and [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
 
+## Unreleased 0.3 compatibility
+
+The next minor release (0.3, unreleased) introduces the following source-level changes. The current published version remains `0.2.0`.
+
+- `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` and `Period` are now `#[non_exhaustive]`. Downstream exhaustive matches must add a wildcard arm (`_`).
+- `Period` adds `Second1`, `Second5`, `Second15`, `Second30`, `Year1` and `Custom(PeriodSpec)`, with the new public types `PeriodSpec { unit: PeriodUnit, span: u32 }` and `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Existing period JSON values such as `"Min1"` remain readable; custom periods use the externally tagged shape `{"Custom":{"unit":"Minute","span":2}}`. Because `Custom(PeriodSpec)` carries data, `Period` is no longer a fieldless enum: integer casts such as `period as u8` no longer compile. Replace them with an explicit `match` (for example the `tag` mapping below), `label()` or serde.
+- `DisplayOptions` gains `volume_precision: Option<u8>` between `price_precision` and `group_thousands`. Any full struct literal must add the field or use `..Default::default()`. The same applies to exhaustive destructuring: add the field or use `..`.
+- `SymbolMeta` is exported from the core crate and facade, and the view adds `set_symbol_meta(meta, cx)` and `symbol_meta()`. `set_symbol_meta` clamps both precision fields to `0..=12`; an equal normalized value returns `false` without invalidating the scene cache, incrementing `ui_revision` or notifying. A change invalidates the cache, increments `ui_revision` and notifies. `set_data` and a successful `switch_symbol` clear the metadata, `switch_period` preserves it, and a failed symbol switch caused by a missing loader leaves it unchanged. `SymbolMeta::display_name` affects only the accessibility summary. `DisplayOptions::with_symbol_meta` is the single merge entry point, with symbol precision taking priority and global options as fallback.
+
+Migration example:
+
+```rust
+match event {
+    ChartEvent::VisibleRangeChanged { .. } => {}
+    _ => {}
+}
+
+let display = DisplayOptions {
+    volume_precision: None,
+    ..Default::default()
+};
+let effective = display.with_symbol_meta(Some(&SymbolMeta {
+    price_precision: Some(4),
+    ..Default::default()
+}));
+let period = Period::Custom(PeriodSpec {
+    unit: PeriodUnit::Minute,
+    span: 2,
+});
+let label = period.label();
+let tag = match period {
+    Period::Min1 => 0,
+    Period::Day1 => 6,
+    _ => 255,
+};
+```
+
 ## Breaking changes in 0.2.0
 
 The `0.2.0` release adds the read-only event-marker layer, which introduces two source-level breaking changes for downstream code that matches exhaustively:

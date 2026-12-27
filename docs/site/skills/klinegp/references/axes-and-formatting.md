@@ -77,15 +77,18 @@ The `*_on_axis` conversions use that axis's resolved scale, so `reverse` and a f
 
 ## Display options
 
-`DisplayOptions` controls numeric and time presentation. Its defaults are `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` and `show_timezone_suffix = false`.
+`DisplayOptions` controls numeric and time presentation. Its defaults are `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` and `show_timezone_suffix = false`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `price_precision` | `Option<u8>` | `None` | `None` adapts 2..=12 decimals from the tick step or tooltip value; `Some` forces that many decimals, clamped to `0..=MAX_PRICE_PRECISION`. |
+| `volume_precision` | `Option<u8>` | `None` | `None` keeps the legacy two-decimal volume format; `Some` forces that many decimals, clamped to `0..=MAX_PRICE_PRECISION`. |
 | `group_thousands` | `bool` | `true` | Inserts `,` thousands separators into the integer part only. |
 | `trim_trailing_zeros` | `bool` | `true` | Folds trailing fractional zeros and a trailing decimal point. |
 | `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Fixed UTC offset used for time-axis labels and tooltip times. |
 | `show_timezone_suffix` | `bool` | `false` | Appends the time zone label (for example ` UTC+8`) to tooltip times. |
+
+Both precision fields are clamped to `0..=MAX_PRICE_PRECISION` (12): for example, `Some(255)` formats with 12 decimal places. `SymbolMeta` has priority over the global `DisplayOptions`; an unset per-symbol precision falls back to the global value. `DisplayOptions::with_symbol_meta(meta)` is the only merge entry point and applies `meta.price_precision.or(display.price_precision)` and `meta.volume_precision.or(display.volume_precision)`. Views merge the current symbol metadata in their effective display options, so hosts normally set one or the other instead of combining them manually.
 
 `TimeZoneOffset` stores a fixed offset in minutes, positive east of UTC. `TimeZoneOffset::new(minutes)` accepts `-840..=840` and returns `None` outside that range; `TimeZoneOffset::UTC` is the zero offset. Its `label()` produces `UTC`, `UTC+8`, `UTC+5:30` or `UTC-3` style labels. All data timestamps remain UTC milliseconds; the offset is applied only when formatting.
 

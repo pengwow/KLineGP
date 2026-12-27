@@ -180,8 +180,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `clear_theme_overrides(cx)` | 清除全部覆盖并恢复基主题。 |
 | `locale()` | 当前界面语言。 |
 | `set_locale(locale, cx)` | 切换界面语言，同步翻译已打开的参数弹窗并清理文本/场景缓存。 |
-| `display_options()` | 当前展示格式选项：价格精度、千分位、尾零折叠、时区偏移与 tooltip 后缀。 |
+| `display_options()` | 全局显示选项：价格精度、成交量精度、千分位、尾零折叠、时区偏移与 tooltip 后缀。按标的覆盖的值由 `symbol_meta()` 提供。 |
 | `set_display_options(options, cx)` | 替换展示格式选项；等值返回 `false`。 |
+| `symbol_meta()` | 当前标的的显示元数据；未设置时为 `None`。 |
+| `set_symbol_meta(meta, cx)` | 设置或清除标的元数据。两个精度字段都会夹到 `0..=MAX_PRICE_PRECISION`；归一化后的值相等时返回 `false`，不失效场景缓存、不递增 `ui_revision`、不发出通知。值变化时失效缓存、递增 `ui_revision`、发出通知并返回 `true`，不改变序列、指标、视口或 Overlay。 |
 | `chart_style()` | 当前主图显示形态。 |
 | `set_chart_style(style, cx)` | 切换主图显示形态（蜡烛、OHLC、面积等）；等值返回 `false`。 |
 | `tick_formatters()` | 当前价格轴/时间轴刻度格式化器。 |
@@ -190,6 +192,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_tooltip_formatter(formatter, cx)` | 替换 OHLC tooltip 格式化器；未设置时沿用内置七行。 |
 | `hotkeys()` | 当前快捷键配置。 |
 | `set_hotkeys(hotkeys)` | 替换快捷键配置；等值返回 `false`。 |
+
+`set_data` 与成功的 `switch_symbol` 会清空 `symbol_meta`；`switch_period` 保留它；因没有加载器而被拒绝的品种切换不会清空它。场景通过 `DisplayOptions::with_symbol_meta` 合并标的精度与全局选项。`SymbolMeta::display_name` 只供 `accessibility_summary()` 使用；坐标轴标签与 tooltip 仍使用数值格式化。
 
 ## 事件订阅
 

@@ -3,11 +3,11 @@
 use klinegp_core::{
     AXIS_LABEL_FONT_SIZE, Bar, ClipId, Color, DEFAULT_PRICE_AXIS_WIDTH, DEFAULT_TIME_AXIS_HEIGHT,
     Layer, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, MainChartLayout,
-    PRICE_AXIS_LABEL_INSET, Period, Point, PriceScale, PriceScaleMode, PriceTick, Prim, Rect,
-    SceneBuilder, Series, TIME_LABEL_EDGE_MARGIN, TextAlign, TextBaseline, Theme, TimeTick,
-    Viewport, autoscale_price, build_background, build_candles, build_grid, build_price_axis,
-    build_time_axis, clamp_viewport, format_time_label, index_to_x, price_ticks, price_to_y,
-    time_ticks, x_to_index,
+    PRICE_AXIS_LABEL_INSET, Period, PeriodSpec, PeriodUnit, Point, PriceScale, PriceScaleMode,
+    PriceTick, Prim, Rect, SceneBuilder, Series, TIME_LABEL_EDGE_MARGIN, TextAlign, TextBaseline,
+    Theme, TimeTick, TimeZoneOffset, Viewport, autoscale_price, build_background, build_candles,
+    build_grid, build_price_axis, build_time_axis, clamp_viewport, format_time_label,
+    format_time_label_in_zone, index_to_x, price_ticks, price_to_y, time_ticks, x_to_index,
 };
 
 const BASE_TS: i64 = 1_704_067_200_000; // 2024-01-01 00:00:00 UTC
@@ -736,9 +736,57 @@ fn sep_index(period: Period) -> usize {
         | Period::Min30
         | Period::Hour1
         | Period::Hour4
-        | Period::Day1 => 2,
-        Period::Week1 | Period::Month1 => 4,
+        | Period::Day1
+        | Period::Second1
+        | Period::Second5
+        | Period::Second15
+        | Period::Second30 => 2,
+        Period::Week1 | Period::Month1 | Period::Year1 => 4,
+        Period::Custom(spec) => match spec.unit {
+            PeriodUnit::Week | PeriodUnit::Month | PeriodUnit::Year => 4,
+            PeriodUnit::Second | PeriodUnit::Minute | PeriodUnit::Hour | PeriodUnit::Day => 2,
+        },
+        _ => 2,
     }
+}
+
+#[test]
+fn period_extended_time_labels() {
+    let ts = 1_704_067_215_000;
+    assert_eq!(format_time_label(ts, Period::Second5), "00:00:15");
+    assert_eq!(format_time_label(ts, Period::Year1), "2024");
+    assert_eq!(
+        format_time_label(
+            ts,
+            Period::Custom(PeriodSpec {
+                unit: PeriodUnit::Year,
+                span: 2,
+            })
+        ),
+        "2024"
+    );
+    assert_eq!(format_time_label(-2_208_988_800_000, Period::Year1), "1900");
+    let custom_day = Period::Custom(PeriodSpec {
+        unit: PeriodUnit::Day,
+        span: 10,
+    });
+    assert_eq!(format_time_label(ts, custom_day), "01-01");
+    let custom_week = Period::Custom(PeriodSpec {
+        unit: PeriodUnit::Week,
+        span: 2,
+    });
+    assert_eq!(format_time_label(ts, custom_week), "2024-01");
+    let custom_second = Period::Custom(PeriodSpec {
+        unit: PeriodUnit::Second,
+        span: 5,
+    });
+    assert_eq!(format_time_label(ts, custom_second), "00:00:15");
+    let tz = TimeZoneOffset::new(480).expect("UTC+8 offset");
+    assert_eq!(
+        format_time_label_in_zone(ts, Period::Second5, tz),
+        "08:00:15"
+    );
+    assert_eq!(format_time_label_in_zone(ts, custom_second, tz), "08:00:15");
 }
 
 #[test]

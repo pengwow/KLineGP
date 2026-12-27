@@ -54,21 +54,18 @@ Un `Tick` est un incrément de marché que le flux amont a déjà aligné sur un
 
 ## Périodes
 
-`Period` définit neuf périodes fixes ; tous les horodatages de la bibliothèque sont en millisecondes UTC.
+`Period` est une enum `#[non_exhaustive]`. Outre les variantes d’origine `Min1`, `Min5`, `Min15`, `Min30`, `Hour1`, `Hour4`, `Day1`, `Week1` et `Month1`, elle définit `Second1`, `Second5`, `Second15`, `Second30`, `Year1` et `Custom(PeriodSpec)`. Tous les horodatages de la bibliothèque sont en millisecondes UTC. `Period` n’est qu’une métadonnée pour la sémantique des requêtes et de l’affichage : `Series` n’aligne pas les ticks sur les limites de période et ne les agrège pas en barres ; l’hôte fournit des barres déjà regroupées pour la période demandée.
 
-| Variante | Étiquette | Longueur nominale |
+`PeriodSpec { unit: PeriodUnit, span: u32 }` associe une plage à `PeriodUnit::{Second, Minute, Hour, Day, Week, Month, Year}`. Par exemple, `Period::Custom(PeriodSpec { unit: PeriodUnit::Minute, span: 2 }).label()` renvoie `2m`, tandis que `Period::Custom(PeriodSpec { unit: PeriodUnit::Second, span: 5 })` formate les libellés d’heure UTC en `HH:mm:ss`.
+
+| Variantes | Exemples de `label()` | `nominal_ms()` |
 |---|---|---|
-| `Min1` | `1m` | 60,000 ms |
-| `Min5` | `5m` | 300,000 ms |
-| `Min15` | `15m` | 900,000 ms |
-| `Min30` | `30m` | 1,800,000 ms |
-| `Hour1` | `1h` | 3,600,000 ms |
-| `Hour4` | `4h` | 14,400,000 ms |
-| `Day1` | `1d` | 86,400,000 ms |
-| `Week1` | `1w` | Varie selon le calendrier |
-| `Month1` | `1M` | Varie selon le calendrier |
+| `Min1`..`Day1` | `1m`, `5m`, `15m`, `30m`, `1h`, `4h`, `1d` | `Some(...)` avec des longueurs fixes en millisecondes |
+| `Week1`, `Month1`, `Year1` | `1w`, `1M`, `1Y` | `None` ; dépend du calendrier |
+| `Second1`, `Second5`, `Second15`, `Second30` | `1s`, `5s`, `15s`, `30s` | `Some(1000)`..`Some(30000)` |
+| `Custom(PeriodSpec)` | `{span}` suivi du suffixe d’unité (`s`, `m`, `h`, `d`, `w`, `M`, `Y`) | `Some(...)` uniquement pour Second/Minute/Hour/Day avec une plage non nulle et sans débordement ; `None` pour Week/Month/Year, une plage nulle ou un débordement |
 
-`Period::nominal_ms()` renvoie la longueur fixe en millisecondes pour `Min1` à `Day1` et `None` pour `Week1` / `Month1`, dont les longueurs dépendent du calendrier. `Period::is_intraday()` est vrai pour `Min1` à `Hour4`.
+`nominal_ms()` renvoie `None` pour `Week1` / `Month1` / `Year1`, ainsi que pour les unités personnalisées `Week` / `Month` / `Year`, une plage nulle ou un débordement. `is_intraday()` est vrai pour toutes les variantes en secondes, minutes et heures, et pour les plages personnalisées dont l’unité est Second, Minute ou Hour avec `span >= 1`. `label()` renvoie le libellé court indiqué dans le tableau, par exemple `15s`, `1Y` ou `2m`. Les périodes personnalisées sont sérialisées dans la forme externe étiquetée par défaut `{"Custom":{"unit":"Minute","span":2}}` ; les valeurs JSON existantes telles que `"Min1"` restent lisibles.
 
 ## Chargement de l’historique
 

@@ -4,12 +4,13 @@ use klinegp_core::layout::{ChartLayout, solve_layout};
 use klinegp_core::{
     Bar, CROSSHAIR_TEXT_WIDTH_FACTOR, CrosshairState, DisplayOptions, Layer, MAX_PRICE_PRECISION,
     MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, MainChartLayout, Period, PriceScale,
-    PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SolvedLayout, TOOLTIP_FONT_SIZE,
-    Theme, TimeZoneOffset, Viewport, build_crosshair, build_crosshair_with_options,
-    build_pane_crosshair, build_pane_crosshair_with_options, format_change_percent_with_options,
-    format_decimal, format_price_with_options, format_time_label, format_time_label_in_zone,
-    format_tooltip_time, format_tooltip_time_in_zone, format_volume_with_options, price_ticks,
-    price_ticks_with_options, time_ticks, time_ticks_with_options, y_to_price,
+    PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SolvedLayout, SymbolMeta,
+    TOOLTIP_FONT_SIZE, Theme, TimeZoneOffset, Viewport, build_crosshair,
+    build_crosshair_with_options, build_pane_crosshair, build_pane_crosshair_with_options,
+    format_change_percent_with_options, format_decimal, format_price_with_options,
+    format_time_label, format_time_label_in_zone, format_tooltip_time, format_tooltip_time_in_zone,
+    format_volume_with_options, price_ticks, price_ticks_with_options, time_ticks,
+    time_ticks_with_options, y_to_price,
 };
 
 const BASE_TS: i64 = 1_704_067_200_000; // 2024-01-01 00:00:00 UTC
@@ -336,6 +337,62 @@ fn volume_options_fixed_two_decimals_group_and_trim() {
     };
     assert_eq!(format_volume_with_options(1031.5, &ungrouped), "1031.50");
     assert_eq!(format_volume_with_options(f64::NAN, &default), "NaN");
+}
+
+#[test]
+fn volume_options_support_precision_and_clamp() {
+    let base = DisplayOptions {
+        group_thousands: false,
+        trim_trailing_zeros: false,
+        ..DisplayOptions::default()
+    };
+    let four = DisplayOptions {
+        volume_precision: Some(4),
+        ..base
+    };
+    assert_eq!(format_volume_with_options(1000.2, &four), "1000.2000");
+    let zero = DisplayOptions {
+        volume_precision: Some(0),
+        ..base
+    };
+    assert_eq!(format_volume_with_options(1000.2, &zero), "1000");
+    let clamped = DisplayOptions {
+        volume_precision: Some(255),
+        ..base
+    };
+    assert_eq!(format_volume_with_options(1.5, &clamped), "1.500000000000");
+    assert_eq!(
+        format_volume_with_options(1000.0, &DisplayOptions::default()),
+        "1,000"
+    );
+}
+
+#[test]
+fn symbol_meta_precedes_global_display_options() {
+    let global = DisplayOptions {
+        price_precision: Some(2),
+        volume_precision: Some(2),
+        group_thousands: false,
+        trim_trailing_zeros: false,
+        ..DisplayOptions::default()
+    };
+    let meta = SymbolMeta {
+        price_precision: Some(4),
+        volume_precision: Some(1),
+        display_name: Some("BTC/USDT".into()),
+    };
+    let effective = global.with_symbol_meta(Some(&meta));
+    assert_eq!(effective.price_precision, Some(4));
+    assert_eq!(effective.volume_precision, Some(1));
+    assert_eq!(effective.format_price(100.5), "100.5000");
+    assert_eq!(effective.format_volume(1000.2), "1000.2");
+    let fallback = SymbolMeta::default();
+    let from_global = global.with_symbol_meta(Some(&fallback));
+    assert_eq!(from_global.price_precision, Some(2));
+    assert_eq!(from_global.volume_precision, Some(2));
+    assert_eq!(from_global.format_price(100.5), "100.50");
+    assert_eq!(from_global.format_volume(1000.2), "1000.20");
+    assert_eq!(global.with_symbol_meta(None), global);
 }
 
 #[test]
@@ -928,6 +985,7 @@ fn crosshair_with_options_formats_tooltip_group_precision_timezone_and_flips() {
     };
     let options = DisplayOptions {
         price_precision: Some(2),
+        volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: false,
         timezone: tz(480),
@@ -1110,6 +1168,7 @@ fn pane_crosshair_with_options_formats_timezone_group_precision_and_legacy() {
     });
     let options = DisplayOptions {
         price_precision: Some(2),
+        volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: false,
         timezone: tz(480),

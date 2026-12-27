@@ -11,7 +11,7 @@ This page maps what KLineGP `0.2.0` offers, area by area, and points to the guid
 
 | Area | What you can do | Guides |
 | --- | --- | --- |
-| Data and loading | Feed `Series` with closed and forming bars over 9 fixed `Period` values, merge live updates with `push_tick` and `Tick`, and page history asynchronously with `DataLoader`, request generations and retry states. | [Data Integration](data-integration.md), [Core Data Types](api-types.md) |
+| Data and loading | Feed `Series` with closed and forming bars across the fixed, second/year and custom `Period` variants, merge live updates with `push_tick` and `Tick`, and page history asynchronously with `DataLoader`, request generations and retry states. | [Data Integration](data-integration.md), [Core Data Types](api-types.md) |
 | Charts and panes | Use the four-pane analysis layout or a single pane, switch between 6 main-chart shapes through `ChartStyle`, show the last-price line, hover the crosshair tooltip and stay responsive with `LOD` and `64-bar` block summaries. | [Configuration & Layout](api-config.md), [View API Reference](api-view.md), [Performance](performance.md) |
 | Indicators | Pick from 27 built-in indicators or write compile-time Rust custom indicators, toggle outputs from the legend, edit parameters in the dialog and bind each indicator to a Y axis. | [Indicators](indicators.md), [Custom Indicators](custom-indicators.md) |
 | Drawing and overlays | Draw with 18 built-in tools, edit anchors with snapping, lock or hide objects, restyle the selection from the style panel, fold the toolbar into groups and save overlays as `overlay_store` v1 JSON. | [Overlays & Drawing](overlays.md), [View API Reference](api-view.md) |

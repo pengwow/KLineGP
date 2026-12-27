@@ -14,6 +14,43 @@ O KLineGP segue o versionamento semântico. A versão atual é `0.2.0` (2026-12-
 - O histórico de versões e as notas por versão ficam no [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) do repositório.
 - As assinaturas de API da versão lançada são publicadas em [docs.rs/klinegp](https://docs.rs/klinegp) e [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
 
+## Compatibilidade do 0.3 (não publicado)
+
+A próxima versão menor (0.3, não publicada) introduz as seguintes mudanças no nível do código-fonte. A versão publicada atual continua sendo `0.2.0`.
+
+- `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period` agora são `#[non_exhaustive]`. Correspondências exaustivas no código downstream devem adicionar um braço curinga (`_`).
+- `Period` adiciona `Second1`, `Second5`, `Second15`, `Second30`, `Year1` e `Custom(PeriodSpec)`, junto com os novos tipos públicos `PeriodSpec { unit: PeriodUnit, span: u32 }` e `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Valores JSON de período existentes como `"Min1"` continuam legíveis; períodos personalizados usam o formato externo com tag `{"Custom":{"unit":"Minute","span":2}}`. Como `Custom(PeriodSpec)` carrega dados, `Period` deixou de ser um enum sem campos: conversões inteiras como `period as u8` não compilam mais. Substitua-as por um `match` explícito (como o mapeamento `tag` abaixo), `label()` ou serde.
+- `DisplayOptions` ganha `volume_precision: Option<u8>` entre `price_precision` e `group_thousands`. Qualquer literal de estrutura completo deve adicionar o campo ou usar `..Default::default()`. O mesmo vale para padrões de desestruturação exaustivos: adicione o campo ou use `..`.
+- `SymbolMeta` é exportado do crate core e da fachada, e a visualização adiciona `set_symbol_meta(meta, cx)` e `symbol_meta()`. `set_symbol_meta` limita ambos os campos de precisão a `0..=12`; um valor normalizado igual retorna `false` sem invalidar o cache de cena, incrementar `ui_revision` ou notificar. Uma alteração invalida o cache, incrementa `ui_revision` e notifica. `set_data` e um `switch_symbol` bem-sucedido limpam os metadados, `switch_period` os preserva, e uma troca de símbolo que falha por falta de loader os mantém inalterados. `SymbolMeta::display_name` afeta apenas o resumo de acessibilidade. `DisplayOptions::with_symbol_meta` é o único ponto de mesclagem: a precisão do símbolo tem prioridade e as opções globais servem de fallback.
+
+Exemplo de migração:
+
+```rust
+match event {
+    ChartEvent::VisibleRangeChanged { .. } => {}
+    _ => {}
+}
+
+let display = DisplayOptions {
+    volume_precision: None,
+    ..Default::default()
+};
+let effective = display.with_symbol_meta(Some(&SymbolMeta {
+    price_precision: Some(4),
+    ..Default::default()
+}));
+let period = Period::Custom(PeriodSpec {
+    unit: PeriodUnit::Minute,
+    span: 2,
+});
+let label = period.label();
+let tag = match period {
+    Period::Min1 => 0,
+    Period::Day1 => 6,
+    _ => 255,
+};
+```
+
 ## Mudanças incompatíveis em 0.2.0
 
 A versão `0.2.0` acrescenta a camada de marcadores de eventos somente leitura, o que introduz duas mudanças incompatíveis em nível de código-fonte para o código a jusante que faz correspondência exaustiva:

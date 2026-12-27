@@ -180,8 +180,10 @@ Los marcadores son datos de solo visualización y están separados de los Overla
 | `clear_theme_overrides(cx)` | Borra todas las sobreescrituras y restaura el tema base. |
 | `locale()` | Idioma actual de la interfaz. |
 | `set_locale(locale, cx)` | Cambia el idioma de la interfaz, retraduce un diálogo de parámetros abierto y borra las cachés de texto/escena. |
-| `display_options()` | Opciones de visualización actuales: precisión de precio, agrupación de miles, plegado de ceros finales, desplazamiento de zona horaria y sufijo de información sobre herramientas. |
+| `display_options()` | Opciones globales de visualización: precisión de precio, precisión de volumen, agrupamiento de miles, plegado de ceros finales, desplazamiento de zona horaria y sufijo del tooltip. Las sobrescrituras por símbolo las expone `symbol_meta()`. |
 | `set_display_options(options, cx)` | Reemplaza las opciones de visualización; devuelve `false` para un valor igual. |
+| `symbol_meta()` | Metadatos actuales de visualización por símbolo, o `None`. |
+| `set_symbol_meta(meta, cx)` | Reemplaza o borra los metadatos por símbolo. Ambos campos de precisión se limitan a `0..=MAX_PRICE_PRECISION`; un valor normalizado igual devuelve `false` sin invalidar la caché de escena, incrementar `ui_revision` ni notificar. Un cambio invalida la caché, incrementa `ui_revision`, notifica y devuelve `true` sin cambiar la serie, los indicadores, el viewport ni los overlays. |
 | `chart_style()` | Estilo actual del gráfico principal. |
 | `set_chart_style(style, cx)` | Cambia el estilo del gráfico principal (velas, OHLC, área, ...); devuelve `false` para un valor igual. |
 | `tick_formatters()` | Formateadores actuales de graduaciones de los ejes de precio y tiempo. |
@@ -190,6 +192,8 @@ Los marcadores son datos de solo visualización y están separados de los Overla
 | `set_tooltip_formatter(formatter, cx)` | Reemplaza el formateador de la información sobre herramientas OHLC; sin definir conserva las siete filas integradas. |
 | `hotkeys()` | Enlaces de teclas de acceso rápido actuales. |
 | `set_hotkeys(hotkeys)` | Reemplaza los enlaces de teclas de acceso rápido; devuelve `false` para enlaces iguales. |
+
+`set_data` y un `switch_symbol` exitoso borran `symbol_meta`; `switch_period` lo conserva, y un cambio de símbolo rechazado por falta de cargador lo deja intacto. La escena usa `DisplayOptions::with_symbol_meta` para fusionar la precisión del símbolo con las opciones globales. `SymbolMeta::display_name` solo alimenta `accessibility_summary()`; las etiquetas de eje y los tooltips siguen usando el formato numérico.
 
 ## Suscripciones a eventos
 
