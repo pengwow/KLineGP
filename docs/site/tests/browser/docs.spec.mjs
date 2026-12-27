@@ -11,6 +11,8 @@ const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const REPO_BLOB = 'https://github.com/pengwow/KLineGP/blob/main/';
 const SLUGS = allSlugs();
 const SITE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const SKILL_REFERENCE_SLUGS = SLUGS.filter((slug) => slug !== 'ai-assistants');
+const FORBIDDEN_KEYWORD = new RegExp(['kline', 'charts'].join(''), 'i');
 
 function guideDescription(prefix, slug) {
   const file = resolve(SITE_DIR, prefix, 'guide', slug + '.md');
@@ -20,7 +22,8 @@ function guideDescription(prefix, slug) {
     .split(/\r?\n/)
     .find((candidate) => candidate.startsWith('description:'));
   if (!line) throw new Error(prefix + 'guide/' + slug + '.md has no description');
-  return line.slice('description:'.length).trim();
+  // 描述里含冒号时 frontmatter 会加 YAML 引号，浏览器读到的 meta 内容不带引号。
+  return line.slice('description:'.length).trim().replace(/^"|"$/g, '');
 }
 
 const LOCALES = SUPPORTED_LOCALES.map((locale) => {
@@ -129,6 +132,73 @@ test('the sidebar keeps every localized topic grouped and the localized reposito
       expect(attribute.rel ?? '').toContain('noopener');
     }
   }
+});
+
+test('every locale publishes llms.txt artifacts and the KLineGP skill', async ({ request }) => {
+  test.setTimeout(120_000);
+  const doubledBase = BASE + BASE.slice(1);
+  for (const locale of LOCALES) {
+    const indexResponse = await request.get(BASE + locale.prefix + 'llms.txt');
+    expect(indexResponse.status(), locale.code + ' llms.txt status').toBe(200);
+    const indexText = await indexResponse.text();
+    expect(indexText.split('\n')[0], locale.code + ' llms.txt heading').toBe('# KLineGP');
+    for (const section of SECTIONS) {
+      expect(indexText, locale.code + ' section ' + section.id).toContain(
+        '## ' + locale.sectionLabels[section.id]
+      );
+    }
+    const linkedSlugs = [
+      ...indexText.matchAll(/\]\(https?:\/\/[^)\s]+?\/llms\/([a-z0-9-]+)\.md\)/g)
+    ].map((match) => match[1]);
+    expect(linkedSlugs, locale.code + ' llms slug order').toEqual(SLUGS);
+    const siteLinks = [];
+    for (const match of indexText.matchAll(/\]\(([^)\s]+)\)/g)) {
+      const url = new URL(match[1]);
+      if (url.hostname !== 'pengwow.github.io') continue;
+      siteLinks.push(url);
+      expect(url.pathname.startsWith(BASE), locale.code + ' keeps base: ' + url.href).toBe(true);
+      expect(url.pathname.includes(doubledBase), locale.code + ' doubled base: ' + url.href).toBe(
+        false
+      );
+    }
+    for (const slug of SLUGS) {
+      expect(
+        siteLinks.some((url) => url.pathname === BASE + locale.prefix + 'llms/' + slug + '.md'),
+        locale.code + ' llms link for ' + slug
+      ).toBe(true);
+    }
+    expect(indexText, locale.code + ' doubled base').not.toContain(doubledBase);
+
+    const fullResponse = await request.get(BASE + locale.prefix + 'llms-full.txt');
+    expect(fullResponse.status(), locale.code + ' llms-full.txt status').toBe(200);
+    const fullText = await fullResponse.text();
+    expect(fullText, locale.code + ' llms-full contents').toContain('## Contents');
+    expect(fullText, locale.code + ' llms-full first guide').toContain('# ' + locale.h1s[0]);
+    expect(fullText, locale.code + ' llms-full second guide').toContain('# ' + locale.h1s[1]);
+
+    const pageResponse = await request.get(BASE + locale.prefix + 'llms/getting-started.md');
+    expect(pageResponse.status(), locale.code + ' llms/getting-started.md status').toBe(200);
+    const pageText = await pageResponse.text();
+    expect(pageText, locale.code + ' single page heading').toContain('# ' + locale.h1s[0]);
+    expect(pageText.startsWith('---\n'), locale.code + ' single page frontmatter').toBe(false);
+  }
+
+  const skillResponse = await request.get(BASE + 'ai/skills/klinegp/SKILL.md');
+  expect(skillResponse.status(), 'SKILL.md status').toBe(200);
+  const skillText = await skillResponse.text();
+  expect(skillText).toContain('name: klinegp');
+  expect(skillText).toContain('ChartHost');
+  expect(skillText).toContain('0.2.0');
+  expect(skillText).toContain('gpui = "=0.3.0"');
+  for (const slug of SKILL_REFERENCE_SLUGS) {
+    const referenceResponse = await request.get(
+      BASE + 'ai/skills/klinegp/references/' + slug + '.md'
+    );
+    expect(referenceResponse.status(), 'skill reference ' + slug).toBe(200);
+  }
+
+  const englishIndex = await request.get(BASE + 'llms.txt');
+  expect(FORBIDDEN_KEYWORD.test(await englishIndex.text()), 'forbidden keyword').toBe(false);
 });
 
 test('Getting Started documents the install, toolchain, commands and examples', async ({ page }) => {

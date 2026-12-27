@@ -14,8 +14,10 @@ import { assembleSite } from '../../scripts/assemble-site.mjs';
 import { validateSite } from '../../scripts/check-site.mjs';
 import { LOCALES } from '../../locales.mjs';
 import { allSlugs } from '../../docs-map.mjs';
+import { SKILL_ROOT, skillReferenceSlugs } from '../../scripts/ai-assets.mjs';
 
 const GUIDE_SLUGS = allSlugs();
+const SKILL_REFERENCE_SLUGS = skillReferenceSlugs();
 const DEFAULT_BASE = '/KLineGP/';
 
 function writeTreeFile(root, relativePath, contents) {
@@ -55,7 +57,14 @@ function writeDocsFixture(docsDir, base = DEFAULT_BASE) {
         locale.routePrefix + 'guide/' + slug + '.html',
         htmlPage(base)
       );
+      writeTreeFile(docsDir, locale.routePrefix + 'llms/' + slug + '.md', '# KLineGP\n');
     }
+    writeTreeFile(docsDir, locale.routePrefix + 'llms.txt', '# KLineGP\n');
+    writeTreeFile(docsDir, locale.routePrefix + 'llms-full.txt', '# KLineGP\n');
+  }
+  writeTreeFile(docsDir, SKILL_ROOT + '/SKILL.md', '---\nname: klinegp\n---\n');
+  for (const slug of SKILL_REFERENCE_SLUGS) {
+    writeTreeFile(docsDir, SKILL_ROOT + '/references/' + slug + '.md', '# KLineGP\n');
   }
   writeTreeFile(docsDir, 'assets/app.css', 'body { color: #fff; }\n');
   writeTreeFile(docsDir, 'assets/app.js', 'export {};\n');
@@ -249,7 +258,14 @@ const requiredEntries = [
   'preview-web/index.html',
   ...LOCALES.flatMap((locale) =>
     GUIDE_SLUGS.map((slug) => locale.routePrefix + 'guide/' + slug + '.html')
-  )
+  ),
+  ...LOCALES.flatMap((locale) => [
+    locale.routePrefix + 'llms.txt',
+    locale.routePrefix + 'llms-full.txt',
+    ...GUIDE_SLUGS.map((slug) => locale.routePrefix + 'llms/' + slug + '.md')
+  ]),
+  SKILL_ROOT + '/SKILL.md',
+  ...SKILL_REFERENCE_SLUGS.map((slug) => SKILL_ROOT + '/references/' + slug + '.md')
 ];
 
 for (const entry of requiredEntries) {

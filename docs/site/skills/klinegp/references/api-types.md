@@ -1,0 +1,139 @@
+# Core Data Types
+
+This page is a field-level quick reference for the key types exported by `klinegp-core` and re-exported through the `klinegp` facade. Data, indicator, overlay, marker, layout, scale, theme, display and event types are grouped in tables with their fields and core semantics. Full signatures and every method live on [docs.rs/klinegp-core](https://docs.rs/klinegp-core) and [docs.rs/klinegp](https://docs.rs/klinegp).
+
+## Facade and module layout
+
+- `klinegp::core` re-exports the `klinegp-core` crate, including its modules and top-level types.
+- `klinegp::gpui_adapter` exposes the GPUI 0.3 adapter layer (`KLineChartView`, the chart element, painter and text cache).
+- Common core and GPUI types are re-exported directly from the `klinegp` crate root, so host code usually depends on `klinegp` alone.
+- The `overlay_store` facade provides versioned Overlay JSON persistence: `serialize_overlays`, `deserialize_overlays`, `OVERLAY_FORMAT_VERSION` and `OverlayEnvelope`.
+
+```rust
+use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
+use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
+```
+
+## Data and loading types
+
+| Type | Fields and semantics |
+|---|---|
+| `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`. `ts` is UTC milliseconds. Validation requires finite values, `volume >= 0`, `high >= max(open, close)` and `low <= min(open, close)`. The in-memory layout is 48 bytes. |
+| `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`. `ts` is the bucket start timestamp aligned by the upstream feed; `volume_delta` must be finite and non-negative. |
+| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`. `nominal_ms()` returns `Option<i64>`: fixed-length periods return `Some(ms)` and `Week1` / `Month1` return `None`; `is_intraday()` distinguishes intraday periods. |
+| `SymbolId` | Instrument identifier stored by a `Series`. |
+| `Series` | Time-ascending bars with a unique optional forming bar and an optional turnover sidecar. Construct with `new`, `from_closed` or `from_closed_with_turnover`; read with `len`, `get`, `last`, `closed`, `forming` and `turnover_at`. |
+| `TickOutcome` | Result of a tick push: `UpdatedForming`, `RolledForming`, `StartedForming` or `Dropped(DropReason)`. |
+| `DropReason` | Why a tick was dropped: `StaleLowerTs` or `AlreadyClosed` (both carry the compared timestamps). |
+| `DataLoader` | Host-implemented trait: `load(&self, LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>`. |
+| `LoadRequest` | `{ symbol: SymbolId, period: Period, before_ts: Option<i64>, limit: usize }`. `before_ts` is `None` for the newest page. |
+| `LoadResponse` | `{ bars: Vec<Bar>, turnover: Option<Vec<f64>>, has_more_older: bool }`. `turnover`, when present, must match `bars` in length and contain finite non-negative values. |
+| `LoadError` | `{ message: String, retryable: bool }`. |
+| `LoadKind` | `{ Latest, Older }`: newest-page replacement or prepending older history. |
+| `LoadStatus` | `{ Idle, Loading, Loaded, Error { message, retryable } }`. |
+| `RequestTicket` | `{ generation: u64, kind: LoadKind, request: LoadRequest }` used to return an asynchronous result to the controller. |
+| `LoadApply` | `Stale` and `Ignored` carry no fields; `Replaced { has_more_older: bool }`, `Prepended { count: usize, has_more_older: bool }` and `Failed { retryable: bool }` carry their result details. |
+| `DEFAULT_LOAD_LIMIT` | `500`: default number of bars requested per page. |
+
+## Indicator types
+
+| Type | Fields and semantics |
+|---|---|
+| `IndicatorKind` | Enum of the 27 built-in indicators; `IndicatorKind::ALL` lists them in table order. |
+| `IndicatorId` | `pub struct IndicatorId(pub u32)`, assigned by the view or `IndicatorSet`. |
+| `IndicatorKey` | `{ kind: IndicatorKind, params: IndicatorParams }`. `default_for` builds the default parameters; shorthand constructors create common keys; `validate()` checks count, finiteness, integers, ranges and relations. |
+| `IndicatorBinding` | `{ id: IndicatorId, pane: PaneId, key: IndicatorKey, y_axis_id: Option<YAxisId> }`, consumed at view construction. |
+| `IndicatorSpec` | Instance identity: `Builtin(IndicatorKey)` or `Custom(CustomIndicatorKey)`. |
+| `CustomIndicatorKey` | `{ definition: IndicatorDefId, params: IndicatorParams }`, built with `CustomIndicatorKey::new(def_id, params)`. |
+| `IndicatorDefinition` | Trait for compile-time custom indicators: `id`, `name`, `parameters` and `build`. |
+| `Indicator` | Trait for computation definitions: `outputs`, `warmup`, `create_state` and a default `recompute_all`. |
+| `IndicatorState` | Incremental state trait: `step`, an optional `step_with_turnover` and a constant-size `snapshot`. |
+| `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`; construct with `new`, `integer` or `decimal`. |
+| `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`. |
+| `OutputDraw` | `{ Line, Histogram, Circle }` drawing primitives. |
+| `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` theme colour semantics. |
+| `OutputId` | `pub struct OutputId(pub usize)`, the zero-based output index. |
+
+## Overlay and marker types
+
+| Type | Fields and semantics |
+|---|---|
+| `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`. |
+| `OverlayId` | `pub struct OverlayId(pub u32)`; new ids are allocated starting at 1. |
+| `OverlayKind` | 18 built-in tools: `TrendLine`, `Ray`, `HorizontalLine`, `VerticalLine`, `Rect`, `Fibonacci`, `FibRetracement`, `HorizontalRay`, `HorizontalSegment`, `VerticalRay`, `VerticalSegment`, `StraightLine`, `PriceLine`, `ParallelChannel`, `ParallelStraightLine`, `Brush`, `SimpleAnnotation`, `SimpleTag`. |
+| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`; `color_index` indexes the 8-colour theme palette. |
+| `OverlayLineStyle` | `{ Solid, Dashed }`. |
+| `DataPoint` | `{ time_ms: f64, price: f64 }`: continuous UTC-millisecond time and raw price. |
+| `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }` with a default tolerance of 8 logical px. |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; version 1 is the current `overlay_store` format. |
+| `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`; read-only host-owned marker data. |
+| `MarkerId` | `pub struct MarkerId(pub u64)`, assigned by the host and unique within a marker list. |
+| `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` or `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
+| `MarkerSide` | `{ Above, Below }`. |
+| `MarkerStyle` | `{ color_index: u8 }`, an index into `Theme::series_palette` in `0..8`. |
+| `MarkerDetail` | `{ title: Option<String>, summary: Option<String>, lines: Vec<String> }`; at least one text item is required. |
+| `MarkerError` | Validation failure: `DuplicateId`, `InvalidLabel`, `InvalidDetail`, `TextTooLong`, `InvalidColorIndex` or `NonFiniteAnchor`. |
+
+## Layout and scale types
+
+| Type | Fields and semantics |
+|---|---|
+| `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`. `right` is the continuous index at the plot's right edge. |
+| `PaneId` | `pub struct PaneId(pub u32)`, zero-based and assigned in layout order. |
+| `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`. |
+| `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`; `analysis_default()` and `single_main()` build the standard layouts. |
+| `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`. |
+| `YAxis` | `{ id: YAxisId, side: YAxisSide, inside: bool, mode: PriceScaleMode, reverse: bool, range: AxisRange }`. |
+| `YAxisId` | `pub struct YAxisId(pub u32)`; `YAxisId::PRIMARY` is `YAxisId(0)`. |
+| `YAxisSide` | `{ Left, Right }`. |
+| `AxisRange` | `{ Auto, Fixed { min: f64, max: f64 } }`. |
+| `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }` in logical px. |
+| `PriceScaleMode` | `{ Linear, Log, Percent }`. |
+| `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`. |
+
+## Theme, display and formatting types
+
+| Type | Fields and semantics |
+|---|---|
+| `Theme` | Twelve tokens: `bg`, `grid`, `axis_line`, `axis_text`, `up`, `down`, `volume_up`, `volume_down`, `crosshair`, `tooltip_bg`, `tooltip_text` and `series_palette: [Color; 8]`. |
+| `ThemeOverrides` | The same twelve tokens as `Option` fields; unset tokens follow the base theme. |
+| `Color` | `{ r: u8, g: u8, b: u8, a: u8 }` in sRGB with straight (non-premultiplied) alpha. |
+| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`. |
+| `TimeZoneOffset` | Fixed UTC offset in minutes (`-840..=840`, east positive) with `UTC` and `new(minutes)` returning `Option<Self>`. |
+| `Locale` | `{ ZhCn, EnUs }`; `Locale::ALL` lists both and `ZhCn` is the default. |
+| `AxisTickFormatters` | Optional price and time tick label callbacks, built with `new`, `with_price` and `with_time`. |
+| `PriceLabelContext` | `{ pane: PaneId, axis_id: YAxisId, mode: PriceScaleMode, value: f64 }`; `value` is always the raw price. |
+| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`. |
+| `TooltipFormatter` | Optional OHLC tooltip line callback, built with `new` and `with_lines`. |
+| `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`. |
+| `MAX_TOOLTIP_LINES` | `32`: maximum number of custom tooltip lines. |
+
+## Event types
+
+| Type | Fields and semantics |
+|---|---|
+| `ChartEvent` | Seven variants: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`. |
+| `ChartEventListener` | Cloneable callback table with `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` and `dispatch`. |
+| `ChartEventSubscriptionId` | Monotonic subscription id allocated by a `ChartEventListener`; never reused after removal. |
+
+## Limits
+
+- This page is a field and semantics quick reference, not a complete API reference. Detailed signatures, trait bounds and every method chain live on docs.rs.
+- Some types expose additional helper methods that are intentionally omitted here; consult the guides for behaviour and docs.rs for signatures.
+- Cross-crate re-exports are defined by `klinegp/src/lib.rs`; the facade promotes core modules and unambiguous GPUI types to the crate root, while GPUI modules remain under `gpui_adapter`.
+- Fields documented here describe the `0.2.0` baseline; check the CHANGELOG for additions in later versions.
+
+## Related
+
+- [View API Reference](https://pengwow.github.io/KLineGP/guide/api-view.html) — grouped methods on `KLineChartView`.
+- [Configuration & Layout](https://pengwow.github.io/KLineGP/guide/api-config.html) — `ChartConfig` fields and default layouts.
+- [Data Integration](https://pengwow.github.io/KLineGP/guide/data-integration.html) — using `Series`, `DataLoader` and `Tick` in practice.
+- [Indicators](https://pengwow.github.io/KLineGP/guide/indicators.html) — built-in indicator catalogue and parameter rules.
+- [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html) — Overlay tools, styling and `overlay_store` persistence.
+- [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html) — marker validation, layout and interaction.
+- [Events](https://pengwow.github.io/KLineGP/guide/events.html) — `ChartEvent` payloads and dispatch order.
+- [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html) — install the crates and run the examples.
+
+---
+
+Source: https://pengwow.github.io/KLineGP/guide/api-types.html

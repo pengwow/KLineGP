@@ -76,7 +76,7 @@ test('locale registry contains the eight agreed locales with unique routes', () 
   assert.deepEqual(guideSlugs(), allSlugs());
   assert.deepEqual(
     SECTIONS.map((section) => section.id),
-    ['start', 'features', 'reference', 'project']
+    ['start', 'features', 'reference', 'ai', 'project']
   );
   for (const section of SECTIONS) {
     assert.ok(section.slugs.length > 0, section.id + ' must include pages');
@@ -121,9 +121,19 @@ test('every locale has a home and all translated guides matching its UI titles',
       const routeDir = locale.dir ? '/' + locale.dir + '/guide/' : '/guide/';
       for (const match of source.matchAll(/href="(\.\.\/[^"]*)"/g)) {
         const resolved = posix.resolve(routeDir, match[1]);
+        // 页面里的相对 HTML 链接只能指向真实发布的产物（预览页、llms 系列或 skill）。
+        // llms 系列按语言前缀发布；skill 只有根路径一份。
+        const unprefixed = resolved.replace(/^\/(?:zh|ja|ko|de|fr|es|pt-br)\//, '/');
+        const published =
+          resolved === '/preview-web' ||
+          resolved.startsWith('/preview-web/') ||
+          resolved.startsWith('/ai/skills/klinegp/') ||
+          unprefixed === '/llms.txt' ||
+          unprefixed === '/llms-full.txt' ||
+          unprefixed.startsWith('/llms/');
         assert.ok(
-          resolved === '/preview-web' || resolved.startsWith('/preview-web/'),
-          locale.code + '/' + slug + ' preview link resolves under /preview-web/: ' + match[1] + ' -> ' + resolved
+          published,
+          locale.code + '/' + slug + ' relative link resolves to a published asset: ' + match[1] + ' -> ' + resolved
         );
       }
     }

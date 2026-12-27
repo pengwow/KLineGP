@@ -1,0 +1,172 @@
+---
+name: klinegp
+description: "Use when writing, reviewing or debugging Rust code that embeds KLineGP (GPUI 0.3 K-line chart library: ChartHost, KLineChartView, Series/DataLoader, indicators, overlays, markers, events, theming, axes), or when facing KLineGP build errors or missing APIs."
+---
+
+# KLineGP Skill
+
+## Iron Law
+
+NO UNVERIFIED KLineGP SYMBOL — READ THE MATCHING references/<slug>.md BEFORE WRITING CODE
+
+Violating the letter of this rule is violating the spirit of this rule.
+
+Every KLineGP type, method, field, enum variant, default and error variant in code you write must be backed by a file in `references/`. If no focused reference exists, read `references/api-view.md`, `references/api-types.md` or `references/api-config.md` before continuing. Never reconstruct KLineGP APIs from memory or from other charting libraries.
+
+## Version facts
+
+- KLineGP version: `0.2.0`
+- Toolchain: `Rust 1.100.0`, `edition 2024` (pinned in `rust-toolchain.toml`)
+- GPUI: `gpui = "=0.3.0"` — exact pin, must match `klinegp-gpui`
+- Crates: `klinegp` (facade), `klinegp-core` (no GPUI dependency), `klinegp-gpui` (GPUI adapter)
+
+## Task routing
+
+Read the listed files before editing. Every path is `references/<slug>.md`.
+
+| Task | Read first |
+|---|---|
+| Install the crate, match toolchain and GPUI versions, run examples | `references/getting-started.md`, `references/environment.md` |
+| Mount the chart entity in a GPUI window | `references/embedding.md` |
+| Feed bars and ticks, `DataLoader` paging, symbol/period switching | `references/data-integration.md`, `references/examples.md` |
+| Check the supported feature surface and global boundaries | `references/capabilities.md` |
+| Chart styles, panes and layouts | `references/charts.md` |
+| Built-in indicators, legend toggles, parameter dialogs | `references/indicators.md` |
+| Compile-time custom indicators | `references/custom-indicators.md` |
+| Drawing tools, overlay styling and `overlay_store` persistence | `references/overlays.md` |
+| Y axes, price scale modes, tick and tooltip formatting | `references/axes-and-formatting.md` |
+| Subscribe to `ChartEvent` state changes | `references/events.md` |
+| Read-only event markers on the main pane | `references/markers.md` |
+| Themes, overrides, locales and font settings | `references/theming.md` |
+| Mouse, keyboard and hotkey interaction | `references/interaction.md` |
+| Look up a `KLineChartView` method or setter | `references/api-view.md` |
+| Look up a `ChartConfig` field or default value | `references/api-config.md` |
+| Look up a data, overlay, marker, axis or event type | `references/api-types.md` |
+| Diagnose a validation or build error type | `references/errors.md` |
+| Performance budgets, LOD tiers and regression gates | `references/performance.md` |
+| Browser demo and embedded mode | `references/web-demo.md` |
+| Common pitfalls and troubleshooting | `references/faq.md` |
+| Version differences and SemVer policy | `references/migration.md` |
+| Build, test, benchmark and docs commands | `references/local-development.md` |
+
+## Minimal verified patterns
+
+### Cargo.toml — see `references/getting-started.md`
+
+```toml
+[dependencies]
+klinegp = "0.2.0"
+gpui = "=0.3.0"
+```
+
+### Host mount — see `references/embedding.md`
+
+```rust
+use gpui::{Context, Entity, Render, Window, div, prelude::*};
+use klinegp::{ChartConfig, KLineChartView, Series, Theme};
+
+struct ChartHost {
+    chart: Entity<KLineChartView>,
+}
+
+impl ChartHost {
+    fn new(series: Series, cx: &mut Context<Self>) -> Self {
+        let chart = cx.new(|cx| {
+            KLineChartView::new(
+                series,
+                ChartConfig::single_pane(),
+                Theme::dark(),
+                cx,
+            )
+        });
+        Self { chart }
+    }
+}
+
+impl Render for ChartHost {
+    fn render(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div().size_full().child(self.chart.clone())
+    }
+}
+```
+
+`ChartConfig::default()` builds the four-pane analysis layout; `ChartConfig::single_pane()` keeps defaults but uses one main pane with no indicators. All 21 fields are listed in `references/api-config.md`.
+
+### Series, `set_data` and `push_tick` — see `references/data-integration.md`, `references/examples.md`
+
+```rust
+// Build from closed bars: atomic, any invalid bar fails the whole call.
+let series = Series::from_closed("DEMO", Period::Min1, bars).expect("valid bars");
+
+// Or start empty, swap in loaded data, then apply live ticks.
+let series = Series::new("DEMO", Period::Min1);
+view.set_data(loaded_series, cx);
+let outcome = view.push_tick(tick)?; // marks the view dirty only
+cx.notify(); // the host triggers the repaint
+```
+
+`push_tick` never calls `cx.notify()`; the host must notify after applying ticks.
+
+### `DataLoader` — see `references/data-integration.md`
+
+```rust
+use std::sync::Arc;
+use klinegp_core::Bar;
+use klinegp_core::loader::{BoxFuture, DataLoader, LoadError, LoadRequest, LoadResponse};
+
+struct StaticLoader {
+    bars: Vec<Bar>,
+}
+
+impl DataLoader for StaticLoader {
+    fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>> {
+        // Clone owned data before Box::pin: the future is 'static and cannot borrow &self.
+        let mut bars = self.bars.clone();
+        let limit = req.limit;
+        let has_more_older = req.before_ts.is_some();
+        Box::pin(async move {
+            bars.truncate(limit);
+            Ok(LoadResponse::new(bars, has_more_older))
+        })
+    }
+}
+
+view.set_loader(Arc::new(StaticLoader { bars }));
+view.load_latest(cx);
+```
+
+Do not call `DataLoader::load` yourself and push bars into `Series`; let the view drive requests and apply responses through `apply_load_result`.
+
+## Excuses to reject
+
+| Thought | Reality |
+|---|---|
+| "I remember how another charting library names this method." | Different API surface. Open `references/api-view.md` and copy the verified signature. |
+| "This snippet will probably compile." | Compare it line by line with `references/embedding.md`; do not guess imports or lifetimes. |
+| "I'll fill the missing `ChartConfig` field from memory." | `references/api-config.md` lists all 21 fields and defaults. Read it. |
+| "Quick fix now, read the references later." | Quick fixes with unverified symbols turn into build errors and wrong data. Read first. |
+| "The compiler error is obvious, I'll add a method to silence it." | Look the error up in `references/errors.md`; never invent APIs to make the build pass. |
+| "The user is in a hurry, so skip the reference." | Urgency does not make unverified symbols compile. Read the matching reference. |
+
+## Verification before completion
+
+Before claiming a KLineGP task is done:
+
+1. Run `cargo check`.
+2. Run relevant tests:
+   - `cargo test --workspace --all-targets`
+   - `cargo test -p klinegp-gpui --features gpui-test-support --tests`
+3. Confirm the host manifest pins `gpui = "=0.3.0"` and the toolchain matches `1.100.0` (`rust-toolchain.toml`).
+4. Map any remaining validation or build errors to `references/errors.md`.
+
+## Boundaries
+
+- Documentation and references describe version `0.2.0`; signatures follow docs.rs and the references. For version differences see `references/migration.md`.
+- KLineGP ships no market-data feed, network client, matching engine or real-time subscription lifecycle. Demo data is deterministic synthetic data.
+- Indicators are compile-time Rust only; there is no script/DSL engine or hot reload.
+- Custom overlay registration is unavailable; `export_svg` produces scene-level SVG only.
+- Time labels support fixed UTC offsets only, not IANA zones or daylight saving time.

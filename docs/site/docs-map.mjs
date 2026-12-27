@@ -17,6 +17,10 @@ export const SECTIONS = [
     slugs: ['api-view', 'api-config', 'api-types', 'errors']
   },
   {
+    id: 'ai',
+    slugs: ['ai-assistants']
+  },
+  {
     id: 'project',
     slugs: ['performance', 'web-demo', 'faq', 'migration', 'local-development']
   }

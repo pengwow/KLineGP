@@ -4,15 +4,24 @@ import { pathToFileURL } from 'node:url';
 import { normalizeBase } from './site-base.mjs';
 import { LOCALES } from '../locales.mjs';
 import { allSlugs } from '../docs-map.mjs';
+import { SKILL_ROOT, skillReferenceSlugs } from './ai-assets.mjs';
 
 const GUIDE_SLUGS = allSlugs();
+const SKILL_REFERENCE_SLUGS = skillReferenceSlugs();
 
 const REQUIRED_SITE_ENTRIES = [
   ...LOCALES.map((locale) => locale.routePrefix + 'index.html'),
   'preview-web/index.html',
   ...LOCALES.flatMap((locale) =>
     GUIDE_SLUGS.map((slug) => locale.routePrefix + 'guide/' + slug + '.html')
-  )
+  ),
+  ...LOCALES.flatMap((locale) => [
+    locale.routePrefix + 'llms.txt',
+    locale.routePrefix + 'llms-full.txt',
+    ...GUIDE_SLUGS.map((slug) => locale.routePrefix + 'llms/' + slug + '.md')
+  ]),
+  SKILL_ROOT + '/SKILL.md',
+  ...SKILL_REFERENCE_SLUGS.map((slug) => SKILL_ROOT + '/references/' + slug + '.md')
 ];
 
 const INTERNAL_DIRECTORIES = new Set(['superpowers', 'adr', 'research']);

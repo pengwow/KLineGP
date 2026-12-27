@@ -23,6 +23,7 @@ export default {
       { slug: 'api-config', label: 'Configuración y diseño' },
       { slug: 'api-types', label: 'Tipos de datos base' },
       { slug: 'errors', label: 'Errores y validación' },
+      { slug: 'ai-assistants', label: 'Asistentes de IA y LLM' },
       { slug: 'performance', label: 'Rendimiento' },
       { slug: 'web-demo', label: 'Demo web' },
       { slug: 'faq', label: 'Preguntas frecuentes' },
@@ -33,6 +34,7 @@ export default {
       start: 'Inicio',
       features: 'Guías de funciones',
       reference: 'Referencia',
+      ai: 'IA',
       project: 'Guías del proyecto'
     },
     projectLinks: [
@@ -99,7 +101,7 @@ export default {
     ],
     railAria: 'Documentación',
     railKicker: 'DOCUMENTACIÓN',
-    railSummary: 'Cuatro secciones · 8 idiomas',
+    railSummary: 'Cinco secciones · 8 idiomas',
     topics: [
       { slug: 'getting-started', label: 'Primeros pasos ↗' },
       { slug: 'data-integration', label: 'Integración de datos ↗' },
