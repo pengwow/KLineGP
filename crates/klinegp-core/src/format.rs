@@ -55,7 +55,7 @@ impl TimeZoneOffset {
     }
 }
 
-/// 展示格式化选项：价格精度、千分位、小数折叠、固定时区与 tooltip 时区后缀。
+/// 展示格式化选项：价格精度、成交量精度、千分位、小数折叠、固定时区与 tooltip 时区后缀。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplayOptions {
     /// symbol 价格精度；`None` 表示按刻度步长 / tooltip 数值自适应（2..=12），
@@ -282,7 +282,8 @@ fn shift_timestamp(ts_ms: i64, timezone: TimeZoneOffset) -> i64 {
 /// 按固定 UTC 偏移时区与 period 自适应格式格式化时间轴标签。
 ///
 /// 偏移后的时间复用既有 UTC 规则：分钟/小时周期 `HH:mm`、`Day1` `MM-DD`、
-/// `Week1`/`Month1` `YYYY-MM`。只支持固定偏移，不处理 DST / IANA 规则。
+/// `Week1`/`Month1` `YYYY-MM`、秒周期 `HH:mm:ss`、年周期 `YYYY`，以及自定义周期
+/// 按单位对应的相同规则。只支持固定偏移，不处理 DST / IANA 规则。
 pub fn format_time_label_in_zone(ts_ms: i64, period: Period, timezone: TimeZoneOffset) -> String {
     format_time_label(shift_timestamp(ts_ms, timezone), period)
 }

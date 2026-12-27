@@ -19,8 +19,8 @@ O KLineGP segue o versionamento semântico. A versão atual é `0.2.0` (2026-12-
 A próxima versão menor (0.3, não publicada) introduz as seguintes mudanças no nível do código-fonte. A versão publicada atual continua sendo `0.2.0`.
 
 - `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period` agora são `#[non_exhaustive]`. Correspondências exaustivas no código downstream devem adicionar um braço curinga (`_`).
-- `Period` adiciona `Second1`, `Second5`, `Second15`, `Second30`, `Year1` e `Custom(PeriodSpec)`, junto com os novos tipos públicos `PeriodSpec { unit: PeriodUnit, span: u32 }` e `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Valores JSON de período existentes como `"Min1"` continuam legíveis; períodos personalizados usam o formato externo com tag `{"Custom":{"unit":"Minute","span":2}}`.
-- `DisplayOptions` ganha `volume_precision: Option<u8>` entre `price_precision` e `group_thousands`. Qualquer literal de estrutura completo deve adicionar o campo ou usar `..Default::default()`.
+- `Period` adiciona `Second1`, `Second5`, `Second15`, `Second30`, `Year1` e `Custom(PeriodSpec)`, junto com os novos tipos públicos `PeriodSpec { unit: PeriodUnit, span: u32 }` e `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Valores JSON de período existentes como `"Min1"` continuam legíveis; períodos personalizados usam o formato externo com tag `{"Custom":{"unit":"Minute","span":2}}`. Como `Custom(PeriodSpec)` carrega dados, `Period` deixou de ser um enum sem campos: conversões inteiras como `period as u8` não compilam mais. Substitua-as por um `match` explícito (como o mapeamento `tag` abaixo), `label()` ou serde.
+- `DisplayOptions` ganha `volume_precision: Option<u8>` entre `price_precision` e `group_thousands`. Qualquer literal de estrutura completo deve adicionar o campo ou usar `..Default::default()`. O mesmo vale para padrões de desestruturação exaustivos: adicione o campo ou use `..`.
 - `SymbolMeta` é exportado do crate core e da fachada, e a visualização adiciona `set_symbol_meta(meta, cx)` e `symbol_meta()`. `set_symbol_meta` limita ambos os campos de precisão a `0..=12`; um valor normalizado igual retorna `false` sem invalidar o cache de cena, incrementar `ui_revision` ou notificar. Uma alteração invalida o cache, incrementa `ui_revision` e notifica. `set_data` e um `switch_symbol` bem-sucedido limpam os metadados, `switch_period` os preserva, e uma troca de símbolo que falha por falta de loader os mantém inalterados. `SymbolMeta::display_name` afeta apenas o resumo de acessibilidade. `DisplayOptions::with_symbol_meta` é o único ponto de mesclagem: a precisão do símbolo tem prioridade e as opções globais servem de fallback.
 
 Exemplo de migração:
@@ -44,6 +44,11 @@ let period = Period::Custom(PeriodSpec {
     span: 2,
 });
 let label = period.label();
+let tag = match period {
+    Period::Min1 => 0,
+    Period::Day1 => 6,
+    _ => 255,
+};
 ```
 
 ## Mudanças incompatíveis em 0.2.0

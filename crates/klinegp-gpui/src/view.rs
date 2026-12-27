@@ -1009,7 +1009,8 @@ impl KLineChartView {
         true
     }
 
-    /// 当前展示格式选项（价格精度、千分位、尾零折叠、固定时区与 tooltip 后缀）。
+    /// 当前全局展示格式选项（价格精度、成交量精度、千分位、尾零折叠、固定时区与
+    /// tooltip 后缀）；标的级覆盖由 [`Self::symbol_meta`] 提供。
     pub fn display_options(&self) -> &DisplayOptions {
         &self.config.display
     }
@@ -4812,6 +4813,7 @@ fn build_scene_data(
                         theme,
                     ),
                 },
+                // 未知的未来绘制语义跳过，不构造无效图元。
                 _ => 0,
             };
         }

@@ -364,8 +364,9 @@ pub fn time_ticks(
 /// 按展示选项计算时间轴刻度（x 升序；索引始终为全局步长倍数）。
 ///
 /// 步长/候选/边界过滤与旧 [`time_ticks`] 完全相同；标签使用 `options.timezone` 的
-/// 固定 UTC 偏移时区经 [`format_time_label_in_zone`] 生成（分钟周期 `HH:mm`、
-/// `Day1` `MM-DD`、`Week1`/`Month1` `YYYY-MM`）。不支持 DST / IANA 规则；时区
+/// 固定 UTC 偏移时区经 [`format_time_label_in_zone`] 生成（秒周期 `HH:mm:ss`、
+/// 分钟/小时周期 `HH:mm`、日周期 `MM-DD`、周/月周期 `YYYY-MM`、年周期 `YYYY`）。
+/// 不支持 DST / IANA 规则；时区
 /// 标签不追加后缀。非法输入/空序列返回空 Vec。
 pub fn time_ticks_with_options(
     series: &Series,

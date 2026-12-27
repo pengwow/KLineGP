@@ -301,6 +301,7 @@ fn build_frame_scene(
                         theme,
                     );
                 }
+                // 未知的未来绘制语义不参与基准绘制。
                 _ => {}
             }
         }
