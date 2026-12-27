@@ -1,7 +1,6 @@
 ---
 title: Demo web
 description: Explora la demo web de KLineGP y los controles del terminal de la página de inicio para la vista previa integrada.
-next: false
 ---
 
 # Demo web

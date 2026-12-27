@@ -13,8 +13,9 @@ import { dirname, join, resolve } from 'node:path';
 import { assembleSite } from '../../scripts/assemble-site.mjs';
 import { validateSite } from '../../scripts/check-site.mjs';
 import { LOCALES } from '../../locales.mjs';
+import { allSlugs } from '../../docs-map.mjs';
 
-const GUIDE_SLUGS = ['getting-started', 'embedding', 'capabilities', 'performance', 'web-demo'];
+const GUIDE_SLUGS = allSlugs();
 const DEFAULT_BASE = '/KLineGP/';
 
 function writeTreeFile(root, relativePath, contents) {

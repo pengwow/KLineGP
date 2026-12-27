@@ -1,0 +1,225 @@
+---
+title: View API 速查
+description: 按功能分组的 KLineChartView 方法速查，覆盖数据加载、视口控制、指标、覆盖物、标记、事件与导出。
+---
+
+# View API 速查
+
+本页是基线 `0.2.0` 下 `KLineChartView` 公开方法的分组速查。每个表格给出方法名与一句话行为说明；完整参数类型、返回类型与文档注释见 [docs.rs/klinegp](https://docs.rs/klinegp)。方法按功能领域而非源码顺序分组，表中列出的每个方法都可以从宿主代码调用。分步讲解见[数据接入](data-integration.md)、[指标](indicators.md)、[画线与覆盖物](overlays.md)与[能力](capabilities.md)。
+
+宿主的一次典型调用会连续涉及多个分组：
+
+```rust
+// Data, viewport, indicator and export calls are all plain methods on the view.
+view.set_data(series, cx);
+view.set_loader(loader);
+view.load_latest(cx);
+view.scroll_to_real_time(cx);
+if let Some(id) = view.create_indicator(
+    PaneId(1),
+    IndicatorKey::default_for(IndicatorKind::Macd),
+    cx,
+) {
+    view.open_param_dialog(id, cx);
+}
+let svg = view.export_svg(&SvgExportOptions::default());
+```
+
+返回 `bool` 的方法用于报告状态是否真的发生变化（值未改变、未知 id 或动作不可用时返回 `false`）；分配实例或接收整份列表的方法返回 `Option`、`Result` 或新分配的 id。需要重绘的修改方法接收 GPUI 的 `cx` 上下文并自行通知视图，唯一的例外是 `push_tick`：它只把视图标记为脏，由宿主调度重绘。
+
+## 构造与状态查询
+
+| 方法 | 行为 |
+|---|---|
+| `new(series, config, theme, cx)` | 用初始序列、`ChartConfig` 与基主题创建视图实体；不创建窗口或 Root。 |
+| `layout()` | 当前窗格配置（拖动分隔条后窗格高度比例立即更新）。 |
+| `solved_layout()` | 最近一帧求解出的布局；首次绘制前为 `None`。 |
+| `axis_layout_options()` | 当前时间轴高度、外置价格轴宽度与窗格间距（逻辑 px）。 |
+| `set_axis_layout_options(options, cx)` | 原子替换这些轴布局选项；返回是否真的发生变化。 |
+| `state()` | 当前核心图表状态：视口、自动跟随、十字光标与 revision。 |
+| `viewport()` | 当前视口快照（逻辑 px）。 |
+| `interaction()` | 当前核心交互状态（待定拖动、拖动中、十字光标、画线中等）。 |
+| `resizing_divider()` | 正在拖动的分隔条索引；0 表示窗格 0 与窗格 1 之间。 |
+| `frame_stats()` | 最近一次完成绘制的统计快照（帧耗时、脏标记消费与实时更新次数）。 |
+| `text_cache_stats()` | 文本缓存累计统计。 |
+| `accessibility_summary()` | 随界面语言变化的无障碍摘要：标的、周期、bar 数、画线数、选中项、活动工具与主题。 |
+
+## 数据与加载
+
+| 方法 | 行为 |
+|---|---|
+| `set_data(series, cx)` | 替换序列：把加载控制器重置为 `Idle`、重建指标、清理缓存与十字光标并通知视图。是否贴回右边界由自动跟随决定。 |
+| `set_turnover(turnover, cx)` | 设置或清除当前序列的成交额列，并重建指标；返回 `Result<(), SeriesError>`。 |
+| `push_tick(tick)` | 把已按桶对齐的 tick 应用到 forming bar；有效更新只置脏并计数，不通知视图。 |
+| `series()` | 当前 `Series` 引用。 |
+| `set_loader(loader)` | 安装加载 API 使用的异步 `DataLoader`。 |
+| `load_latest(cx)` | 请求最新一页；没有加载器时返回 `false`。 |
+| `load_older(cx)` | 请求一页更早历史；仅在已加载、仍有更早历史、序列非空（已有首根 bar）且无 older 请求在途时返回 `true`。 |
+| `retry_load(cx)` | 重试最近一次可重试失败；没有加载器或错误不可重试时返回 `false`。 |
+| `switch_symbol(symbol, cx)` | 切换品种：清空序列、重建指标、重置视口并发起 Latest 请求；没有加载器时返回 `false`。 |
+| `switch_period(period, cx)` | 切换周期，执行同样的重置流程；没有加载器时返回 `false`。 |
+| `apply_load_result(ticket, result, cx)` | 按 `RequestTicket` 应用一次加载结果，返回 `LoadApply` 结果（`Stale`、`Ignored`、`Replaced`、`Prepended` 或 `Failed`）。 |
+| `load_status()` | 当前 `LoadStatus`（`Idle`、`Loading`、`Loaded` 或 `Error`）。 |
+| `loader_generation()` | 当前加载 generation；刷新、切换与 Latest 重试时会递增。 |
+| `has_more_older()` | 是否还有更早历史可继续向前翻页。 |
+| `is_loading_latest()` | 是否有 Latest 请求在途。 |
+| `is_loading_older()` | 是否有更早历史页请求在途。 |
+| `is_realtime_dirty()` | 是否有尚未被 prepaint 消费的实时 tick 更新。 |
+| `load_retry_rect()` | 加载横幅的重试命中区域（横幅当前有效时）。 |
+| `load_banner_layout()` | 缓存的加载横幅布局；尚未绘制或已过期时为 `None`。 |
+
+## 视口与坐标
+
+| 方法 | 行为 |
+|---|---|
+| `set_viewport(viewport, cx)` | 程序化更新视口，已知绘图宽度时按合法范围 clamp；同步更新自动跟随，并可能触发自动翻页。 |
+| `scroll_by_distance(pane, distance_px, cx)` | 按像素距离横向滚动；正数朝更晚的数据移动，负数朝更早的数据移动。 |
+| `scroll_to_data_index(pane, data_index, cx)` | 把连续数据索引（可为小数）滚动到水平中央并保持当前缩放。 |
+| `scroll_to_timestamp(pane, timestamp_ms, cx)` | 把 UTC 毫秒时间戳（允许位于 bar 之间）滚动到水平中央。 |
+| `scroll_to_real_time(cx)` | 回到最新数据位置并恢复自动跟随。 |
+| `zoom_at_coordinate(pane, factor, anchor_x, cx)` | 以场景局部逻辑 px 的 `anchor_x` 为锚缩放横向视口；`factor > 1` 放大。 |
+| `zoom_at_data_index(pane, factor, data_index, cx)` | 以连续数据索引为锚缩放；`factor > 1` 放大。 |
+| `zoom_at_timestamp(pane, factor, timestamp_ms, cx)` | 以 UTC 毫秒时间戳为锚缩放；`factor > 1` 放大。 |
+| `convert_to_pixel(pane, data_index, price)` | 用最近一次已构建的场景把连续数据索引与价格换算为场景局部逻辑像素。 |
+| `convert_timestamp_to_pixel(pane, timestamp_ms, price)` | 从 UTC 毫秒时间戳出发的同名换算。 |
+| `convert_from_pixel(pane, position)` | 逆换算：场景局部逻辑像素 → 连续数据索引与价格。 |
+| `convert_to_pixel_on_axis(pane, axis_id, data_index, price)` | 按指定 Y 轴换算；未知轴 id 返回 `None`（不回退到主轴）。 |
+| `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 按指定 Y 轴、从时间戳出发的换算。 |
+| `convert_from_pixel_on_axis(pane, axis_id, position)` | 按指定 Y 轴的逆换算。 |
+| `visible_range(pane)` | 窗格当前可见的数据下标范围（含每侧 1 根 overscan）。 |
+
+## 指标
+
+| 方法 | 行为 |
+|---|---|
+| `indicators()` | 当前 `IndicatorSet`（条目、参数键、输出与逐输出可见性）。 |
+| `create_indicator(pane, key, cx)` | 在窗格主轴创建内置指标实例；非法键或未知窗格返回 `None`。 |
+| `create_indicator_on_axis(pane, key, y_axis_id, cx)` | 创建绑定指定 Y 轴的内置实例；未知轴 id 会归一为主轴。 |
+| `remove_indicator(id, cx)` | 删除实例；副图窗格被删空时会一并移除该窗格。 |
+| `toggle_indicator_output(id, output_index, cx)` | 翻转单个输出的可见性（与点击图例等效）。 |
+| `set_indicator_key(id, key, cx)` | 在弹窗之外替换内置实例的参数键；保留输出可见性，失败时旧实例不变。 |
+| `open_param_dialog(id, cx)` | 打开参数弹窗；未知 id 或无参数指标返回 `false`。 |
+| `confirm_param_dialog(cx)` | 校验并应用弹窗中的数值；非法输入保留弹窗并显示错误。 |
+| `cancel_param_dialog(cx)` | 不修改参数直接关闭弹窗。 |
+| `param_dialog()` | 当前参数弹窗状态，或 `None`。 |
+| `register_indicator(definition)` | 在本视图注册表注册 Rust `IndicatorDefinition`；拒绝重复 id 与非法元数据。 |
+| `indicator_registry()` | 当前视图的自定义指标注册表（不含内置指标）。 |
+| `create_registered_indicator(pane, key, cx)` | 用已注册定义在窗格主轴创建实例。 |
+| `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | 用已注册定义创建绑定指定 Y 轴的实例（未知轴 id 回退主轴）。 |
+| `set_registered_indicator_params(id, key, cx)` | 替换已注册实例的参数（仅限同一份定义）；失败时保持旧实例不变。 |
+
+## Y 轴
+
+| 方法 | 行为 |
+|---|---|
+| `y_axes(pane)` | 窗格上已配置的 Y 轴（按绘制顺序，第一个为主轴）。 |
+| `y_axis(pane, axis_id)` | 按稳定 id 查找窗格上的某个 Y 轴配置。 |
+| `y_axis_layouts(pane)` | 最近一帧布局中各轴的求解矩形。 |
+| `axis_scales(pane)` | 最近一次已构建场景中各轴解析出的价格范围。 |
+| `price_scale(pane)` | 最近一次已构建场景中主轴的价格范围。 |
+| `add_y_axis(pane, axis, cx)` | 运行时追加一个 Y 轴实例；拒绝重复 id 与未知窗格。 |
+| `update_y_axis(pane, axis, cx)` | 按 id 替换已有 Y 轴配置。 |
+| `remove_y_axis(pane, axis_id, cx)` | 删除 Y 轴；显式绑定到该轴的指标会重置回主轴。 |
+| `set_indicator_axis(id, y_axis_id, cx)` | 把指标实例绑定到所在窗格的 Y 轴；`None` 或未知 id 表示主轴。 |
+
+## Overlay 与工具栏
+
+| 方法 | 行为 |
+|---|---|
+| `overlays()` | 按绘制顺序返回全部 Overlay。 |
+| `overlay(id)` | 按 id 查找 Overlay。 |
+| `selected_overlay()` | 当前选中的 Overlay id，或 `None`。 |
+| `active_overlay_tool()` | 当前活动的一次性画线工具；选择模式下为 `None`。 |
+| `set_overlay_tool(tool, cx)` | 激活画线工具或回到选择模式；重置交互暂态并清除十字光标。 |
+| `select_overlay(id, cx)` | 选中指定可见 Overlay。 |
+| `delete_selected_overlay(cx)` | 删除当前选中的 Overlay；已锁定时不删除。 |
+| `set_overlay_locked(id, locked, cx)` | 设置锁定状态。 |
+| `set_overlay_visible(id, visible, cx)` | 设置可见性；隐藏选中对象会同时清空选择。 |
+| `clear_overlays(cx)` | 清除全部 Overlay（含锁定对象），并清空选择与活动工具。 |
+| `replace_overlays(overlays, cx)` | 原子替换整个列表；校验失败时当前状态不变。 |
+| `create_overlay(kind, anchors, cx)` | 用数据锚点创建已完成的 Overlay 并返回新 id。 |
+| `set_overlay_style(id, style, cx)` | 替换 Overlay 样式；非法样式、未知 id 或锁定对象返回 `false`。 |
+| `set_overlay_text(id, text, cx)` | 更新未锁定文本类 Overlay 的文本（非空单行，最多 160 个字符）。 |
+| `overlay_hit_at(position)` | 用场景局部逻辑坐标点对锚点手柄与 Overlay 本体做命中测试。 |
+| `overlay_handle_rects()` | 当前选中且可见 Overlay 的手柄矩形（场景局部逻辑 px）。 |
+| `overlay_toolbar_layout()` | 平铺 Overlay 工具栏的只读布局（窗口局部逻辑 px）；未启用或尚未绘制时为 `None`。 |
+| `overlay_toolbar_button_rect(action)` | 最近一帧布局中某个工具栏按钮的矩形。 |
+| `expanded_overlay_tool_group()` | 当前展开的工具栏分组（需启用分组模式且菜单已打开）。 |
+| `toggle_overlay_tool_group(group, cx)` | 打开、收起或切换分组菜单。 |
+| `close_overlay_tool_group(cx)` | 收起当前打开的分组菜单。 |
+| `overlay_grouped_toolbar_layout()` | 分组工具栏及其展开菜单的只读布局。 |
+| `overlay_style_editor_layout()` | 选中 Overlay 样式面板可见时的只读布局。 |
+| `overlay_style_editor_control_rect(action)` | 样式面板中某个控件的矩形。 |
+| `apply_overlay_style_editor_action(action, cx)` | 通过 `set_overlay_style` 执行一个样式面板动作。 |
+| `apply_overlay_toolbar_action(action, cx)` | 通过公开 Overlay API 执行工具栏动作（选择、工具、删除、锁定切换、主题切换）。 |
+
+## 事件标记
+
+| 方法 | 行为 |
+|---|---|
+| `markers()` | 当前事件标记（保持宿主传入顺序）。 |
+| `replace_markers(markers, cx)` | 事务式校验并全量替换标记列表；列表相同为 no-op，失败时旧列表与交互状态不变。 |
+| `clear_markers(cx)` | 清空全部标记以及悬停与固定详情状态。 |
+| `hovered_marker()` | 当前正在显示悬停摘要的标记 id。 |
+| `active_marker()` | 当前点击固定详情卡片的标记 id。 |
+| `dismiss_marker_detail(cx)` | 只关闭固定的详情卡片，不改动标记列表。 |
+
+标记是纯展示数据，与 Overlay 分离；语义与限制见[能力](capabilities.md)。
+
+## 主题、语言与显示
+
+| 方法 | 行为 |
+|---|---|
+| `theme()` | 当前生效主题（基主题叠加覆盖层）。 |
+| `base_theme()` | 未叠加覆盖层的基主题。 |
+| `theme_overrides()` | 当前局部覆盖层。 |
+| `set_theme(theme, cx)` | 替换基主题；已有覆盖层会保留并继续叠加。 |
+| `toggle_theme(cx)` | 切换深/浅色主题（深色切到浅色，其余基主题切到深色）。 |
+| `is_light_theme()` | 基主题是否为浅色预设（覆盖层不影响该判定）。 |
+| `set_theme_overrides(overrides, cx)` | 替换局部 token 覆盖层；等值返回 `false`。 |
+| `clear_theme_overrides(cx)` | 清除全部覆盖并恢复基主题。 |
+| `locale()` | 当前界面语言。 |
+| `set_locale(locale, cx)` | 切换界面语言，同步翻译已打开的参数弹窗并清理文本/场景缓存。 |
+| `display_options()` | 当前展示格式选项：价格精度、千分位、尾零折叠、时区偏移与 tooltip 后缀。 |
+| `set_display_options(options, cx)` | 替换展示格式选项；等值返回 `false`。 |
+| `chart_style()` | 当前主图显示形态。 |
+| `set_chart_style(style, cx)` | 切换主图显示形态（蜡烛、OHLC、面积等）；等值返回 `false`。 |
+| `tick_formatters()` | 当前价格轴/时间轴刻度格式化器。 |
+| `set_tick_formatters(formatters, cx)` | 替换轴刻度格式化器；未设置的轴继续使用内置标签。 |
+| `tooltip_formatter()` | 当前 OHLC tooltip 格式化器。 |
+| `set_tooltip_formatter(formatter, cx)` | 替换 OHLC tooltip 格式化器；未设置时沿用内置七行。 |
+| `hotkeys()` | 当前快捷键配置。 |
+| `set_hotkeys(hotkeys)` | 替换快捷键配置；等值返回 `false`。 |
+
+## 事件订阅
+
+| 方法 | 行为 |
+|---|---|
+| `event_listener()` | 当前宿主事件监听器。 |
+| `set_event_listener(listener)` | 设置、替换或清除监听器；新安装的监听器以当前状态作为基线。 |
+| `subscribe_chart_events(handler)` | 追加一个回调并返回订阅 id；回调同步执行，且不得在回调内修改当前视图。 |
+| `unsubscribe_chart_events(id)` | 移除一个订阅；未知 id 返回 `false`。 |
+| `clear_chart_event_subscriptions()` | 移除全部回调并返回被移除的数量。 |
+| `chart_event_subscription_count()` | 当前视图上注册的回调数量。 |
+
+## 输入与导出
+
+| 方法 | 行为 |
+|---|---|
+| `handle_input_event(event, cx)` | 把一条核心 `InputEvent` 交给多窗格交互状态机，返回事件是否被消费。 |
+| `export_svg(options)` | 把最近一次已构建的场景导出为独立 SVG 字符串；尚未绘制任何场景时返回 `NotRendered`。 |
+
+## 限制
+
+- 本页只覆盖 `KLineChartView`。`klinegp-core` crate 的类型与方法（数据、指标、覆盖物、布局、场景）见 [docs.rs/klinegp-core](https://docs.rs/klinegp-core) 及下方关联指南。
+- 仅测试使用的 `*_for_tests` 辅助方法位于测试 feature 之后，本页有意不列出。
+- 本页不展开参数签名；当参数类型不明确时，请以 docs.rs 上 `0.2.0` 的签名为准。
+- 配置通常在构造时通过 `ChartConfig` 完成；运行时 setter（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys` 等）在值未实际变化时返回 `false`。
+- `push_tick` 与 `set_hotkeys` 自身不请求重绘：实时 tick 的下一帧由宿主调度，快捷键只影响后续按键匹配。
+
+## 相关链接
+
+- [数据接入](data-integration.md) — 数据方法背后的加载器、tick 与切换行为。
+- [指标](indicators.md) — 内置指标目录、图例与参数弹窗。
+- [画线与覆盖物](overlays.md) — Overlay 工具、样式与 `overlay_store` 持久化。
+- [能力](capabilities.md) — 完整功能面与已知边界。

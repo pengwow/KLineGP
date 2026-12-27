@@ -5,6 +5,7 @@ import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { LOCALES, guideSlugs } from '../../locales.mjs';
+import { SECTIONS, allSlugs } from '../../docs-map.mjs';
 import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 import {
   buildLocaleRedirectScript,
@@ -72,10 +73,17 @@ test('locale registry contains the eight agreed locales with unique routes', () 
     assert.equal(locale.path.endsWith('/'), true, locale.code + ' path ends with slash');
     assert.equal(locale.dir, locale.routePrefix.replace(/\/$/, ''), locale.code + ' directory');
   }
-  assert.equal(guideSlugs().length, 5);
+  assert.deepEqual(guideSlugs(), allSlugs());
+  assert.deepEqual(
+    SECTIONS.map((section) => section.id),
+    ['start', 'features', 'reference', 'project']
+  );
+  for (const section of SECTIONS) {
+    assert.ok(section.slugs.length > 0, section.id + ' must include pages');
+  }
 });
 
-test('every locale has a home and all five translated guides matching its UI titles', () => {
+test('every locale has a home and all translated guides matching its UI titles', () => {
   const slugs = guideSlugs();
   const english = Object.fromEntries(
     slugs.map((slug) => [slug, readFileSync(resolve(SITE_DIR, 'guide', slug + '.md'), 'utf8')])
@@ -133,7 +141,26 @@ test('all locale UI modules have identical shape, non-empty strings and matching
       locale.code + ' UI keys and value types match English'
     );
     assert.equal(copy.home.installCommand, 'cargo add klinegp', locale.code + ' install command');
-    assert.equal(copy.site.projectLinks.length, 6, locale.code + ' project links');
+    // 外链数量由各 locale 形状一致保证，这里只校验非空、唯一与非空字段。
+    const projectLinks = copy.site.projectLinks;
+    assert.ok(projectLinks.length > 0, locale.code + ' has project links');
+    for (const link of projectLinks) {
+      assert.ok(link.file?.trim(), locale.code + ' project link file');
+      assert.ok(link.label?.trim(), locale.code + ' project link label');
+    }
+    assert.equal(
+      new Set(projectLinks.map((link) => link.file)).size,
+      projectLinks.length,
+      locale.code + ' project link files are unique'
+    );
+    assert.equal(
+      new Set(projectLinks.map((link) => link.label)).size,
+      projectLinks.length,
+      locale.code + ' project link labels are unique'
+    );
+    for (const section of SECTIONS) {
+      assert.ok(copy.site.sectionLabels[section.id], locale.code + ' section label ' + section.id);
+    }
     assert.match(copy.home.railSummary, /8/, locale.code + ' mentions eight languages');
     assert.equal(copy.terminal.timeAriaLive('1m', '5m').includes('1m'), true);
     assert.equal(copy.terminal.timeAriaLive('1m', '5m').includes('5m'), true);

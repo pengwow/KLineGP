@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress';
 import { normalizeBase } from '../scripts/site-base.mjs';
-import { DEFAULT_LOCALE, LOCALES, guideSlugs } from '../locales.mjs';
+import { DEFAULT_LOCALE, LOCALES } from '../locales.mjs';
+import { SECTIONS, allSlugs } from '../docs-map.mjs';
 import { UI } from './theme/i18n/index.mjs';
 import { buildLocaleRedirectScript } from './theme/lib/localeDetection.mjs';
 
@@ -17,6 +18,12 @@ function uiFor(locale) {
 function themeFor(locale) {
   const { site: copy } = uiFor(locale);
   const chrome = copy.chrome;
+  // 侧栏条目文本必须来自 locale UI；缺失时直接抛错，避免静默回退到 slug。
+  const labelFor = (slug: string) => {
+    const topic = copy.guideTopics.find((candidate) => candidate.slug === slug);
+    if (!topic) throw new Error('Missing guide topic label for ' + slug);
+    return topic.label;
+  };
   return {
     nav: [
       { text: copy.nav.docs, link: `${locale.path}guide/getting-started` },
@@ -30,9 +37,13 @@ function themeFor(locale) {
     ],
     sidebar: {
       [`${locale.path}guide/`]: [
-        ...copy.guideTopics.map(({ slug, label }) => ({
-          text: label,
-          link: `${locale.path}guide/${slug}`
+        ...SECTIONS.map((section) => ({
+          text: copy.sectionLabels[section.id],
+          collapsed: false,
+          items: section.slugs.map((slug) => ({
+            text: labelFor(slug),
+            link: `${locale.path}guide/${slug}`
+          }))
         })),
         {
           text: copy.projectLabel,
@@ -99,13 +110,18 @@ const tokenizeLocalSearch = (text: string) => {
   return tokens;
 };
 
-const slugs = guideSlugs();
+const slugs = allSlugs();
 for (const locale of LOCALES) {
   const copy = uiFor(locale);
   const configured = new Set(copy.site.guideTopics.map((topic) => topic.slug));
   for (const slug of slugs) {
     if (!configured.has(slug)) {
       throw new Error(`Missing guide topic ${slug} for ${locale.code}`);
+    }
+  }
+  for (const section of SECTIONS) {
+    if (!copy.site.sectionLabels?.[section.id]) {
+      throw new Error(`Missing section label ${section.id} for ${locale.code}`);
     }
   }
 }

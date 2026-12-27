@@ -1,7 +1,6 @@
 ---
 title: Démo Web
 description: Découvrez la démo Web KLineGP et les commandes du terminal de la page d’accueil pour l’aperçu intégré.
-next: false
 ---
 
 # Démo Web

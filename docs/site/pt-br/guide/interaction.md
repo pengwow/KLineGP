@@ -1,0 +1,149 @@
+---
+title: Interação e atalhos
+description: Interação com ponteiro, roda e teclado, vinculações padrão de atalhos, navegação por teclado de diálogos e barras de ferramentas e precedência de interação.
+---
+
+# Interação e atalhos
+
+Esta página descreve como o gráfico responde depois que recebe foco: entrada de mouse, roda e teclado, as vinculações padrão de atalhos, como diálogos, menus e marcadores de eventos têm precedência e o que o host deve fornecer. O host controla a janela, o foco e a captura do ponteiro; o KLineGP não registra atalhos globais e trata a entrada apenas dentro dos limites do gráfico focado.
+
+## Ponteiro e roda
+
+- O botão esquerdo é usado para selecionar, posicionar e arrastar. No painel principal, o deslocamento só começa depois que o ponteiro se move mais de `DRAG_START_THRESHOLD_PX = 3.0` px lógicos, de modo que um clique não se torne arraste por acidente.
+- O zoom pela roda usa `WHEEL_ZOOM_SENSITIVITY = 0.002`; o fator de zoom é exponencial em relação ao delta da roda.
+- O movimento do ponteiro atualiza o cursor em cruz, que se encaixa em uma barra e emite `CrosshairChanged`.
+- Clicar em uma entrada da legenda alterna a visibilidade dessa saída de indicador; a entrada de parâmetros da legenda abre o diálogo de parâmetros.
+- Um separador de painel pode ser arrastado quando o pressionamento cai dentro da tolerância de acerto do separador; `resizing_divider()` informa o arraste ativo do separador.
+- Posicionamento, seleção, arraste do objeto inteiro, edição de alças de âncora e comportamento de bloqueio/ocultação de Overlays são tratados em [Desenho e Overlays](overlays.md); hover e fixação por clique de marcadores, em [Marcadores de eventos](markers.md).
+- Clicar fora do menu agrupado expandido o recolhe; o painel de estilo, o diálogo de parâmetros e o menu agrupado expandido têm precedência sobre cliques no gráfico.
+
+## Atalhos de teclado
+
+Atalhos usam teclas normalizadas e um conjunto fixo de ações. A enumeração de teclas separa teclas nomeadas de caracteres imprimíveis para que nomes físicos de teclas nunca entrem na configuração.
+
+### Teclas de atalho
+
+| Variante de `HotkeyKey` | Tecla normalizada |
+|---|---|
+| `Character(char)` | Um único caractere ASCII imprimível; letras são convertidas para minúsculas. |
+| `ArrowLeft` | Seta para a esquerda. |
+| `ArrowRight` | Seta para a direita. |
+| `ArrowUp` | Seta para cima. |
+| `ArrowDown` | Seta para baixo. |
+| `Home` | Home. |
+| `End` | End. |
+| `PageUp` | PageUp. |
+| `PageDown` | PageDown. |
+| `Plus` | `+` ou `=`. |
+| `Minus` | `-` ou `_`. |
+| `Escape` | Escape. |
+| `Delete` | Delete. |
+| `Backspace` | Backspace. |
+| `Enter` | Enter ou Return. |
+| `Tab` | Tab. |
+| `Space` | Barra de espaço. |
+
+### Ações de atalho
+
+| Variante de `HotkeyAction` | Comportamento |
+|---|---|
+| `ScrollLeft` | Desloca um pequeno passo para a esquerda (padrão Esquerda). |
+| `ScrollRight` | Desloca um pequeno passo para a direita (padrão Direita). |
+| `ScrollPageUp` | Desloca uma página para a esquerda (padrão PageUp). |
+| `ScrollPageDown` | Desloca uma página para a direita (padrão PageDown). |
+| `ScrollToStart` | Salta para a posição permitida mais à esquerda (padrão Home). |
+| `ScrollToEnd` | Salta para a posição mais à direita de acompanhamento automático (padrão End). |
+| `ScrollToRealTime` | Volta à posição mais recente e reativa o acompanhamento automático. |
+| `ZoomIn` | Aproxima o zoom ao redor do centro da área de plotagem (padrão `+`/`=`). |
+| `ZoomOut` | Afasta o zoom ao redor do centro da área de plotagem (padrão `-`/`_`). |
+| `Cancel` | Cancela a interação atual ou limpa o cursor em cruz (padrão Escape). |
+| `DeleteSelectedOverlay` | Exclui o Overlay selecionado quando não está bloqueado. |
+| `ToggleTheme` | Alterna entre os temas base escuro e claro mantendo as sobrescritas. |
+| `Suppress` | Engole a tecla sem executar nenhuma ação. |
+
+### Vinculações padrão
+
+Com as teclas integradas ativadas e sem vinculações personalizadas, o gráfico mapeia as teclas assim:
+
+| Tecla | Ação padrão |
+|---|---|
+| `ArrowLeft` | `ScrollLeft` |
+| `ArrowRight` | `ScrollRight` |
+| `PageUp` | `ScrollPageUp` |
+| `PageDown` | `ScrollPageDown` |
+| `Home` | `ScrollToStart` |
+| `End` | `ScrollToEnd` |
+| `Plus` (`+`/`=`) | `ZoomIn` |
+| `Minus` (`-`/`_`) | `ZoomOut` |
+| `Escape` | `Cancel`: cancela a interação, fecha menus e diálogos e limpa o cursor em cruz. |
+| `Delete` | `DeleteSelectedOverlay`: age apenas quando um Overlay selecionado está desbloqueado. |
+
+- `ScrollToRealTime` e `ToggleTheme` não têm vinculação padrão; vincule-os a teclas por vinculações personalizadas.
+- O deslocamento por teclado move `KEYBOARD_PAN_FRACTION = 0.1` da largura da área de plotagem por passo, e o zoom por teclado multiplica ou divide por `KEYBOARD_ZOOM_FACTOR = 1.2`; ambas são constantes da máquina de estados do núcleo.
+
+### Vinculações personalizadas e substituição em tempo de execução
+
+- Uma vinculação combina uma `HotkeyKey`, um valor `Modifiers` e uma `HotkeyAction`; `HotkeyBinding::new(key, modifiers, action)` a constrói. A correspondência exige que todos os cinco sinalizadores de modificador (`control`, `alt`, `shift`, `platform`, `function`) coincidam exatamente.
+- `HotkeyBindings::new()` começa com as teclas integradas ativadas e sem vinculações personalizadas. `with_builtin_enabled(bool)` controla se a navegação integrada é executada quando nenhuma vinculação personalizada coincide; `with_binding(...)` anexa uma vinculação e retorna um novo valor; quando a mesma tecla e os mesmos modificadores são vinculados mais de uma vez, a última vinculação anexada vence; `bindings()` retorna a lista e `action_for(key, modifiers)` resolve uma correspondência.
+- `ChartConfig.hotkeys` define as vinculações iniciais; `hotkeys()` lê o valor atual e `set_hotkeys(hotkeys) -> bool` o substitui em tempo de execução, retornando `false` para um valor igual.
+- A correspondência ocorre depois da edição no diálogo de parâmetros e antes da máquina de estados de entrada do núcleo. Quando as teclas integradas estão desativadas e nenhuma vinculação personalizada coincide, a navegação integrada não é executada.
+
+```rust
+use klinegp_core::Modifiers;
+use klinegp_gpui::{HotkeyAction, ChartConfig, HotkeyBindings, HotkeyKey};
+
+// All five Modifiers flags must match exactly; this binding presses only Shift.
+let shift = Modifiers {
+    shift: true,
+    ..Modifiers::default()
+};
+
+let hotkeys = HotkeyBindings::new()
+    .with_binding(HotkeyKey::Character('l'), shift, HotkeyAction::ScrollLeft)
+    .with_binding(HotkeyKey::Character('t'), Modifiers::default(), HotkeyAction::ToggleTheme)
+    .with_builtin_enabled(true);
+
+let config = ChartConfig {
+    hotkeys: hotkeys.clone(),
+    ..ChartConfig::default()
+};
+
+// Replace at runtime: returns false when the value is equal.
+let changed = view.set_hotkeys(config.hotkeys.clone());
+```
+
+## Diálogos, menus e teclado da barra de ferramentas agrupada
+
+- A edição do diálogo de parâmetros tem precedência sobre os atalhos. Enquanto o diálogo está aberto, aceita entrada digitada, incluindo um sinal de menos inicial em um campo vazio para indicadores personalizados, e suporta confirmar, cancelar e exibir erros.
+- Quando o menu agrupado da barra de ferramentas está expandido e o contêiner do gráfico tem foco, as setas sem modificador, `Home`/`End` ou `Tab`/`Shift+Tab` percorrem o destaque pendente dentro do menu sem mover o foco para fora do contêiner do gráfico; `Enter`/`Space` confirmam a ferramenta destacada, `Escape` recolhe o menu, e `Enter`/`Space` sem destaque não confirma nada.
+- Clicar com o mouse em um botão de grupo ou item de menu devolve o foco ao contêiner do gráfico para que a operação por teclado continue imediatamente.
+- Enquanto o menu está expandido, passar o mouse sobre outro botão de grupo troca o menu; o primeiro clique após a troca por hover o fixa como uma expansão normal e um segundo clique o recolhe. Quando o menu está fechado, o hover não o expande.
+
+## Precedência de interação, foco e acessibilidade
+
+- A interação com marcadores de eventos cede à ferramenta de desenho ativa, a objetos ou alças de Overlay, a uma sessão de desenho ou arraste ativa, ao arraste de separador, ao diálogo de parâmetros, ao painel de estilo e ao menu agrupado expandido.
+- Perder o foco (`FocusLost`) encerra um arraste de separador e limpa o estado de diálogos e menus, além de qualquer sessão de ponteiro em andamento.
+- A saída do ponteiro limpa o cursor em cruz e o estado de hover e reinicia os transitórios de interação em andamento; um detalhe de marcador fixado permanece aberto, e um arraste com o botão esquerdo pressionado não envia `Leave`.
+- `Tab` pode focar o gráfico; `accessibility_summary() -> SharedString` retorna um resumo localizado de símbolo, período, contagem de barras, contagem de Overlays, seleção, ferramenta ativa e tema; o mapeamento de ações de teclado se aplica apenas enquanto o gráfico tem foco.
+
+## Toque e telas estreitas
+
+- Abaixo de 960 px ou com um ponteiro grosso, o terminal da página inicial da documentação e a visualização incorporada alternam para o layout de toque, e os controles do host (reproduzir/pausar, tema, período, velocidade, redefinir) controlam o iframe incorporado; a Demo completa em si não tem layout de toque.
+- O iframe mantém um viewport lógico fixo de 1280×596 e escala proporcionalmente, de modo que toques não operam diretamente o gráfico dentro do quadro.
+- A interação direta com o gráfico exige a Demo completa; consulte [Demo Web](web-demo.md).
+
+## Limites
+
+- Os atalhos mapeiam apenas para as variantes predefinidas de `HotkeyAction`; não há registro de callback arbitrário, atalho global nem sequência de várias teclas.
+- Os modificadores devem coincidir exatamente; não há correspondência parcial ou por prefixo.
+- A barra de ferramentas agrupada não tem grupos personalizados, reordenação nem busca.
+- Não há armadilha de foco de teclado programática que percorra cada controle um por um.
+- A interação de toque e telas estreitas é fornecida apenas pelos hosts de visualização prévia, não pela própria visualização do gráfico.
+
+## Relacionado
+
+- [Configuração e layout](api-config.md) — `ChartConfig.hotkeys` e outros campos de configuração da visualização.
+- [Desenho e Overlays](overlays.md) — desenho, seleção, arraste e controles da barra de ferramentas.
+- [Marcadores de eventos](markers.md) — hover, fixação e fechamento com Escape de marcadores.
+- [Demo Web](web-demo.md) — o layout de toque e os controles do host da visualização incorporada.
+- [Eventos](events.md) — `CrosshairChanged` e os outros eventos do gráfico.

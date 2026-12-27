@@ -1,7 +1,6 @@
 ---
 title: 웹 데모
 description: KLineGP 웹 데모와 내장 미리보기를 위한 홈페이지 터미널 컨트롤을 살펴봅니다.
-next: false
 ---
 
 # 웹 데모

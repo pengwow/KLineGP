@@ -1,6 +1,6 @@
 ---
 title: Einbettung
-description: KLineChartView in einen GPUI-Host einbetten, Bereiche und Designs konfigurieren, Daten einspeisen, Chart-Ereignisse abonnieren und Overlays dauerhaft speichern.
+description: KLineChartView in einen GPUI-Host einbetten, Bereiche und Design konfigurieren, Daten einspeisen, Ereignisse abonnieren und Overlays speichern, mit Links zu den Themenleitfäden.
 ---
 
 # Einbettung
@@ -50,32 +50,36 @@ Dieses Beispiel bindet nur die Entity ein. Eine echte Anwendung erstellt weiterh
 
 `ChartConfig::default()` erzeugt das Analyse-Layout mit vier Bereichen: Hauptchart, Volumen, MACD und RSI. `ChartConfig::single_pane()` behält die übrigen Standardwerte bei, verwendet aber nur einen Hauptbereich ohne gebundene Indikatoren.
 
-Dieselbe Konfiguration steuert den Chartstil, die anfänglichen Indikatoren, die optionale Overlay-Werkzeugleiste und das Stilpanel für das ausgewählte Overlay, die Anzeigeformatierung, die Sprache, Tick- und Tooltip-Formatierer, Design-Überschreibungen und Tastenkürzel. Viele Felder lassen sich auch über Laufzeitmethoden der Ansicht ändern.
+Dieselbe Konfiguration steuert den Chartstil, die anfänglichen Indikatoren, die optionale Overlay-Werkzeugleiste und das Stilpanel, die Anzeigeformatierung, die Sprache, Formatierer, Design-Überschreibungen und Tastenkürzel. Alle Felder und Standardwerte stehen unter [Konfiguration & Layout](api-config.md); die Laufzeitmethoden unter [View-API-Referenz](api-view.md).
 
 ## Daten
 
 Der Host liefert alle Marktdaten. Um mit leeren Daten zu beginnen, erstellen Sie eine leere `Series`, übergeben Sie sie an `KLineChartView::new` und speisen die geladenen Balken mit `set_data` ein, sobald sie bereit sind.
 
-`Series` unterstützt abgeschlossene Balken, einen sich bildenden Balken, eine optionale zusätzliche Umsatzspalte und selbstskalierende Zusammenfassungen. `Period` bietet die festen Perioden, wobei alle Zeitangaben in UTC-Millisekunden vorliegen.
-
-Für inkrementelles Laden des Verlaufs bietet `DataLoader` asynchrones Laden mit Anfrage-Tickets und Generationen zum Verwerfen veralteter Antworten, automatische Anforderungen älterer Seiten in der Nähe des linken Randes, Lade-, Fehler- und Wiederholungszustände sowie den Wechsel von Symbol und Periode. `push_tick` führt einen vom Host gepushten Tick mit dem sich bildenden Balken zusammen oder überführt ihn in einen neuen Balken; der vorgelagerte Feed ist dafür zuständig, Ticks den Periodenintervallen zuzuordnen. KLineGP enthält keinen Marktdaten-Feed und keinen Abonnement-Lebenszyklus — der Host bindet seinen eigenen ein und ruft die Loader- und Tick-Push-APIs auf.
+Für inkrementelles Laden des Verlaufs bietet `DataLoader` asynchrones Laden mit Anfrage-Tickets und Generationen, automatische Anforderungen älterer Seiten in der Nähe des linken Randes sowie Lade-, Fehler- und Wiederholungszustände. `push_tick` führt einen vom Host gepushten Tick mit dem sich bildenden Balken zusammen oder überführt ihn in einen neuen Balken. KLineGP enthält keinen Marktdaten-Feed und keinen Abonnement-Lebenszyklus — der Host bindet seinen eigenen ein und ruft die Loader- und Tick-Push-APIs auf. Loader-, Tick- und Paging-APIs finden Sie unter [Datenanbindung](data-integration.md).
 
 ## Design und Sprache
 
-Das Argument `Theme` wählt die Chart-Palette: `Theme::dark()` oder `Theme::light()`. `Locale` wählt die eigenen UI-Texte des Charts: `Locale::ZhCn` für vereinfachtes Chinesisch oder `Locale::EnUs` für Englisch. Beide gehören zum Chart und werden vom Host gesteuert — etwa durch Aufruf von `set_theme` oder `set_locale` zur Laufzeit. `ThemeOverrides` wendet partielle Token-Überschreibungen an und kann sie zurücksetzen; `DisplayOptions` deckt Anzeigegenauigkeit, Tausendertrennzeichen und Zeitzonenverschiebungen ab.
+Das Argument `Theme` wählt die Chart-Palette: `Theme::dark()` oder `Theme::light()`. `Locale` wählt die eigenen UI-Texte des Charts: `Locale::ZhCn` für vereinfachtes Chinesisch oder `Locale::EnUs` für Englisch. Beide gehören zum Chart und werden vom Host gesteuert — etwa durch Aufruf von `set_theme` oder `set_locale` zur Laufzeit.
 
-## Chart-Ereignisse
+`ThemeOverrides`, `DisplayOptions`, `ChartStyle` und die Formatierer werden unter [Design & Darstellung](theming.md) und [Achsen & Formatierung](axes-and-formatting.md) beschrieben.
 
-`ChartEvent` und `ChartEventListener` decken sieben Arten von Zustandsänderungen ab: sichtbarer Bereich (`VisibleRangeChanged`), Fadenkreuz (`CrosshairChanged`), Overlay-Liste (`OverlaysChanged`), aktuelle Auswahl (`SelectionChanged`), aktives Zeichenwerkzeug (`OverlayToolChanged`), Marker-Liste (`MarkersChanged`) und Marker-Interaktion (`MarkerInteractionChanged`). Die ursprünglichen fünf behalten ihre relative Reihenfolge; die beiden Marker-Ereignisse werden nach `OverlayToolChanged` angehängt, und die Ausgangsbasis eines neuen Listeners ist der aktuelle Zustand (die Historie wird nicht erneut abgespielt). Ein Listener unterstützt die gemeinsame synchrone Verteilung an mehrere Callbacks in Registrierungsreihenfolge, das Entfernen per Abonnement-ID und das Leeren; die Ansicht stellt dynamische Abonnement-APIs mit Basis-Semantik bereit.
+## Indikatoren und Overlays
 
-Die Ansicht auf `main` akzeptiert für die nächste Version 0.2.0 (noch nicht veröffentlicht) außerdem eine schreibgeschützte Ebene für Ereignismarkierungen im Haupt-Preisbereich. Rufen Sie `KLineChartView::replace_markers` mit einer vollständigen Liste von `ChartMarker`-Werten auf (transaktionale Validierung über `ChartMarker::validate` / `validate_markers`; eine identische Liste ist ein No-op), ziehen Sie sie mit `clear_markers` zurück und lesen Sie sie mit `markers()` in Host-Reihenfolge zurück. Marker verwenden `MarkerAnchor::Bar` oder `MarkerAnchor::Point` mit `MarkerSide::Above` / `MarkerSide::Below`; ein optionales `MarkerDetail` ergänzt eine Zusammenfassung beim Überfahren mit der Maus und eine per Klick fixierte Detailkarte, und eine geöffnete Markerkarte unterdrückt den OHLC-Tooltip bis zu ihrem Schließen. Marker sind reine Anzeigedaten und von `Overlay`, der Zeichenwerkzeugleiste und `overlay_store` getrennt; die vollständigen Verhaltensweisen und Grenzen finden Sie unter [Funktionen](capabilities.md).
+Indikatoren haben eigene Leitfäden: [Indikatoren](indicators.md) behandelt die 27 integrierten Indikatoren, Ausgabeschalter in der Legende, Parameterdialoge und die Y-Achsenbindung; [Eigene Indikatoren](custom-indicators.md) behandelt Indikatoren zur Kompilierzeit in Rust. Overlays, Zeichenwerkzeugleiste, Stilpanel und `overlay_store` werden unter [Zeichnen & Overlays](overlays.md) beschrieben.
+
+## Chart-Ereignisse und Marker
+
+`ChartEvent` und `ChartEventListener` decken sieben Arten von Zustandsänderungen ab, mit synchroner Verteilung in Registrierungsreihenfolge, Entfernen per Abonnement-ID und einer Basis für neue Listener, die dem aktuellen Zustand entspricht. Variantenliste, Nutzdaten und Verteilungsreihenfolge stehen unter [Ereignisse](events.md).
+
+Seit 0.2.0 akzeptiert die Ansicht außerdem eine schreibgeschützte Ebene für Ereignismarkierungen im Haupt-Preisbereich. Rufen Sie `KLineChartView::replace_markers` mit einer vollständigen Liste von `ChartMarker`-Werten auf, ziehen Sie sie mit `clear_markers` zurück und lesen Sie sie mit `markers()` wieder aus. Marker sind reine Anzeigedaten und von `Overlay`, der Zeichenwerkzeugleiste und `overlay_store` getrennt; Datenmodell, Layout und Interaktionsregeln stehen unter [Ereignismarkierungen](markers.md).
 
 ## Overlay-Persistenz
 
-`klinegp::overlay_store` verwandelt eine Liste von Overlays in versioniertes JSON. `serialize_overlays` validiert und schreibt die aktuelle `OVERLAY_FORMAT_VERSION` (1); `deserialize_overlays` lehnt unbekannte Versionen, ungültige Overlays und doppelte IDs ab. Overlays behalten ihre Anker in Datenkoordinaten und ihren Stil im Dokument.
+`klinegp::overlay_store` verwandelt eine Liste von Overlays in versioniertes JSON. `serialize_overlays` validiert und schreibt die aktuelle `OVERLAY_FORMAT_VERSION` (1); `deserialize_overlays` lehnt unbekannte Versionen, ungültige Overlays und doppelte IDs ab. Das JSON-Format wird unter [Zeichnen & Overlays](overlays.md) beschrieben.
 
 ## Nächste Schritte
 
-- [Funktionen](capabilities.md) — die vollständige Funktionsliste und die bekannten Grenzen.
+- [Funktionen](capabilities.md) — die Funktionsübersicht und die globalen Grenzen.
 - [Web-Demo](web-demo.md) — die Browser-Vorschau und ihr lokaler Build.
 - [Leitfaden zur Web-Vorschau](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) und [Leitfaden zur Desktop-Vorschau](https://github.com/pengwow/KLineGP/blob/main/demo/preview-desktop/README.md) — die beiden Vorschauen im Repository und ihre Bedienelemente.

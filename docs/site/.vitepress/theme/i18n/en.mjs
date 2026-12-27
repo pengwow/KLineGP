@@ -6,10 +6,35 @@ export default {
     guideTopics: [
       { slug: 'getting-started', label: 'Getting Started' },
       { slug: 'embedding', label: 'Embedding' },
+      { slug: 'data-integration', label: 'Data Integration' },
+      { slug: 'examples', label: 'Examples & Recipes' },
+      { slug: 'environment', label: 'Environment & Platforms' },
       { slug: 'capabilities', label: 'Capabilities' },
+      { slug: 'charts', label: 'Charts & Panes' },
+      { slug: 'indicators', label: 'Indicators' },
+      { slug: 'custom-indicators', label: 'Custom Indicators' },
+      { slug: 'overlays', label: 'Overlays & Drawing' },
+      { slug: 'axes-and-formatting', label: 'Axes & Formatting' },
+      { slug: 'events', label: 'Events' },
+      { slug: 'markers', label: 'Event Markers' },
+      { slug: 'theming', label: 'Theming' },
+      { slug: 'interaction', label: 'Interaction & Hotkeys' },
+      { slug: 'api-view', label: 'View API Reference' },
+      { slug: 'api-config', label: 'Configuration & Layout' },
+      { slug: 'api-types', label: 'Core Data Types' },
+      { slug: 'errors', label: 'Errors & Validation' },
       { slug: 'performance', label: 'Performance' },
-      { slug: 'web-demo', label: 'Web Demo' }
+      { slug: 'web-demo', label: 'Web Demo' },
+      { slug: 'faq', label: 'FAQ & Troubleshooting' },
+      { slug: 'migration', label: 'Versions & Compatibility' },
+      { slug: 'local-development', label: 'Local Development' }
     ],
+    sectionLabels: {
+      start: 'Start',
+      features: 'Guides',
+      reference: 'Reference',
+      project: 'Project guides'
+    },
     projectLinks: [
       { file: 'CHANGELOG.md', label: 'Changelog' },
       { file: 'docs/benchmark.md', label: 'Performance benchmark notes' },
@@ -74,12 +99,12 @@ export default {
     ],
     railAria: 'Documentation',
     railKicker: 'DOCUMENTATION',
-    railSummary: 'Five topics · 8 languages',
+    railSummary: 'Four sections · 8 languages',
     topics: [
       { slug: 'getting-started', label: 'Getting started ↗' },
-      { slug: 'embedding', label: 'Embedding ↗' },
-      { slug: 'capabilities', label: 'Capabilities ↗' },
-      { slug: 'performance', label: 'Performance ↗' }
+      { slug: 'data-integration', label: 'Data integration ↗' },
+      { slug: 'indicators', label: 'Indicators ↗' },
+      { slug: 'api-view', label: 'View API reference ↗' }
     ],
     allDocs: 'All docs →'
   },

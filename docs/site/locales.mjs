@@ -1,3 +1,5 @@
+import { allSlugs } from './docs-map.mjs';
+
 export const LOCALE_STORAGE_KEY = 'klinegp-locale';
 
 // Order controls the language menu and browser-detection priority.
@@ -103,5 +105,5 @@ export function localeByCode(code) {
 }
 
 export function guideSlugs() {
-  return ['getting-started', 'embedding', 'capabilities', 'performance', 'web-demo'];
+  return allSlugs();
 }

@@ -1,7 +1,6 @@
 ---
 title: Web デモ
 description: KLineGP Web デモを試し、ホームページのターミナルコントロールから埋め込みプレビューを操作する方法を紹介します。
-next: false
 ---
 
 # Web デモ

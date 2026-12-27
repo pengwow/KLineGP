@@ -1,0 +1,140 @@
+---
+title: 核心数据类型
+description: klinegp-core 导出的数据、指标、画线、标记、布局、主题与事件类型的字段级速查。
+---
+
+# 核心数据类型
+
+本页是 `klinegp-core` 关键类型以及经 `klinegp` 门面重导出类型的字段级速查。数据、指标、画线、标记、布局、比例尺、主题、显示与事件类型按主题分表列出字段与核心语义。完整签名与全部方法见 [docs.rs/klinegp-core](https://docs.rs/klinegp-core) 与 [docs.rs/klinegp](https://docs.rs/klinegp)。
+
+## 门面与模块结构
+
+- `klinegp::core` 重导出 `klinegp-core` crate，包括其模块与顶层类型。
+- `klinegp::gpui_adapter` 暴露 GPUI 0.3 适配层（`KLineChartView`、图表元素、painter 与文本缓存）。
+- 常用核心与 GPUI 类型直接从 `klinegp` crate 根重导出，因此宿主通常只需依赖 `klinegp`。
+- `overlay_store` 门面提供带版本的 Overlay JSON 持久化：`serialize_overlays`、`deserialize_overlays`、`OVERLAY_FORMAT_VERSION` 与 `OverlayEnvelope`。
+
+```rust
+use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
+use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
+```
+
+## 数据与加载类型
+
+| 类型 | 字段与语义 |
+|---|---|
+| `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`。`ts` 为 UTC 毫秒。校验要求所有浮点值有限、`volume >= 0`、`high >= max(open, close)` 且 `low <= min(open, close)`；内存布局为 48 字节。 |
+| `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`。`ts` 是由上游行情适配器对齐的桶起始时间；`volume_delta` 必须有限且非负。 |
+| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`。`nominal_ms()` 返回 `Option<i64>`：固定长度周期返回 `Some(ms)`，`Week1` / `Month1` 返回 `None`；`is_intraday()` 区分日内周期。 |
+| `SymbolId` | 由 `Series` 保存的标的标识。 |
+| `Series` | 时间严格递增的 bar 序列，最多包含一根可变的 forming bar 与可选成交额副列。用 `new`、`from_closed` 或 `from_closed_with_turnover` 构造；用 `len`、`get`、`last`、`closed`、`forming` 与 `turnover_at` 读取。 |
+| `TickOutcome` | tick 推入结果：`UpdatedForming`、`RolledForming`、`StartedForming` 或 `Dropped(DropReason)`。 |
+| `DropReason` | tick 被丢弃的原因：`StaleLowerTs` 或 `AlreadyClosed`，两者都携带被比较的时间戳。 |
+| `DataLoader` | 宿主实现的 trait：`load(&self, LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>`。 |
+| `LoadRequest` | `{ symbol: SymbolId, period: Period, before_ts: Option<i64>, limit: usize }`。`before_ts` 为 `None` 表示请求最新页。 |
+| `LoadResponse` | `{ bars: Vec<Bar>, turnover: Option<Vec<f64>>, has_more_older: bool }`。`turnover` 存在时必须与 `bars` 等长且每项有限非负。 |
+| `LoadError` | `{ message: String, retryable: bool }`。 |
+| `LoadKind` | `{ Latest, Older }`：最新页替换或向前前插更早历史。 |
+| `LoadStatus` | `{ Idle, Loading, Loaded, Error { message, retryable } }`。 |
+| `RequestTicket` | `{ generation: u64, kind: LoadKind, request: LoadRequest }`，用于把异步结果交回控制器。 |
+| `LoadApply` | `Stale` 与 `Ignored` 无字段；`Replaced { has_more_older: bool }`、`Prepended { count: usize, has_more_older: bool }` 与 `Failed { retryable: bool }` 携带各自的结果字段。 |
+| `DEFAULT_LOAD_LIMIT` | `500`：每页默认请求的 bar 数量。 |
+
+## 指标类型
+
+| 类型 | 字段与语义 |
+|---|---|
+| `IndicatorKind` | 27 个内置指标的枚举；`IndicatorKind::ALL` 按下表顺序列出全部种类。 |
+| `IndicatorId` | `pub struct IndicatorId(pub u32)`，由视图或 `IndicatorSet` 分配。 |
+| `IndicatorKey` | `{ kind: IndicatorKind, params: IndicatorParams }`。`default_for` 生成默认参数；快捷构造器创建常用键；`validate()` 校验个数、有限性、整数、范围与参数关系。 |
+| `IndicatorBinding` | `{ id: IndicatorId, pane: PaneId, key: IndicatorKey, y_axis_id: Option<YAxisId> }`，在构造视图时使用。 |
+| `IndicatorSpec` | 实例身份：`Builtin(IndicatorKey)` 或 `Custom(CustomIndicatorKey)`。 |
+| `CustomIndicatorKey` | `{ definition: IndicatorDefId, params: IndicatorParams }`，用 `CustomIndicatorKey::new(def_id, params)` 构造。 |
+| `IndicatorDefinition` | 编译期自定义指标 trait：`id`、`name`、`parameters` 与 `build`。 |
+| `Indicator` | 计算定义 trait：`outputs`、`warmup`、`create_state` 以及带默认实现的 `recompute_all`。 |
+| `IndicatorState` | 增量状态 trait：`step`、可选的 `step_with_turnover` 与常量大小 `snapshot`。 |
+| `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`；用 `new`、`integer` 或 `decimal` 构造。 |
+| `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`。 |
+| `OutputDraw` | `{ Line, Histogram, Circle }` 绘制图元。 |
+| `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` 主题颜色语义。 |
+| `OutputId` | `pub struct OutputId(pub usize)`，0 基输出下标。 |
+
+## 画线与标记类型
+
+| 类型 | 字段与语义 |
+|---|---|
+| `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`。 |
+| `OverlayId` | `pub struct OverlayId(pub u32)`；新分配的 id 从 1 起。 |
+| `OverlayKind` | 18 个内置工具：`TrendLine`、`Ray`、`HorizontalLine`、`VerticalLine`、`Rect`、`Fibonacci`、`FibRetracement`、`HorizontalRay`、`HorizontalSegment`、`VerticalRay`、`VerticalSegment`、`StraightLine`、`PriceLine`、`ParallelChannel`、`ParallelStraightLine`、`Brush`、`SimpleAnnotation`、`SimpleTag`。 |
+| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`；`color_index` 索引主题 8 色调色板。 |
+| `OverlayLineStyle` | `{ Solid, Dashed }`。 |
+| `DataPoint` | `{ time_ms: f64, price: f64 }`：连续 UTC 毫秒时间与原始价格。 |
+| `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`，默认容差为 8 逻辑 px。 |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`；版本 1 是当前 `overlay_store` 格式。 |
+| `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`；宿主拥有的只读标记数据。 |
+| `MarkerId` | `pub struct MarkerId(pub u64)`，由宿主分配并在标记列表内唯一。 |
+| `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` 或 `Point { time_ms: f64, price: f64, side: MarkerSide }`。 |
+| `MarkerSide` | `{ Above, Below }`。 |
+| `MarkerStyle` | `{ color_index: u8 }`，索引 `Theme::series_palette` 的 `0..8`。 |
+| `MarkerDetail` | `{ title: Option<String>, summary: Option<String>, lines: Vec<String> }`；至少需要一项文本。 |
+| `MarkerError` | 校验失败：`DuplicateId`、`InvalidLabel`、`InvalidDetail`、`TextTooLong`、`InvalidColorIndex` 或 `NonFiniteAnchor`。 |
+
+## 布局与比例尺类型
+
+| 类型 | 字段与语义 |
+|---|---|
+| `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`。`right` 是绘图区右边界处的连续索引。 |
+| `PaneId` | `pub struct PaneId(pub u32)`，0 基并按布局顺序分配。 |
+| `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`。 |
+| `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`；`analysis_default()` 与 `single_main()` 构建标准布局。 |
+| `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`。 |
+| `YAxis` | `{ id: YAxisId, side: YAxisSide, inside: bool, mode: PriceScaleMode, reverse: bool, range: AxisRange }`。 |
+| `YAxisId` | `pub struct YAxisId(pub u32)`；`YAxisId::PRIMARY` 为 `YAxisId(0)`。 |
+| `YAxisSide` | `{ Left, Right }`。 |
+| `AxisRange` | `{ Auto, Fixed { min: f64, max: f64 } }`。 |
+| `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`，单位为逻辑 px。 |
+| `PriceScaleMode` | `{ Linear, Log, Percent }`。 |
+| `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`。 |
+
+## 主题、显示与格式类型
+
+| 类型 | 字段与语义 |
+|---|---|
+| `Theme` | 十二个 token：`bg`、`grid`、`axis_line`、`axis_text`、`up`、`down`、`volume_up`、`volume_down`、`crosshair`、`tooltip_bg`、`tooltip_text` 与 `series_palette: [Color; 8]`。 |
+| `ThemeOverrides` | 同名十二个 token 的 `Option` 字段；未设置的 token 沿用基主题。 |
+| `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`，sRGB 直通（非预乘）alpha。 |
+| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`。 |
+| `TimeZoneOffset` | 以分钟计的固定 UTC 偏移（`-840..=840`，东为正），带 `UTC` 常量与返回 `Option<Self>` 的 `new(minutes)`。 |
+| `Locale` | `{ ZhCn, EnUs }`；`Locale::ALL` 列出两者，默认 `ZhCn`。 |
+| `AxisTickFormatters` | 可选的价格与时间刻度标签回调，用 `new`、`with_price` 与 `with_time` 构造。 |
+| `PriceLabelContext` | `{ pane: PaneId, axis_id: YAxisId, mode: PriceScaleMode, value: f64 }`；`value` 始终是原始价格。 |
+| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`。 |
+| `TooltipFormatter` | 可选的 OHLC tooltip 行回调，用 `new` 与 `with_lines` 构造。 |
+| `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`。 |
+| `MAX_TOOLTIP_LINES` | `32`：自定义 tooltip 的最大行数。 |
+
+## 事件类型
+
+| 类型 | 字段与语义 |
+|---|---|
+| `ChartEvent` | 七个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`。 |
+| `ChartEventListener` | 可克隆的回调表，提供 `new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler` 与 `dispatch`。 |
+| `ChartEventSubscriptionId` | 由 `ChartEventListener` 分配的单调订阅 id，移除后不复用。 |
+
+## 限制
+
+- 本页只是字段与语义速查，不是完整 API 参考；详细签名、trait 约束与全部方法链见 docs.rs。
+- 部分类型还有更多辅助方法，本页有意省略；行为见各专题指南，签名见 docs.rs。
+- 跨 crate 重导出以 `klinegp/src/lib.rs` 为准；门面把 core 模块与无歧义的 GPUI 类型提升到 crate 根，GPUI 模块仍位于 `gpui_adapter` 之下。
+- 本页字段描述对应 `0.2.0` 基线；后续版本的新增项请查阅 CHANGELOG。
+
+## 相关链接
+
+- [View API 速查](api-view.md) — `KLineChartView` 的分组方法表。
+- [配置与布局](api-config.md) — `ChartConfig` 字段与默认布局。
+- [数据接入](data-integration.md) — 在实际项目中使用 `Series`、`DataLoader` 与 `Tick`。
+- [指标](indicators.md) — 内置指标目录与参数规则。
+- [画线与覆盖物](overlays.md) — Overlay 工具、样式与 `overlay_store` 持久化。
+- [事件标记](markers.md) — 标记校验、布局与交互。
+- [事件](events.md) — `ChartEvent` 负载与派发顺序。
+- [快速开始](getting-started.md) — 安装 crate 并运行示例。

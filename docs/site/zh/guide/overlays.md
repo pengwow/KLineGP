@@ -1,0 +1,203 @@
+---
+title: 画线与覆盖物
+description: 18 个内置覆盖物、锚点语义、编辑与吸附、样式、工具栏以及带版本号的 overlay_store JSON 持久化。
+---
+
+# 画线与覆盖物
+
+KLineGP 内置 18 种用于在图表上绘制的 Overlay 工具。每个 Overlay 都以数据坐标锚点（UTC 毫秒时间 + 原始价格单位的数值）保存，而不是屏幕像素，因此在滚动、缩放、调整尺寸和历史前插时都能稳定贴住对应的 bar。画线工具栏与选中对象的样式面板通过 `ChartConfig` 显式开启，默认关闭。事件标记属于另一层只读数据，不是 Overlay，也不会写入 `overlay_store`。
+
+## 内置工具
+
+`OverlayKind::ALL` 按工具栏顺序列出 18 种工具。锚点数与 `OverlayKind::anchor_count()` 一致；`Brush` 是可变长度（`is_freehand()`），其余均为固定锚点数。
+
+| Kind | 锚点数 | 说明 |
+|---|---|---|
+| `TrendLine` | 2 | 两锚点之间的趋势线段。 |
+| `Ray` | 2 | 自首锚点出发、经次锚点延伸的射线。 |
+| `HorizontalLine` | 1 | 以锚点价格横跨主图的水平线。 |
+| `VerticalLine` | 1 | 以锚点时间纵贯主图的垂直线。 |
+| `Rect` | 2 | 两锚点围成的轴对齐矩形；支持 `fill`。 |
+| `Fibonacci` | 2 | 斐波那契扩展位（0、0.618、1、1.272、1.618、2.618）；支持 `fill` 与百分比标签。 |
+| `FibRetracement` | 2 | 斐波那契回撤（0、0.236、0.382、0.5、0.618、0.786、1）；支持 `fill` 与百分比标签。 |
+| `HorizontalRay` | 2 | 水平射线：首锚点为起点，次锚点决定向左或向右。 |
+| `HorizontalSegment` | 2 | 水平线段：价格取首锚点，横向跨两锚点时间。 |
+| `VerticalRay` | 2 | 垂直射线：首锚点为起点，次锚点决定向上或向下。 |
+| `VerticalSegment` | 2 | 垂直线段：时间取首锚点，纵向跨两锚点价格。 |
+| `StraightLine` | 2 | 双向无限延伸的直线，裁剪到主图绘图区。 |
+| `PriceLine` | 1 | 横跨主图的价格线，并在价格轴上显示格式化数值标签。 |
+| `ParallelChannel` | 3 | 平行通道：前两锚点确定基线，第三锚点确定平行线；支持 `fill`。 |
+| `ParallelStraightLine` | 3 | 平行直线：前两锚点确定第一条无限直线，第三锚点确定与之平行的第二条。 |
+| `Brush` | 1..=1024 | 自由画笔：连续的时间/价格锚点折线，无逐点手柄；整条笔画可整体拖动、锁定、隐藏或删除。 |
+| `SimpleAnnotation` | 1 | 文本标注：锚点圆点、引线与无背景文字；单行，最多 160 个字符。 |
+| `SimpleTag` | 1 | 标签：锚点圆点、引线与主题色圆角底标签；单行，最多 160 个字符。 |
+
+对 `HorizontalRay` 与 `VerticalRay`，次锚点只决定方向（水平射线：次锚点在右或与首锚点重合则向右，否则向左；垂直射线：次锚点在下方或与首锚点重合则向下，否则向上）。`ParallelChannel` 与 `ParallelStraightLine` 按顺序接收三个锚点：前两个确定方向，第三个确定平行的另一条线。
+
+## 创建与编辑
+
+### 工具栏开关
+
+工具栏与样式面板都由 `ChartConfig` 显式开启：
+
+| 字段 | 默认值 | 作用 |
+|---|---|---|
+| `overlay_toolbar` | `false` | 在图表上方绘制按可用宽度自动换行的 Overlay 工具栏（每行 30 逻辑 px）。 |
+| `overlay_toolbar_groups` | `false` | 在 `overlay_toolbar` 开启时，把 18 种画线工具折叠为四个下拉分组菜单。 |
+| `theme_toggle` | `false` | 在 `overlay_toolbar` 开启时，在工具栏末尾追加主题切换按钮。 |
+| `overlay_style_editor` | `false` | 选中 Overlay 后在图表区域右上角显示样式编辑面板。 |
+
+### 程序化 API
+
+| 方法 | 行为 |
+|---|---|
+| `create_overlay(kind, anchors, cx) -> Result<OverlayId, OverlayError>` | 用数据锚点创建一个已完成的 Overlay，自动分配新 id，使用默认样式（未锁定、可见）并返回该 id。校验失败时不改变任何状态。 |
+| `overlays() -> &[Overlay]` | 按绘制顺序返回全部 Overlay。 |
+| `overlay(id) -> Option<&Overlay>` | 按 id 查找 Overlay。 |
+| `selected_overlay() -> Option<OverlayId>` | 当前选中的 Overlay id。 |
+| `select_overlay(id, cx) -> bool` | 选中指定可见 Overlay。 |
+| `delete_selected_overlay(cx) -> bool` | 删除当前选中的 Overlay；已锁定时返回 `false`。 |
+| `set_overlay_locked(id, locked, cx) -> bool` | 设置或取消锁定；锁定对象不可拖动、改样式或删除。 |
+| `set_overlay_visible(id, visible, cx) -> bool` | 设置显隐；隐藏对象不绘制也不参与命中。隐藏选中对象会同时清空选择。 |
+| `clear_overlays(cx) -> bool` | 清除全部 Overlay（含锁定对象），并清空选择与活动工具。 |
+| `replace_overlays(overlays, cx) -> Result<(), OverlayError>` | 原子替换整个列表（导入路径）；校验失败时保持当前状态不变。 |
+| `set_overlay_tool(Option<OverlayKind>, cx) -> bool` | 激活一次性画线工具，`None` 表示回到选择模式。 |
+| `active_overlay_tool() -> Option<OverlayKind>` | 当前活动的画线工具（若有）。 |
+
+### 交互
+
+- 画线工具按锚点逐个放置：选定工具后依次放置锚点，达到所需锚点数即创建 Overlay。切换或取消工具会丢弃尚未完成的草稿。
+- 命中测试先检查选中 Overlay 的锚点手柄，再按绘制顺序的逆序检查对象本体。整体拖动会一起移动所有锚点，锚点手柄用于单独编辑某个锚点（画笔没有逐点手柄，整条笔画一起移动）。
+- 锁定对象仍可被选中并命中本体，但不能拖动、改样式或删除。
+- 隐藏对象既不绘制也不参与命中。
+- `overlay_hit_at(position)` 与 `overlay_handle_rects()` 暴露命中与手柄几何信息，便于宿主自绘交互提示或驱动自动化输入。
+
+### 吸附
+
+放置或拖动锚点时，视图使用 `SnapOptions` 把屏幕位置吸附为数据坐标：
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `snap_ohlc` | `true` | 在 `tolerance_px` 内把纵向位置吸附到最近 bar 的 open/high/low/close。 |
+| `price_step` | `Some(1.0)` | 价格吸附到最接近的步长倍数；`Some(1.0)` 即整数价格，`None` 关闭。 |
+| `bar_center` | 按工具种类 | 时间吸附到最近 bar 的起始 `ts`；水平/垂直线族默认 `true`，其他工具默认 `false`（连续时间映射）。 |
+| `crosshair` | `None` | 可选十字光标吸附目标；容差内优先级最高，并整体采用其时间与价格。 |
+| `tolerance_px` | `8.0` | OHLC、价格步长与十字光标共用的屏幕距离容差，逻辑 px。 |
+
+`SnapOptions::for_kind(kind)` 给出按工具的默认值：固定锚点工具使用 OHLC 吸附 + 整数价格步长（水平/垂直线族的 `bar_center = true`），而 `Brush` 关闭 OHLC 与步长吸附，保留拖动轨迹的原始路径。吸附优先级为：容差内的十字光标 → 最近的 OHLC 值 → 最近的价格步长倍数 → 原始价格。
+
+### 结构化数据
+
+`Overlay` 是保存在图表状态中的可序列化模型：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `id` | `OverlayId` | 稳定标识；新 Overlay 从 1 开始递增分配。 |
+| `kind` | `OverlayKind` | 工具种类，决定锚点数量与几何。 |
+| `anchors` | `SmallVec<[DataPoint; 2]>` | 数据坐标锚点（`DataPoint { time_ms: f64, price: f64 }`，两个值都必须有限）；固定工具必须恰好为 `anchor_count()` 个锚点，`Brush` 允许 1 至 1024 个。 |
+| `text` | `Option<String>` | `SimpleAnnotation` 与 `SimpleTag` 必须提供（非空单行、最多 160 个字符）；其他工具的 `text` 必须为 `None`。 |
+| `style` | `OverlayStyle` | 外观样式（见下文）。 |
+| `locked` | `bool` | 锁定状态。 |
+| `visible` | `bool` | 可见性。 |
+
+### 创建示例
+
+```rust
+let id = view
+    .create_overlay(
+        OverlayKind::TrendLine,
+        [
+            DataPoint { time_ms: 1_704_067_200_000.0, price: 100.0 },
+            DataPoint { time_ms: 1_704_153_600_000.0, price: 112.5 },
+        ],
+        cx,
+    )
+    .expect("valid anchors");
+```
+
+`create_overlay` 在写入前校验锚点数量、锚点有限性与样式；失败时状态、选择与活动工具保持不变。文本类工具（`SimpleAnnotation`、`SimpleTag`）创建时默认使用占位文本 `"Text"`，随后用 `set_overlay_text` 替换。
+
+## 样式
+
+`OverlayStyle` 控制每个 Overlay 的外观：
+
+| 字段 | 类型 | 规则与默认值 |
+|---|---|---|
+| `color_index` | `u8` | 主题 8 色 `series_palette` 的下标，取值 `0..8`；默认 `0`。 |
+| `line_width` | `f64` | 线宽（逻辑 px），`0.5..=8.0`；默认 `1.5`。 |
+| `line_style` | `OverlayLineStyle` | `Solid`（默认）或 `Dashed`。 |
+| `fill` | `bool` | 默认 `true`；仅 `Rect`、`Fibonacci`、`FibRetracement`、`ParallelChannel` 使用。 |
+| `show_labels` | `bool` | 默认 `true`；仅 `Fibonacci` 与 `FibRetracement` 使用。 |
+
+`set_overlay_style(id, style, cx) -> bool` 校验并应用新样式；非法样式、未知 id 或已锁定对象返回 `false` 且不改变状态。`set_overlay_text(id, text, cx) -> bool` 更新未锁定文本类 Overlay 的文本；文本必须非空、单行且不超过 160 个字符。
+
+开启 `ChartConfig::overlay_style_editor` 后，选中 Overlay 会在图表区域右上角显示样式面板。面板提供 8 种主题色、实线/虚线、1.5 / 3 / 6 px 预设线宽、填充开关、百分比标签开关与重置；对当前工具不适用的控件（以及锁定对象的全部控件）会被禁用。参数弹窗打开或可用图表区域过小时面板隐藏。
+
+## 工具栏
+
+- 当 `overlay_toolbar = true` 且 `overlay_toolbar_groups = false`（默认）时，工具栏为平铺一行 21 个按钮（开启 `theme_toggle` 时为 22 个）：选择、18 种工具、删除与锁定，外加可选的主题按钮。按钮按可用宽度换行。
+- 当 `overlay_toolbar_groups = true` 时，18 种工具折叠为四个下拉分组（线条、水平垂直、形态、文本），顶层只保留选择、四个分组、删除、锁定与可选的主题按钮。
+- 在展开的分组菜单中，方向键下 / Tab 向后移动高亮，方向键上 / Shift+Tab 反向移动，Home / End 跳到两端，Enter 或 Space 提交高亮工具，Escape 收起菜单。
+- 平铺工具栏与分组工具栏都是可选的；宿主若自绘 UI，可以通过 `apply_overlay_toolbar_action` 以程序方式触发同样的动作。
+
+## 用 overlay_store 持久化
+
+`klinegp::overlay_store` 以带版本号的 JSON 保存与恢复 Overlay；JSON 只包含数据坐标与样式，不包含屏幕像素或 bar 下标。
+
+- `OVERLAY_FORMAT_VERSION` 为 `1`；版本字段属于信封（envelope），不属于单个 Overlay。
+- `serialize_overlays(&[Overlay]) -> Result<String, OverlayEnvelopeError>` 先校验每个 Overlay 再生成 JSON 信封，失败时不产生部分输出。
+- `deserialize_overlays(&str) -> Result<Vec<Overlay>, OverlayEnvelopeError>` 解析信封并校验版本、每个 Overlay 以及 id 唯一性。
+- 错误类型为 `OverlayEnvelopeError::Json`、`UnsupportedVersion { found, expected }`、`InvalidOverlay { index, source }` 与 `DuplicateId { index, id }`，因此未知版本、非法 Overlay 与重复 id 都会被拒绝而不是被静默修复。
+
+v1 JSON 使用 serde 默认字段命名：`OverlayId` 序列化为数字，枚举以变体名字符串表示，`text` 只出现在文本类工具中。
+
+```json
+{
+  "version": 1,
+  "overlays": [
+    {
+      "id": 1,
+      "kind": "TrendLine",
+      "anchors": [
+        { "time_ms": 1704067200000.0, "price": 100.0 },
+        { "time_ms": 1704153600000.0, "price": 110.0 }
+      ],
+      "style": {
+        "color_index": 0,
+        "line_width": 1.5,
+        "line_style": "Solid",
+        "fill": true,
+        "show_labels": true
+      },
+      "locked": false,
+      "visible": true
+    }
+  ]
+}
+```
+
+一次保存/恢复往返只需三次调用：
+
+```rust
+let json = serialize_overlays(view.overlays()).expect("valid overlays");
+let restored = deserialize_overlays(&json).expect("v1 envelope");
+view.replace_overlays(restored, cx).expect("valid overlays");
+```
+
+把 JSON 文本写入文件、数据库或宿主配置由宿主负责；`overlay_store` 本身不做任何 I/O。
+
+## 限制
+
+- 不支持自定义 Overlay 注册：18 种内置工具固定不变；事件标记是独立图层，不写入 `overlay_store`。
+- 文本类工具没有画布内编辑器、输入法组合支持以及字体或字号控制；文本为单行纯文本，固定 12 px，最多 160 个字符。
+- `Brush` 最多保存 1024 个锚点，不提供逐点手柄、压感或橡皮擦。
+- 不支持多选、样式复制、撤销栈、任意 RGB 或透明度，也不支持超出校验范围 `0.5..=8.0` 的任意线宽（样式面板提供 1.5 / 3 / 6 px 预设）。
+- 分组工具栏不提供自定义分组、排序或搜索。
+- 样式修改、文本修改与锁定状态不会自动持久化；需要保存时请由宿主调用 `serialize_overlays`。
+
+## 相关链接
+
+- [能力](capabilities.md) — 完整公开能力，包含独立的事件标记层。
+- [指标](indicators.md) — 与画线共享窗格与样式面板的指标实例。
+- [View API 速查](api-view.md) — Overlay 与工具栏 API 的分组方法表。
+- [Web 演示](web-demo.md) — 可交互体验画线工具的浏览器预览。

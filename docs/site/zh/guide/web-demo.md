@@ -1,7 +1,6 @@
 ---
 title: Web 演示
 description: 体验 KLineGP Web Demo，并了解主页终端控件如何驱动内嵌预览。
-next: false
 ---
 
 # Web 演示

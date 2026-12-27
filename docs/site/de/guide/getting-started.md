@@ -1,6 +1,6 @@
 ---
 title: Erste Schritte
-description: KLineGP 0.1.0 installieren, die festgelegten Rust- und GPUI-Versionen abstimmen und die ersten Beispiele ausführen.
+description: KLineGP 0.2.0 installieren, die festgelegten Rust- und GPUI-Versionen abstimmen, das erste Fenster erstellen und die Beispiele ansehen.
 ---
 
 # Erste Schritte
@@ -21,11 +21,11 @@ Der Workspace enthält drei Crates:
 
 ## Installation
 
-KLineGP `0.1.0` ist unter Apache-2.0 auf [crates.io](https://crates.io/crates/klinegp) veröffentlicht. Fügen Sie die Fassade und die passende GPUI-Abhängigkeit zur `Cargo.toml` Ihres Hosts hinzu:
+KLineGP `0.2.0` ist unter Apache-2.0 auf [crates.io](https://crates.io/crates/klinegp) veröffentlicht. Fügen Sie die Fassade und die passende GPUI-Abhängigkeit zur `Cargo.toml` Ihres Hosts hinzu:
 
 ```toml
 [dependencies]
-klinegp = "0.1.0"
+klinegp = "0.2.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,10 +33,63 @@ Wenn Sie Daten, Indikatoren und Szenenaufbau ohne GPUI benötigen, hängen Sie a
 
 ```toml
 [dependencies]
-klinegp-core = "0.1.0"
+klinegp-core = "0.2.0"
 ```
 
 API-Referenz: [docs.rs/klinegp](https://docs.rs/klinegp) und [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Versionshistorie: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
+
+## Das erste Fenster
+
+Ein minimaler Host baut eine `Series` aus wenigen gültigen `Bar`-Werten, erstellt den Chart innerhalb von `gpui_platform::application()` und hängt ihn in eine Host-Entity ein, die `Render` implementiert. Die Zeitstempel der Bars sind UTC-Millisekunden und steigen streng an; jeder Bar muss `high >= max(open, close)`, `low <= min(open, close)` und `volume >= 0` erfüllen:
+
+```rust
+use gpui::{
+    Bounds, Context, Entity, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
+};
+use klinegp_core::{Bar, Period, Series, Theme};
+use klinegp_gpui::{ChartConfig, KLineChartView};
+
+struct ChartHost {
+    chart: Entity<KLineChartView>,
+}
+
+impl Render for ChartHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.chart.clone())
+    }
+}
+
+fn main() {
+    // ts in UTC milliseconds, strictly increasing; high >= max(open, close), low <= min(open, close), volume >= 0.
+    let bars = [
+        Bar { ts: 1_704_067_200_000, open: 100.0, high: 101.2, low: 99.4, close: 100.8, volume: 1_200.0 },
+        Bar { ts: 1_704_067_260_000, open: 100.8, high: 102.0, low: 100.1, close: 101.5, volume: 980.0 },
+        Bar { ts: 1_704_067_320_000, open: 101.5, high: 101.9, low: 100.6, close: 101.0, volume: 1_450.0 },
+    ];
+    let series = Series::from_closed("DEMO", Period::Min1, bars).expect("valid bars");
+
+    gpui_platform::application().run(move |cx| {
+        let bounds = Bounds::centered(None, size(px(960.0), px(600.0)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            move |_window, cx| {
+                // Hand the series and single-pane config to the view and mount it in the Render host.
+                let chart = cx.new(|cx| {
+                    KLineChartView::new(series, ChartConfig::single_pane(), Theme::dark(), cx)
+                });
+                cx.new(|_cx| ChartHost { chart })
+            },
+        )
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}
+```
+
+Ein echtes natives Fenster benötigt außerdem `gpui_platform` in derselben Version mit den Features der Beispiele: `gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"] }`. Die Beispiele in `klinegp-gpui` importieren aus `klinegp_core` und `klinegp_gpui`; ein Host, der von der Fassade `klinegp` abhängt, importiert dieselben Typen aus `klinegp`. Den vollständigen Einstiegspunkt mit echtem Fenster (Titelleiste, synthetische Daten und CLI-Modi) finden Sie in [`basic_candles`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/basic_candles.rs); starten Sie ihn mit `cargo run --release -p klinegp-gpui --example basic_candles`.
 
 ## Bauen und testen
 
@@ -58,15 +111,24 @@ cargo run --release -p klinegp-gpui --example basic_candles
 
 Ausführbare Beispiele liegen unter `crates/klinegp-gpui/examples/`. Starten Sie jedes davon mit `cargo run --release -p klinegp-gpui --example <name>`; im vorherigen Abschnitt wird `basic_candles` ausgeführt.
 
-- [`basic_candles`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/basic_candles.rs) — der Einstiegspunkt mit echtem Fenster; er bietet auch CLI-Modi wie `--crosshair-demo`, `--p6-demo --showcase`, `--zoom-check` und `--frame-bench`.
-- [`loader_demo`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/loader_demo.rs) — Laden des Verlaufs und automatisches Nachladen älterer Seiten.
-- [`realtime_feed`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/realtime_feed.rs) — Echtzeit-Ticks.
-- [`p6_overlay_demo`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p6_overlay_demo.rs) — Zeichnen und Bearbeiten von Overlays.
-- [`custom_indicator`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/custom_indicator.rs) — der kleinste ausführbare benutzerdefinierte Rust-Indikator, der zur Kompilierzeit eingebunden wird.
+| Beispiel | Zweck | Befehl |
+| --- | --- | --- |
+| [`basic_candles`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/basic_candles.rs) | Einstiegspunkt mit echtem Fenster; bietet außerdem Modi wie `--crosshair-demo`, `--p6-demo --showcase`, `--zoom-check` und `--frame-bench`. | `cargo run --release -p klinegp-gpui --example basic_candles` |
+| [`loader_demo`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/loader_demo.rs) | Asynchrones Laden des Verlaufs, automatisches Nachladen älterer Seiten und Wiederholung nach Fehlern. | `cargo run --release -p klinegp-gpui --example loader_demo` |
+| [`realtime_feed`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/realtime_feed.rs) | Echtzeit-Tick-Push. | `cargo run --release -p klinegp-gpui --example realtime_feed` |
+| [`p6_overlay_demo`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p6_overlay_demo.rs) | Zeichnen und Bearbeiten von Overlays. | `cargo run --release -p klinegp-gpui --example p6_overlay_demo` |
+| [`custom_indicator`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/custom_indicator.rs) | Kleinster benutzerdefinierter Rust-Indikator zur Kompilierzeit. | `cargo run --release -p klinegp-gpui --example custom_indicator` |
+| [`p0_spike`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p0_spike.rs) | Ursprünglicher Prototyp und Validierung. | `cargo run --release -p klinegp-gpui --example p0_spike` |
+| [`p7_bench`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p7_bench.rs) | Offline-Benchmark für den Szenenaufbau im reinen Kern. | `cargo run --release -p klinegp-gpui --example p7_bench` |
+| [`p8_scale_bench`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p8_scale_bench.rs) | Workload-Beispiel im 100k-Maßstab. | `cargo run --release -p klinegp-gpui --example p8_scale_bench` |
+| [`p10_fullview_bench`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p10_fullview_bench.rs) | Benchmark für die 1M-Vollansicht. | `cargo run --release -p klinegp-gpui --example p10_fullview_bench` |
+| [`p17b_workloads`](https://github.com/pengwow/KLineGP/blob/main/crates/klinegp-gpui/examples/p17b_workloads.rs) | Beispiel zu den ergänzenden Workload-Skripten. | `cargo run --release -p klinegp-gpui --example p17b_workloads` |
 
 ## Nächste Schritte
 
 - [Einbettung](embedding.md) — `KLineChartView` in einen GPUI-Host einbinden, ein Layout wählen, Daten einspeisen sowie Ereignisse und Overlay-Persistenz anbinden.
+- [Datenanbindung](data-integration.md) — den Chart mit `Series`, `DataLoader` und `Tick` speisen, Ticks pushen und Symbol oder Zeitraum wechseln.
+- [Eigene Indikatoren](custom-indicators.md) — benutzerdefinierte Rust-Indikatoren zur Kompilierzeit implementieren, registrieren und konfigurieren.
 - [Funktionen](capabilities.md) — Datenladen, Chartstile, Indikatoren, Overlays, Achsen, Ereignisse und die aktuellen Grenzen.
 - [Web-Demo](web-demo.md) — die Browser-Vorschau und ihre lokale Ausführung.
 - <a href="../../preview-web/" target="_blank" rel="noopener">Vollständige Web-Demo</a> — die vollständige Vorschau mit GPUI-Kopfzeile und eigenen Bedienelementen.

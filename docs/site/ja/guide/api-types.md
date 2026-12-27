@@ -1,0 +1,140 @@
+---
+title: コアデータ型
+description: klinegp-core がエクスポートするコアデータ、インジケーター、オーバーレイ、マーカー、レイアウト、テーマ、イベント型のフィールドレベルリファレンス。
+---
+
+# コアデータ型
+
+このページは `klinegp-core` がエクスポートし、`klinegp` ファサードを通じて再エクスポートされる主要型のフィールドレベルクイックリファレンスです。データ、インジケーター、オーバーレイ、マーカー、レイアウト、スケール、テーマ、表示、イベントの型を、フィールドとコア意味論を伴う表にまとめています。完全なシグネチャとすべてのメソッドは [docs.rs/klinegp-core](https://docs.rs/klinegp-core) と [docs.rs/klinegp](https://docs.rs/klinegp) にあります。
+
+## ファサードとモジュール構成
+
+- `klinegp::core` は `klinegp-core` クレートを再エクスポートし、そのモジュールとトップレベル型を含みます。
+- `klinegp::gpui_adapter` は GPUI 0.3 アダプターレイヤー（`KLineChartView`、チャート要素、ペインター、テキストキャッシュ）を公開します。
+- 一般的なコア型と GPUI 型は `klinegp` クレートルートから直接再エクスポートされるため、ホストコードは通常 `klinegp` だけに依存します。
+- `overlay_store` ファサードはバージョン付き Overlay JSON 永続化を提供します：`serialize_overlays`、`deserialize_overlays`、`OVERLAY_FORMAT_VERSION`、`OverlayEnvelope`。
+
+```rust
+use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
+use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
+```
+
+## データとロードの型
+
+| 型 | フィールドと意味論 |
+|---|---|
+| `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`。`ts` は UTC ミリ秒です。検証は値が有限であること、`volume >= 0`、`high >= max(open, close)`、`low <= min(open, close)` を要求します。メモリレイアウトは 48 バイトです。 |
+| `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`。`ts` は上流フィードが揃えたバケット開始タイムスタンプで、`volume_delta` は有限かつ非負である必要があります。 |
+| `Period` | `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1 }`。`nominal_ms()` は `Option<i64>` を返し、固定長の期間は `Some(ms)`、`Week1` / `Month1` は `None` を返します。`is_intraday()` は日中の期間を区別します。 |
+| `SymbolId` | `Series` が保持する銘柄識別子。 |
+| `Series` | 時間について昇順のバー、最大 1 本の省略可能な形成中バー、省略可能な売買代金サイドカー。`new`、`from_closed`、`from_closed_with_turnover` で構築し、`len`、`get`、`last`、`closed`、`forming`、`turnover_at` で読み取ります。 |
+| `TickOutcome` | ティック押し込みの結果：`UpdatedForming`、`RolledForming`、`StartedForming`、`Dropped(DropReason)`。 |
+| `DropReason` | ティックが破棄された理由：`StaleLowerTs` または `AlreadyClosed`（どちらも比較したタイムスタンプを運びます）。 |
+| `DataLoader` | ホストが実装するトレイト：`load(&self, LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>`。 |
+| `LoadRequest` | `{ symbol: SymbolId, period: Period, before_ts: Option<i64>, limit: usize }`。`before_ts` は最新ページでは `None` です。 |
+| `LoadResponse` | `{ bars: Vec<Bar>, turnover: Option<Vec<f64>>, has_more_older: bool }`。`turnover` がある場合は `bars` と同じ長さで、有限かつ非負の値を含む必要があります。 |
+| `LoadError` | `{ message: String, retryable: bool }`。 |
+| `LoadKind` | `{ Latest, Older }`：最新ページの置き換え、または古い履歴の先頭追加。 |
+| `LoadStatus` | `{ Idle, Loading, Loaded, Error { message, retryable } }`。 |
+| `RequestTicket` | `{ generation: u64, kind: LoadKind, request: LoadRequest }`。非同期の結果をコントローラーへ返すために使います。 |
+| `LoadApply` | `Stale` と `Ignored` はフィールドを持ちません。`Replaced { has_more_older: bool }`、`Prepended { count: usize, has_more_older: bool }`、`Failed { retryable: bool }` は結果の詳細を運びます。 |
+| `DEFAULT_LOAD_LIMIT` | `500`：1 ページあたりに要求する既定のバー数。 |
+
+## インジケーター型
+
+| 型 | フィールドと意味論 |
+|---|---|
+| `IndicatorKind` | 27 個の組み込みインジケーターの列挙。`IndicatorKind::ALL` は表の順に列挙します。 |
+| `IndicatorId` | `pub struct IndicatorId(pub u32)`。ビューまたは `IndicatorSet` が割り当てます。 |
+| `IndicatorKey` | `{ kind: IndicatorKind, params: IndicatorParams }`。`default_for` は既定パラメーターを構築し、省略コンストラクターは一般的なキーを作成し、`validate()` は個数、有限性、整数制約、範囲、関係を検査します。 |
+| `IndicatorBinding` | `{ id: IndicatorId, pane: PaneId, key: IndicatorKey, y_axis_id: Option<YAxisId> }`。ビュー構築時に消費されます。 |
+| `IndicatorSpec` | インスタンスの同一性：`Builtin(IndicatorKey)` または `Custom(CustomIndicatorKey)`。 |
+| `CustomIndicatorKey` | `{ definition: IndicatorDefId, params: IndicatorParams }`。`CustomIndicatorKey::new(def_id, params)` で構築します。 |
+| `IndicatorDefinition` | コンパイル時のカスタムインジケーター用トレイト：`id`、`name`、`parameters`、`build`。 |
+| `Indicator` | 計算定義用トレイト：`outputs`、`warmup`、`create_state`、既定の `recompute_all`。 |
+| `IndicatorState` | 増分状態トレイト：`step`、省略可能な `step_with_turnover`、固定サイズの `snapshot`。 |
+| `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`。`new`、`integer`、`decimal` で構築します。 |
+| `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`。 |
+| `OutputDraw` | `{ Line, Histogram, Circle }` の描画プリミティブ。 |
+| `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` のテーマ色意味論。 |
+| `OutputId` | `pub struct OutputId(pub usize)`。0 始まりの出力インデックス。 |
+
+## オーバーレイとマーカーの型
+
+| 型 | フィールドと意味論 |
+|---|---|
+| `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`。 |
+| `OverlayId` | `pub struct OverlayId(pub u32)`。新しい id は 1 から割り当てられます。 |
+| `OverlayKind` | 18 個の組み込みツール：`TrendLine`、`Ray`、`HorizontalLine`、`VerticalLine`、`Rect`、`Fibonacci`、`FibRetracement`、`HorizontalRay`、`HorizontalSegment`、`VerticalRay`、`VerticalSegment`、`StraightLine`、`PriceLine`、`ParallelChannel`、`ParallelStraightLine`、`Brush`、`SimpleAnnotation`、`SimpleTag`。 |
+| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`。`color_index` は 8 色テーマパレットをインデックスします。 |
+| `OverlayLineStyle` | `{ Solid, Dashed }`。 |
+| `DataPoint` | `{ time_ms: f64, price: f64 }`：連続した UTC ミリ秒時刻と生価格。 |
+| `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`。既定の許容値は 8 論理 px です。 |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`。バージョン 1 が現在の `overlay_store` 形式です。 |
+| `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`。ホストが所有する読み取り専用マーカーデータ。 |
+| `MarkerId` | `pub struct MarkerId(pub u64)`。ホストが割り当て、マーカーリスト内で一意です。 |
+| `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` または `Point { time_ms: f64, price: f64, side: MarkerSide }`。 |
+| `MarkerSide` | `{ Above, Below }`。 |
+| `MarkerStyle` | `{ color_index: u8 }`。`Theme::series_palette` への `0..8` のインデックス。 |
+| `MarkerDetail` | `{ title: Option<String>, summary: Option<String>, lines: Vec<String> }`。少なくとも 1 つのテキスト項目が必要です。 |
+| `MarkerError` | 検証失敗：`DuplicateId`、`InvalidLabel`、`InvalidDetail`、`TextTooLong`、`InvalidColorIndex`、`NonFiniteAnchor`。 |
+
+## レイアウトとスケールの型
+
+| 型 | フィールドと意味論 |
+|---|---|
+| `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`。`right` は描画領域の右端における連続インデックスです。 |
+| `PaneId` | `pub struct PaneId(pub u32)`。0 始まりで、レイアウト順に割り当てられます。 |
+| `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`。 |
+| `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`。`analysis_default()` と `single_main()` が標準レイアウトを構築します。 |
+| `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`。 |
+| `YAxis` | `{ id: YAxisId, side: YAxisSide, inside: bool, mode: PriceScaleMode, reverse: bool, range: AxisRange }`。 |
+| `YAxisId` | `pub struct YAxisId(pub u32)`。`YAxisId::PRIMARY` は `YAxisId(0)` です。 |
+| `YAxisSide` | `{ Left, Right }`。 |
+| `AxisRange` | `{ Auto, Fixed { min: f64, max: f64 } }`。 |
+| `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`（論理 px）。 |
+| `PriceScaleMode` | `{ Linear, Log, Percent }`。 |
+| `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`。 |
+
+## テーマ、表示、フォーマットの型
+
+| 型 | フィールドと意味論 |
+|---|---|
+| `Theme` | 12 個のトークン：`bg`、`grid`、`axis_line`、`axis_text`、`up`、`down`、`volume_up`、`volume_down`、`crosshair`、`tooltip_bg`、`tooltip_text`、`series_palette: [Color; 8]`。 |
+| `ThemeOverrides` | 同じ 12 個のトークンを `Option` フィールドとして持つ。未設定のトークンは基本テーマに従います。 |
+| `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`（sRGB、乗算前のストレートアルファ）。 |
+| `DisplayOptions` | `{ price_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`。 |
+| `TimeZoneOffset` | 分単位の固定 UTC オフセット（`-840..=840`、東が正）。`UTC` と、`Option<Self>` を返す `new(minutes)` を持ちます。 |
+| `Locale` | `{ ZhCn, EnUs }`。`Locale::ALL` は両方を列挙し、`ZhCn` が既定です。 |
+| `AxisTickFormatters` | 省略可能な価格と時刻の目盛りラベルコールバック。`new`、`with_price`、`with_time` で構築します。 |
+| `PriceLabelContext` | `{ pane: PaneId, axis_id: YAxisId, mode: PriceScaleMode, value: f64 }`。`value` は常に生価格です。 |
+| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`。 |
+| `TooltipFormatter` | 省略可能な OHLC tooltip 行コールバック。`new` と `with_lines` で構築します。 |
+| `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`。 |
+| `MAX_TOOLTIP_LINES` | `32`：カスタム tooltip 行の最大数。 |
+
+## イベント型
+
+| 型 | フィールドと意味論 |
+|---|---|
+| `ChartEvent` | 7 つのバリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`。 |
+| `ChartEventListener` | クローン可能なコールバックテーブル。`new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler`、`dispatch` を持ちます。 |
+| `ChartEventSubscriptionId` | `ChartEventListener` が割り当てる単調なサブスクリプション id。削除後に再利用されません。 |
+
+## 制限
+
+- このページはフィールドと意味論のクイックリファレンスであり、完全な API リファレンスではありません。詳細なシグネチャ、トレイト境界、すべてのメソッドチェーンは docs.rs にあります。
+- 一部の型はここで意図的に省略した追加のヘルパーメソッドを公開しています。動作はガイドを、シグネチャは docs.rs を参照してください。
+- クレート間の再エクスポートは `klinegp/src/lib.rs` で定義されます。ファサードはコアモジュールと曖昧さのない GPUI 型をクレートルートへ昇格させ、GPUI モジュールは `gpui_adapter` の下に残ります。
+- ここで文書化したフィールドは `0.2.0` のベースラインを記述します。以降のバージョンでの追加は CHANGELOG を確認してください。
+
+## 関連リンク
+
+- [View API リファレンス](api-view.md) — `KLineChartView` のグループ別メソッド。
+- [設定とレイアウト](api-config.md) — `ChartConfig` のフィールドと既定レイアウト。
+- [データ連携](data-integration.md) — `Series`、`DataLoader`、`Tick` の実践的な使い方。
+- [インジケーター](indicators.md) — 組み込みインジケーターのカタログとパラメータールール。
+- [描画とオーバーレイ](overlays.md) — Overlay ツール、スタイリング、`overlay_store` 永続化。
+- [イベントマーカー](markers.md) — マーカーの検証、レイアウト、インタラクション。
+- [イベント](events.md) — `ChartEvent` のペイロードとディスパッチ順。
+- [はじめに](getting-started.md) — クレートをインストールし、サンプルを実行する。

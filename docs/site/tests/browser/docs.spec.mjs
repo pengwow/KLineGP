@@ -4,19 +4,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeBase } from '../../scripts/site-base.mjs';
 import { LOCALES as SUPPORTED_LOCALES } from '../../locales.mjs';
+import { SECTIONS, allSlugs } from '../../docs-map.mjs';
 import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const REPO_BLOB = 'https://github.com/pengwow/KLineGP/blob/main/';
-const SLUGS = ['getting-started', 'embedding', 'capabilities', 'performance', 'web-demo'];
-const PROJECT_FILES = [
-  'CHANGELOG.md',
-  'docs/benchmark.md',
-  'docs/releasing.md',
-  'demo/preview-web/README.md',
-  'demo/preview-desktop/README.md',
-  'LICENSE'
-];
+const SLUGS = allSlugs();
 const SITE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 function guideDescription(prefix, slug) {
@@ -37,13 +30,15 @@ const LOCALES = SUPPORTED_LOCALES.map((locale) => {
     prefix: locale.routePrefix,
     lang: locale.lang,
     project: ui.site.projectLabel,
+    projectFiles: ui.site.projectLinks.map(({ file }) => file),
+    sectionLabels: ui.site.sectionLabels,
     topics: ui.site.guideTopics.map((topic) => topic.label),
     descriptions: SLUGS.map((slug) => guideDescription(locale.routePrefix, slug)),
     h1s: ui.site.guideTopics.map((topic) => topic.label)
   };
 });
 
-// All five guides in all eight locales.
+// All guides in all eight locales.
 const PAGES = LOCALES.flatMap((locale) =>
   SLUGS.map((slug, index) => ({
     path: locale.prefix + 'guide/' + slug + '.html',
@@ -81,6 +76,7 @@ async function docCodeBlocks(doc) {
 }
 
 test('every localized guide route serves its H1, title and description', async ({ page }) => {
+  test.setTimeout(180_000);
   for (const entry of PAGES) {
     const response = await page.goto(BASE + entry.path, { waitUntil: 'domcontentloaded' });
     expect(response, entry.path + ' response').not.toBeNull();
@@ -96,7 +92,7 @@ test('every localized guide route serves its H1, title and description', async (
   }
 });
 
-test('the sidebar keeps exactly five localized topics and the six repository links', async ({ page }) => {
+test('the sidebar keeps every localized topic grouped and the localized repository links', async ({ page }) => {
   for (const locale of LOCALES) {
     const localeBase = BASE + locale.prefix;
     await page.goto(localeBase + 'guide/getting-started.html', { waitUntil: 'domcontentloaded' });
@@ -104,18 +100,27 @@ test('the sidebar keeps exactly five localized topics and the six repository lin
     await expect(sidebar).toBeVisible();
 
     const topics = sidebar.locator('a[href^="' + localeBase + 'guide/"]');
-    await expect(topics).toHaveCount(5);
+    await expect(topics).toHaveCount(SLUGS.length);
     expect((await topics.allTextContents()).map((text) => text.trim())).toEqual(locale.topics);
     expect(
       await topics.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')))
     ).toEqual(SLUGS.map((slug) => localeBase + 'guide/' + slug + '.html'));
 
+    // 分组标题来自 locale UI 的 sectionLabels，最后追加本地化的 Project 外链组。
+    const groupHeadings = await sidebar
+      .locator('section.VPSidebarItem.level-0 > .item > h2.text')
+      .allTextContents();
+    expect(groupHeadings.map((text) => text.trim())).toEqual([
+      ...SECTIONS.map((section) => locale.sectionLabels[section.id]),
+      locale.project
+    ]);
+
     await expect(sidebar.getByText(locale.project, { exact: true })).toBeVisible();
     const external = sidebar.locator('a[href^="' + REPO_BLOB + '"]');
-    await expect(external).toHaveCount(6);
+    await expect(external).toHaveCount(locale.projectFiles.length);
     expect(
       await external.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')))
-    ).toEqual(PROJECT_FILES.map((file) => REPO_BLOB + file));
+    ).toEqual(locale.projectFiles.map((file) => REPO_BLOB + file));
     const attributes = await external.evaluateAll((nodes) =>
       nodes.map((node) => ({ target: node.getAttribute('target'), rel: node.getAttribute('rel') }))
     );
@@ -133,11 +138,11 @@ test('Getting Started documents the install, toolchain, commands and examples', 
     const blocks = await docCodeBlocks(doc);
 
     const manifest = blocks.find((block) =>
-      block.includes('[dependencies]') && block.includes('klinegp = "0.1.0"')
+      block.includes('[dependencies]') && block.includes('klinegp = "0.2.0"')
     );
     expect(manifest, entry.path + ' install TOML block').toBeTruthy();
     expect(manifest).toContain('gpui = "=0.3.0"');
-    expect(blocks.some((block) => block.includes('klinegp-core = "0.1.0"'))).toBe(true);
+    expect(blocks.some((block) => block.includes('klinegp-core = "0.2.0"'))).toBe(true);
 
     for (const command of [
       'cargo check --workspace',
@@ -154,8 +159,32 @@ test('Getting Started documents the install, toolchain, commands and examples', 
     for (const fact of facts) {
       expect(text, entry.path + ' fact: ' + fact).toContain(fact);
     }
-    for (const example of ['loader_demo', 'realtime_feed', 'p6_overlay_demo', 'custom_indicator']) {
+    for (const example of [
+      'basic_candles',
+      'loader_demo',
+      'realtime_feed',
+      'p6_overlay_demo',
+      'custom_indicator',
+      'p0_spike',
+      'p7_bench',
+      'p8_scale_bench',
+      'p10_fullview_bench',
+      'p17b_workloads'
+    ]) {
       expect(text, entry.path + ' example: ' + example).toContain(example);
+    }
+    await expect(doc.locator('table tbody tr'), entry.path + ' example table rows').toHaveCount(10);
+
+    // 最小窗口示例：同一个代码块里要同时出现平台入口、窗口选项、View 构造与合法序列构造。
+    const windowBlock = blocks.find(
+      (block) =>
+        block.includes('gpui_platform::application()') &&
+        block.includes('WindowOptions') &&
+        block.includes('KLineChartView::new(')
+    );
+    expect(windowBlock, entry.path + ' first-window code block').toBeTruthy();
+    for (const snippet of ['Series::from_closed', 'WindowBounds']) {
+      expect(windowBlock, entry.path + ' first-window snippet: ' + snippet).toContain(snippet);
     }
 
     const links = await docLinks(doc, page);
@@ -164,7 +193,13 @@ test('Getting Started documents the install, toolchain, commands and examples', 
     expect(hrefs).toContain('https://docs.rs/klinegp-core');
     expect(hrefs).toContain(REPO_BLOB + 'CHANGELOG.md');
     expect(hrefs).toContain(REPO_BLOB + 'crates/klinegp-gpui/examples/basic_candles.rs');
-    for (const slug of ['embedding', 'capabilities', 'web-demo']) {
+    for (const slug of [
+      'embedding',
+      'data-integration',
+      'custom-indicators',
+      'capabilities',
+      'web-demo'
+    ]) {
       const target = BASE + entry.locale.prefix + 'guide/' + slug + '.html';
       expect(links.some((link) => link.url.pathname === target), target).toBe(true);
     }
@@ -197,27 +232,24 @@ test('Embedding documents the ChartHost mount, configuration, data, events and p
     'set_locale',
     'ChartEvent',
     'ChartEventListener',
-    'VisibleRangeChanged',
-    'CrosshairChanged',
-    'OverlaysChanged',
-    'SelectionChanged',
-    'OverlayToolChanged',
-    'MarkersChanged',
-    'MarkerInteractionChanged',
-    'ChartMarker',
-    'MarkerAnchor::Bar',
-    'MarkerAnchor::Point',
-    'MarkerSide::Above',
-    'MarkerSide::Below',
-    'MarkerDetail',
-    'replace_markers',
-    'clear_markers',
     'overlay_store',
     'serialize_overlays',
     'deserialize_overlays',
     'OVERLAY_FORMAT_VERSION',
-    'ThemeOverrides',
-    'DisplayOptions'
+    'replace_markers'
+  ];
+  // 精简后的事件、标记、画线、指标、轴与配置细节都落到专题页。
+  const topicSlugs = [
+    'data-integration',
+    'events',
+    'markers',
+    'overlays',
+    'theming',
+    'axes-and-formatting',
+    'api-config',
+    'custom-indicators',
+    'indicators',
+    'api-view'
   ];
   for (const entry of PAGES.filter((candidate) => candidate.slug === 'embedding')) {
     const doc = await visitGuide(page, entry);
@@ -253,53 +285,35 @@ test('Embedding documents the ChartHost mount, configuration, data, events and p
       expect(text).toContain('不内置行情源');
       expect(text).toContain('同步广播');
     }
+    await expect(doc.locator('pre'), entry.path + ' single code block').toHaveCount(1);
     const links = await docLinks(doc, page);
     expect(links.some((link) => link.url.href === REPO_BLOB + 'crates/klinegp-gpui/examples/basic_candles.rs')).toBe(true);
     expect(links.some((link) => link.url.pathname === BASE + entry.locale.prefix + 'guide/capabilities.html')).toBe(true);
     expect(links.some((link) => link.url.href === REPO_BLOB + 'demo/preview-web/README.md')).toBe(true);
     expect(links.some((link) => link.url.href === REPO_BLOB + 'demo/preview-desktop/README.md')).toBe(true);
+    for (const slug of topicSlugs) {
+      const target = BASE + entry.locale.prefix + 'guide/' + slug + '.html';
+      expect(links.some((link) => link.url.pathname === target), entry.path + ' topic link: ' + target).toBe(true);
+    }
   }
 });
 
-test('Capabilities covers the capability groups, names and compile-time boundary', async ({ page }) => {
+test('Capabilities maps every capability area, the host split and the global boundaries', async ({ page }) => {
+  test.setTimeout(120_000);
   const headings = {
-    '': [
-      'Data and loading',
-      'Charts, indicators, and drawing',
-      'Axes, display, and host integration',
-      'Large data and performance',
-      'Compile-time Rust custom indicators',
-      'Known boundaries'
-    ],
-    'zh/': [
-      '数据与加载',
-      '图表、指标与画线',
-      '坐标轴、显示与宿主集成',
-      '大数据与性能',
-      '编译期 Rust 自定义指标',
-      '已知边界'
-    ]
+    '': ['Capability map', 'Host responsibilities', 'Global boundaries', 'Next steps'],
+    'zh/': ['能力地图', '宿主职责', '全局边界', '下一步']
   };
-  const indicators = ['Ma', 'Ema', 'Vol', 'Macd', 'Boll', 'Kdj', 'Rsi', 'Sma', 'Bbi', 'Bias', 'Brar', 'Cci', 'Dmi', 'Cr', 'Psy', 'Dma', 'Trix', 'Obv', 'Vr', 'Wr', 'Mtm', 'Sar', 'Ao', 'Roc', 'Pvt', 'Emv', 'Avp'];
-  const overlays = ['TrendLine', 'Ray', 'HorizontalLine', 'VerticalLine', 'Rect', 'Fibonacci', 'FibRetracement', 'HorizontalRay', 'HorizontalSegment', 'VerticalRay', 'VerticalSegment', 'StraightLine', 'PriceLine', 'ParallelChannel', 'ParallelStraightLine', 'Brush', 'SimpleAnnotation', 'SimpleTag'];
-  const styles = ['CandleSolid', 'CandleStroke', 'CandleUpStroke', 'CandleDownStroke', 'Ohlc', 'Area'];
-  const periods = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M'];
-  const events = ['VisibleRangeChanged', 'CrosshairChanged', 'OverlaysChanged', 'SelectionChanged', 'OverlayToolChanged', 'MarkersChanged', 'MarkerInteractionChanged'];
   const tokens = [
-    'Series', 'Period', 'DataLoader', 'push_tick', 'ChartConfig::default()',
-    'ChartConfig::single_pane()', 'ChartConfig::show_last_price_line',
-    'ChartConfig::overlay_style_editor', 'ChartConfig::overlay_toolbar_groups',
-    'ChartEvent', 'ChartEventListener', 'ThemeOverrides', 'AxisTickFormatters',
-    'TooltipFormatter', 'AxisLayoutOptions', 'HotkeyKey', 'HotkeyAction',
-    'ChartMarker', 'MarkerAnchor::Bar', 'MarkerAnchor::Point', 'MarkerSide::Above',
-    'MarkerSide::Below', 'MarkerDetail', 'replace_markers', 'clear_markers',
-    'ChartMarker::validate', 'validate_markers', 'markers()',
-    'HotkeyBinding', 'HotkeyBindings', 'export_svg', 'accessibility_summary',
-    'IndicatorDefinition', 'IndicatorRegistry', 'Indicator', 'IndicatorState',
-    'register_indicator', 'create_registered_indicator',
-    'create_registered_indicator_on_axis', 'IndicatorParamSpec::integer',
-    'set_registered_indicator_params', 'overlay_store', 'serialize_overlays',
-    'deserialize_overlays', 'OVERLAY_FORMAT_VERSION', '64-bar', 'LOD'
+    'Series', 'Period', 'DataLoader', 'push_tick', 'Tick', 'ChartStyle', 'LOD',
+    '64-bar', 'overlay_store', 'AxisLayoutOptions', 'DisplayOptions',
+    'AxisTickFormatters', 'TooltipFormatter', 'ChartEvent', 'ChartEventListener',
+    'ChartMarker', 'Theme', 'ThemeOverrides', 'Locale', 'export_svg',
+    'accessibility_summary', 'P95', '27', '18', '7', '9', '6'
+  ];
+  const codeTokens = [
+    'DataLoader', 'ChartMarker', 'overlay_store', 'AxisLayoutOptions',
+    'AxisTickFormatters', 'ThemeOverrides', 'export_svg', 'LOD'
   ];
   const boundaries = {
     '': [
@@ -317,11 +331,12 @@ test('Capabilities covers the capability groups, names and compile-time boundary
       'scene-level SVG string',
       'PNG/JPEG/BMP',
       'seven kinds of state events',
-      'Event markers (unreleased, 0.2.0 target)',
-      'read-only and draws only on the main price pane',
+      'read-only',
+      'main price pane',
       'per-marker keyboard navigation',
-      'dense markers may be skipped at the plot edge',
-      'synchronously in registration order'
+      'dense markers may be skipped',
+      'synchronous in registration order',
+      'macOS arm64'
     ],
     'zh/': [
       '固定 UTC 偏移',
@@ -338,13 +353,20 @@ test('Capabilities covers the capability groups, names and compile-time boundary
       '场景级 SVG',
       'PNG/JPEG/BMP',
       '七类状态事件',
-      '事件标记（未发布，目标 0.2.0）',
-      '第一版只读，只在主价格窗格绘制',
-      '标记级键盘逐项导航',
+      '只读',
+      '主价格窗格',
+      '标记级键盘导航',
       '高密度标记在主图边缘可能被跳过',
-      '同步广播'
+      '同步广播',
+      'macOS arm64'
     ]
   };
+  // 能力地图每个领域都要落到对应专题页。
+  const slugs = [
+    'data-integration', 'api-types', 'api-config', 'api-view', 'performance',
+    'indicators', 'custom-indicators', 'overlays', 'axes-and-formatting',
+    'events', 'markers', 'theming', 'getting-started', 'embedding'
+  ];
   for (const entry of PAGES.filter((candidate) => candidate.slug === 'capabilities')) {
     const doc = await visitGuide(page, entry);
     const text = await doc.innerText();
@@ -356,33 +378,28 @@ test('Capabilities covers the capability groups, names and compile-time boundary
       })
     );
     if (headings[entry.locale.prefix]) {
-      expect(actualHeadings, entry.path + ' capability groups').toEqual(headings[entry.locale.prefix]);
+      expect(actualHeadings, entry.path + ' capability map sections').toEqual(headings[entry.locale.prefix]);
     } else {
-      expect(actualHeadings, entry.path + ' capability group count').toHaveLength(6);
+      expect(actualHeadings, entry.path + ' capability map section count').toHaveLength(4);
       for (const heading of actualHeadings) expect(heading.length).toBeGreaterThan(0);
     }
+    await expect(doc.locator('pre'), entry.path + ' has no code blocks').toHaveCount(0);
+    await expect(doc.locator('table tbody tr'), entry.path + ' capability map rows').toHaveCount(9);
     const codes = new Set((await doc.locator('code').allInnerTexts()).map((value) => value.trim()));
-    for (const name of [...indicators, ...overlays, ...styles, ...periods, ...events]) {
+    for (const name of codeTokens) {
       expect(codes.has(name), entry.path + ' code: ' + name).toBe(true);
     }
-    const capabilityTokens =
-      entry.locale.prefix === '' || entry.locale.prefix === 'zh/'
-        ? tokens
-        : tokens.filter((token) => token !== '64-bar');
-    for (const token of capabilityTokens) {
+    for (const token of tokens) {
       expect(text, entry.path + ' token: ' + token).toContain(token);
     }
     for (const boundary of boundaries[entry.locale.prefix] ?? []) {
       expect(text, entry.path + ' boundary: ' + boundary).toContain(boundary);
     }
-    const blocks = await docCodeBlocks(doc);
-    const snippet = blocks.find((block) =>
-      block.includes('view.register_indicator(Arc::new(HighLowChannelDef))')
-    );
-    expect(snippet, entry.path + ' custom-indicator snippet').toBeTruthy();
-    expect(snippet).toContain('CustomIndicatorKey::new("example.high-low-channel", [20.0])');
-    expect(snippet).toContain('PaneId(0)');
-    expect(text).toContain('set_registered_indicator_params');
+    const links = await docLinks(doc, page);
+    for (const slug of slugs) {
+      const target = BASE + entry.locale.prefix + 'guide/' + slug + '.html';
+      expect(links.some((link) => link.url.pathname === target), entry.path + ' topic link: ' + target).toBe(true);
+    }
   }
 });
 
@@ -680,6 +697,7 @@ test('Web Demo lists the real experience, browser requirements and localized ter
 
 
 test('guide pages never link private design records, baseline files or benchmark JSON', async ({ page }) => {
+  test.setTimeout(180_000);
   for (const entry of PAGES) {
     await visitGuide(page, entry);
     const hrefs = await page.locator('a[href]').evaluateAll((nodes) =>
@@ -708,6 +726,7 @@ test('guide pages never link private design records, baseline files or benchmark
 test('all eight language counterparts map the same topic and pager links stay in the current locale', async ({
   page
 }) => {
+  test.setTimeout(240_000);
   for (const locale of LOCALES) {
     for (const [index, slug] of SLUGS.entries()) {
       const path = locale.prefix + 'guide/' + slug + '.html';
@@ -735,16 +754,19 @@ test('all eight language counterparts map the same topic and pager links stay in
           href: node.getAttribute('href')
         }))
       );
-      const prev = pagers.find((link) => String(link.className).includes('prev'));
-      const next = pagers.find((link) => String(link.className).includes('next'));
       const localeBase = BASE + locale.prefix + 'guide/';
-      const currentOrigin = new URL(page.url()).origin;
-      for (const link of pagers) {
+      const origin = new URL(page.url()).origin;
+      const internalPagers = pagers.filter((link) => {
+        const target = new URL(link.href, page.url());
+        return target.origin === origin;
+      });
+      const prev = internalPagers.find((link) => String(link.className).includes('prev'));
+      const next = internalPagers.find((link) => String(link.className).includes('next'));
+      for (const link of internalPagers) {
         const target = new URL(link.href, page.url());
         // The sidebar's Project group also feeds VitePress's automatic pager, so the
         // last guide's next link is the repository Changelog. Internal pager links
         // must still stay in the current locale.
-        if (target.origin !== currentOrigin) continue;
         expect(target.pathname.startsWith(localeBase), path + ' pager stays in locale: ' + link.href).toBe(
           true
         );
@@ -770,14 +792,14 @@ test('local search opens from every locale and only returns results from the act
 }) => {
   test.setTimeout(120_000);
   const searches = {
-    en: { slug: 'performance', query: 'GPUI' },
-    zh: { slug: 'web-demo', query: '盘口' },
-    ja: { slug: 'web-demo', query: 'チャート' },
-    ko: { slug: 'web-demo', query: '차트' },
-    de: { slug: 'web-demo', query: 'Chart' },
-    fr: { slug: 'web-demo', query: 'graphique' },
-    es: { slug: 'web-demo', query: 'gráfico' },
-    'pt-br': { slug: 'web-demo', query: 'gráfico' }
+    en: { slug: 'data-integration', query: 'DataLoader' },
+    zh: { slug: 'data-integration', query: '数据接入' },
+    ja: { slug: 'data-integration', query: 'データ連携' },
+    ko: { slug: 'data-integration', query: '데이터 연동' },
+    de: { slug: 'data-integration', query: 'Datenanbindung' },
+    fr: { slug: 'data-integration', query: 'Intégration des données' },
+    es: { slug: 'data-integration', query: 'Integración de datos' },
+    'pt-br': { slug: 'data-integration', query: 'Integração de dados' }
   };
   for (const locale of LOCALES) {
     const search = searches[locale.code];

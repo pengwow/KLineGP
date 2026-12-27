@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { normalizeBase } from '../../scripts/site-base.mjs';
 import { LOCALES } from '../../locales.mjs';
+import { allSlugs } from '../../docs-map.mjs';
+import { UI } from '../../.vitepress/theme/i18n/index.mjs';
 import { openLanguageMenu } from './languageSwitch.mjs';
 
 const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
@@ -10,8 +12,8 @@ const ZH_GUIDE_PATH = BASE + 'zh/' + GUIDE;
 const DESKTOP = { width: 1280, height: 800 };
 const TABLET = { width: 1024, height: 768 };
 const MOBILE = { width: 390, height: 844 };
-const ENGLISH_TOPICS = ['Getting Started', 'Embedding', 'Capabilities', 'Performance', 'Web Demo'];
-const CHINESE_TOPICS = ['快速开始', '嵌入', '能力', '性能', 'Web 演示'];
+const ENGLISH_TOPICS = UI.en.site.guideTopics.map((topic) => topic.label);
+const CHINESE_TOPICS = UI.zh.site.guideTopics.map((topic) => topic.label);
 
 // Each test gets its own pristine context: VitePress stores the appearance choice in
 // localStorage and the theme switch must never leak between assertions or tests.
@@ -275,11 +277,11 @@ test('default shell is Deep Tape dark with branded nav, local search and guide s
     expect(menuBox.x, 'menu x must be left of the search control').toBeLessThan(searchBox.x);
     expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(searchBox.x + 1);
 
-    // Guide sidebar: five topic links plus the localized external Project group.
+    // Guide sidebar: every topic link plus the localized external Project group.
     const sidebar = page.locator('.VPSidebar');
     await expect(sidebar).toBeVisible();
     const topicAnchors = sidebar.locator('a[href^="' + BASE + 'guide/"]');
-    await expect(topicAnchors).toHaveCount(5);
+    await expect(topicAnchors).toHaveCount(allSlugs().length);
     expect((await topicAnchors.allTextContents()).map((text) => text.trim())).toEqual(
       ENGLISH_TOPICS
     );
@@ -364,7 +366,7 @@ test('language menu maps the same guide across all eight locales', async ({ brow
     await expect(englishBack).toHaveAttribute('href', EN_GUIDE_PATH);
     const chineseSidebar = page.locator('.VPSidebar');
     const chineseTopics = chineseSidebar.locator('a[href^="' + BASE + 'zh/guide/"]');
-    await expect(chineseTopics).toHaveCount(5);
+    await expect(chineseTopics).toHaveCount(allSlugs().length);
     expect((await chineseTopics.allTextContents()).map((text) => text.trim())).toEqual(
       CHINESE_TOPICS
     );

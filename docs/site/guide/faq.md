@@ -1,0 +1,127 @@
+---
+title: FAQ & Troubleshooting
+description: Troubleshooting common setup, data, indicator, overlay, marker, Web demo and performance questions.
+---
+
+# FAQ & Troubleshooting
+
+Answers to common setup, data, indicator, overlay, marker, Web demo and performance questions. Each answer lists the relevant guide pages so you can follow up with full details.
+
+## Installation and versions
+
+### Why does compilation fail with a GPUI version mismatch?
+
+A host that depends on the chart library must use the same GPUI version as `klinegp-gpui`. Pin it exactly as `gpui = "=0.3.0"` and use Rust 1.100 with edition 2024. The repository pins the toolchain, and a different GPUI release produces type and trait mismatches.
+
+```toml
+[dependencies]
+klinegp = "0.2.0"
+gpui = "=0.3.0"
+```
+
+**Related:** [Getting Started](getting-started.md), [Versions & Compatibility](migration.md).
+
+### Which version should I use?
+
+Use the current `0.2.0` release. It adds the read-only event-marker layer and is the baseline for the documentation. Version changes are listed in [Versions & Compatibility](migration.md) and in the repository CHANGELOG.
+
+**Related:** [Versions & Compatibility](migration.md), [Getting Started](getting-started.md).
+
+## Data
+
+### Why is the chart blank or showing only a single line?
+
+Check that the `Series` is not empty after `set_data` or `load_latest`, that every `Bar` passes validation (finite values, `high >= max(open, close)`, `low <= min(open, close)`, `volume >= 0`) and that timestamps are strictly increasing. Also trigger a repaint from the host with `cx.notify()` after the series changes. If the series has one bar, the chart legitimately draws a single candle.
+
+**Related:** [Data Integration](data-integration.md), [Core Data Types](api-types.md).
+
+### Why does a pushed tick not update the chart?
+
+`Tick.ts` must be aligned to the period bucket by the upstream feed. A valid `push_tick` call only marks the view dirty and does not call `cx.notify()`, so the host must schedule the redraw itself. A stale or duplicate tick returns `Dropped` without changing state, and an invalid tick returns an error.
+
+**Related:** [Data Integration](data-integration.md).
+
+### Why does history loading or paging not trigger?
+
+Call `set_loader` before `load_latest`. `load_older` only starts when the view is already loaded, `has_more_older` is true and no older request is in flight. Without a loader, `switch_symbol` and `switch_period` return `false`. Responses that arrive after the generation changed are discarded by their `RequestTicket`.
+
+**Related:** [Data Integration](data-integration.md), [View API Reference](api-view.md).
+
+### Why is the time zone wrong?
+
+Only fixed UTC offsets are supported. Configure `TimeZoneOffset` with `DisplayOptions.timezone` and enable `show_timezone_suffix` when the tooltip should show the label; the offset accepts `-840..=840` minutes and rejects IANA zones or daylight saving time. Data timestamps are always UTC milliseconds.
+
+**Related:** [Axes & Formatting](axes-and-formatting.md).
+
+## Indicators
+
+### Why does my custom indicator not show?
+
+Confirm that the definition was registered with `register_indicator`, that `create_registered_indicator` targets a pane that exists in the layout, and that the indicator declares at least one output with unique names. Outputs are `NaN` during the `warmup` bars, which is normal. An unknown definition or invalid parameters return `IndicatorBuildError`.
+
+**Related:** [Custom Indicators](custom-indicators.md), [Indicators](indicators.md).
+
+### Why does changing parameters fail or the dialog not open?
+
+For custom indicators, update parameters with `set_registered_indicator_params`; only the same definition is accepted, and invalid parameters return an error while keeping the old instance. A built-in indicator without parameters, such as VOL, returns `false` from `open_param_dialog`.
+
+**Related:** [Custom Indicators](custom-indicators.md), [Indicators](indicators.md).
+
+## Overlays and drawing
+
+### Why do the drawing toolbar or style panel not appear?
+
+`overlay_toolbar`, `overlay_toolbar_groups` and `overlay_style_editor` all default to `false` and must be enabled in `ChartConfig`. The style panel is also hidden when the available chart area is smaller than 332×148 logical px or when a parameter dialog is open, and it requires a selected Overlay.
+
+**Related:** [Overlays & Drawing](overlays.md), [Configuration & Layout](api-config.md).
+
+### Why does restoring `overlay_store` JSON fail?
+
+Deserialization rejects unknown versions (the current format is v1), invalid Overlay data, duplicate ids and malformed JSON. Validate the document version and each Overlay before restoring, and keep ids unique in the list.
+
+**Related:** [Overlays & Drawing](overlays.md), [Core Data Types](api-types.md).
+
+## Events and markers
+
+### Why are markers missing or cards not interactive?
+
+Call `replace_markers` first. A `Bar` anchor timestamp must exactly match a bar in the current series; a `Point` outside the plot, a bubble wider than the plot, or a dense cluster with no available slot is skipped for the current frame only. Markers draw only on the main price pane, and only markers with a `MarkerDetail` are interactive. Hover and click yield while a drawing tool, Overlay, drag session, dialog or expanded menu is active, and markers are not written to `overlay_store`.
+
+**Related:** [Event Markers](markers.md), [Events](events.md).
+
+### Why does my event callback receive nothing?
+
+Confirm that a listener or subscription is installed, and remember that the first installation uses the current state as its baseline without replaying history. A host that never calls `replace_markers` receives no marker events, and callbacks must not modify the view synchronously. A single operation may also produce several events in a fixed order.
+
+**Related:** [Events](events.md), [View API Reference](api-view.md).
+
+## Web demo
+
+### What does the Web demo require and how do I embed it?
+
+The Web demo needs a desktop browser with WebGPU or WebGL2. WASM is not loaded on first paint; it is downloaded on demand after the user clicks start, and all data is synthetic. Viewports below 960px or with a coarse pointer use a touch layout. An iframe keeps a fixed logical size and does not drive the inner chart directly, while `embed=1` hides the preview top bar. The full demo lives at `/preview-web/`.
+
+**Related:** [Web Demo](web-demo.md), [Embedding](embedding.md).
+
+## Performance
+
+### What do the performance gates actually guarantee?
+
+P7, P8 and P10 are regression gates for fixed workloads using a 15% P95 threshold. They are not an FPS promise, a cross-library comparison or a mobile SLA. Baselines come from a fixed macOS arm64 machine, so results on a hosted runner are not directly comparable. They also require the `p95` measurement to stay close to the recorded baseline rather than matching absolute timings.
+
+**Related:** [Performance](performance.md), [Benchmark notes](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md).
+
+## Extension boundaries
+
+### What is not supported?
+
+Custom Overlay registration, script, DSL or Python indicators, PNG or JPEG export and custom market-data sources are not supported. `export_svg` only returns a scene-level SVG string of the most recently built scene, not a rendered bitmap. Custom indicators are compile-time Rust only.
+
+**Related:** [Capabilities](capabilities.md), [View API Reference](api-view.md).
+
+## Related
+
+- [Getting Started](getting-started.md) — install the crates and run the first examples.
+- [Capabilities](capabilities.md) — the complete feature surface and known boundaries.
+- [Versions & Compatibility](migration.md) — release policy and upgrade steps.
+- [Web Demo](web-demo.md) — browser preview and embedding behaviour.

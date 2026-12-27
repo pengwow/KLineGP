@@ -1,0 +1,225 @@
+---
+title: View-API-Referenz
+description: Gruppierte Kurzreferenz der KLineChartView-Methoden, vom Laden der Daten und der Viewport-Steuerung bis zu Indikatoren, Overlays, Markierungen, Ereignissen und Export.
+---
+
+# View-API-Referenz
+
+Diese Seite ist eine gruppierte Kurzreferenz der öffentlichen Methoden von `KLineChartView` auf Basis `0.2.0`. Jede Tabelle listet einen Methodennamen mit einer einzeiligen Verhaltensnotiz; vollständige Parametertypen, Rückgabetypen und Dokumentationskommentare stehen auf [docs.rs/klinegp](https://docs.rs/klinegp). Die Methoden sind nach Funktionsbereichen statt nach Quellreihenfolge gruppiert, und jede hier aufgeführte Methode ist aus Host-Code aufrufbar. Für Durchläufe siehe [Datenanbindung](data-integration.md), [Indikatoren](indicators.md), [Zeichnen & Overlays](overlays.md) und [Funktionen](capabilities.md).
+
+Eine typische Host-Sequenz berührt mehrere Gruppen nacheinander:
+
+```rust
+// Data, viewport, indicator and export calls are all plain methods on the view.
+view.set_data(series, cx);
+view.set_loader(loader);
+view.load_latest(cx);
+view.scroll_to_real_time(cx);
+if let Some(id) = view.create_indicator(
+    PaneId(1),
+    IndicatorKey::default_for(IndicatorKind::Macd),
+    cx,
+) {
+    view.open_param_dialog(id, cx);
+}
+let svg = view.export_svg(&SvgExportOptions::default());
+```
+
+Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert hat (ein gleicher Wert, eine unbekannte ID oder eine nicht verfügbare Aktion liefert `false`); Methoden, die eine Instanz anlegen oder eine ganze Liste annehmen, liefern `Option`, `Result` oder eine neue ID. Mutierende Methoden, die ein Neuzeichnen brauchen, nehmen den GPUI-Kontext `cx` entgegen und benachrichtigen die Ansicht selbst — außer `push_tick`, der die Ansicht nur als schmutzig markiert und sich für das Neuzeichnen auf den Host verlässt.
+
+## Konstruktoren und Zustandsabfragen
+
+| Methode | Verhalten |
+|---|---|
+| `new(series, config, theme, cx)` | Erstellt die Ansichts-Entity aus initialer Serie, `ChartConfig` und Basisdesign; erstellt kein Fenster und keine Wurzel. |
+| `layout()` | Aktuelle Bereichskonfiguration (Trennlinien-Ziehen aktualisiert Bereichshöhenverhältnisse sofort). |
+| `solved_layout()` | Aus dem jüngsten Frame aufgelöstes Layout; `None` vor dem ersten Paint. |
+| `axis_layout_options()` | Aktuelle Höhe der Zeitachse, Breiten externer Achsen und Bereichsabstände in logischen px. |
+| `set_axis_layout_options(options, cx)` | Ersetzt diese Achslayout-Optionen atomar; liefert, ob sich etwas geändert hat. |
+| `state()` | Aktueller Kern-Chartzustand: Viewport, Auto-Follow, Fadenkreuz und Revision. |
+| `viewport()` | Aktueller Viewport-Schnappschuss in logischen px. |
+| `interaction()` | Aktueller Kern-Interaktionszustand (ausstehendes Pan, Pan, Fadenkreuz, Zeichnen, ...). |
+| `resizing_divider()` | Index der gerade gezogenen Bereichstrennlinie; 0 liegt zwischen Bereich 0 und 1. |
+| `frame_stats()` | Statistik des zuletzt abgeschlossenen Paints (Frame-Zeiten, Verbrauch des Dirty-Flags, Echtzeit-Aktualisierungen). |
+| `text_cache_stats()` | Kumulierte Text-Cache-Statistik. |
+| `accessibility_summary()` | Lokalisierte Barrierefreiheits-Zusammenfassung: Symbol, Periode, Balkenanzahl, Overlay-Anzahl, Auswahl, aktives Werkzeug und Design. |
+
+## Daten und Laden
+
+| Methode | Verhalten |
+|---|---|
+| `set_data(series, cx)` | Ersetzt die Serie: setzt den Loader auf `Idle` zurück, baut Indikatoren neu auf, leert Caches und Fadenkreuz und benachrichtigt. Auto-Follow entscheidet, ob der Viewport an die rechte Kante zurückspringt. |
+| `set_turnover(turnover, cx)` | Setzt oder entfernt die Umsatzspalte der aktuellen Serie und baut Indikatoren neu auf; liefert `Result<(), SeriesError>`. |
+| `push_tick(tick)` | Wendet einen intervallausgerichteten Tick auf den sich bildenden Balken an; gültige Aktualisierungen markieren die Ansicht nur als schmutzig und benachrichtigen nie. |
+| `series()` | Referenz auf die aktuelle `Series`. |
+| `set_loader(loader)` | Installiert den asynchronen `DataLoader`, den die Lade-APIs nutzen. |
+| `load_latest(cx)` | Fordert die neueste Seite an; liefert `false` ohne Loader. |
+| `load_older(cx)` | Fordert eine ältere Seite an; liefert nur `true`, wenn geladen, älterer Verlauf vorhanden, die Serie nicht leer (hat einen ersten Balken) und keine Older-Anfrage läuft. |
+| `retry_load(cx)` | Wiederholt den letzten wiederholbaren Fehler; liefert `false` ohne Loader oder wenn der Fehler nicht wiederholbar ist. |
+| `switch_symbol(symbol, cx)` | Wechselt das Symbol: leert die Serie, baut Indikatoren neu auf, setzt den Viewport zurück und startet eine Latest-Anfrage; liefert `false` ohne Loader. |
+| `switch_period(period, cx)` | Wechselt die Periode mit derselben Rücksetzsequenz; liefert `false` ohne Loader. |
+| `apply_load_result(ticket, result, cx)` | Wendet ein Loader-Ergebnis gegen sein `RequestTicket` an und liefert das `LoadApply`-Ergebnis (`Stale`, `Ignored`, `Replaced`, `Prepended` oder `Failed`). |
+| `load_status()` | Aktueller `LoadStatus` (`Idle`, `Loading`, `Loaded` oder `Error`). |
+| `loader_generation()` | Aktuelle Ladegeneration; erhöht sich bei Aktualisierung, Wechsel und Latest-Wiederholung. |
+| `has_more_older()` | Ob älterer Verlauf für Paging verfügbar ist. |
+| `is_loading_latest()` | Ob eine Latest-Anfrage läuft. |
+| `is_loading_older()` | Ob eine Anfrage für eine ältere Seite läuft. |
+| `is_realtime_dirty()` | Ob Echtzeit-Tick-Aktualisierungen auf das nächste Prepaint warten. |
+| `load_retry_rect()` | Gecachte Wiederholungs-Trefferfläche des Ladebanners, falls das Banner aktuell gültig ist. |
+| `load_banner_layout()` | Gecachtes Layout des Ladebanners oder `None`, wenn noch nicht gezeichnet oder veraltet. |
+
+## Viewport und Koordinaten
+
+| Methode | Verhalten |
+|---|---|
+| `set_viewport(viewport, cx)` | Programmgesteuerte Viewport-Aktualisierung, auf zulässige Grenzen beschränkt, wenn die Diagrammbreite bekannt ist; aktualisiert Auto-Follow und kann automatisches Laden älterer Seiten auslösen. |
+| `scroll_by_distance(pane, distance_px, cx)` | Scrollt horizontal um eine Pixeldistanz; positive Werte bewegen zu neueren Daten, negative zu älteren. |
+| `scroll_to_data_index(pane, data_index, cx)` | Scrollt einen kontinuierlichen Datenindex (Brüche erlaubt) in die horizontale Mitte und behält das Zoomniveau. |
+| `scroll_to_timestamp(pane, timestamp_ms, cx)` | Scrollt einen UTC-Millisekunden-Zeitstempel (zwischen Balken erlaubt) in die horizontale Mitte. |
+| `scroll_to_real_time(cx)` | Kehrt zu den neuesten Daten zurück und aktiviert Auto-Follow wieder. |
+| `zoom_at_coordinate(pane, factor, anchor_x, cx)` | Zoomt den Bereich um eine szenenlokale logische x-Koordinate; `factor > 1` zoomt hinein. |
+| `zoom_at_data_index(pane, factor, data_index, cx)` | Zoomt um einen kontinuierlichen Datenindex; `factor > 1` zoomt hinein. |
+| `zoom_at_timestamp(pane, factor, timestamp_ms, cx)` | Zoomt um einen UTC-Millisekunden-Zeitstempel; `factor > 1` zoomt hinein. |
+| `convert_to_pixel(pane, data_index, price)` | Wandelt einen kontinuierlichen Datenindex und Preis mit der zuletzt gebauten Szene in szenenlokale logische Pixel um. |
+| `convert_timestamp_to_pixel(pane, timestamp_ms, price)` | Dieselbe Umwandlung ausgehend von einem UTC-Millisekunden-Zeitstempel. |
+| `convert_from_pixel(pane, position)` | Umkehrung von szenenlokalen logischen Pixeln zu kontinuierlichem Datenindex und Preis. |
+| `convert_to_pixel_on_axis(pane, axis_id, data_index, price)` | Umwandlung über eine bestimmte Y-Achse; unbekannte Achsen-IDs liefern `None` (kein Fallback auf die primäre Achse). |
+| `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Dieselbe Umwandlung per Zeitstempel auf einer bestimmten Y-Achse. |
+| `convert_from_pixel_on_axis(pane, axis_id, position)` | Umkehrung auf einer bestimmten Y-Achse. |
+| `visible_range(pane)` | Sichtbarer Datenindexbereich des Bereichs, einschließlich eines Balkens Overscan auf jeder Seite. |
+
+## Indikatoren
+
+| Methode | Verhalten |
+|---|---|
+| `indicators()` | Aktuelles `IndicatorSet` (Einträge, Parameterschlüssel, Ausgaben und Sichtbarkeit pro Ausgabe). |
+| `create_indicator(pane, key, cx)` | Erstellt eine integrierte Indikatorinstanz auf der primären Achse des Bereichs; `None` für ungültigen Schlüssel oder unbekannten Bereich. |
+| `create_indicator_on_axis(pane, key, y_axis_id, cx)` | Erstellt eine integrierte Instanz gebunden an eine bestimmte Y-Achse; eine unbekannte Achsen-ID wird auf die primäre Achse normalisiert. |
+| `remove_indicator(id, cx)` | Entfernt die Instanz; ein nicht-primärer Bereich ohne verbleibende Indikatoren wird ebenfalls entfernt. |
+| `toggle_indicator_output(id, output_index, cx)` | Kehrt die Sichtbarkeit einer Ausgabe um (gleicher Effekt wie ein Klick in der Legende). |
+| `set_indicator_key(id, key, cx)` | Ersetzt den Parameterschlüssel einer integrierten Instanz außerhalb des Dialogs; bewahrt die Ausgabesichtbarkeit und lässt die alte Instanz bei Fehlern unberührt. |
+| `open_param_dialog(id, cx)` | Öffnet den Parameterdialog für eine Instanz; `false` für unbekannte ID oder parameterlosen Indikator. |
+| `confirm_param_dialog(cx)` | Validiert und übernimmt die Dialogwerte; ungültige Eingaben lassen den Dialog mit Fehler offen. |
+| `cancel_param_dialog(cx)` | Schließt den Dialog, ohne Parameter zu ändern. |
+| `param_dialog()` | Aktueller Parameterdialog-Zustand oder `None`. |
+| `register_indicator(definition)` | Registriert eine Rust-`IndicatorDefinition` in der Registry dieser Ansicht; lehnt doppelte IDs und ungültige Metadaten ab. |
+| `indicator_registry()` | Die Registry für benutzerdefinierte Indikatoren der Ansicht (integrierte werden nicht gelistet). |
+| `create_registered_indicator(pane, key, cx)` | Erstellt eine Instanz aus einer registrierten Definition auf der primären Achse des Bereichs. |
+| `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | Erstellt eine registrierte Instanz gebunden an eine bestimmte Y-Achse (unbekannte Achsen-ID fällt auf die primäre Achse zurück). |
+| `set_registered_indicator_params(id, key, cx)` | Ersetzt die Parameter einer registrierten Instanz (nur gleiche Definition); ein Fehler behält die alte Instanz. |
+
+## Y-Achsen
+
+| Methode | Verhalten |
+|---|---|
+| `y_axes(pane)` | Im Bereich konfigurierte Y-Achsen in Zeichenreihenfolge; die erste ist die primäre Achse. |
+| `y_axis(pane, axis_id)` | Sucht eine konfigurierte Y-Achse per stabiler ID. |
+| `y_axis_layouts(pane)` | Aufgelöste Rechtecke der Bereichsachsen im jüngsten Layout. |
+| `axis_scales(pane)` | Pro Achse aufgelöste Preisskalen aus der zuletzt gebauten Szene. |
+| `price_scale(pane)` | Aufgelöste Skala der primären Achse des Bereichs aus der zuletzt gebauten Szene. |
+| `add_y_axis(pane, axis, cx)` | Fügt zur Laufzeit eine Y-Achseninstanz hinzu; lehnt doppelte IDs und unbekannte Bereiche ab. |
+| `update_y_axis(pane, axis, cx)` | Ersetzt eine bestehende Y-Achsenkonfiguration per ID. |
+| `remove_y_axis(pane, axis_id, cx)` | Entfernt eine Y-Achse; Indikatoren, die ausdrücklich daran gebunden sind, werden auf die primäre Achse zurückgesetzt. |
+| `set_indicator_axis(id, y_axis_id, cx)` | Bindet eine Indikatorinstanz an eine Y-Achse ihres Bereichs; `None` oder eine unbekannte ID bedeutet die primäre Achse. |
+
+## Overlays und Werkzeugleisten
+
+| Methode | Verhalten |
+|---|---|
+| `overlays()` | Alle Overlays in Zeichenreihenfolge. |
+| `overlay(id)` | Sucht ein Overlay per ID. |
+| `selected_overlay()` | ID des aktuell ausgewählten Overlays oder `None`. |
+| `active_overlay_tool()` | Aktives einmaliges Zeichenwerkzeug oder `None` im Auswahlmodus. |
+| `set_overlay_tool(tool, cx)` | Aktiviert ein Zeichenwerkzeug oder kehrt in den Auswahlmodus zurück; setzt transienten Interaktionszustand zurück und leert das Fadenkreuz. |
+| `select_overlay(id, cx)` | Wählt ein sichtbares Overlay aus. |
+| `delete_selected_overlay(cx)` | Löscht das ausgewählte Overlay, sofern es nicht gesperrt ist. |
+| `set_overlay_locked(id, locked, cx)` | Setzt den Sperrzustand. |
+| `set_overlay_visible(id, visible, cx)` | Setzt die Sichtbarkeit; das Ausblenden des ausgewählten Objekts hebt auch die Auswahl auf. |
+| `clear_overlays(cx)` | Entfernt jedes Overlay (einschließlich gesperrter) und setzt Auswahl und aktives Werkzeug zurück. |
+| `replace_overlays(overlays, cx)` | Ersetzt die gesamte Liste atomar; ein Validierungsfehler lässt den aktuellen Zustand unverändert. |
+| `create_overlay(kind, anchors, cx)` | Erstellt ein fertiges Overlay mit Datenankern und liefert seine neue ID. |
+| `set_overlay_style(id, style, cx)` | Ersetzt den Stil eines Overlays; `false` für ungültige Stile, unbekannte IDs oder gesperrte Objekte. |
+| `set_overlay_text(id, text, cx)` | Aktualisiert den Text eines entsperrten Text-Overlays (nicht-leere Einzelzeile, höchstens 160 Zeichen). |
+| `overlay_hit_at(position)` | Prüft einen szenenlokalen logischen Punkt gegen Griffe und Overlay-Körper auf Treffer. |
+| `overlay_handle_rects()` | Griffrechtecke des ausgewählten sichtbaren Overlays in szenenlokalen logischen px. |
+| `overlay_toolbar_layout()` | Schreibgeschütztes Layout der flachen Overlay-Werkzeugleiste in fensterlokalen logischen px; `None`, wenn deaktiviert oder noch nicht gezeichnet. |
+| `overlay_toolbar_button_rect(action)` | Rechteck einer Werkzeugleisten-Schaltfläche im jüngsten Layout. |
+| `expanded_overlay_tool_group()` | Aktuell aufgeklappte Werkzeugleistengruppe, falls der gruppierte Modus aktiv und ein Menü offen ist. |
+| `toggle_overlay_tool_group(group, cx)` | Öffnet, schließt oder wechselt das Menü der gruppierten Werkzeugleiste. |
+| `close_overlay_tool_group(cx)` | Schließt das offene Menü der gruppierten Werkzeugleiste. |
+| `overlay_grouped_toolbar_layout()` | Schreibgeschütztes Layout der gruppierten Werkzeugleiste und ihres offenen Menüs. |
+| `overlay_style_editor_layout()` | Schreibgeschütztes Layout des Stilpanels des ausgewählten Overlays, wenn es sichtbar ist. |
+| `overlay_style_editor_control_rect(action)` | Rechteck eines Steuerelements des Stilpanels. |
+| `apply_overlay_style_editor_action(action, cx)` | Wendet eine Aktion des Stilpanels über `set_overlay_style` an. |
+| `apply_overlay_toolbar_action(action, cx)` | Wendet eine Werkzeugleistenaktion (Auswahl, Werkzeug, Löschen, Sperr-Umschalter, Design-Umschalter) über die öffentlichen Overlay-APIs an. |
+
+## Ereignismarkierungen
+
+| Methode | Verhalten |
+|---|---|
+| `markers()` | Aktuelle Ereignismarkierungen in Host-Reihenfolge. |
+| `replace_markers(markers, cx)` | Validiert und ersetzt die vollständige Markierungsliste transaktional; eine identische Liste ist ein No-op, und Fehler lassen die alte Liste und den Interaktionszustand unberührt. |
+| `clear_markers(cx)` | Löscht Markierungen sowie Hover- und angehefteten Detailzustand. |
+| `hovered_marker()` | ID der Markierung, die gerade eine Hover-Zusammenfassung zeigt, falls vorhanden. |
+| `active_marker()` | ID der Markierung, deren Detailkarte angeheftet ist, falls vorhanden. |
+| `dismiss_marker_detail(cx)` | Schließt nur die angeheftete Detailkarte und behält die Markierungsliste. |
+
+Markierungen sind reine Anzeigedaten und getrennt von Overlays; Semantik und Grenzen der Markierungen siehe [Funktionen](capabilities.md).
+
+## Design, Locale und Anzeige
+
+| Methode | Verhalten |
+|---|---|
+| `theme()` | Aktuell wirksames Design (Basisdesign plus Überschreibungen). |
+| `base_theme()` | Basisdesign ohne Überschreibungen. |
+| `theme_overrides()` | Aktuelle partielle Überschreibungsebene. |
+| `set_theme(theme, cx)` | Ersetzt das Basisdesign; bestehende Überschreibungen bleiben erhalten und werden darauf angewendet. |
+| `toggle_theme(cx)` | Schaltet dunkel/hell um (dunkel wird hell, jedes andere Basisdesign wird dunkel). |
+| `is_light_theme()` | Ob das Basisdesign die helle Voreinstellung ist (Überschreibungen beeinflussen dies nicht). |
+| `set_theme_overrides(overrides, cx)` | Ersetzt die partiellen Token-Überschreibungen; liefert `false` für einen gleichen Wert. |
+| `clear_theme_overrides(cx)` | Löscht alle Überschreibungen und stellt das Basisdesign wieder her. |
+| `locale()` | Aktuelle UI-Sprache. |
+| `set_locale(locale, cx)` | Wechselt die UI-Sprache, übersetzt einen offenen Parameterdialog neu und leert Text-/Szenen-Caches. |
+| `display_options()` | Aktuelle Anzeigeoptionen: Preisgenauigkeit, Tausendertrennung, Falten nachfolgender Nullen, Zeitzonenversatz und Tooltip-Suffix. |
+| `set_display_options(options, cx)` | Ersetzt die Anzeigeoptionen; liefert `false` für einen gleichen Wert. |
+| `chart_style()` | Aktueller Stil des Hauptcharts. |
+| `set_chart_style(style, cx)` | Wechselt den Stil des Hauptcharts (Kerzen, OHLC, Area, ...); liefert `false` für einen gleichen Wert. |
+| `tick_formatters()` | Aktuelle Formatter für Preis-/Zeitachsen-Ticks. |
+| `set_tick_formatters(formatters, cx)` | Ersetzt die Achsen-Tick-Formatter; nicht gesetzte Achsen behalten integrierte Labels. |
+| `tooltip_formatter()` | Aktueller OHLC-Tooltip-Formatter. |
+| `set_tooltip_formatter(formatter, cx)` | Ersetzt den OHLC-Tooltip-Formatter; nicht gesetzt behält die integrierten sieben Zeilen. |
+| `hotkeys()` | Aktuelle Hotkey-Bindungen. |
+| `set_hotkeys(hotkeys)` | Ersetzt die Hotkey-Bindungen; liefert `false` für gleiche Bindungen. |
+
+## Ereignis-Abonnements
+
+| Methode | Verhalten |
+|---|---|
+| `event_listener()` | Aktueller Host-Ereignislistener. |
+| `set_event_listener(listener)` | Setzt, ersetzt oder entfernt den Listener; ein neu installierter Listener startet mit dem aktuellen Zustand als Basis. |
+| `subscribe_chart_events(handler)` | Fügt einen Callback hinzu und liefert eine Abonnement-ID; Callbacks laufen synchron und dürfen die Ansicht nicht verändern. |
+| `unsubscribe_chart_events(id)` | Entfernt ein Abonnement; liefert `false` für eine unbekannte ID. |
+| `clear_chart_event_subscriptions()` | Entfernt alle Callbacks und liefert, wie viele entfernt wurden. |
+| `chart_event_subscription_count()` | Anzahl der aktuell auf der Ansicht registrierten Callbacks. |
+
+## Eingabe und Export
+
+| Methode | Verhalten |
+|---|---|
+| `handle_input_event(event, cx)` | Leitet ein Kern-`InputEvent` durch die Interaktions-Zustandsmaschine der mehreren Bereiche; liefert, ob das Ereignis konsumiert wurde. |
+| `export_svg(options)` | Exportiert die zuletzt gebaute Szene als eigenständige SVG-Zeichenkette; liefert `NotRendered`, wenn noch keine Szene gezeichnet wurde. |
+
+## Grenzen
+
+- Diese Seite deckt nur `KLineChartView` ab. Typen und Methoden des Crates `klinegp-core` (Daten, Indikatoren, Overlays, Layout, Szene) sind auf [docs.rs/klinegp-core](https://docs.rs/klinegp-core) und in den unten verlinkten Leitfäden dokumentiert.
+- Test-Helfer `*_for_tests` werden hinter einem Test-Feature kompiliert und hier absichtlich weggelassen.
+- Signaturen werden nicht inline ausgeschrieben; wenn ein Parametertyp unklar ist, prüfen Sie auf docs.rs die genaue Signatur für `0.2.0`.
+- Die Konfiguration erfolgt normalerweise beim Erstellen über `ChartConfig`; Laufzeit-Setter (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) liefern `false`, wenn sich der Wert nicht tatsächlich ändert.
+- `push_tick` und `set_hotkeys` fordern selbst kein Neuzeichnen an; der Host plant den nächsten Frame für Ticks und konfiguriert die Tastenabgleichung für Hotkeys.
+
+## Verwandte Themen
+
+- [Datenanbindung](data-integration.md) — Loader-, Tick- und Wechselverhalten hinter den Datenmethoden.
+- [Indikatoren](indicators.md) — integrierter Katalog, Legenden und Parameterdialoge.
+- [Zeichnen & Overlays](overlays.md) — Overlay-Werkzeuge, Styling und `overlay_store`-Persistenz.
+- [Funktionen](capabilities.md) — die vollständige Funktionsoberfläche und bekannte Grenzen.

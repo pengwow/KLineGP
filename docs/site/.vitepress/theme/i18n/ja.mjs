@@ -6,10 +6,35 @@ export default {
     guideTopics: [
       { slug: 'getting-started', label: 'はじめに' },
       { slug: 'embedding', label: '組み込み' },
+      { slug: 'data-integration', label: 'データ連携' },
+      { slug: 'examples', label: 'サンプルとレシピ' },
+      { slug: 'environment', label: '環境とプラットフォーム' },
       { slug: 'capabilities', label: '機能' },
+      { slug: 'charts', label: 'チャートとペイン' },
+      { slug: 'indicators', label: 'インジケーター' },
+      { slug: 'custom-indicators', label: 'カスタムインジケーター' },
+      { slug: 'overlays', label: '描画とオーバーレイ' },
+      { slug: 'axes-and-formatting', label: '軸とフォーマット' },
+      { slug: 'events', label: 'イベント' },
+      { slug: 'markers', label: 'イベントマーカー' },
+      { slug: 'theming', label: 'テーマと外観' },
+      { slug: 'interaction', label: '操作とショートカット' },
+      { slug: 'api-view', label: 'View API リファレンス' },
+      { slug: 'api-config', label: '設定とレイアウト' },
+      { slug: 'api-types', label: 'コアデータ型' },
+      { slug: 'errors', label: 'エラーと検証' },
       { slug: 'performance', label: 'パフォーマンス' },
-      { slug: 'web-demo', label: 'Web デモ' }
+      { slug: 'web-demo', label: 'Web デモ' },
+      { slug: 'faq', label: 'FAQ とトラブルシューティング' },
+      { slug: 'migration', label: 'バージョンと互換性' },
+      { slug: 'local-development', label: 'ローカル開発と貢献' }
     ],
+    sectionLabels: {
+      start: 'スタート',
+      features: '機能ガイド',
+      reference: 'リファレンス',
+      project: 'プロジェクトガイド'
+    },
     projectLinks: [
       { file: 'CHANGELOG.md', label: '変更履歴' },
       { file: 'docs/benchmark.md', label: 'パフォーマンスベンチマークの詳細' },
@@ -74,12 +99,12 @@ export default {
     ],
     railAria: 'ドキュメント',
     railKicker: 'ドキュメント',
-    railSummary: '5 つのトピック · 8 言語',
+    railSummary: '4 つのセクション · 8 言語',
     topics: [
       { slug: 'getting-started', label: 'はじめに ↗' },
-      { slug: 'embedding', label: '組み込み ↗' },
-      { slug: 'capabilities', label: '機能 ↗' },
-      { slug: 'performance', label: 'パフォーマンス ↗' }
+      { slug: 'data-integration', label: 'データ連携 ↗' },
+      { slug: 'indicators', label: 'インジケーター ↗' },
+      { slug: 'api-view', label: 'View API リファレンス ↗' }
     ],
     allDocs: 'すべてのドキュメント →'
   },

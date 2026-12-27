@@ -1,0 +1,127 @@
+---
+title: FAQ et dépannage
+description: Dépannage des questions courantes sur l’installation, les données, les indicateurs, les Overlays, les marqueurs, la démo Web et les performances.
+---
+
+# FAQ et dépannage
+
+Réponses aux questions courantes sur l’installation, les données, les indicateurs, les Overlays, les marqueurs, la démo Web et les performances. Chaque réponse indique les pages de guide pertinentes pour consulter tous les détails.
+
+## Installation et versions
+
+### Pourquoi la compilation échoue-t-elle avec une incompatibilité de version GPUI ?
+
+Un hôte qui dépend de la bibliothèque de graphique doit utiliser la même version de GPUI que `klinegp-gpui`. Fixez-la exactement à `gpui = "=0.3.0"` et utilisez Rust 1.100 avec edition 2024. Le dépôt fixe la chaîne d’outils, et une autre version de GPUI produit des incompatibilités de types et de traits.
+
+```toml
+[dependencies]
+klinegp = "0.2.0"
+gpui = "=0.3.0"
+```
+
+**Voir aussi :** [Premiers pas](getting-started.md), [Versions et compatibilité](migration.md).
+
+### Quelle version dois-je utiliser ?
+
+Utilisez la version actuelle `0.2.0`. Elle ajoute la couche de marqueurs d’événements en lecture seule et sert de base à la documentation. Les changements de version sont listés dans [Versions et compatibilité](migration.md) et dans le CHANGELOG du dépôt.
+
+**Voir aussi :** [Versions et compatibilité](migration.md), [Premiers pas](getting-started.md).
+
+## Données
+
+### Pourquoi le graphique est-il vide ou n’affiche-t-il qu’une seule ligne ?
+
+Vérifiez que la `Series` n’est pas vide après `set_data` ou `load_latest`, que chaque `Bar` passe la validation (valeurs finies, `high >= max(open, close)`, `low <= min(open, close)`, `volume >= 0`) et que les horodatages sont strictement croissants. Déclenchez aussi un nouveau rendu depuis l’hôte avec `cx.notify()` après le changement de série. Si la série ne contient qu’une barre, le graphique dessine légitimement une seule bougie.
+
+**Voir aussi :** [Intégration des données](data-integration.md), [Types de données de base](api-types.md).
+
+### Pourquoi un tick poussé n’actualise-t-il pas le graphique ?
+
+`Tick.ts` doit être aligné sur le compartiment de période par le flux amont. Un appel `push_tick` valide marque seulement la vue comme modifiée et n’appelle pas `cx.notify()`, l’hôte doit donc planifier lui-même le redessin. Un tick périmé ou en double renvoie `Dropped` sans changer l’état, et un tick invalide renvoie une erreur.
+
+**Voir aussi :** [Intégration des données](data-integration.md).
+
+### Pourquoi le chargement ou la pagination de l’historique ne se déclenche-t-il pas ?
+
+Appelez `set_loader` avant `load_latest`. `load_older` ne démarre que lorsque la vue est déjà chargée, que `has_more_older` est vrai et qu’aucune requête older n’est en cours. Sans chargeur, `switch_symbol` et `switch_period` renvoient `false`. Les réponses arrivées après un changement de génération sont écartées via leur `RequestTicket`.
+
+**Voir aussi :** [Intégration des données](data-integration.md), [Référence de l’API View](api-view.md).
+
+### Pourquoi le fuseau horaire est-il incorrect ?
+
+Seuls les décalages UTC fixes sont pris en charge. Configurez `TimeZoneOffset` avec `DisplayOptions.timezone` et activez `show_timezone_suffix` quand l’infobulle doit afficher le libellé ; le décalage accepte `-840..=840` minutes et rejette les zones IANA ou l’heure d’été. Les horodatages de données sont toujours en millisecondes UTC.
+
+**Voir aussi :** [Axes et formatage](axes-and-formatting.md).
+
+## Indicateurs
+
+### Pourquoi mon indicateur personnalisé ne s’affiche-t-il pas ?
+
+Vérifiez que la définition a été enregistrée avec `register_indicator`, que `create_registered_indicator` cible un panneau présent dans la disposition et que l’indicateur déclare au moins une sortie aux noms uniques. Les sorties valent `NaN` pendant les barres de `warmup`, ce qui est normal. Une définition inconnue ou des paramètres invalides renvoient `IndicatorBuildError`.
+
+**Voir aussi :** [Indicateurs personnalisés](custom-indicators.md), [Indicateurs](indicators.md).
+
+### Pourquoi la modification des paramètres échoue-t-elle ou la boîte de dialogue ne s’ouvre-t-elle pas ?
+
+Pour les indicateurs personnalisés, mettez à jour les paramètres avec `set_registered_indicator_params` ; seule la même définition est acceptée, et des paramètres invalides renvoient une erreur tout en conservant l’ancienne instance. Un indicateur intégré sans paramètres, comme VOL, renvoie `false` depuis `open_param_dialog`.
+
+**Voir aussi :** [Indicateurs personnalisés](custom-indicators.md), [Indicateurs](indicators.md).
+
+## Overlays et dessin
+
+### Pourquoi la barre d’outils de dessin ou le panneau de style n’apparaît-il pas ?
+
+`overlay_toolbar`, `overlay_toolbar_groups` et `overlay_style_editor` valent tous `false` par défaut et doivent être activés dans `ChartConfig`. Le panneau de style est aussi masqué quand la zone de graphique disponible est inférieure à 332×148 px logiques ou quand une boîte de dialogue de paramètres est ouverte, et il exige un Overlay sélectionné.
+
+**Voir aussi :** [Dessin et Overlays](overlays.md), [Configuration et mise en page](api-config.md).
+
+### Pourquoi la restauration du JSON `overlay_store` échoue-t-elle ?
+
+La désérialisation rejette les versions inconnues (le format courant est v1), les données d’Overlay invalides, les ids en double et le JSON mal formé. Validez la version du document et chaque Overlay avant la restauration, et gardez les ids uniques dans la liste.
+
+**Voir aussi :** [Dessin et Overlays](overlays.md), [Types de données de base](api-types.md).
+
+## Événements et marqueurs
+
+### Pourquoi les marqueurs manquent-ils ou les cartes ne sont-elles pas interactives ?
+
+Appelez d’abord `replace_markers`. L’horodatage d’un ancrage `Bar` doit correspondre exactement à une barre de la série courante ; un `Point` hors de la zone de tracé, une bulle plus large que la zone de tracé ou un amas dense sans emplacement disponible est ignoré pour l’image courante seulement. Les marqueurs se dessinent uniquement sur le panneau de prix principal, et seuls les marqueurs dotés d’un `MarkerDetail` sont interactifs. Le survol et le clic cèdent tant qu’un outil de dessin, un Overlay, une session de glissement, une boîte de dialogue ou un menu déployé est actif, et les marqueurs ne sont pas écrits dans `overlay_store`.
+
+**Voir aussi :** [Marqueurs d’événements](markers.md), [Événements](events.md).
+
+### Pourquoi mon callback d’événement ne reçoit-il rien ?
+
+Vérifiez qu’un écouteur ou un abonnement est installé, et rappelez-vous que la première installation utilise l’état courant comme référence sans rejouer l’historique. Un hôte qui n’appelle jamais `replace_markers` ne reçoit aucun événement de marqueur, et les callbacks ne doivent pas modifier la vue de façon synchrone. Une seule opération peut aussi produire plusieurs événements dans un ordre fixe.
+
+**Voir aussi :** [Événements](events.md), [Référence de l’API View](api-view.md).
+
+## Démo Web
+
+### De quoi la démo Web a-t-elle besoin et comment l’intégrer ?
+
+La démo Web nécessite un navigateur de bureau compatible WebGPU ou WebGL2. Le WASM n’est pas chargé au premier rendu ; il est téléchargé à la demande après le clic sur démarrer par l’utilisateur, et toutes les données sont synthétiques. Les viewports inférieurs à 960px ou avec un pointeur grossier utilisent une disposition tactile. Une iframe garde une taille logique fixe et ne pilote pas directement le graphique interne, tandis que `embed=1` masque la barre supérieure de l’aperçu. La démo complète se trouve sous `/preview-web/`.
+
+**Voir aussi :** [Démo Web](web-demo.md), [Intégration](embedding.md).
+
+## Performances
+
+### Que garantissent réellement les seuils de performance ?
+
+P7, P8 et P10 sont des seuils de régression pour des charges de travail fixes utilisant un seuil de 15% P95. Ils ne constituent ni une promesse de FPS, ni une comparaison entre bibliothèques, ni un SLA mobile. Les références proviennent d’une machine macOS arm64 fixe, les résultats sur un runner hébergé ne sont donc pas directement comparables. Ils exigent aussi que la mesure `p95` reste proche de la référence enregistrée plutôt que d’égaler des temps absolus.
+
+**Voir aussi :** [Performances](performance.md), [Notes de benchmark](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md).
+
+## Limites d’extension
+
+### Qu’est-ce qui n’est pas pris en charge ?
+
+L’enregistrement d’Overlays personnalisés, les indicateurs en script, DSL ou Python, l’export PNG ou JPEG et les sources de données de marché personnalisées ne sont pas pris en charge. `export_svg` renvoie seulement une chaîne SVG au niveau scène de la scène la plus récemment construite, pas une image bitmap rendue. Les indicateurs personnalisés sont exclusivement du Rust à la compilation.
+
+**Voir aussi :** [Fonctionnalités](capabilities.md), [Référence de l’API View](api-view.md).
+
+## Voir aussi
+
+- [Premiers pas](getting-started.md) — installer les crates et exécuter les premiers exemples.
+- [Fonctionnalités](capabilities.md) — la surface complète des fonctionnalités et les limites connues.
+- [Versions et compatibilité](migration.md) — politique de version et étapes de mise à niveau.
+- [Démo Web](web-demo.md) — aperçu navigateur et comportement d’intégration.

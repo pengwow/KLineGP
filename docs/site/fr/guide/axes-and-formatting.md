@@ -1,0 +1,183 @@
+---
+title: Axes et formatage
+description: Plusieurs axes Y par panneau, modes d’échelle de prix, options de disposition des axes, précision et fuseau horaire d’affichage, formateurs de graduations et d’infobulle.
+---
+
+# Axes et formatage
+
+Chaque panneau possède une liste ordonnée d’axes Y et un axe temporel inférieur partagé. Un panneau peut afficher un axe principal plus des axes externes ou internes supplémentaires de chaque côté, chacun avec son mode d’échelle de prix, sa direction et sa plage fixe. Le formatage vient par-dessus : `DisplayOptions` contrôle la précision, le regroupement, les zéros finaux et le décalage UTC fixe, tandis que des callbacks facultatifs remplacent les libellés de graduations d’axe et les lignes de l’infobulle OHLC.
+
+## Plusieurs axes Y
+
+Une valeur `YAxis` configure un axe. Les panneaux les stockent dans `y_axes` dans l’ordre de dessin.
+
+| Champ | Type | Signification |
+|---|---|---|
+| `id` | `YAxisId` | Identifiant stable local au panneau. `YAxisId::PRIMARY` vaut `YAxisId(0)` et constitue le défaut. |
+| `side` | `YAxisSide` | `Left` ou `Right`. Pour les axes externes, il choisit le côté ; pour les axes internes, il choisit le bord de la zone de tracé qui porte la bande de libellés. |
+| `inside` | `bool` | Dessine l’axe dans une bande de libellés à l’intérieur de la zone de tracé au lieu de réserver une largeur externe. |
+| `mode` | `PriceScaleMode` | Mode de correspondance des prix : `Linear`, `Log` ou `Percent`. |
+| `reverse` | `bool` | Inverse la direction verticale des prix quand `true` (les prix élevés apparaissent plus bas). |
+| `range` | `AxisRange` | `Auto` ou une plage de prix bruts fixe. |
+
+`YAxis::right_linear()` est le défaut et le modèle utilisé par chaque panneau créé par les dispositions par défaut : id `YAxisId::PRIMARY`, côté `Right`, externe (`inside = false`), `Linear`, `reverse = false` et `AxisRange::Auto`. `YAxis::new(id, side, mode)` crée un axe supplémentaire avec les mêmes défauts sauf l’id, le côté et le mode indiqués. Enchaînez `with_inside`, `with_reverse`, `with_range` et `with_auto_range` pour l’ajuster.
+
+## Sémantique des axes
+
+- Dans un même panneau, la première entrée de `y_axes` est l’axe principal. Un indicateur lié avec `None`, ou lié à un id inexistant, revient à cet axe principal.
+- Un axe avec `inside = true` occupe seulement une bande de libellés à l’intérieur de la zone de tracé et ne réduit pas la largeur de celle-ci.
+- Chaque axe externe du même côté prend sa propre copie de la largeur d’axe Y configurée ; les axes externes gauche et droit consomment la largeur de leur côté respectif.
+- La disposition des axes est recalculée dès que les axes, les liaisons, les modes ou les options de disposition changent ; les liaisons d’indicateurs sont stockées séparément des définitions d’axes.
+
+## Plages d’axes
+
+- `AxisRange` a deux formes : `Auto` (le défaut) et `Fixed { min, max }`. Auto met à l’échelle à partir des données liées visibles ; Fixed utilise le domaine de prix bruts fourni et désactive le calcul automatique de plage.
+- Une plage fixe ne prend effet que si ses deux bornes sont finies et `min < max`. Toute autre plage fixe revient à `Auto`.
+- Combiner une plage fixe avec `PriceScaleMode::Log` exige en plus `min > 0`.
+- `Percent` exécute toujours la mise à l’échelle automatique pour obtenir un prix de référence positif, puis applique les bornes inférieure et supérieure fixes à l’échelle résultante.
+
+## Modes d’échelle de prix
+
+| Mode | Correspondance et sémantique des libellés |
+|---|---|
+| `PriceScaleMode::Linear` | Associe linéairement le prix brut à la hauteur de la zone de tracé. Les graduations et infobulles affichent les prix bruts. |
+| `PriceScaleMode::Log` | Associe linéairement le logarithme naturel du prix. Les prix nuls ou négatifs ne peuvent pas être associés et la plage fixe exige `min > 0`. |
+| `PriceScaleMode::Percent` | La correspondance de position est identique à `Linear`. `reference_price` est la clôture de la première barre visible et sert aux libellés en pourcentage et aux conversions. |
+
+`ChartConfig.price_scale_mode` remplace le mode de l’axe principal du panneau principal ; tous les autres axes continuent d’utiliser leur propre `YAxis.mode`. Utilisez `update_y_axis` pour modifier un axe non principal ou un axe d’un autre panneau.
+
+## API de la vue pour les axes
+
+| Méthode | Comportement |
+|---|---|
+| `y_axes(pane)` | Axes Y configurés du panneau dans l’ordre de dessin ; le premier est l’axe principal. `None` pour un panneau inconnu. |
+| `y_axis(pane, axis_id)` | Recherche un axe configuré par son id stable. |
+| `y_axis_layouts(pane)` | Rectangles résolus de chaque axe du panneau dans la dernière disposition ; `None` avant la première disposition ou pour un panneau inconnu. |
+| `axis_scales(pane)` | Échelles de prix résolues par axe à partir de la scène la plus récemment construite ; `None` quand rien n’a été construit ou que le cache de scène est périmé. |
+| `price_scale(pane)` | `PriceScale` résolue de l’axe principal du panneau. |
+| `add_y_axis(pane, axis, cx)` | Ajoute un axe à l’exécution. Un id en double ou un panneau inconnu renvoie `false`. Si `y_axes` était vide, le nouvel axe devient principal. |
+| `update_y_axis(pane, axis, cx)` | Remplace l’axe de même id. Un id inconnu ou une valeur égale renvoie `false`. |
+| `remove_y_axis(pane, axis_id, cx)` | Supprime un axe. Les indicateurs explicitement liés à l’axe supprimé sont réinitialisés sur l’axe principal (`None`). Quand l’axe principal est supprimé, les liaisons `None` suivent automatiquement le nouveau premier axe ; quand aucun axe ne reste, le panneau réutilise l’axe implicite `YAxisId::PRIMARY`. |
+| `set_indicator_axis(id, y_axis_id, cx)` | Lie un indicateur à un axe de son panneau ; `None` ou un id inconnu signifie l’axe principal. Renvoie `false` quand la liaison est inchangée. |
+| `convert_to_pixel_on_axis(pane, axis_id, data_index, price)` | Convertit un index de données continu et un prix brut en pixels logiques locaux à la scène avec l’axe indiqué. Il n’y a pas de repli sur un axe inconnu : un axe inconnu, une scène non dessinée, un cache invalidé ou une entrée non finie renvoient `None`. |
+| `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Même conversion en partant d’un horodatage en millisecondes UTC sur l’axe indiqué. |
+| `convert_from_pixel_on_axis(pane, axis_id, position)` | Conversion inverse sur l’axe indiqué. |
+
+Les conversions `*_on_axis` utilisent l’échelle résolue de cet axe, ainsi `reverse` et une plage fixe se reflètent dans la coordonnée y renvoyée. Les méthodes simples `convert_to_pixel` et `convert_from_pixel` utilisent toujours l’axe principal du panneau.
+
+## Options de disposition des axes
+
+`AxisLayoutOptions` contient les trois dimensions partagées utilisées par la résolution de disposition. Ses valeurs par défaut sont les constantes de disposition :
+
+| Champ | Type | Constante par défaut |
+|---|---|---|
+| `x_axis_height` | `f64` | `DEFAULT_TIME_AXIS_HEIGHT` (28 px logiques) |
+| `y_axis_width` | `f64` | `DEFAULT_PRICE_AXIS_WIDTH` (76 px logiques) |
+| `gap` | `f64` | `DEFAULT_PANE_GAP` (0 px logique) |
+
+- `AxisLayoutOptions::new(x_axis_height, y_axis_width, gap)` construit une valeur sans validation ; `is_valid()` exige que les trois valeurs soient finies et non négatives (zéro est autorisé).
+- Enchaînez `with_x_axis_height`, `with_y_axis_width` et `with_gap` pour ajuster des champs individuels.
+- `axis_layout_options()` lit les options courantes et `set_axis_layout_options(options, cx)` les remplace atomiquement. Une valeur invalide ou inchangée renvoie `false` sans modifier la disposition, le cache ni l’état ; un appel réussi résout à nouveau la disposition avec le rectangle disponible le plus récent et demande un nouveau rendu.
+- `x_axis_height` est partagé par l’axe temporel inférieur, `y_axis_width` est la largeur de chaque axe de prix externe et `gap` sépare les panneaux adjacents.
+
+## Options d’affichage
+
+`DisplayOptions` contrôle la présentation numérique et temporelle. Ses valeurs par défaut sont `price_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` et `show_timezone_suffix = false`.
+
+| Champ | Type | Défaut | Signification |
+|---|---|---|---|
+| `price_precision` | `Option<u8>` | `None` | `None` adapte 2..=12 décimales selon le pas de graduation ou la valeur de l’infobulle ; `Some` impose ce nombre de décimales, borné à `0..=MAX_PRICE_PRECISION`. |
+| `group_thousands` | `bool` | `true` | Insère des séparateurs de milliers `,` uniquement dans la partie entière. |
+| `trim_trailing_zeros` | `bool` | `true` | Supprime les zéros fractionnaires finaux et un point décimal final. |
+| `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Décalage UTC fixe utilisé pour les libellés de l’axe temporel et les heures des infobulles. |
+| `show_timezone_suffix` | `bool` | `false` | Ajoute le libellé de fuseau horaire (par exemple ` UTC+8`) aux heures des infobulles. |
+
+`TimeZoneOffset` stocke un décalage fixe en minutes, positif à l’est d’UTC. `TimeZoneOffset::new(minutes)` accepte `-840..=840` et renvoie `None` hors de cette plage ; `TimeZoneOffset::UTC` est le décalage nul. Son `label()` produit des libellés de style `UTC`, `UTC+8`, `UTC+5:30` ou `UTC-3`. Tous les horodatages de données restent en millisecondes UTC ; le décalage n’est appliqué qu’au formatage.
+
+## Formateurs de graduations et d’infobulle
+
+`AxisTickFormatters` porte jusqu’à deux callbacks facultatifs et est vide par défaut ; les callbacks non définis conservent les libellés intégrés. Les callbacks remplacent uniquement le texte affiché et ne changent jamais les positions de graduation, les plages, les lignes de grille, le réticule ni les valeurs des données.
+
+- `AxisTickFormatters::with_price(F)` installe un callback `Fn(PriceLabelContext, &str) -> String` qui reçoit le contexte en lecture seule et le texte du libellé intégré.
+- `AxisTickFormatters::with_time(F)` installe un callback `Fn(TimeLabelContext, &str) -> String`.
+- Un résultat de callback vide, composé uniquement d’espaces ou contenant des caractères de contrôle revient au libellé intégré.
+
+`PriceLabelContext` décrit une graduation de prix :
+
+| Champ | Type | Signification |
+|---|---|---|
+| `pane` | `PaneId` | Panneau auquel appartient la graduation. |
+| `axis_id` | `YAxisId` | Axe auquel appartient la graduation ; l’axe principal implicite est `YAxisId::PRIMARY`. |
+| `mode` | `PriceScaleMode` | Mode d’échelle final utilisé par cet axe. |
+| `value` | `f64` | Valeur de prix brute ; le mode `Percent` transmet aussi le prix brut, pas le pourcentage. |
+
+`TimeLabelContext` décrit une graduation temporelle :
+
+| Champ | Type | Signification |
+|---|---|---|
+| `period` | `Period` | Période courante de la série. |
+| `index` | `usize` | Index global de barre basé sur zéro pour la graduation. |
+| `timestamp_ms` | `i64` | Horodatage en millisecondes UTC de cette barre. |
+| `timezone` | `TimeZoneOffset` | Décalage UTC fixe actuellement utilisé par les options d’affichage. |
+
+`TooltipFormatter` enveloppe le callback du contenu de l’infobulle OHLC. `TooltipFormatter::new()` démarre vide et conserve les sept lignes intégrées ; `with_lines(F)` installe un callback `Fn(TooltipContext, &[String]) -> Vec<String>` qui reçoit le contexte et les lignes intégrées courantes.
+
+| Champ | Type | Signification |
+|---|---|---|
+| `pane` | `PaneId` | Panneau touché ; les constructeurs à panneau unique utilisent `PaneId(0)`. |
+| `index` | `usize` | Index basé sur zéro de la barre aimantée. |
+| `period` | `Period` | Période courante de la série. |
+| `bar` | `Bar` | Barre aimantée avec les valeurs OHLCV brutes. |
+| `previous_close` | `Option<f64>` | Clôture de la barre précédente quand elle existe et est finie. |
+| `change_percent` | `Option<f64>` | Pourcentage de variation par rapport à la clôture précédente quand il est calculable et fini. |
+
+- Un `Vec` vide renvoyé masque l’infobulle ; un résultat non vide conserve au plus `MAX_TOOLTIP_LINES` (32) lignes.
+- Si une ligne conservée est vide ou contient des caractères de contrôle, le résultat entier revient aux sept lignes intégrées.
+- Le formateur ne change ni le réticule, ni les bulles d’axe, ni le panneau touché, ni les données, ni la fenêtre d’affichage.
+
+| Méthode de la vue | Comportement |
+|---|---|
+| `tick_formatters()` | Formateurs de graduations d’axe courants. |
+| `set_tick_formatters(formatters, cx)` | Remplace les formateurs de graduations ; renvoie `false` pour une valeur égale ou les mêmes callbacks partagés. |
+| `tooltip_formatter()` | Formateur d’infobulle OHLC courant. |
+| `set_tooltip_formatter(formatter, cx)` | Remplace le formateur d’infobulle ; renvoie `false` pour une valeur égale ou le même callback partagé. |
+| `display_options()` | Options d’affichage courantes. |
+| `set_display_options(options, cx)` | Remplace les options d’affichage ; renvoie `false` quand rien n’a changé. |
+
+```rust
+use klinegp_core::{
+    AxisTickFormatters, PriceLabelContext, PriceScaleMode, TooltipContext, TooltipFormatter,
+};
+
+let tick_formatters = AxisTickFormatters::new()
+    .with_price(|context: PriceLabelContext, text| match context.mode {
+        PriceScaleMode::Percent => text.to_owned(),
+        PriceScaleMode::Linear | PriceScaleMode::Log => format!("{text} CNY"),
+    })
+    .with_time(|_context, text| text.to_owned());
+
+view.set_tick_formatters(tick_formatters, cx);
+
+let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipContext, lines| {
+    let mut next = lines.to_vec();
+    next.push(format!("Range: {:.2}-{:.2}", context.bar.low, context.bar.high));
+    next
+});
+
+view.set_tooltip_formatter(tooltip_formatter, cx);
+```
+
+## Limites
+
+- Les fuseaux horaires sont uniquement des décalages UTC fixes. Les zones IANA, l’heure d’été et les motifs de date propres à une locale ne sont pas pris en charge.
+- Les formateurs remplacent uniquement le texte affiché ; ils ne peuvent pas changer les positions de graduation, les échelles, les plages, les lignes de grille, le réticule, le test de collision, les données ni la fenêtre d’affichage.
+- Tant qu’une carte de détail de marqueur est visible, l’infobulle OHLC est supprimée ; le `TooltipFormatter` d’origine revient après la fermeture de la carte.
+- `MAX_TOOLTIP_LINES` plafonne les lignes personnalisées de l’infobulle, et toute ligne vide ou contenant un caractère de contrôle écarte tout le résultat personnalisé au profit des lignes intégrées.
+- `DisplayOptions.price_precision` est borné par `MAX_PRICE_PRECISION` ; une précision forcée ne peut dépasser 12 décimales, et les axes `Log` ne peuvent pas associer des prix nuls ou négatifs.
+
+## Voir aussi
+
+- [Référence de l’API View](api-view.md) — tableaux de méthodes groupées pour les réglages d’axes, d’affichage et de formateurs.
+- [Configuration et mise en page](api-config.md) — champs `ChartConfig` et disposition de panneaux par défaut.
+- [Types de données de base](api-types.md) — référence au niveau des champs pour `YAxis`, `DisplayOptions`, `TimeZoneOffset` et les contextes de formateurs.
+- [Thèmes et apparence](theming.md) — jetons de thème qui colorent les axes, les lignes de grille, les infobulles et le réticule.

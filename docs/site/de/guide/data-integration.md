@@ -1,0 +1,222 @@
+---
+title: Datenanbindung
+description: Datenmodell, Perioden, asynchrones Paging mit DataLoader, push_tick, Symbol- und Periodenwechsel sowie häufige Fallstricke.
+---
+
+# Datenanbindung
+
+Alle Marktdaten liefert der Host. KLineGP speichert, validiert, aggregiert und rendert Balken und Ticks, bringt aber keinen Marktdaten-Feed, keinen Netzwerk-Client und keinen Lebenszyklus für Echtzeit-Abonnements mit. Diese Seite behandelt das Datenmodell (`Bar`, `Tick`, `Series`, `Period`), das asynchrone Laden des Verlaufs über `DataLoader`, Echtzeit-`push_tick`, den Wechsel von Symbol und Periode sowie die Fallstricke, über die Host-Integrationen am häufigsten stolpern. Für das Einbinden der Ansicht selbst beginnen Sie mit [Einbettung](embedding.md).
+
+## Datenmodell
+
+### Bar
+
+Ein `Bar` ist eine OHLCV-Kerze in rohen numerischen Einheiten; sein Speicherlayout ist auf 48 Bytes festgelegt.
+
+| Feld | Typ | Einheit und Regel |
+|---|---|---|
+| `ts` | `i64` | Startzeit des Balkens in UTC-Millisekunden. Die strikte Steigerung prüft `Series`, nicht `Bar` allein. |
+| `open` | `f64` | Eröffnungskurs in rohen Preiseinheiten. |
+| `high` | `f64` | Höchstkurs in rohen Preiseinheiten. |
+| `low` | `f64` | Tiefstkurs in rohen Preiseinheiten. |
+| `close` | `f64` | Schlusskurs in rohen Preiseinheiten. |
+| `volume` | `f64` | Volumen in rohen Volumeneinheiten; muss nicht-negativ sein. |
+
+`Bar::validate` (läuft auch, sobald ein Balken in `Series` eintritt) erzwingt:
+
+- jedes Gleitkommafeld (`open`, `high`, `low`, `close`, `volume`) muss endlich sein;
+- `volume >= 0`;
+- `high >= max(open, close)` und `low <= min(open, close)`.
+
+Preise müssen nicht positiv sein. `ts` muss innerhalb einer Serie streng steigend sein; diese Regel gehört zu `Series`, sodass ein einzelner Balken auch konstruiert werden kann, bevor seine Nachbarn bekannt sind.
+
+### Tick
+
+Ein `Tick` ist ein Marktschritt, den der vorgelagerte Feed bereits auf ein Balkenintervall ausgerichtet hat.
+
+| Feld | Typ | Einheit und Regel |
+|---|---|---|
+| `ts` | `i64` | Startzeit des Balkenintervalls in UTC-Millisekunden, vorgelagert ausgerichtet. |
+| `price` | `f64` | Ausführungspreis in rohen Preiseinheiten; muss endlich sein. |
+| `volume_delta` | `f64` | Volumenzuwachs dieses Ticks; muss endlich und nicht-negativ sein. |
+
+`Tick::validate` lehnt nicht-endliche Preise, nicht-endliche Volumenzuwächse und negative Zuwächse ab. Die Bibliothek rundet Tick-Zeitstempel niemals auf eine Periodengrenze; siehe die Fallstricke am Ende dieser Seite.
+
+### Series
+
+`Series` ist der Container, aus dem die Ansicht zeichnet: ein streng zeitlich steigendes Array abgeschlossener Balken plus höchstens ein sich bildender Balken (der neueste, noch offene Balken).
+
+- Konstruktion: `Series::new(symbol, period)` erstellt eine leere Serie (`revision = 0`, `epoch = 0`); `Series::from_closed(symbol, period, bars)` baut aus abgeschlossenen Balken auf; `Series::from_closed_with_turnover(symbol, period, bars, turnover)` hängt zusätzlich die ausgerichtete Umsatzspalte an. Beide Konstruktoren sind atomar: Jeder ungültige Balken oder Umsatzwert lässt den gesamten Aufruf fehlschlagen, und es wird keine Teilserie zurückgegeben.
+- Lesen: `len()` zählt abgeschlossene plus sich bildende Balken, `len_closed()` nur abgeschlossene Balken, `is_empty()` ist wahr, wenn keiner von beiden existiert; `get(index)` indexiert zuerst abgeschlossene Balken und dann den sich bildenden Balken, `last()` bevorzugt den sich bildenden Balken, `closed()` gibt den Schnitt der abgeschlossenen Balken zurück und `forming()` den optionalen sich bildenden Balken.
+- Umsatz-Sidecar: eine optionale Umsatzspalte pro Balken, ausgerichtet auf jeden Balken (abgeschlossen + sich bildend). Unbekannte Positionen werden als `NaN` gespeichert; bekannte Werte liest man mit `turnover_at(index)`, das `None` für Indizes außerhalb des Bereichs, eine fehlende Spalte oder eine unbekannte Position liefert. `set_turnover(Option<Vec<f64>>)` setzt oder entfernt die Spalte; übergebene Werte müssen endlich und nicht-negativ sein, und die Länge muss der Balkenanzahl entsprechen.
+- Versionierung: `revision()` erhöht sich bei jeder wirksamen Änderung (Anhängen, Tick-Aktualisierung, Voranstellen, Umsatzänderung). `epoch()` ist der historische Ursprung: Er erhöht sich, wenn älterer Verlauf vorangestellt wird oder sich die Umsatzspalte ändert (einschließlich des ersten `append_closed_with_turnover`-Aufrufs, der den Sidecar einrichtet), was Indikatoren signalisiert, komplett neu aufzubauen. Das reine Anhängen neuerer Balken ändert `epoch()` nie, es sei denn, dieses Anhängen ist der erste `append_closed_with_turnover`-Aufruf, der den Umsatz-Sidecar einrichtet.
+- Die Periode ist Metadatum: `Series` speichert `Period` nur für Anzeige- und Anfragesemantik; Ticks werden nicht zu Intervallen aggregiert.
+
+## Perioden
+
+`Period` definiert neun feste Perioden; alle Zeitstempel in der Bibliothek sind UTC-Millisekunden.
+
+| Variante | Label | Nominale Länge |
+|---|---|---|
+| `Min1` | `1m` | 60,000 ms |
+| `Min5` | `5m` | 300,000 ms |
+| `Min15` | `15m` | 900,000 ms |
+| `Min30` | `30m` | 1,800,000 ms |
+| `Hour1` | `1h` | 3,600,000 ms |
+| `Hour4` | `4h` | 14,400,000 ms |
+| `Day1` | `1d` | 86,400,000 ms |
+| `Week1` | `1w` | Variiert mit dem Kalender |
+| `Month1` | `1M` | Variiert mit dem Kalender |
+
+`Period::nominal_ms()` liefert die feste Millisekundenlänge für `Min1` bis `Day1` und `None` für `Week1` / `Month1`, deren Längen vom Kalender abhängen. `Period::is_intraday()` ist für `Min1` bis `Hour4` wahr.
+
+## Verlauf laden
+
+### Das DataLoader-Trait
+
+```rust
+pub trait DataLoader: Send + Sync {
+    fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>;
+}
+```
+
+`BoxFuture<T>` ist `Pin<Box<dyn Future<Output = T> + Send + 'static>>`. Die Bibliothek hängt von keiner Async-Runtime ab: Der Host kann `load` mit einem Thread-Pool, einem Executor-Timer oder einem synchronen Fake implementieren, der ein bereits fertiges Future zurückgibt.
+
+`LoadRequest` beschreibt eine Seite:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `symbol` | `SymbolId` | Zu ladendes Symbol. |
+| `period` | `Period` | Zu ladende Balkenperiode. |
+| `before_ts` | `Option<i64>` | Nur Balken streng vor diesem UTC-Millisekunden-Zeitstempel anfragen; `None` fragt die neueste Seite an. |
+| `limit` | `usize` | Maximale Anzahl Balken auf dieser Seite. |
+
+`LoadResponse` bringt die Seite zurück:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `bars` | `Vec<Bar>` | Eine Seite abgeschlossener Balken, streng nach Zeit steigend. |
+| `turnover` | `Option<Vec<f64>>` | Optionale Umsatzspalte, gleiche Länge wie `bars`, jeder Wert endlich und nicht-negativ; `None` bedeutet, diese Seite trägt keine Spalte. |
+| `has_more_older` | `bool` | Ob älterer Verlauf für weiteres Paging vorhanden ist. |
+
+`LoadError { message, retryable }` unterscheidet wiederholbare Transportfehler von dauerhaften (zum Beispiel einem unbekannten Symbol). `LoadResponse::new(bars, has_more_older)` ist eine Kurzform für eine Antwort ohne Umsatz.
+
+### Generation, Tickets, Status und Anwendungsergebnisse
+
+- `LoadKind` ist `Latest` (die neueste Seite ersetzt die gesamte Serie) oder `Older` (eine ältere Seite wird an den Anfang der Serie gestellt).
+- Für jede Anfrage wird ein `RequestTicket { generation, kind, request }` ausgegeben. Die Antwort muss mit demselben Ticket zurückgegeben werden.
+- `LoadStatus` ist `Idle` (noch keine Anfrage gestellt), `Loading`, `Loaded` oder `Error { message, retryable }`; `is_loading()` und `error()` sind Komfortzugriffe.
+- `LoadApply` ist das Ergebnis der Anwendung einer Antwort: `Stale` (Generation stimmt nicht überein: die gesamte Antwort wird verworfen und nichts geändert), `Ignored` (passende Generation, aber keine passende laufende Anfrage, zum Beispiel eine doppelte oder gefälschte Antwort: keine Nebenwirkungen), `Replaced { has_more_older }`, `Prepended { count, has_more_older }` oder `Failed { retryable }`.
+- Generation-Semantik: `load_latest`, `switch_symbol`, `switch_period` und eine Latest-Wiederholung erhöhen jeweils die Generation. Eine Older-Wiederholung behält die Generation, wenn sie dieselbe ältere Seite erneut versuchen kann. Jede Antwort, deren Ticket-Generation nicht mehr übereinstimmt, wird als `Stale` verworfen, sodass eine verspätete Seite eines früheren Symbols oder einer früheren Periode nie wieder im Chart aufblitzen kann. Eine Antwort mit passender Generation, aber ohne laufende Anfrage wird ohne Nebenwirkungen ignoriert.
+
+Hosts sollten `DataLoader::load` niemals selbst aufrufen und die Balken in `Series` pushen. Lassen Sie die Ansicht die Anfrage steuern und leiten Sie das Ergebnis über `apply_load_result` zurück, die einzige Stelle, die Tickets respektiert und Serie, Indikatoren, Status und Viewport gemeinsam aktualisiert. Bei einer Latest-Antwort wird `Series` aus der Seite neu aufgebaut (mit `turnover`, falls geliefert); ungültige Balken lassen das Laden als wiederholbaren `Error` fehlschlagen und die bestehende Serie unberührt. Bei einer Older-Antwort werden nur Balken streng älter als der derzeit älteste Balken behalten und vorangestellt; das Voranstellen von `count` Balken verschiebt den Viewport um `count` nach rechts, damit der sichtbare Inhalt an Ort und Stelle bleibt.
+
+### Paging, Wiederholung und Ansichtsmethoden
+
+- `DEFAULT_LOAD_LIMIT = 500` Balken pro Seite. `ChartConfig::load_page_size` überschreibt dies; `0` fällt auf den Standard zurück.
+- `AUTO_LOAD_OLDER_EDGE_BARS = 1.0`: Wenn sich die rechte Kante des Viewports bis auf einen Balken an die Linke der zulässigen Scrollposition nähert, fordert die Ansicht automatisch eine ältere Seite an, sofern der Status `Loaded` ist, `has_more_older` wahr ist, keine Older-Anfrage läuft und Auto-Follow aus ist. Die automatische Anfrage wird erneut scharfgeschaltet, sobald der Viewport die linke Kante wieder verlässt.
+- Ansichtsmethoden: `set_loader(Arc<dyn DataLoader>)` installiert den Loader; `load_latest(cx)` fordert die neueste Seite an; `load_older(cx)` fordert eine ältere Seite an; `retry_load(cx)` wiederholt den letzten wiederholbaren Fehler; `switch_symbol(symbol, cx)` und `switch_period(period, cx)` wechseln die Sitzung; `has_more_older()`, `load_status()`, `loader_generation()`, `is_loading_latest()` und `is_loading_older()` melden den Controller-Zustand.
+- `load_latest` liefert `false`, wenn kein Loader installiert ist. `load_older` liefert nur dann `true`, wenn der Status `Loaded` ist, `has_more_older` wahr ist, die Serie nicht leer ist und keine Older-Anfrage läuft. `retry_load` liefert `false`, wenn kein Loader installiert ist oder der aktuelle Fehler nicht wiederholbar ist.
+- Während eine Latest-Anfrage läuft, zeichnet das Chart ein Ladebanner. Ein wiederholbarer Fehler zeichnet ein Wiederholungsbanner; `load_retry_rect()` und `load_banner_layout()` legen dessen Geometrie offen (die Wiederholungs-Trefferfläche ist nicht `None`). Ein Klick auf das Banner ruft `retry_load` auf.
+
+### Minimales Loader-Beispiel
+
+```rust
+use std::sync::Arc;
+use klinegp_core::Bar;
+use klinegp_core::loader::{BoxFuture, DataLoader, LoadError, LoadRequest, LoadResponse};
+
+struct StaticLoader {
+    bars: Vec<Bar>,
+}
+
+impl DataLoader for StaticLoader {
+    fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>> {
+        // Move the request parameters and data into the `'static` future first;
+        // a real implementation queries the feed by symbol/period/before_ts.
+        let mut bars = self.bars.clone();
+        let limit = req.limit;
+        let has_more_older = req.before_ts.is_some();
+        Box::pin(async move {
+            bars.truncate(limit);
+            Ok(LoadResponse::new(bars, has_more_older))
+        })
+    }
+}
+
+// Inside a host update closure once the view exists:
+view.set_loader(Arc::new(StaticLoader { bars }));
+view.load_latest(cx);
+```
+
+Die Ansicht startet die Anfrage, behält das Ticket und wendet die Antwort an, sobald das Future aufgelöst ist. Wechselt der Host später Symbol oder Periode, während diese Anfrage noch läuft, kommt die Antwort mit einer veralteten Generation an und wird als `Stale` verworfen.
+
+## Echtzeit-Ticks
+
+`push_tick(&mut self, tick: Tick) -> Result<TickOutcome, SeriesError>` leitet an `Series::apply_tick` weiter:
+
+| `TickOutcome` | Bedeutung |
+|---|---|
+| `UpdatedForming` | Gleiches Intervall wie der aktuelle sich bildende Balken: `high = max`, `low = min`, `close = price`, `volume += volume_delta`; `open` und `ts` bleiben unverändert. |
+| `RolledForming` | Der Tick ist später als der aktuelle sich bildende Balken: Der alte sich bildende Balken schließt und wandert in das Array der abgeschlossenen Balken, und der Tick beginnt einen neuen sich bildenden Balken mit `open = high = low = close = price`. |
+| `StartedForming` | Es gab keinen sich bildenden Balken und der Tick ist später als der letzte abgeschlossene Balken (oder es gibt keine abgeschlossenen Balken): Der Tick erzeugt den ersten sich bildenden Balken. |
+| `Dropped(DropReason)` | Der Tick wird verworfen und die Serie bleibt unverändert. |
+
+`DropReason` erklärt ein Verwerfen:
+
+- `StaleLowerTs { tick_ts, forming_ts }`: Der Tick-Zeitstempel liegt vor der Startzeit des aktuellen sich bildenden Intervalls.
+- `AlreadyClosed { tick_ts, last_closed_ts }`: Es gibt keinen sich bildenden Balken und der Tick-Zeitstempel ist nicht später als die Startzeit des letzten abgeschlossenen Balkens.
+
+Zwei Regeln sind für Hosts wichtig:
+
+1. **`push_tick` zeichnet nicht neu.** Ein gültiger Tick markiert die Ansicht nur als schmutzig und erhöht den Zähler ausstehender Echtzeit-Aktualisierungen; er ruft `cx.notify()` nicht auf. Der Host löst das Neuzeichnen selbst aus, typischerweise durch `cx.notify()` auf seiner eigenen Entity direkt nach dem Pushen von Ticks im selben Update- oder Timer-Callback. Das nächste Prepaint konsumiert das Dirty-Flag, synchronisiert Indikatoren inkrementell und baut die Szene nur bei Bedarf neu auf. `is_realtime_dirty()` legt das Flag offen.
+2. **Verworfene und ungültige Ticks ändern nichts.** Ein verworfener Tick lässt `revision` und alle Balkendaten unberührt. Ein Tick mit nicht-endlichem Preis, nicht-endlichem oder negativem `volume_delta` liefert `Err(SeriesError::InvalidTick)` und lässt die Serie ebenfalls unberührt.
+
+```rust
+use klinegp_core::{Tick, TickOutcome};
+
+// `ts` must already be aligned to the start of the bar bucket by the feed adapter.
+let tick = Tick {
+    ts: 1_704_067_260_000,
+    price: 101.25,
+    volume_delta: 12.0,
+};
+match view.push_tick(tick) {
+    Ok(TickOutcome::UpdatedForming) => { /* same bucket: forming bar merged */ }
+    Ok(TickOutcome::RolledForming) => { /* previous forming bar closed, new one started */ }
+    Ok(TickOutcome::StartedForming) => { /* first forming bar created */ }
+    Ok(TickOutcome::Dropped(reason)) => { /* stale or already-closed tick; state unchanged */ }
+    Err(error) => { /* invalid tick; series unchanged */ }
+}
+
+// push_tick never notifies the view. The host schedules the repaint itself:
+cx.notify();
+```
+
+## Symbol und Periode wechseln
+
+`switch_symbol(symbol, cx)` und `switch_period(period, cx)` erfordern einen mit `set_loader` installierten Loader; ohne ihn liefern sie `false` und lassen die Ansicht unverändert. Bei Erfolg:
+
+- erhöht die Ansicht die Generation, sodass alle laufenden Antworten verworfen werden (kein Aufblitzen alter Daten);
+- ersetzt die Serie sofort durch eine leere `Series::new(symbol, period)` — die alten Balken sind verschwunden, es gibt keinen Modus „alte Daten behalten, bis die neue Seite ankommt“;
+- baut alle Indikatoren gegen die leere Serie neu auf;
+- setzt den Viewport auf Auto-Follow an der rechten Kante zurück, löscht Fadenkreuz und transienten Interaktionszustand und schließt jeden offenen Parameterdialog;
+- startet die Latest-Anfrage für das neue Symbol oder die neue Periode.
+
+Für reichhaltige Symbolauswahlen wird keine zusätzliche API angeboten; der Host entscheidet, woher Symbole und Perioden kommen, und ruft diese beiden Methoden auf.
+
+## Grenzen und häufige Fallstricke
+
+- **Ticks sind nicht intervallausgerichtet.** `Series` rundet einen Tick-Zeitstempel nie auf eine Periodengrenze. Richten Sie `ts` vorgelagert auf den Beginn des Intervalls aus, sonst öffnet ein Tick wenige Sekunden nach Beginn eines Minutenbalkens ein zweites Intervall.
+- **Veraltete oder ungeordnete Antworten.** Respektieren Sie `generation` und `RequestTicket`; umgehen Sie `apply_load_result` nicht und schreiben Sie Ergebnisse nicht direkt in `Series`. Verspätete Antworten nach einem Wechsel sind konstruktionsbedingt `Stale`. Doppelte oder gefälschte Antworten ohne laufende Anfrage sind `Ignored` ohne Nebenwirkungen.
+- **Start aus einer leeren Serie.** Verwenden Sie `Series::new` plus `set_data(series, cx)` oder starten Sie leer und rufen `load_latest` auf. `set_data` setzt den Load-Controller auf `Idle` zurück und hält die Generation dabei monoton, sodass eine alte laufende Antwort nie auf die neuen Daten angewendet werden kann.
+- **Nicht-endliche Zahlen und negatives Volumen werden abgelehnt.** NaN oder unendliche OHLCV-Werte, negatives Volumen, negative Tick-Zuwächse und nicht steigende Zeitstempel werden zurückgewiesen statt repariert. Validieren Sie Host-Daten, bevor Sie sie der Bibliothek geben; ungültige Latest-Seiten erscheinen als wiederholbarer `Error`.
+- **Zeitzone.** Für die Anzeige werden nur feste UTC-Offsets unterstützt (`DisplayOptions`); es gibt keine IANA-Zonen und keine Sommerzeitübergänge.
+- **Ältere Seiten werden nach Zeit gefiltert.** Eine Older-Antwort trägt nur Balken bei, die streng älter als der derzeit älteste Balken sind. Kommt nichts Älteres zurück, wird `has_more_older` falsch und keine Balken werden vorangestellt.
+- **Kein Feed, kein Abonnement-Lebenszyklus, keine Timer.** Die Bibliothek öffnet niemals Sockets, pollt oder abonniert neu. Der Host besitzt die Konnektivität, Transport-Wiederholungen (als `LoadError { retryable: true }` offenlegen, damit die eingebaute Banner-Wiederholung genutzt werden kann) und die Tick-Verteilung.
+
+## Verwandte Themen
+
+- [Einbettung](embedding.md) — Einbinden der Ansicht und der Update-Lebenszyklus des Hosts.
+- [Indikatoren](indicators.md) — wie Indikatorinstanzen neu aufgebaut werden, wenn sich die Seriendaten ändern.
+- [View-API-Referenz](api-view.md) — gruppierte Signaturen für die Daten- und Lade-Methoden.
