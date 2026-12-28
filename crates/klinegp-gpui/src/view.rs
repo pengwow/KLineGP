@@ -15,8 +15,8 @@ use gpui::{
     AnyElement, Bounds, Context, FocusHandle, FontWeight, HitboxBehavior, HitboxId,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton as GpuiMouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Role,
-    ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div,
-    px,
+    ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Subscription, Task,
+    TouchDragEvent, TouchPhase, Window, div, px,
 };
 use klinegp_core::indicator::{
     CustomIndicatorKey, IndicatorBuildError, IndicatorDefinition, IndicatorDefinitionError,
@@ -479,6 +479,17 @@ struct CandleClickCandidate {
     data_index: usize,
 }
 
+/// 触摸拖动状态：起点命中 Overlay 交互时认领整个手势，位移超过阈值后才开始绘制/拖动。
+#[derive(Clone, Copy, Debug)]
+struct TouchOverlayGesture {
+    start: CorePoint,
+    dragging: bool,
+}
+
+/// 触摸起点到首次转为绘制/拖动输入的阈值（逻辑 px），与 GPUI 的触摸 slop 对齐，
+/// 避免轻点时的轻微抖动被误判成笔画。
+const TOUCH_OVERLAY_DRAG_THRESHOLD_PX: f64 = 8.0;
+
 /// P4 多 pane 视图：Series、core 图表状态/交互状态机、指标集合、主题、配置与跨帧缓存。
 pub struct KLineChartView {
     series: Series,
@@ -568,6 +579,8 @@ pub struct KLineChartView {
     viewport_gesture_pane: Option<PaneId>,
     /// 主图单击候选；仅在有监听器且左键按下命中主图蜡烛时建立，松开/离开/拖动超阈值即清空。
     candle_click: Option<CandleClickCandidate>,
+    /// 已认领的 Overlay 触摸拖动；手势结束、失焦或状态重置时清空。
+    touch_overlay_gesture: Option<TouchOverlayGesture>,
 }
 
 /// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
@@ -672,6 +685,7 @@ impl KLineChartView {
             realtime_pending_receiver: None,
             viewport_gesture_pane: None,
             candle_click: None,
+            touch_overlay_gesture: None,
         }
     }
 
@@ -698,6 +712,7 @@ impl KLineChartView {
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.viewport_gesture_pane = None;
         self.candle_click = None;
+        self.touch_overlay_gesture = None;
         let _ = self.divider.end();
         self.param_dialog = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
@@ -881,6 +896,7 @@ impl KLineChartView {
         self.machine.reset();
         self.viewport_gesture_pane = None;
         self.candle_click = None;
+        self.touch_overlay_gesture = None;
         self.param_dialog = None;
         self.dirty.clear();
         self.pending_realtime_updates = 0;
@@ -949,6 +965,7 @@ impl KLineChartView {
                 let _ = self.state.apply(Action::SetCrosshair(None));
                 self.viewport_gesture_pane = None;
                 self.candle_click = None;
+                self.touch_overlay_gesture = None;
                 self.param_dialog = None;
                 self.dirty.clear();
                 self.pending_realtime_updates = 0;
@@ -2940,6 +2957,7 @@ impl KLineChartView {
         self.open_overlay_toolbar_group = None;
         self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
+        self.touch_overlay_gesture = None;
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 工具栏操作后留下一个未完成的 anchor 占位对象。
         let draft_id = match self.machine.interaction() {
@@ -3085,6 +3103,7 @@ impl KLineChartView {
     fn reset_pointer_transients(&mut self) {
         self.viewport_gesture_pane = None;
         self.candle_click = None;
+        self.touch_overlay_gesture = None;
         let _ = self.divider.end();
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 布局操作后留下一个未完成的 anchor 占位对象。
@@ -4073,6 +4092,7 @@ impl KLineChartView {
         let focus_handle = self.focus_handle.clone();
         let subscription = cx.on_blur(&focus_handle, window, |this, window, cx| {
             let _ = this.handle_input_event(InputEvent::FocusLost, cx);
+            this.touch_overlay_gesture = None;
             let was_dividing = this.divider.is_dragging();
             if was_dividing {
                 this.finish_divider_drag(cx);
@@ -4548,6 +4568,133 @@ impl KLineChartView {
                     data_index,
                     bar,
                 }]);
+            }
+        }
+    }
+
+    /// 触摸拖动入口：GPUI 只把未认领的触摸识别为 Scroll 或合成 Tap。
+    ///
+    /// 触摸起点命中 Overlay 交互（绘制工具激活、会话进行中或命中已有对象）且不在浮层上时，
+    /// 在 Started 阶段认领整个手势：位移超过阈值后按鼠标按下/移动/松开驱动同一状态机，
+    /// 松开提交笔迹。轻点不消耗已激活的画笔工具，其余轻点语义（放置锚点、选择对象）保持不变。
+    pub(crate) fn on_touch_drag(
+        &mut self,
+        event: &TouchDragEvent,
+        origin: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let start = core_local_point(event.start_position, origin);
+        let position = core_local_point(event.position, origin);
+        match event.phase {
+            TouchPhase::Started => {
+                self.touch_overlay_gesture = None;
+                if self.param_dialog.is_some()
+                    || self.overlay_popup_contains(core_point(event.position))
+                    || !self.overlay_input_active_at(start)
+                {
+                    return;
+                }
+                window.prevent_default();
+                self.touch_overlay_gesture = Some(TouchOverlayGesture {
+                    start,
+                    dragging: false,
+                });
+            }
+            TouchPhase::Moved => {
+                let Some(gesture) = self.touch_overlay_gesture else {
+                    return;
+                };
+                if gesture.dragging {
+                    let _ = self.handle_input_event(
+                        InputEvent::MouseMove {
+                            pos: position,
+                            pressed: Some(CoreMouseButton::Left),
+                        },
+                        cx,
+                    );
+                    return;
+                }
+                let distance = (position.x - gesture.start.x).hypot(position.y - gesture.start.y);
+                if !distance.is_finite() || distance <= TOUCH_OVERLAY_DRAG_THRESHOLD_PX {
+                    return;
+                }
+                // 首次越过阈值：以起点补发 MouseDown，再让 MouseMove 跟上当前位置，
+                // 与鼠标“按下并拖动”的状态机路径一致。
+                window.focus(&self.focus_handle, cx);
+                let consumed = self.handle_input_event(
+                    InputEvent::MouseDown {
+                        pos: gesture.start,
+                        button: CoreMouseButton::Left,
+                    },
+                    cx,
+                );
+                if !consumed {
+                    self.touch_overlay_gesture = None;
+                    return;
+                }
+                self.touch_overlay_gesture = Some(TouchOverlayGesture {
+                    start: gesture.start,
+                    dragging: true,
+                });
+                let _ = self.handle_input_event(
+                    InputEvent::MouseMove {
+                        pos: position,
+                        pressed: Some(CoreMouseButton::Left),
+                    },
+                    cx,
+                );
+            }
+            TouchPhase::Ended => {
+                let Some(gesture) = self.touch_overlay_gesture.take() else {
+                    return;
+                };
+                if gesture.dragging {
+                    let _ = self.handle_input_event(
+                        InputEvent::MouseMove {
+                            pos: position,
+                            pressed: Some(CoreMouseButton::Left),
+                        },
+                        cx,
+                    );
+                    let _ = self.handle_input_event(
+                        InputEvent::MouseUp {
+                            pos: position,
+                            button: CoreMouseButton::Left,
+                        },
+                        cx,
+                    );
+                    return;
+                }
+                // 轻点：画笔激活且尚未进入绘制会话时保持工具激活，不合成按下/松开，
+                // 否则一次性工具会被消耗，只有一个采样点的草稿会在松开时被删除。
+                let brush_armed = self.state.active_overlay_tool() == Some(OverlayKind::Brush)
+                    && !self.machine.has_active_pointer_session();
+                if brush_armed {
+                    return;
+                }
+                let _ = self.handle_input_event(
+                    InputEvent::MouseDown {
+                        pos: position,
+                        button: CoreMouseButton::Left,
+                    },
+                    cx,
+                );
+                let _ = self.handle_input_event(
+                    InputEvent::MouseUp {
+                        pos: position,
+                        button: CoreMouseButton::Left,
+                    },
+                    cx,
+                );
+            }
+            TouchPhase::Cancelled => {
+                let Some(gesture) = self.touch_overlay_gesture.take() else {
+                    return;
+                };
+                if gesture.dragging {
+                    let _ = self.handle_input_event(InputEvent::Leave, cx);
+                }
             }
         }
     }
