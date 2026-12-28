@@ -38,7 +38,7 @@ klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
-只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.3.0"`。API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。宿主直接依赖图表库时，需使用与 `klinegp-gpui` 一致的 `gpui 0.3.0`。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
+只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.3.0"`。API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。宿主直接依赖图表库时，需使用与 `klinegp-gpui` 一致的 `gpui` 版本。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
 
 ## 文档
 

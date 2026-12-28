@@ -62,6 +62,32 @@ class SemverTests(unittest.TestCase):
             bump_version.bump_semver("0.1.0", "release")
 
 
+class ReadmeVersionTests(unittest.TestCase):
+    def test_bump_preserves_gpui_references_but_updates_klinegp_versions(self) -> None:
+        text = (
+            "The current release is `0.3.0`.\n"
+            "Install from crates.io (`0.3.0`):\n"
+            "klinegp = \"0.3.0\"\n"
+            "gpui = \"=0.3.0\"\n"
+            "Use `klinegp-core = \"0.3.0\"` alone.\n"
+            "The host must use the same `gpui 0.3.0`.\n"
+            "This release is tested with GPUI 0.3.0 on macOS arm64.\n"
+            "The host must use the same `gpui` version (`=0.3.0`).\n"
+            "Historical verification record for `0.3.0`: keep me.\n"
+        )
+        updated = bump_version.replace_readme_versions(text, "README.md", "0.3.0", "0.4.0")
+        self.assertIn("The current release is `0.4.0`.", updated)
+        self.assertIn("Install from crates.io (`0.4.0`)", updated)
+        self.assertIn('klinegp = "0.4.0"', updated)
+        self.assertIn('`klinegp-core = "0.4.0"`', updated)
+        self.assertIn('gpui = "=0.3.0"', updated)
+        self.assertIn("`gpui 0.3.0`", updated)
+        self.assertIn("GPUI 0.3.0 on macOS arm64", updated)
+        self.assertIn("`gpui` version (`=0.3.0`)", updated)
+        self.assertIn("Historical verification record for `0.3.0`: keep me.", updated)
+        self.assertEqual(updated.replace("0.4.0", "0.3.0"), text)
+
+
 class EndToEndTests(unittest.TestCase):
     def test_bumps_manifests_docs_lock_and_changelog(self) -> None:
         old = bump_version.workspace_version((ROOT / "Cargo.toml").read_text(encoding="utf-8"))

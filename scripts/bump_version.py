@@ -127,26 +127,58 @@ def _is_history_line(line: str) -> bool:
     return any(marker.lower() in lowered for marker in HISTORY_MARKERS)
 
 
+# GPUI is pinned independently of the KLineGP workspace version. When the two
+# versions share text (for example KLineGP 0.3.0 with gpui = "=0.3.0"), README
+# version bumps must leave every GPUI reference untouched.
+GPUI_VERSION_REFERENCES = (
+    re.compile(r'(?i)\bgpui\s*=\s*"[^"]*"'),
+    re.compile(r'(?i)\bgpui`?\s+`?\d+\.\d+(?:\.\d+)?`?'),
+    re.compile(r'(?i)\bgpui`?\s+version\s*\(`?[=^~]?[^`)\s]+`?\)'),
+)
+
+
+def _mask_gpui_version_references(line: str) -> tuple[str, list[str]]:
+    protected: list[str] = []
+
+    def mask(match: re.Match[str]) -> str:
+        protected.append(match.group(0))
+        return f"\x00{len(protected) - 1}\x00"
+
+    masked = line
+    for pattern in GPUI_VERSION_REFERENCES:
+        masked = pattern.sub(mask, masked)
+    return masked, protected
+
+
+def _restore_gpui_version_references(line: str, protected: list[str]) -> str:
+    for index, original in enumerate(protected):
+        line = line.replace(f"\x00{index}\x00", original)
+    return line
+
+
 def replace_readme_versions(text: str, path: str, old: str, new: str) -> str:
     lines = text.splitlines(keepends=True)
     changed_lines = 0
     for index, line in enumerate(lines):
         if _is_history_line(line):
             continue
-        updated = line.replace(f"`{old}`", f"`{new}`").replace(
+        masked, protected = _mask_gpui_version_references(line)
+        updated = masked.replace(f"`{old}`", f"`{new}`").replace(
             f'"{old}"', f'"{new}"'
         )
-        if updated != line:
+        if updated != masked:
             changed_lines += 1
-            lines[index] = updated
+            lines[index] = _restore_gpui_version_references(updated, protected)
     if changed_lines == 0:
         raise BumpError(f"{path}: no current-version reference found for {old}")
     updated_text = "".join(lines)
-    leftovers = [
-        line
-        for line in updated_text.splitlines()
-        if old in line and not _is_history_line(line)
-    ]
+    leftovers = []
+    for line in updated_text.splitlines():
+        if _is_history_line(line):
+            continue
+        masked, _ = _mask_gpui_version_references(line)
+        if old in masked:
+            leftovers.append(line)
     if leftovers:
         raise BumpError(
             f"{path}: unhandled {old} reference: {leftovers[0].strip()[:160]}"

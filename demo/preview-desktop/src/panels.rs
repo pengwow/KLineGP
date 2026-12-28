@@ -45,8 +45,8 @@ impl DesktopApp {
             Panel::Settings => (
                 self.both("Chart settings", "图表设置"),
                 self.both(
-                    "Appearance, price axis, timezone and market data",
-                    "外观、价格轴、时区与盘口数据",
+                    "Appearance, price axis, timezone, interaction and market data",
+                    "外观、价格轴、时区、交互与盘口数据",
                 ),
                 560.,
                 self.render_settings_body(cx),
@@ -201,8 +201,8 @@ impl DesktopApp {
             .child(v_flex().gap(px(2.)).children(sub_rows))
             .child(div().h(px(1.)).w_full().bg(border))
             .child(div().text_size(px(11.)).text_color(muted).child(self.both(
-                "Changing indicators rebuilds the chart and resets playback, drawings and zoom. CHANNEL is a compile-time Rust custom indicator.",
-                "修改指标会重建图表，并重置回放、绘图与缩放。CHANNEL 是编译期 Rust 自定义指标。",
+                "Indicator changes apply instantly at runtime and preserve tick playback, drawings and zoom. CHANNEL is a compile-time Rust custom indicator.",
+                "指标变更在运行时即时生效，保留 Tick 回放、绘图与缩放。CHANNEL 是编译期 Rust 自定义指标。",
             )))
             .child(
                 h_flex().justify_end().child(
@@ -415,6 +415,58 @@ impl DesktopApp {
                 "market-recent-trades",
             ));
 
+        let zoom_label = self.both("Zoom gestures", "缩放手势");
+        let pan_label = self.both("Pan gestures", "平移手势");
+        let interaction_section = v_flex()
+            .w_full()
+            .gap(px(8.))
+            .p(px(10.))
+            .rounded(cx.theme().radius)
+            .bg(secondary)
+            .border_1()
+            .border_color(border)
+            .child(caption(self.both("INTERACTION", "交互"), muted))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(cx.theme().foreground)
+                            .child(zoom_label),
+                    )
+                    .child(
+                        Switch::new("interaction-zoom")
+                            .checked(self.state.zoom_enabled)
+                            .accessibility_label(zoom_label)
+                            .on_change(cx.listener(|this, checked, _, cx| {
+                                this.set_zoom_enabled(*checked, cx)
+                            })),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(cx.theme().foreground)
+                            .child(pan_label),
+                    )
+                    .child(
+                        Switch::new("interaction-pan")
+                            .checked(self.state.scroll_enabled)
+                            .accessibility_label(pan_label)
+                            .on_change(cx.listener(|this, checked, _, cx| {
+                                this.set_scroll_enabled(*checked, cx)
+                            })),
+                    ),
+            );
+
         v_flex()
             .w_full()
             .gap(px(11.))
@@ -437,6 +489,7 @@ impl DesktopApp {
                     .child(caption(self.both("DISPLAY TIMEZONE", "显示时区"), muted))
                     .child(timezone_tabs),
             )
+            .child(interaction_section)
             .child(market_section)
             .child(
                 h_flex()

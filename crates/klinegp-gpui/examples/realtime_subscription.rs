@@ -1,11 +1,14 @@
-//! 实时订阅示例：真实窗口中演示 `DataLoader::subscribe` 与 `set_loader` + `load_latest` 后的自动订阅。
+//! 实时订阅示例：真实窗口中演示 `DataLoader::subscribe` 与 `set_loader` + `load_latest` 后的自动订阅，
+//! 并通过 `subscribe_chart_events` 打印 `RealtimeStatusChanged` 状态变化。
 //!
 //! 用法：`cargo run --release -p klinegp-gpui --example realtime_subscription -- [--run-secs 4] [--interval-ms 200]`
 //!
 //! 流程：首帧后 `set_loader` + `load_latest` → Latest 成功后视图自动调用 `DataLoader::subscribe`
 //! → 后台 `std::thread` 定时发送完整 `RealtimeUpdate::Bar`（带 `turnover` sidecar）→ 窗口任务
 //! 数秒后调用 `stop_realtime` 并退出；视图 Drop 同样会退订并关闭 sink，后台线程在下一次
-//! `send` 收到 `RealtimeSinkClosed` 后结束。示例仅用于编译验收，不宣称真实窗口行为已目检。
+//! `send` 收到 `RealtimeSinkClosed` 后结束。事件订阅在 `set_loader` 之前安装，因此会依次打印
+//! `Subscribing`→`Subscribed`（以及结束时回到 `Idle`）等状态事件。示例仅用于编译验收，
+//! 不宣称真实窗口行为已目检。
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -23,7 +26,7 @@ use klinegp_core::loader::{
     RealtimeSubscribeFuture, RealtimeSubscription, RealtimeUpdate, SubscribeRequest,
 };
 use klinegp_core::{Bar, RealtimeBar};
-use klinegp_gpui::{ChartConfig, KLineChartView};
+use klinegp_gpui::{ChartConfig, ChartEvent, KLineChartView};
 
 const SYMBOL: &str = "REALTIME-DEMO";
 const WINDOW_WIDTH: f64 = 1280.0;
@@ -151,6 +154,13 @@ impl RealtimeDemoHost {
     fn start(&mut self, window: &Window, cx: &mut Context<Self>) {
         let loader = self.loader.clone();
         let requested = self.chart.update(cx, |view, cx| {
+            view.subscribe_chart_events(|event| {
+                if let ChartEvent::RealtimeStatusChanged { status } = event {
+                    println!(
+                        "[realtime-subscription] event RealtimeStatusChanged status={status:?}"
+                    );
+                }
+            });
             view.set_loader(loader);
             view.load_latest(cx)
         });

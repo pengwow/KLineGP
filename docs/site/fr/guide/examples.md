@@ -21,6 +21,8 @@ Cette page indexe les exemples exécutables du dépôt et rassemble des recettes
 | `p8_scale_bench` | Sonde de stress de scène sans interface sur 1M barres (non câblée dans les portes CI). | `--json`, `--write-baseline`, `--baseline` facultatif. |
 | `p10_fullview_bench` | Benchmark de travail d’image sur 1M barres en vue complète (P10). | `--present-probe` nécessite la fonctionnalité `p17-present-probe`. |
 | `p17b_workloads` | Charges de travail complémentaires en fenêtre réelle : zoom, temps réel et large. | `--workload` avec `zoom`, `realtime` ou `wide`. |
+| `realtime_subscription` | Démo en fenêtre réelle de `DataLoader::subscribe` après `set_loader` + `load_latest`, des poussées `RealtimeUpdate::Bar`, des appels `stop_realtime` et des transitions `RealtimeStatusChanged` imprimées via `subscribe_chart_events`. | `--run-secs`, `--interval-ms` ; s’arrête seul après quelques secondes. |
+| `showcase_0_3` | Tour des capacités hôtes 0.3 en fenêtre réelle : `Period` personnalisé (`PeriodSpec`/`PeriodUnit`), abonnement tick avec `restart_realtime`/`stop_realtime`, `SymbolMeta` via `set_symbol_meta`, `create_overlay`/`remove_overlay`, `create_indicator_pane` avec hauteur/maximisation/suppression de panneau, interrupteurs zoom/scroll, `push_bar` et comptage des événements `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked` et `PaneDividerDragged`. | S’arrête seul au bout d’environ cinq secondes et affiche les journaux `[showcase-0.3]`. Aucun accès réseau. |
 
 À noter que la porte de régression P8 exécute la charge de travail en fenêtre réelle `basic_candles --frame-bench` ; `p8_scale_bench` est une sonde de stress de scène sans interface sur 1M barres distincte, non câblée dans les portes CI.
 

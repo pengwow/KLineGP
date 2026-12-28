@@ -21,6 +21,8 @@ description: 実行可能なサンプル一覧と、データ読み込み、Over
 | `p8_scale_bench` | 1M bar のヘッドレスシーンストレスプローブ（CI ゲートには組み込まれていません）。 | `--json`、`--write-baseline`、オプションの `--baseline`。 |
 | `p10_fullview_bench` | 1M フルビューのフレームワーク負荷ベンチマーク（P10）。 | `--present-probe` は `p17-present-probe` feature が必要です。 |
 | `p17b_workloads` | 補助的な実ウィンドウワークロード：ズーム、リアルタイム、ワイド。 | `--workload` に `zoom`、`realtime`、`wide` を指定。 |
+| `realtime_subscription` | 実ウィンドウで `set_loader` + `load_latest` 後の `DataLoader::subscribe` 自動購読、`RealtimeUpdate::Bar` のプッシュ、`stop_realtime` 呼び出し、`subscribe_chart_events` で `RealtimeStatusChanged` 遷移を出力する様子を示します。 | `--run-secs`、`--interval-ms`。数秒後に自動終了します。 |
+| `showcase_0_3` | 0.3 のホスト機能を実ウィンドウで総覧：カスタム `Period`（`PeriodSpec`/`PeriodUnit`）、tick 購読と `restart_realtime`/`stop_realtime`、`SymbolMeta` と `set_symbol_meta`、`create_overlay`/`remove_overlay`、`create_indicator_pane` とペインの高さ・最大化・削除、zoom/scroll スイッチ、`push_bar`、そして `RealtimeStatusChanged`・`PanesChanged`・`ViewportAction`・`CandleBarClicked`・`PaneDividerDragged` のイベント集計。 | 約 5 秒後に自動終了し、`[showcase-0.3]` ログを出力します。ネットワークには接続しません。 |
 
 P8 回帰ゲートは実ウィンドウの `basic_candles --frame-bench` ワークロードを実行します。`p8_scale_bench` は別個の 1M bar ヘッドレスシーンストレスプローブであり、CI ゲートには組み込まれていません。
 

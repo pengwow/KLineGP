@@ -38,7 +38,7 @@ klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
-For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.3.0"` alone. API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). A host that directly depends on the chart library must use the same `gpui 0.3.0`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
+For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.3.0"` alone. API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). A host that directly depends on the chart library must use the same `gpui` version as `klinegp-gpui`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
 
 ## Documentation
 

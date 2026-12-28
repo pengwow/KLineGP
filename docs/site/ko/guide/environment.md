@@ -30,7 +30,8 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 ## 플랫폼과 데스크톱 세션
 
 - 릴리스 검증은 여전히 `macOS arm64`만 대상으로 하며 다른 플랫폼은 릴리스 검증되지 않습니다.
-- CI에는 Linux x86_64(`ubuntu-latest`)와 Windows x86_64(`windows-latest`)의 크로스 플랫폼 매트릭스도 포함됩니다: `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets`, 그리고 `cargo test -p klinegp-gpui --features gpui-test-support` headless 테스트(macOS CI job과 동일한 테스트 대상 집합)입니다.
+- 기본 CI 게이트(`fmt-clippy-tests-deps`)는 Linux x86_64(`ubuntu-latest`)에서 실행됩니다: `cargo fmt --all -- --check`, workspace 및 `gpui-test-support`를 활성화한 `klinegp-gpui` clippy, `cargo test --workspace --all-targets`, GPUI `gpui-test-support` headless 테스트 대상, 의존성 가드, 릴리스 스크립트 단위 테스트입니다.
+- CI에는 Linux x86_64(`ubuntu-latest`)와 Windows x86_64(`windows-latest`)의 크로스 플랫폼 매트릭스도 포함됩니다: `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets`, 그리고 `cargo test -p klinegp-gpui --features gpui-test-support` headless 테스트(기본 게이트와 동일한 GPUI headless 테스트 대상 집합)입니다.
 - Linux 러너는 GPUI 빌드 의존성 `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1`, `mesa-vulkan-drivers`를 설치하고, Windows 러너는 사전 설치된 MSVC C++ 도구와 Windows SDK를 사용합니다.
 - 실제 창과 성능 게이트는 Linux/Windows에서 실행되지 않습니다.
 - 실제 창 예제와 P8/P10 성능 게이트는 로그인되어 잠금 해제된 데스크톱 세션이 필요합니다.
