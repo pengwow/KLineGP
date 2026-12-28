@@ -39,16 +39,16 @@ use klinegp_core::{
     DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
     LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION,
-    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers, OutputDraw, OverlayRenderContext,
-    Pane, PaneAxisScales, PaneId, PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog,
-    Period, Point as CorePoint, PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode,
-    PriceTick, Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect,
-    RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest,
-    SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick,
-    TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
-    auto_follow_right, build_candles_with_style, build_indicator_circles,
-    build_indicator_circles_with_blocks, build_indicator_histogram,
-    build_indicator_histogram_with_blocks, build_indicator_lines,
+    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers, MouseButton as CoreMouseButton,
+    OutputDraw, OverlayRenderContext, Pane, PaneAxisScales, PaneId, PaneInteractionContext,
+    PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint, PriceAxisStyle,
+    PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, RealtimeSink,
+    RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect, RequestTicket, Scene,
+    SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest, SvgExportError,
+    SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick, TickOutcome,
+    TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId, auto_follow_right,
+    build_candles_with_style, build_indicator_circles, build_indicator_circles_with_blocks,
+    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_last_price_line_with_style, build_legends_with_locale,
     build_load_banner_with_locale, build_overlays_with_context,
     build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
@@ -140,6 +140,13 @@ pub struct ChartConfig {
     pub theme_overrides: ThemeOverrides,
     /// 焦点内快捷键配置；默认启用原内置导航键且没有自定义绑定。
     pub hotkeys: HotkeyBindings,
+    /// 是否允许用户手势/快捷键缩放（滚轮、键盘缩放、ZoomIn/ZoomOut 绑定）；
+    /// 默认 true。程序化 `zoom_at_*` 始终可用；禁用不重绘、不清选择/十字光标。
+    pub zoom_enabled: bool,
+    /// 是否允许用户手势/快捷键平移（左键拖动、键盘导航、Scroll* 绑定与
+    /// ScrollToRealTime）；默认 true。程序化 `scroll_*` / `set_viewport` 始终可用；
+    /// 禁用不重绘、不清选择/十字光标，Overlay 绘制/拖动优先级不变。
+    pub scroll_enabled: bool,
 }
 
 impl Default for ChartConfig {
@@ -166,6 +173,8 @@ impl Default for ChartConfig {
             tooltip_formatter: TooltipFormatter::default(),
             theme_overrides: ThemeOverrides::default(),
             hotkeys: HotkeyBindings::default(),
+            zoom_enabled: true,
+            scroll_enabled: true,
         }
     }
 }
@@ -1280,6 +1289,41 @@ impl KLineChartView {
             return false;
         }
         self.config.hotkeys = hotkeys;
+        true
+    }
+
+    /// 当前是否允许用户手势/快捷键缩放；默认 true。
+    pub fn zoom_enabled(&self) -> bool {
+        self.config.zoom_enabled
+    }
+
+    /// 启用或禁用用户手势/快捷键缩放；等值返回 false。
+    ///
+    /// 仅写配置：不 notify、不改 `ui_revision`、不清 `scene_cache`、不派发事件、
+    /// 不重置状态机，也不清十字光标/选择/Overlay。程序化 `zoom_at_*` 不受影响。
+    pub fn set_zoom_enabled(&mut self, enabled: bool) -> bool {
+        if self.config.zoom_enabled == enabled {
+            return false;
+        }
+        self.config.zoom_enabled = enabled;
+        true
+    }
+
+    /// 当前是否允许用户手势/快捷键平移；默认 true。
+    pub fn scroll_enabled(&self) -> bool {
+        self.config.scroll_enabled
+    }
+
+    /// 启用或禁用用户手势/快捷键平移；等值返回 false。
+    ///
+    /// 仅写配置：不 notify、不改 `ui_revision`、不清 `scene_cache`、不派发事件、
+    /// 不重置状态机，也不清十字光标/选择/Overlay。程序化 `scroll_*` 与
+    /// `set_viewport` 不受影响。
+    pub fn set_scroll_enabled(&mut self, enabled: bool) -> bool {
+        if self.config.scroll_enabled == enabled {
+            return false;
+        }
+        self.config.scroll_enabled = enabled;
         true
     }
 
@@ -3373,7 +3417,14 @@ impl KLineChartView {
     /// 使用最近求解布局的第一个 pane plot；尚无 scene 时使用无 pane 的零尺寸布局
     /// （FocusLost / Leave 仍能清理状态）。这是事件回调、宿主与测试注入共用的唯一
     /// 状态变更路径。
+    ///
+    /// 用户手势/快捷键先经过 `zoom_enabled` / `scroll_enabled` 集中门控：禁用时
+    /// 返回 false 且不进入状态机、不改视口或自动跟随；程序化 API 不经过此门控。
+    /// Overlay 绘制/拖动、弹窗、工具栏、图例、标记与分隔条在调用方保留既有优先级。
     pub fn handle_input_event(&mut self, event: InputEvent, cx: &mut Context<Self>) -> bool {
+        if !self.user_input_allowed(event) {
+            return false;
+        }
         let was_near_left_edge = self.is_near_left_load_boundary();
         let solved = self.input_solved_layout();
         let context = PaneInteractionContext {
@@ -3866,6 +3917,86 @@ impl KLineChartView {
         }
     }
 
+    /// 当前主图是否可见（最大化非主图 pane 时为 false）；尚无场景缓存时按生效布局判断。
+    fn main_chart_visible(&self) -> bool {
+        match self.scene_cache.as_ref() {
+            Some(cache) => cache.main_visible,
+            None => self
+                .effective_layout()
+                .panes
+                .first()
+                .is_some_and(|pane| matches!(pane.kind, PaneKind::Main)),
+        }
+    }
+
+    /// 禁用 scroll 时左键按下是否仍应由 Overlay 处理：主图可见、指针在可见主图 plot 内，
+    /// 且存在 Overlay 绘制/拖动会话、活动 Overlay 工具或 `overlay_hit_at` 命中。
+    fn overlay_input_active_at(&self, position: CorePoint) -> bool {
+        if !self.main_chart_visible() {
+            return false;
+        }
+        let Some(plot) = self
+            .input_solved_layout()
+            .panes
+            .first()
+            .map(|pane| pane.plot)
+        else {
+            return false;
+        };
+        if !rect_contains(plot, position) {
+            return false;
+        }
+        matches!(
+            self.machine.interaction(),
+            Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
+        ) || self.state.active_overlay_tool().is_some()
+            || self.overlay_hit_at(position).is_some()
+    }
+
+    /// zoom / scroll 用户交互开关的集中门控；返回 false 时事件不得进入状态机。
+    ///
+    /// 只门控用户手势与键盘：Wheel 需要 `zoom_enabled`；键盘缩放键需要
+    /// `zoom_enabled`，导航键需要 `scroll_enabled`，Escape 与其余键不受限；
+    /// 禁用 scroll 时左键按下仅在主图可见且由 Overlay 处理时放行，左键移动在非
+    /// Overlay 会话中若存在 pending pan/Panning 则重置状态机并返回 false。
+    /// MouseUp / Leave / FocusLost 始终放行以清理会话。
+    fn user_input_allowed(&mut self, event: InputEvent) -> bool {
+        match event {
+            InputEvent::Wheel { .. } => self.config.zoom_enabled,
+            InputEvent::Key { key, .. } => match key {
+                Key::Plus | Key::Minus => self.config.zoom_enabled,
+                Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::PageUp
+                | Key::PageDown
+                | Key::Home
+                | Key::End => self.config.scroll_enabled,
+                _ => true,
+            },
+            InputEvent::MouseDown {
+                pos,
+                button: CoreMouseButton::Left,
+            } if !self.config.scroll_enabled => self.overlay_input_active_at(pos),
+            InputEvent::MouseMove {
+                pressed: Some(CoreMouseButton::Left),
+                ..
+            } if !self.config.scroll_enabled => {
+                if matches!(
+                    self.machine.interaction(),
+                    Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
+                ) {
+                    return true;
+                }
+                if self.machine.has_pending_pan() || self.machine.is_panning() {
+                    self.machine.reset();
+                    return false;
+                }
+                true
+            }
+            _ => true,
+        }
+    }
+
     /// 当前已展开分组菜单的外框（窗口局部逻辑 px）；关闭/隐藏时为 None。
     fn expanded_group_menu_rect(&self) -> Option<Rect> {
         self.overlay_grouped_toolbar_layout()?
@@ -4290,9 +4421,11 @@ impl KLineChartView {
         if let Some(key) = HotkeyKey::from_keystroke(&event.keystroke) {
             let modifiers = modifiers_to_core(&event.keystroke.modifiers);
             if let Some(action) = self.config.hotkeys.action_for(key, modifiers) {
-                self.execute_hotkey_action(action, cx);
-                cx.stop_propagation();
-                return true;
+                let consumed = self.execute_hotkey_action(action, cx);
+                if consumed {
+                    cx.stop_propagation();
+                }
+                return consumed;
             }
         }
         if !self.config.hotkeys.builtin_enabled() {
@@ -4308,7 +4441,31 @@ impl KLineChartView {
         }
         consumed
     }
-    fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) {
+    /// 执行快捷键动作；返回是否消费该键。
+    ///
+    /// 平移类动作需要 `scroll_enabled`，缩放类动作需要 `zoom_enabled`，禁用时
+    /// 返回 false 且不改视口/自动跟随；Cancel / DeleteSelectedOverlay / ToggleTheme /
+    /// Suppress 始终返回 true。启用的导航/缩放动作仍经 `handle_input_event`
+    /// 走原路径，自定义绑定保持“命中即消费”。
+    fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) -> bool {
+        let scroll_action = matches!(
+            action,
+            HotkeyAction::ScrollLeft
+                | HotkeyAction::ScrollRight
+                | HotkeyAction::ScrollPageUp
+                | HotkeyAction::ScrollPageDown
+                | HotkeyAction::ScrollToStart
+                | HotkeyAction::ScrollToEnd
+                | HotkeyAction::ScrollToRealTime
+        );
+        if scroll_action && !self.config.scroll_enabled {
+            return false;
+        }
+        if matches!(action, HotkeyAction::ZoomIn | HotkeyAction::ZoomOut)
+            && !self.config.zoom_enabled
+        {
+            return false;
+        }
         let navigation = match action {
             HotkeyAction::ScrollLeft => Some(Key::ArrowLeft),
             HotkeyAction::ScrollRight => Some(Key::ArrowRight),
@@ -4342,6 +4499,7 @@ impl KLineChartView {
                 cx,
             );
         }
+        true
     }
 
     /// 在展开菜单中移动键盘高亮：Down/Tab 首尾向前循环，Up/Shift+Tab 反向循环，
@@ -5709,6 +5867,16 @@ mod tests {
         assert!(single.indicators.is_empty());
         assert_eq!(config.load_page_size, DEFAULT_LOAD_LIMIT);
         assert_eq!(single.load_page_size, DEFAULT_LOAD_LIMIT);
+        assert!(config.zoom_enabled, "zoom_enabled defaults to true");
+        assert!(config.scroll_enabled, "scroll_enabled defaults to true");
+        assert!(
+            single.zoom_enabled,
+            "single_pane inherits zoom_enabled = true"
+        );
+        assert!(
+            single.scroll_enabled,
+            "single_pane inherits scroll_enabled = true"
+        );
     }
 
     #[test]
