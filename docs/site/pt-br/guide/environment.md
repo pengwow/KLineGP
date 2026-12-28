@@ -30,9 +30,9 @@ Hosts que precisam apenas de dados, indicadores e construção de cena podem dep
 ## Plataformas e sessões de área de trabalho
 
 - A verificação da versão continua limitada a `macOS arm64`; as outras plataformas não são verificadas para a versão.
-- A CI também inclui uma matriz de perfil de compilação para Linux x86_64 (`ubuntu-latest`) e Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets` e `cargo test -p klinegp-core --all-targets`.
+- A CI também inclui uma matriz multiplataforma para Linux x86_64 (`ubuntu-latest`) e Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` e testes headless com `cargo test -p klinegp-gpui --features gpui-test-support` (o mesmo conjunto de alvos de teste que o job de CI do macOS).
 - O executor Linux instala as dependências de compilação do GPUI `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` e `mesa-vulkan-drivers`; o executor Windows usa as ferramentas MSVC C++ e o Windows SDK pré-instalados.
-- Esse perfil de compilação verifica apenas a compilação e os testes de `klinegp-core`; testes GPUI headless, janelas reais e portas de desempenho não são executados no Linux/Windows.
+- Janelas reais e portas de desempenho não são executadas no Linux/Windows.
 - Os exemplos de janela real e as portas de desempenho P8/P10 exigem uma sessão de área de trabalho conectada e desbloqueada.
 - Números medidos em executores de CI hospedados não podem ser comparados diretamente com linhas de base de máquina fixa.
 
@@ -64,7 +64,7 @@ As portas de regressão usam uma máquina de linha de base fixa `macOS arm64` (`
 
 ## Limites
 
-- Apenas `macOS arm64` é verificado para a versão; a CI de Linux/Windows é apenas um perfil de compilação (compilação + testes core) e não representa verificação de versão, janela ou desempenho.
+- Apenas `macOS arm64` é verificado para a versão; a CI de Linux/Windows executa compilação, testes de `klinegp-core` e testes headless de `gpui-test-support`, e não representa verificação de versão, janela real ou desempenho.
 - A prévia Web destina-se a navegadores de área de trabalho e não promete SLA para dispositivos móveis nem toque.
 - O primeiro carregamento do WASM é relativamente grande, por isso uma rede lenta pode levar um tempo perceptível.
 

@@ -30,9 +30,9 @@ Los anfitriones que solo necesitan datos, indicadores y construcción de escenas
 ## Plataformas y sesiones de escritorio
 
 - La verificación de la versión sigue limitada a `macOS arm64`; las demás plataformas no están verificadas para la versión.
-- La CI incluye además una matriz de perfil de compilación para Linux x86_64 (`ubuntu-latest`) y Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets` y `cargo test -p klinegp-core --all-targets`.
+- La CI incluye además una matriz multiplataforma para Linux x86_64 (`ubuntu-latest`) y Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` y pruebas headless con `cargo test -p klinegp-gpui --features gpui-test-support` (el mismo conjunto de objetivos de prueba que el job de CI de macOS).
 - El ejecutor de Linux instala las dependencias de compilación de GPUI `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` y `mesa-vulkan-drivers`; el ejecutor de Windows usa las herramientas MSVC C++ y el SDK de Windows preinstalados.
-- Este perfil de compilación solo verifica la compilación y las pruebas de `klinegp-core`; las pruebas GPUI headless, las ventanas reales y las puertas de rendimiento no se ejecutan en Linux/Windows.
+- Las ventanas reales y las puertas de rendimiento no se ejecutan en Linux/Windows.
 - Los ejemplos de ventana real y las puertas de rendimiento P8/P10 requieren una sesión de escritorio iniciada y desbloqueada.
 - Los números medidos en ejecutores de CI alojados no se pueden comparar directamente con las líneas base de máquina fija.
 
@@ -64,7 +64,7 @@ Las puertas de regresión usan una máquina de línea base fija `macOS arm64` (`
 
 ## Límites
 
-- Solo `macOS arm64` está verificado para la versión; la CI de Linux/Windows es solo un perfil de compilación (compilación + pruebas core) y no representa verificación de versión, ventana o rendimiento.
+- Solo `macOS arm64` está verificado para la versión; la CI de Linux/Windows ejecuta la compilación, las pruebas de `klinegp-core` y las pruebas headless de `gpui-test-support`, y no representa verificación de versión, ventana real o rendimiento.
 - La vista previa web se dirige a navegadores de escritorio y no promete ningún SLA móvil o táctil.
 - La primera carga del WASM es relativamente grande, por lo que una red lenta puede tardar un tiempo notable.
 

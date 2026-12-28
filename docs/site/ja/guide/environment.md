@@ -30,9 +30,9 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 ## プラットフォームとデスクトップセッション
 
 - リリース検証は引き続き `macOS arm64` のみで、他のプラットフォームはリリース検証されていません。
-- CI には Linux x86_64（`ubuntu-latest`）と Windows x86_64（`windows-latest`）のビルドプロファイルマトリックスも含まれます：`cargo check --workspace --all-targets` と `cargo test -p klinegp-core --all-targets`。
+- CI には Linux x86_64（`ubuntu-latest`）と Windows x86_64（`windows-latest`）のクロスプラットフォームマトリックスも含まれます：`cargo check --workspace --all-targets`、`cargo test -p klinegp-core --all-targets`、そして `cargo test -p klinegp-gpui --features gpui-test-support` による headless テスト（テスト対象セットは macOS CI ジョブと同じ）です。
 - Linux ランナーは GPUI のビルド依存関係 `build-essential`、`pkg-config`、`libfontconfig-dev`、`libwayland-dev`、`libxkbcommon-dev`、`libxcb1-dev`、`libxkbcommon-x11-dev`、`libx11-xcb-dev`、`libxcb-randr0-dev`、`libxcb-xfixes0-dev`、`libvulkan1`、`mesa-vulkan-drivers` をインストールし、Windows ランナーはプリインストールされた MSVC C++ ツールと Windows SDK を使用します。
-- このビルドプロファイルはコンパイルと `klinegp-core` のテストのみを検証し、Linux/Windows では GPUI の headless テスト、実ウィンドウ、性能ゲートを実行しません。
+- 実ウィンドウと性能ゲートは Linux/Windows では実行されません。
 - 実ウィンドウのサンプルと P8/P10 の性能ゲートは、ログイン済みでロックされていないデスクトップセッションを必要とします。
 - ホスト型 CI ランナーで計測した数値は、固定マシンのベースラインと直接比較できません。
 
@@ -64,7 +64,7 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 
 ## 制限
 
-- `macOS arm64` のみがリリース検証済みで、Linux/Windows の CI はビルドプロファイルのみ（コンパイル + core テスト）であり、リリース、ウィンドウ、性能の検証を表しません。
+- `macOS arm64` のみがリリース検証済みで、Linux/Windows の CI はコンパイル、`klinegp-core` テスト、`gpui-test-support` headless テストを実行しますが、リリース、実ウィンドウ、性能の検証を表しません。
 - Web プレビューはデスクトップブラウザーを対象とし、モバイルやタッチの SLA を約束しません。
 - 初回の WASM 読み込みは比較的大きいため、遅いネットワークでは目立つ時間がかかることがあります。
 

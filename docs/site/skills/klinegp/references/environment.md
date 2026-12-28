@@ -25,9 +25,9 @@ Hosts that only need data, indicators and scene construction can depend on `klin
 ## Platforms and desktop sessions
 
 - Release verification remains limited to `macOS arm64`; other platforms are not release-verified.
-- CI also runs a build-profile matrix for Linux x86_64 (`ubuntu-latest`) and Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets` and `cargo test -p klinegp-core --all-targets`.
+- CI also runs a cross-platform matrix for Linux x86_64 (`ubuntu-latest`) and Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets`, and headless tests with `cargo test -p klinegp-gpui --features gpui-test-support` (the same test target set as the macOS CI job).
 - The Linux runner installs the GPUI build dependencies `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` and `mesa-vulkan-drivers`; the Windows runner uses the pre-installed MSVC C++ tools and Windows SDK.
-- This build profile only verifies compilation and `klinegp-core` tests; GPUI headless tests, real windows and performance gates do not run on Linux/Windows.
+- Real windows and performance gates do not run on Linux/Windows.
 - Real-window examples and the P8/P10 performance gates require a logged-in, unlocked desktop session.
 - Numbers measured on hosted CI runners cannot be compared directly with fixed-machine baselines.
 
@@ -59,7 +59,7 @@ The regression gates use a fixed `macOS arm64` baseline machine (`Apple M4`) and
 
 ## Limits
 
-- Only `macOS arm64` is release-verified; Linux/Windows CI is build-profile only (compilation + core tests) and does not represent release, window or performance verification.
+- Only `macOS arm64` is release-verified; Linux/Windows CI runs compilation, `klinegp-core` tests and `gpui-test-support` headless tests, and does not represent release, real-window or performance verification.
 - The Web preview targets desktop browsers and promises no mobile or touch SLA.
 - The first WASM load is relatively large, so a slow network can take noticeable time.
 

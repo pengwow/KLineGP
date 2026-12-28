@@ -460,7 +460,8 @@ const PAGES = {
       'Trunk', '0.22.2', 'wasm-bindgen-cli', '0.2.130', 'embed=1', '1280', '596',
       'macOS arm64', 'Apple M4', '15%', 'P95', 'package.json', 'node_modules',
       'ubuntu-latest', 'windows-latest', 'Linux x86_64', 'Windows x86_64',
-      'cargo check --workspace --all-targets', 'cargo test -p klinegp-core --all-targets'
+      'cargo check --workspace --all-targets', 'cargo test -p klinegp-core --all-targets',
+      'cargo test -p klinegp-gpui --features gpui-test-support'
     ]
   },
   'local-development': {
