@@ -132,7 +132,7 @@ let id = view
 
 `set_overlay_style(id, style, cx) -> bool` validiert und übernimmt einen neuen Stil; ein ungültiger Stil, eine unbekannte ID oder ein gesperrtes Objekt liefert `false` ohne Zustandsänderung. `set_overlay_text(id, text, cx) -> bool` aktualisiert den Text eines entsperrten Text-Overlays; der Text muss nicht leer, einzeilig und höchstens 160 Zeichen lang sein.
 
-Wenn `ChartConfig::overlay_style_editor` aktiviert ist, zeigt die Auswahl eines Overlays das Stilpanel oben rechts im Chartbereich. Es bietet 8 Designfarben, durchgezogene/gestrichelte Linienart, die voreingestellten Breiten 1.5 / 3 / 6 px, den Füll-Schalter, den Prozent-Label-Schalter und Zurücksetzen; Steuerelemente, die nicht für das ausgewählte Werkzeug gelten (oder zu einem gesperrten Objekt gehören), sind deaktiviert. Das Panel ist ausgeblendet, solange der Indikator-Parameterdialog offen ist oder der verfügbare Chartbereich zu klein ist.
+Wenn `ChartConfig::overlay_style_editor` aktiviert ist, zeigt die Auswahl eines Overlays das Stilpanel oben rechts im Chartbereich. Es bietet 8 Designfarben, durchgezogene/gestrichelte Linienart, die voreingestellten Breiten 1.5 / 3 / 6 px, den Füll-Schalter, den Prozent-Label-Schalter und Zurücksetzen; Steuerelemente, die nicht für das ausgewählte Werkzeug gelten (oder zu einem gesperrten Objekt gehören), sind deaktiviert. Das Panel ist ausgeblendet, solange der Indikator-Parameterdialog offen ist oder der verfügbare Chartbereich zu klein ist. Eine ×-Schaltfläche in der Kopfzeile hebt die Auswahl auf und blendet das Panel aus, ohne das Overlay zu löschen.
 
 ## Werkzeugleiste
 

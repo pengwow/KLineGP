@@ -581,6 +581,9 @@ pub struct KLineChartView {
     candle_click: Option<CandleClickCandidate>,
     /// 已认领的 Overlay 触摸拖动；手势结束、失焦或状态重置时清空。
     touch_overlay_gesture: Option<TouchOverlayGesture>,
+    /// 画笔激活时鼠标左键按下前的 Overlay 数量；松开时若草稿被删（单击未拖动画出笔迹），
+    /// 用于恢复画笔激活态，避免一次性工具被单击消耗。
+    armed_brush_click: Option<usize>,
 }
 
 /// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
@@ -686,6 +689,7 @@ impl KLineChartView {
             viewport_gesture_pane: None,
             candle_click: None,
             touch_overlay_gesture: None,
+            armed_brush_click: None,
         }
     }
 
@@ -713,6 +717,7 @@ impl KLineChartView {
         self.viewport_gesture_pane = None;
         self.candle_click = None;
         self.touch_overlay_gesture = None;
+        self.armed_brush_click = None;
         let _ = self.divider.end();
         self.param_dialog = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
@@ -897,6 +902,7 @@ impl KLineChartView {
         self.viewport_gesture_pane = None;
         self.candle_click = None;
         self.touch_overlay_gesture = None;
+        self.armed_brush_click = None;
         self.param_dialog = None;
         self.dirty.clear();
         self.pending_realtime_updates = 0;
@@ -966,6 +972,7 @@ impl KLineChartView {
                 self.viewport_gesture_pane = None;
                 self.candle_click = None;
                 self.touch_overlay_gesture = None;
+                self.armed_brush_click = None;
                 self.param_dialog = None;
                 self.dirty.clear();
                 self.pending_realtime_updates = 0;
@@ -2764,6 +2771,7 @@ impl KLineChartView {
             open_group,
             self.config.locale,
         );
+        let active_tool = self.toolbar_active_overlay_tool();
         for button in &mut layout.buttons {
             match button.entry {
                 OverlayGroupedToolbarEntry::Action(action) => {
@@ -2772,10 +2780,7 @@ impl KLineChartView {
                     button.expanded = false;
                 }
                 OverlayGroupedToolbarEntry::Group(group) => {
-                    button.active = self
-                        .state
-                        .active_overlay_tool()
-                        .is_some_and(|tool| group.contains_tool(tool));
+                    button.active = active_tool.is_some_and(|tool| group.contains_tool(tool));
                     button.enabled = true;
                     button.expanded = open_group == Some(group);
                 }
@@ -2786,11 +2791,10 @@ impl KLineChartView {
                 .open_overlay_toolbar_menu_index
                 .filter(|&index| index < menu.items.len());
             for item in &mut menu.items {
-                item.active = self.state.active_overlay_tool()
-                    == match item.action {
-                        OverlayToolbarAction::Tool(tool) => Some(tool),
-                        _ => None,
-                    };
+                item.active = match item.action {
+                    OverlayToolbarAction::Tool(tool) => active_tool == Some(tool),
+                    _ => false,
+                };
                 item.enabled = self.overlay_toolbar_action_enabled(item.action);
             }
         }
@@ -2804,6 +2808,22 @@ impl KLineChartView {
     /// 填充/百分比标签开关也禁用。面板是 GPUI 覆盖层，不影响 Scene 图元与图表 bounds。
     pub fn overlay_style_editor_layout(&self) -> Option<OverlayStyleEditorLayout> {
         if !self.config.overlay_style_editor || self.param_dialog.is_some() {
+            return None;
+        }
+        // 画笔从按下建立草稿到提交/删除期间不展示样式面板：鼠标单击会在按下时创建
+        // 单点草稿并选中它，松开时草稿被删除；若按普通选中对象显示面板，面板会在
+        // 单击瞬间一闪而过。鼠标路径由 armed_brush_click 标记，触摸拖动等路径由
+        // DrawingOverlay 的草稿类型识别；提交笔迹后再按正常选中对象显示。
+        let brush_drawing = self.armed_brush_click.is_some()
+            || matches!(
+                self.machine.interaction(),
+                Interaction::DrawingOverlay { id, .. }
+                    if self
+                        .state
+                        .overlay(id)
+                        .is_some_and(|overlay| overlay.kind == OverlayKind::Brush)
+            );
+        if brush_drawing {
             return None;
         }
         let id = self.state.selected_overlay()?;
@@ -2825,12 +2845,20 @@ impl KLineChartView {
     ///
     /// 所有修改经 `set_overlay_style` 校验并原子提交，保留选择、活动工具和视口；
     /// 未选中、对象锁定、无实际变化、非法颜色或非预设线宽返回 false。填充/百分比标签
-    /// 动作只对支持相应字段的工具生效，保证禁用控件与 API 行为一致。
+    /// 动作只对支持相应字段的工具生效，保证禁用控件与 API 行为一致。`Close` 仅取消
+    /// 当前选中（不删除对象、不改样式），选中清除返回 true。
     pub fn apply_overlay_style_editor_action(
         &mut self,
         action: OverlayStyleEditorAction,
         cx: &mut Context<Self>,
     ) -> bool {
+        if action == OverlayStyleEditorAction::Close {
+            let changed = self.state.apply(Action::SelectOverlay(None));
+            if changed {
+                self.after_overlay_change(cx);
+            }
+            return changed;
+        }
         let Some(id) = self.state.selected_overlay() else {
             return false;
         };
@@ -2926,10 +2954,18 @@ impl KLineChartView {
         OverlayToolbarLayout { rect, buttons }
     }
 
+    /// 工具栏高亮使用的活动工具：画笔按下后到松开恢复前，核心活动工具已被一次性
+    /// 语义清空，但工具栏仍应保持画笔/对应分组高亮，避免点击瞬间的闪烁。
+    fn toolbar_active_overlay_tool(&self) -> Option<OverlayKind> {
+        self.state
+            .active_overlay_tool()
+            .or_else(|| self.armed_brush_click.map(|_| OverlayKind::Brush))
+    }
+
     fn overlay_toolbar_action_active(&self, action: OverlayToolbarAction) -> bool {
         match action {
-            OverlayToolbarAction::Select => self.state.active_overlay_tool().is_none(),
-            OverlayToolbarAction::Tool(tool) => self.state.active_overlay_tool() == Some(tool),
+            OverlayToolbarAction::Select => self.toolbar_active_overlay_tool().is_none(),
+            OverlayToolbarAction::Tool(tool) => self.toolbar_active_overlay_tool() == Some(tool),
             OverlayToolbarAction::DeleteSelected => false,
             OverlayToolbarAction::ToggleSelectedLocked => self
                 .state
@@ -2958,6 +2994,7 @@ impl KLineChartView {
         self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
         self.touch_overlay_gesture = None;
+        self.armed_brush_click = None;
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 工具栏操作后留下一个未完成的 anchor 占位对象。
         let draft_id = match self.machine.interaction() {
@@ -3104,6 +3141,7 @@ impl KLineChartView {
         self.viewport_gesture_pane = None;
         self.candle_click = None;
         self.touch_overlay_gesture = None;
+        self.armed_brush_click = None;
         let _ = self.divider.end();
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 布局操作后留下一个未完成的 anchor 占位对象。
@@ -4093,6 +4131,7 @@ impl KLineChartView {
         let subscription = cx.on_blur(&focus_handle, window, |this, window, cx| {
             let _ = this.handle_input_event(InputEvent::FocusLost, cx);
             this.touch_overlay_gesture = None;
+            this.armed_brush_click = None;
             let was_dividing = this.divider.is_dragging();
             if was_dividing {
                 this.finish_divider_drag(cx);
@@ -4273,6 +4312,7 @@ impl KLineChartView {
     ) {
         let position = core_local_point(event.position, origin);
         self.candle_click = None;
+        self.armed_brush_click = None;
         if self.param_dialog.is_some() {
             let dialog_layout = self
                 .scene_cache
@@ -4369,7 +4409,18 @@ impl KLineChartView {
             || self.overlay_hit_at(position).is_some()
         {
             let had_pointer_session = self.machine.has_active_pointer_session();
+            let armed_brush_press = self.state.active_overlay_tool() == Some(OverlayKind::Brush)
+                && !had_pointer_session;
+            let overlays_before = self.state.overlays().len();
             let consumed = self.handle_input_event(mouse_down_core(event, origin), cx);
+            if armed_brush_press
+                && consumed
+                && event.button == GpuiMouseButton::Left
+                && self.state.active_overlay_tool().is_none()
+                && self.state.overlays().len() == overlays_before + 1
+            {
+                self.armed_brush_click = Some(overlays_before);
+            }
             if consumed && event.button == GpuiMouseButton::Left {
                 window.focus(&self.focus_handle, cx);
                 if self.machine.has_active_pointer_session() {
@@ -4548,6 +4599,7 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) {
         let click = self.candle_click.take();
+        let armed_brush_click = self.armed_brush_click.take();
         let position = core_local_point(event.position, origin);
         if self.divider.is_dragging() {
             self.finish_divider_drag(cx);
@@ -4563,6 +4615,16 @@ impl KLineChartView {
         let has_pointer_session = self.machine.has_active_pointer_session();
         if !has_pointer_session && (had_pointer_session || event.button == GpuiMouseButton::Left) {
             window.release_pointer();
+        }
+        // 画笔激活时的鼠标单击：按下产生的单点草稿在松开时已被删除，此时恢复画笔激活态，
+        // 与触摸轻点一致；真正画出笔迹时 Overlay 数量增加，不会恢复工具。
+        if let Some(overlays_before) = armed_brush_click
+            && event.button == GpuiMouseButton::Left
+            && self.state.overlays().len() == overlays_before
+            && self.state.active_overlay_tool().is_none()
+            && !has_pointer_session
+        {
+            self.set_overlay_tool(Some(OverlayKind::Brush), cx);
         }
         if let Some(click) = click
             && event.button == GpuiMouseButton::Left
@@ -5668,6 +5730,14 @@ impl KLineChartView {
                     .rounded(px(4.0))
                     .border_2()
                     .border_color(border);
+            } else if action == OverlayStyleEditorAction::Close {
+                button = button
+                    .bg(panel_bg)
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(crate::theme::hsla(self.theme.axis_text))
+                    .text_size(px(14.0))
+                    .child("×");
             } else {
                 button = button
                     .bg(if control.active { active_bg } else { panel_bg })

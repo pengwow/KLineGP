@@ -1,14 +1,19 @@
 #![cfg(feature = "gpui-test-support")]
-//! P54 画笔触摸输入：触摸拖动经 GPUI 手势认领后按鼠标路径绘制并提交；轻点不消耗画笔工具；
-//! 无 Overlay 交互时保持原有滚动路径；已有多锚点工具仍可用触摸拖拽加轻点完成。
+//! P54 画笔输入：触摸拖动经 GPUI 手势认领后按鼠标路径绘制并提交；触摸轻点与鼠标单击
+//! 都不消耗已激活的画笔工具；无 Overlay 交互时保持原有滚动路径；已有多锚点工具仍可用
+//! 触摸拖拽加轻点完成；画笔按下建立草稿与绘制期间保持分组高亮并隐藏样式面板，
+//! 避免单击时“颜色面板一闪而过”。
 
 use gpui::{
-    Entity, Pixels, Point, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext,
-    point, px,
+    Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, TouchEvent, TouchId, TouchPhase,
+    VisualTestContext, point, px,
 };
 use klinegp_core::input::Interaction;
 use klinegp_core::{Bar, Overlay, OverlayKind, Period, Series, SymbolId, Theme};
-use klinegp_gpui::{ChartConfig, KLineChartView};
+use klinegp_gpui::{
+    ChartConfig, KLineChartView, OverlayGroupedToolbarEntry, OverlayGroupedToolbarLayout,
+    OverlayToolGroup, OverlayToolbarAction,
+};
 
 const SYMBOL: &str = "P54-TOUCH";
 const BASE_TS: i64 = 1_704_067_200_000;
@@ -48,9 +53,14 @@ fn window_point(
     y: f64,
 ) -> Point<Pixels> {
     let origin_y = cx.update(|_, cx| {
-        view.read_with(cx, |view, _| match view.overlay_toolbar_layout() {
-            Some(layout) => layout.rect.bottom(),
-            None => 0.0,
+        view.read_with(cx, |view, _| {
+            view.overlay_grouped_toolbar_layout()
+                .map(|layout| layout.rect.bottom())
+                .or_else(|| {
+                    view.overlay_toolbar_layout()
+                        .map(|layout| layout.rect.bottom())
+                })
+                .unwrap_or(0.0)
         })
     });
     point(px(x as f32), px((origin_y + y) as f32))
@@ -82,6 +92,32 @@ fn selected(
 
 fn active_tool(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> Option<OverlayKind> {
     cx.update(|_, cx| view.read_with(cx, |view, _| view.active_overlay_tool()))
+}
+
+fn style_editor_visible(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> bool {
+    cx.update(|_, cx| view.read_with(cx, |view, _| view.overlay_style_editor_layout().is_some()))
+}
+
+fn grouped_layout(
+    cx: &mut VisualTestContext,
+    view: &Entity<KLineChartView>,
+) -> OverlayGroupedToolbarLayout {
+    cx.update(|_, cx| {
+        view.read_with(cx, |view, _| {
+            view.overlay_grouped_toolbar_layout()
+                .expect("grouped toolbar layout after draw")
+        })
+    })
+}
+
+fn grouped_entry_active(
+    cx: &mut VisualTestContext,
+    view: &Entity<KLineChartView>,
+    entry: OverlayGroupedToolbarEntry,
+) -> bool {
+    grouped_layout(cx, view)
+        .button(entry)
+        .is_some_and(|button| button.active)
 }
 
 fn touch_event(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<Pixels>) {
@@ -132,6 +168,7 @@ fn plot_window_point(
 fn touch_drag_draws_and_commits_one_brush_overlay(cx: &mut TestAppContext) {
     let config = ChartConfig {
         overlay_toolbar: true,
+        overlay_style_editor: true,
         ..ChartConfig::single_pane()
     };
     let (view, cx) = cx.add_window_view(|_window, cx| {
@@ -178,6 +215,10 @@ fn touch_drag_draws_and_commits_one_brush_overlay(cx: &mut TestAppContext) {
         interaction(cx, &view),
         Interaction::DrawingOverlay { id: draft_id, .. } if draft_id == id
     ));
+    assert!(
+        !style_editor_visible(cx, &view),
+        "brush draft must not flash the style editor before the stroke commits"
+    );
 
     touch_event(cx, TouchPhase::Ended, *points.last().unwrap());
     let finished = overlays(cx, &view);
@@ -191,6 +232,10 @@ fn touch_drag_draws_and_commits_one_brush_overlay(cx: &mut TestAppContext) {
     assert_eq!(selected(cx, &view), Some(id));
     assert_eq!(active_tool(cx, &view), None);
     assert_eq!(interaction(cx, &view), Interaction::Idle);
+    assert!(
+        style_editor_visible(cx, &view),
+        "committed brush selection shows the style editor"
+    );
 
     // 轻点已提交的画笔本体（无活动工具）仍可选中对象，不改动锚点。
     view.update(cx, |view, cx| view.replace_overlays(finished.clone(), cx))
@@ -349,4 +394,96 @@ fn touch_drag_draws_parallel_channel_and_tap_places_remaining_anchor(cx: &mut Te
     );
     assert_eq!(interaction(cx, &view), Interaction::Idle);
     assert_eq!(selected(cx, &view), Some(id));
+}
+
+#[gpui::test]
+fn mouse_click_with_armed_brush_keeps_tool_and_then_drag_draws(cx: &mut TestAppContext) {
+    let config = ChartConfig {
+        overlay_toolbar: true,
+        overlay_toolbar_groups: true,
+        overlay_style_editor: true,
+        ..ChartConfig::single_pane()
+    };
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(make_series(160), config, Theme::dark(), cx)
+    });
+    draw(cx);
+    assert!(view.update(cx, |view, cx| {
+        view.set_overlay_tool(Some(OverlayKind::Brush), cx)
+    }));
+    draw(cx);
+    let shapes = OverlayGroupedToolbarEntry::Group(OverlayToolGroup::Shapes);
+    let select = OverlayGroupedToolbarEntry::Action(OverlayToolbarAction::Select);
+    assert!(grouped_entry_active(cx, &view, shapes));
+    assert!(!grouped_entry_active(cx, &view, select));
+
+    // 按下时仍按既有一次性语义建立草稿并消耗工具，松开时单点草稿被删除后恢复工具。
+    let at = plot_window_point(cx, &view, 0.50, 0.50);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    draw(cx);
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    assert_eq!(overlays(cx, &view).len(), 1);
+    assert_eq!(active_tool(cx, &view), None);
+    assert!(
+        !style_editor_visible(cx, &view),
+        "pressing with the armed brush must not flash the style editor"
+    );
+    assert!(
+        grouped_entry_active(cx, &view, shapes),
+        "Shapes stays highlighted while the brush press is pending"
+    );
+    assert!(!grouped_entry_active(cx, &view, select));
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    assert!(
+        overlays(cx, &view).is_empty(),
+        "mouse click discards the one-anchor draft"
+    );
+    assert_eq!(
+        active_tool(cx, &view),
+        Some(OverlayKind::Brush),
+        "mouse click must not consume the armed brush tool"
+    );
+    assert!(!style_editor_visible(cx, &view));
+    assert!(grouped_entry_active(cx, &view, shapes));
+    assert!(!grouped_entry_active(cx, &view, select));
+    assert_eq!(interaction(cx, &view), Interaction::Idle);
+
+    // 恢复后的画笔仍可正常拖画并提交。
+    let drag = [
+        plot_window_point(cx, &view, 0.30, 0.58),
+        plot_window_point(cx, &view, 0.40, 0.42),
+        plot_window_point(cx, &view, 0.50, 0.60),
+        plot_window_point(cx, &view, 0.60, 0.40),
+    ];
+    cx.simulate_mouse_move(drag[0], None, Modifiers::none());
+    draw(cx);
+    cx.simulate_mouse_down(drag[0], MouseButton::Left, Modifiers::none());
+    draw(cx);
+    assert_eq!(overlays(cx, &view).len(), 1);
+    assert!(
+        !style_editor_visible(cx, &view),
+        "active brush drag hides the style editor until commit"
+    );
+    assert!(grouped_entry_active(cx, &view, shapes));
+    for at in &drag[1..] {
+        cx.simulate_mouse_move(*at, Some(MouseButton::Left), Modifiers::none());
+        draw(cx);
+    }
+    cx.simulate_mouse_up(*drag.last().unwrap(), MouseButton::Left, Modifiers::none());
+    draw(cx);
+    let finished = overlays(cx, &view);
+    assert_eq!(finished.len(), 1);
+    assert_eq!(finished[0].kind, OverlayKind::Brush);
+    assert!(finished[0].anchors.len() >= 3);
+    assert_eq!(active_tool(cx, &view), None);
+    assert_eq!(interaction(cx, &view), Interaction::Idle);
+    assert_eq!(selected(cx, &view), Some(finished[0].id));
+    assert!(
+        style_editor_visible(cx, &view),
+        "committed brush stroke shows the style editor"
+    );
+    assert!(!grouped_entry_active(cx, &view, shapes));
+    assert!(grouped_entry_active(cx, &view, select));
 }
