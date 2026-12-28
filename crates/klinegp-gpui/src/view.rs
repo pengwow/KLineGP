@@ -20,7 +20,7 @@ use gpui::{
 };
 use klinegp_core::indicator::{
     CustomIndicatorKey, IndicatorBuildError, IndicatorDefinition, IndicatorDefinitionError,
-    IndicatorId, IndicatorKey, IndicatorRegistry, IndicatorSpec,
+    IndicatorId, IndicatorKey, IndicatorRegistry, IndicatorRuntime, IndicatorSpec,
 };
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::marker::{
@@ -40,9 +40,9 @@ use klinegp_core::{
     InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
     LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION,
     MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers, OutputDraw, OverlayRenderContext,
-    PaneAxisScales, PaneId, PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period,
-    Point as CorePoint, PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick,
-    Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect,
+    Pane, PaneAxisScales, PaneId, PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog,
+    Period, Point as CorePoint, PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode,
+    PriceTick, Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect,
     RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest,
     SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick,
     TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
@@ -179,6 +179,15 @@ impl ChartConfig {
             ..Self::default()
         }
     }
+}
+
+/// 新建指标窗格的插入位置。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneInsert {
+    /// 插入到指定 pane 之后；目标必须位于当前完整布局中。
+    After(PaneId),
+    /// 追加到完整布局末尾。
+    End,
 }
 
 /// Overlay 工具栏单行高度（逻辑 px）。工具栏位于图表 Element 上方；按钮按可用宽度自动
@@ -435,6 +444,8 @@ struct SceneCache {
     key: SceneCacheKey,
     solved: SolvedLayout,
     scene: Arc<Scene>,
+    /// 本帧可见布局的首个 pane 是否为 `PaneKind::Main`（主图专属层与命中门禁）。
+    main_visible: bool,
     axis_scales: Vec<PaneAxisScales>,
     /// 每个 pane 的每条轴各自缓存的刻度（顺序同该 pane 的 `axes`）。
     price_ticks: Vec<Vec<Vec<PriceTick>>>,
@@ -462,6 +473,8 @@ pub struct KLineChartView {
     theme_revision: u64,
     config: ChartConfig,
     layout: ChartLayout,
+    /// 当前最大化的 pane；`None` 表示正常显示完整布局。
+    maximized_pane: Option<PaneId>,
     /// 最近一次 prepaint 按窗口视口宽度决定的紧凑价格轴状态；未开启响应式时恒为 false。
     price_axis_compact: bool,
     indicators: IndicatorSet,
@@ -586,6 +599,7 @@ impl KLineChartView {
             theme_revision: 0,
             config,
             layout,
+            maximized_pane: None,
             price_axis_compact: false,
             indicators,
             indicator_registry,
@@ -1779,6 +1793,214 @@ impl KLineChartView {
         true
     }
 
+    /// 原子创建“指标窗格 + 指标实例”，成功返回新 pane id 与指标 id。
+    ///
+    /// 新 pane 默认高度比例 0.16、主轴为右侧 Linear，且不修改已有 pane 的比例。
+    /// 新指标立即与当前 Series 同步且全部输出默认可见；创建不改动视口、选择、
+    /// 活动工具或已有十字光标。任何校验失败均不留下空 pane、不改变指标集合与缓存。
+    pub fn create_indicator_pane(
+        &mut self,
+        key: IndicatorKey,
+        insert: PaneInsert,
+        cx: &mut Context<Self>,
+    ) -> Option<(PaneId, IndicatorId)> {
+        let runtime = IndicatorRuntime::from_key(&key)?;
+        self.insert_indicator_pane(runtime, insert, cx).ok()
+    }
+
+    /// 用已注册的自定义指标原子创建“指标窗格 + 指标实例”。
+    ///
+    /// 未知定义与非法参数保留原始构建错误；未知插入目标、id 耗尽或内部添加失败
+    /// 返回带 `cannot create indicator pane` 前缀的无效错误且零副作用。
+    pub fn create_registered_indicator_pane(
+        &mut self,
+        key: CustomIndicatorKey,
+        insert: PaneInsert,
+        cx: &mut Context<Self>,
+    ) -> Result<(PaneId, IndicatorId), IndicatorBuildError> {
+        let runtime = self.indicator_registry.build(&key)?;
+        self.insert_indicator_pane(runtime, insert, cx)
+    }
+
+    fn insert_indicator_pane(
+        &mut self,
+        runtime: IndicatorRuntime,
+        insert: PaneInsert,
+        cx: &mut Context<Self>,
+    ) -> Result<(PaneId, IndicatorId), IndicatorBuildError> {
+        let insert_index = match insert {
+            PaneInsert::End => self.layout.panes.len(),
+            PaneInsert::After(target) => self
+                .layout
+                .panes
+                .iter()
+                .position(|pane| pane.id == target)
+                .map(|index| index + 1)
+                .ok_or_else(|| {
+                    IndicatorBuildError::invalid(format!(
+                        "cannot create indicator pane: unknown pane {}",
+                        target.0
+                    ))
+                })?,
+        };
+        let pane_id = self.next_pane_id().ok_or_else(|| {
+            IndicatorBuildError::invalid("cannot create indicator pane: no available pane id")
+        })?;
+        let indicator_id = self.next_indicator_id().ok_or_else(|| {
+            IndicatorBuildError::invalid("cannot create indicator pane: no available indicator id")
+        })?;
+        self.layout.panes.insert(
+            insert_index,
+            Pane {
+                id: pane_id,
+                kind: PaneKind::Indicator(indicator_id),
+                height_ratio: 0.16,
+                y_axes: vec![YAxis::right_linear()],
+                indicators: vec![indicator_id],
+            },
+        );
+        if !self
+            .indicators
+            .add_runtime_with_axis(indicator_id, pane_id, runtime, None)
+        {
+            self.layout.panes.remove(insert_index);
+            return Err(IndicatorBuildError::invalid(
+                "cannot create indicator pane: duplicate indicator id",
+            ));
+        }
+        let _ = self.indicators.sync_all(&self.series);
+        self.refresh_solved_for_layout();
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        Ok((pane_id, indicator_id))
+    }
+
+    fn next_pane_id(&self) -> Option<PaneId> {
+        match self.layout.panes.iter().map(|pane| pane.id.0).max() {
+            None => Some(PaneId(0)),
+            Some(maximum) => maximum.checked_add(1).map(PaneId),
+        }
+    }
+
+    /// 移除整个窗格及其指标；主图或未知 pane 返回 false 且零副作用。
+    ///
+    /// 成功时清理指标集合与布局引用、关闭参数弹窗、重置输入暂态、清空悬停/固定标记，
+    /// 若删除的是最大化窗格则先恢复完整布局，随后刷新求解布局、失效缓存、递增修订、
+    /// 请求重绘并派发既有事件。删除不重排其余 pane id。
+    pub fn remove_pane(&mut self, pane: PaneId, cx: &mut Context<Self>) -> bool {
+        let Some((is_main, pane_indicators)) = self
+            .layout
+            .panes
+            .iter()
+            .find(|candidate| candidate.id == pane)
+            .map(|candidate| {
+                (
+                    matches!(candidate.kind, PaneKind::Main),
+                    candidate.indicators.clone(),
+                )
+            })
+        else {
+            return false;
+        };
+        if is_main {
+            return false;
+        }
+        let mut removed_ids: Vec<IndicatorId> = self
+            .indicators
+            .entries()
+            .iter()
+            .filter(|entry| entry.pane() == pane)
+            .map(|entry| entry.id())
+            .collect();
+        for id in pane_indicators {
+            if !removed_ids.contains(&id) {
+                removed_ids.push(id);
+            }
+        }
+        for id in &removed_ids {
+            let _ = self.indicators.remove(*id);
+        }
+        self.layout.panes.retain(|candidate| candidate.id != pane);
+        for remaining in &mut self.layout.panes {
+            remaining.indicators.retain(|id| !removed_ids.contains(id));
+            if let PaneKind::Indicator(kind_id) = remaining.kind
+                && (removed_ids.contains(&kind_id) || !remaining.indicators.contains(&kind_id))
+                && let Some(first) = remaining.indicators.first().copied()
+            {
+                remaining.kind = PaneKind::Indicator(first);
+            }
+        }
+        self.param_dialog = None;
+        self.reset_pointer_transients();
+        self.hovered_marker = None;
+        self.active_marker = None;
+        if self.maximized_pane == Some(pane) {
+            self.maximized_pane = None;
+        }
+        self.after_pane_layout_change(cx);
+        true
+    }
+
+    /// 仅修改指定 pane 的配置高度比例；要求有限、> 0、pane 存在且值实际不同。
+    ///
+    /// 成功时只写完整布局配置、失效场景缓存、递增修订并请求重绘；不重算已求解布局、
+    /// 不重置交互、不清十字光标或选择、不派发事件。最大化期间仍可写隐藏 pane。
+    pub fn set_pane_height_ratio(
+        &mut self,
+        pane: PaneId,
+        ratio: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !ratio.is_finite() || ratio <= 0.0 {
+            return false;
+        }
+        let Some(target) = self
+            .layout
+            .panes
+            .iter_mut()
+            .find(|candidate| candidate.id == pane)
+        else {
+            return false;
+        };
+        if target.height_ratio == ratio {
+            return false;
+        }
+        target.height_ratio = ratio;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
+    /// 最大化指定窗格（`Some`）或恢复正常布局（`None`）。
+    ///
+    /// 请求值与当前状态相同、未知 pane 或未最大化时的 `None` 返回 false 且零副作用。
+    /// 成功时结束分隔条拖动、删除绘图草稿、重置输入状态机、清十字光标与悬停/固定标记，
+    /// 再经共享布局更新路径重算求解布局、失效缓存、递增修订、请求重绘并派发既有事件。
+    /// 不修改数据、指标集合、选择、活动工具、视口或完整布局配置。
+    pub fn set_pane_maximized(&mut self, pane: Option<PaneId>, cx: &mut Context<Self>) -> bool {
+        if let Some(id) = pane
+            && !self.layout.panes.iter().any(|candidate| candidate.id == id)
+        {
+            return false;
+        }
+        if self.maximized_pane == pane {
+            return false;
+        }
+        self.maximized_pane = pane;
+        self.reset_pointer_transients();
+        self.hovered_marker = None;
+        self.active_marker = None;
+        self.after_pane_layout_change(cx);
+        true
+    }
+
+    /// 当前最大化的 pane；未最大化时为 None。
+    pub fn maximized_pane(&self) -> Option<PaneId> {
+        self.maximized_pane
+    }
+
     /// 最近一帧求解出的布局；尚未完成首次绘制时为 None。
     pub fn solved_layout(&self) -> Option<SolvedLayout> {
         self.last_solved.clone()
@@ -1802,7 +2024,8 @@ impl KLineChartView {
     /// 最近一帧布局下指定 pane 各轴的求解矩形；尚未布局或未知 pane 时为 None。
     pub fn y_axis_layouts(&self, pane: PaneId) -> Option<PaneYAxisLayout> {
         let solved = self.last_solved.as_ref()?;
-        solve_y_axes(&self.layout, solved)
+        let layout = self.effective_layout();
+        solve_y_axes(&layout, solved)
             .into_iter()
             .find(|layout| layout.pane_id == pane)
     }
@@ -2186,6 +2409,9 @@ impl KLineChartView {
     /// 对象的手柄，再逆序对象本体；不可见对象不参与。
     pub fn overlay_hit_at(&self, position: CorePoint) -> Option<OverlayHit> {
         let cache = self.scene_cache.as_ref()?;
+        if !cache.main_visible {
+            return None;
+        }
         let plot = cache.solved.panes.first()?.plot;
         let price_scale = cache.axis_scales.first()?.primary()?.scale;
         hit_test_overlay(
@@ -2217,6 +2443,9 @@ impl KLineChartView {
         let Some(cache) = self.scene_cache.as_ref() else {
             return Vec::new();
         };
+        if !cache.main_visible {
+            return Vec::new();
+        }
         let Some(plot) = cache.solved.panes.first().map(|pane| pane.plot) else {
             return Vec::new();
         };
@@ -2670,6 +2899,11 @@ impl KLineChartView {
     }
 
     fn after_axis_change(&mut self, cx: &mut Context<Self>) {
+        self.after_pane_layout_change(cx);
+    }
+
+    /// 用最近可用矩形按当前生效布局刷新 `last_solved` / `last_plot_width`。
+    fn refresh_solved_for_layout(&mut self) {
         if let Some(current) = self.last_solved.as_ref() {
             let available = current.available;
             let layout = self.effective_layout();
@@ -2682,18 +2916,50 @@ impl KLineChartView {
                 .map(|plot| plot.width);
             self.last_solved = Some(next);
         }
+    }
+
+    /// 共享的布局更新收尾：刷新求解布局、失效场景缓存、递增修订、请求重绘并派发事件。
+    fn after_pane_layout_change(&mut self, cx: &mut Context<Self>) {
+        self.refresh_solved_for_layout();
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         self.emit_chart_events();
     }
 
+    /// 结束分隔条拖动、删除正在绘制的 Overlay 草稿、重置输入状态机并清除十字光标。
+    fn reset_pointer_transients(&mut self) {
+        let _ = self.divider.end();
+        // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
+        // 布局操作后留下一个未完成的 anchor 占位对象。
+        let draft_id = match self.machine.interaction() {
+            Interaction::DrawingOverlay { id, .. } => Some(id),
+            _ => None,
+        };
+        self.machine.reset();
+        if let Some(id) = draft_id {
+            let _ = self.state.apply(Action::DeleteOverlay(id));
+        }
+        let _ = self.state.apply(Action::SetCrosshair(None));
+    }
+
     /// 当前生效的布局：紧凑价格轴开启时以 [`COMPACT_PRICE_AXIS_WIDTH`] 覆盖
-    /// `layout.y_axis_width`（宽屏基准值保持不变）；其余字段原样返回。
+    /// `layout.y_axis_width`（宽屏基准值保持不变）；最大化时仅保留目标 pane 的
+    /// 临时布局（其余字段仍来自完整配置），不修改存储的完整布局。
     fn effective_layout(&self) -> ChartLayout {
         let mut layout = self.layout.clone();
         if self.price_axis_compact {
             layout.y_axis_width = COMPACT_PRICE_AXIS_WIDTH;
+        }
+        if let Some(maximized) = self.maximized_pane
+            && let Some(pane) = self
+                .layout
+                .panes
+                .iter()
+                .find(|pane| pane.id == maximized)
+                .cloned()
+        {
+            layout.panes = vec![pane];
         }
         layout
     }
@@ -2977,10 +3243,15 @@ impl KLineChartView {
             self.param_dialog = None;
         }
         if layout_changed {
-            let _ = self.divider.end();
-            self.machine.reset();
-            let _ = self.state.apply(Action::SetCrosshair(None));
+            self.reset_pointer_transients();
             self.param_dialog = None;
+            if self
+                .maximized_pane
+                .is_some_and(|id| !self.layout.panes.iter().any(|pane| pane.id == id))
+            {
+                self.maximized_pane = None;
+            }
+            self.refresh_solved_for_layout();
         }
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
@@ -3094,6 +3365,7 @@ impl KLineChartView {
         let overlay_price_scale = self
             .scene_cache
             .as_ref()
+            .filter(|cache| cache.main_visible)
             .and_then(|cache| cache.axis_scales.first())
             .and_then(PaneAxisScales::primary)
             .map(|axis| axis.scale);
@@ -4125,6 +4397,10 @@ impl KLineChartView {
         ));
 
         let effective_layout = self.effective_layout();
+        let main_visible = effective_layout
+            .panes
+            .first()
+            .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
         let price_axis_style = self.effective_price_axis_style();
         let solved = solve_layout(&effective_layout, Rect::new(0.0, 0.0, width, height));
         if let Some(plot) = solved.panes.first().map(|pane| pane.plot)
@@ -4224,6 +4500,7 @@ impl KLineChartView {
                 key,
                 solved: solved.clone(),
                 scene: built.scene,
+                main_visible,
                 axis_scales,
                 price_ticks: built.price_ticks,
                 time_ticks: built.time_ticks,
@@ -4863,6 +5140,10 @@ fn build_scene_data(
     active_marker: Option<MarkerId>,
     marker_cards_allowed: bool,
 ) -> BuiltSceneData {
+    let main_visible = chart_layout
+        .panes
+        .first()
+        .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
     let pane_axes = solve_y_axes(chart_layout, solved);
     let primary_plot = solved.panes.first().map(|pane| pane.plot);
     let primary_price_scale = axis_scales
@@ -4876,7 +5157,7 @@ fn build_scene_data(
         .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
     // 最新价标签气泡：与 `build_last_price_line` 共用同一几何。先算出矩形，供下方
     // 在绘制价格轴时把被气泡压住的刻度文本剔除；网格线仍按完整刻度绘制。
-    let last_price_bubble = if show_last_price_line {
+    let last_price_bubble = if show_last_price_line && main_visible {
         primary_plot
             .zip(primary_price_scale)
             .and_then(|(plot, scale)| {
@@ -5125,7 +5406,7 @@ fn build_scene_data(
         locale,
     );
     let mut marker_layout = MarkerFrameLayout::default();
-    if let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
+    if main_visible && let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
         let overlay_context = OverlayRenderContext {
             price_axis: primary_price_axis,
             display: display_options,
