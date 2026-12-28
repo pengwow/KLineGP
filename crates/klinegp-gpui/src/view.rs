@@ -34,15 +34,15 @@ use klinegp_core::scene::build_markers;
 use klinegp_core::{
     AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome,
     COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartState, ChartStyle,
-    CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader,
-    DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
-    DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
-    InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
-    LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION,
-    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers, MouseButton as CoreMouseButton,
-    OutputDraw, OverlayRenderContext, Pane, PaneAxisScales, PaneId, PaneInteractionContext,
-    PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint, PriceAxisStyle,
-    PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, RealtimeSink,
+    CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO,
+    DRAG_START_THRESHOLD_PX, DataLoader, DataLoaderController, DialogKeyOutcome, DialogLayout,
+    DirtyFlag, DisplayOptions, DividerMachine, IndicatorBinding, IndicatorSet, InputEvent,
+    Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
+    LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO,
+    MAX_PRICE_PRECISION, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers,
+    MouseButton as CoreMouseButton, OutputDraw, OverlayRenderContext, Pane, PaneAxisScales, PaneId,
+    PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
+    PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, RealtimeSink,
     RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect, RequestTicket, Scene,
     SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest, SvgExportError,
     SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick, TickOutcome,
@@ -471,6 +471,14 @@ struct SceneCache {
     marker_layout: MarkerFrameLayout,
 }
 
+/// 主图单击候选：按下时记录的主图 pane、起点与主图槽位下标，松开在阈值内且仍命中
+/// 同一 pane 的同一蜡烛槽位时发事件。
+struct CandleClickCandidate {
+    down: CorePoint,
+    pane: PaneId,
+    data_index: usize,
+}
+
 /// P4 多 pane 视图：Series、core 图表状态/交互状态机、指标集合、主题、配置与跨帧缓存。
 pub struct KLineChartView {
     series: Series,
@@ -558,6 +566,8 @@ pub struct KLineChartView {
     realtime_pending_receiver: Option<async_channel::Receiver<RealtimeUpdate>>,
     /// 最近一次左键按下时命中的 pane（pan 动作的事件归属）；按下会话之外为 None。
     viewport_gesture_pane: Option<PaneId>,
+    /// 主图单击候选；仅在有监听器且左键按下命中主图蜡烛时建立，松开/离开/拖动超阈值即清空。
+    candle_click: Option<CandleClickCandidate>,
 }
 
 /// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
@@ -661,6 +671,7 @@ impl KLineChartView {
             realtime_subscription: None,
             realtime_pending_receiver: None,
             viewport_gesture_pane: None,
+            candle_click: None,
         }
     }
 
@@ -685,6 +696,8 @@ impl KLineChartView {
         self.scene_cache = None;
         self.machine.reset();
         let _ = self.state.apply(Action::SetCrosshair(None));
+        self.viewport_gesture_pane = None;
+        self.candle_click = None;
         let _ = self.divider.end();
         self.param_dialog = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
@@ -866,6 +879,8 @@ impl KLineChartView {
         let _ = self.state.apply(Action::SetCrosshair(None));
         let _ = self.divider.end();
         self.machine.reset();
+        self.viewport_gesture_pane = None;
+        self.candle_click = None;
         self.param_dialog = None;
         self.dirty.clear();
         self.pending_realtime_updates = 0;
@@ -932,6 +947,8 @@ impl KLineChartView {
                 self.indicators.rebuild_all(&self.series);
                 self.machine.reset();
                 let _ = self.state.apply(Action::SetCrosshair(None));
+                self.viewport_gesture_pane = None;
+                self.candle_click = None;
                 self.param_dialog = None;
                 self.dirty.clear();
                 self.pending_realtime_updates = 0;
@@ -3067,6 +3084,7 @@ impl KLineChartView {
     /// 结束分隔条拖动、删除正在绘制的 Overlay 草稿、重置输入状态机并清除十字光标。
     fn reset_pointer_transients(&mut self) {
         self.viewport_gesture_pane = None;
+        self.candle_click = None;
         let _ = self.divider.end();
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 布局操作后留下一个未完成的 anchor 占位对象。
@@ -3499,6 +3517,15 @@ impl KLineChartView {
     /// 返回 false 且不进入状态机、不改视口或自动跟随；程序化 API 不经过此门控。
     /// Overlay 绘制/拖动、弹窗、工具栏、图例、标记与分隔条在调用方保留既有优先级。
     pub fn handle_input_event(&mut self, event: InputEvent, cx: &mut Context<Self>) -> bool {
+        if matches!(
+            event,
+            InputEvent::Leave
+                | InputEvent::FocusLost
+                | InputEvent::MouseUp { .. }
+                | InputEvent::MouseMove { pressed: None, .. }
+        ) {
+            self.candle_click = None;
+        }
         if !self.user_input_allowed(event) {
             return false;
         }
@@ -4097,6 +4124,41 @@ impl KLineChartView {
         }
     }
 
+    /// 主图蜡烛命中：主图可见、指针在生效布局的主图 plot 内，且最近整数槽位落在
+    /// 当前序列（含 forming）内。右侧留白/左侧空白按真实下标判断，不 clamp；
+    /// y 只需在 plot 内，不额外做烛体几何判断。
+    fn main_candle_hit(&self, position: CorePoint) -> Option<(PaneId, usize, Bar)> {
+        if !self.main_chart_visible() {
+            return None;
+        }
+        let main_pane_id = self
+            .layout
+            .panes
+            .iter()
+            .find(|pane| matches!(pane.kind, PaneKind::Main))
+            .map(|pane| pane.id)?;
+        let solved = self.input_solved_layout();
+        let plot = solved
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id == main_pane_id)?
+            .plot;
+        if !plot.is_valid() || !rect_contains(plot, position) {
+            return None;
+        }
+        let viewport = self.state.viewport();
+        if !viewport.bar_width.is_finite() || viewport.bar_width <= 0.0 {
+            return None;
+        }
+        let raw = x_to_index(&viewport, position.x, plot).round();
+        if !raw.is_finite() || raw < 0.0 || raw >= self.series.len() as f64 {
+            return None;
+        }
+        let index = raw as usize;
+        let bar = self.series.get(index)?;
+        Some((main_pane_id, index, bar))
+    }
+
     /// 禁用 scroll 时左键按下是否仍应由 Overlay 处理：主图可见、指针在可见主图 plot 内，
     /// 且存在 Overlay 绘制/拖动会话、活动 Overlay 工具或 `overlay_hit_at` 命中。
     fn overlay_input_active_at(&self, position: CorePoint) -> bool {
@@ -4190,6 +4252,7 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) {
         let position = core_local_point(event.position, origin);
+        self.candle_click = None;
         if self.param_dialog.is_some() {
             let dialog_layout = self
                 .scene_cache
@@ -4350,7 +4413,24 @@ impl KLineChartView {
             window.focus(&self.focus_handle, cx);
             return;
         }
+        let had_pointer_session = self.machine.has_active_pointer_session();
+        let click_candidate = if event.button == GpuiMouseButton::Left
+            && self.event_listener.has_handler()
+            && !had_pointer_session
+        {
+            self.main_candle_hit(position)
+                .map(|(pane, data_index, _)| CandleClickCandidate {
+                    down: position,
+                    pane,
+                    data_index,
+                })
+        } else {
+            None
+        };
         let consumed = self.handle_input_event(mouse_down_core(event, origin), cx);
+        if !had_pointer_session {
+            self.candle_click = click_candidate;
+        }
         if consumed && event.button == GpuiMouseButton::Left {
             window.focus(&self.focus_handle, cx);
             if self.machine.has_active_pointer_session() {
@@ -4368,6 +4448,18 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) {
         let position = core_local_point(event.position, origin);
+        let clear_candidate = match self.candle_click.as_ref() {
+            Some(candidate) => {
+                let distance = (position.x - candidate.down.x).hypot(position.y - candidate.down.y);
+                event.pressed_button != Some(GpuiMouseButton::Left)
+                    || !distance.is_finite()
+                    || distance > DRAG_START_THRESHOLD_PX
+            }
+            None => false,
+        };
+        if clear_candidate {
+            self.candle_click = None;
+        }
         if self.divider.is_dragging() {
             if let Some(ratios) = self.divider.update(position.y) {
                 for (pane, ratio) in self.layout.panes.iter_mut().zip(ratios) {
@@ -4424,6 +4516,8 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let click = self.candle_click.take();
+        let position = core_local_point(event.position, origin);
         if self.divider.is_dragging() {
             self.finish_divider_drag(cx);
             window.release_pointer();
@@ -4438,6 +4532,23 @@ impl KLineChartView {
         let has_pointer_session = self.machine.has_active_pointer_session();
         if !has_pointer_session && (had_pointer_session || event.button == GpuiMouseButton::Left) {
             window.release_pointer();
+        }
+        if let Some(click) = click
+            && event.button == GpuiMouseButton::Left
+        {
+            let distance = (position.x - click.down.x).hypot(position.y - click.down.y);
+            if distance.is_finite()
+                && distance <= DRAG_START_THRESHOLD_PX
+                && let Some((pane, data_index, bar)) = self.main_candle_hit(position)
+                && pane == click.pane
+                && data_index == click.data_index
+            {
+                self.emit_chart_events_with(vec![ChartEvent::CandleBarClicked {
+                    pane,
+                    data_index,
+                    bar,
+                }]);
+            }
         }
     }
 
@@ -4465,6 +4576,7 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.candle_click = None;
         if self.divider.is_dragging() {
             self.finish_divider_drag(cx);
             window.release_pointer();
