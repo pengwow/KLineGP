@@ -132,7 +132,7 @@ let id = view
 
 `set_overlay_style(id, style, cx) -> bool` valida y aplica un estilo nuevo; un estilo inválido, un identificador desconocido o un objeto bloqueado devuelven `false` sin cambiar el estado. `set_overlay_text(id, text, cx) -> bool` actualiza el texto de un Overlay textual desbloqueado; el texto debe ser no vacío, de una sola línea y como máximo de 160 caracteres.
 
-Cuando `ChartConfig::overlay_style_editor` está activado, seleccionar un Overlay muestra el panel de estilo en la esquina superior derecha del área del gráfico. Ofrece 8 colores del tema, estilo de línea continuo/discontinuo, los anchos predefinidos 1.5 / 3 / 6 px, la alternancia de relleno, la alternancia de etiquetas de porcentaje y el restablecimiento; los controles que no se aplican a la herramienta seleccionada (o que pertenecen a un objeto bloqueado) quedan desactivados. El panel se oculta mientras el diálogo de parámetros de indicador está abierto o cuando el área disponible del gráfico es demasiado pequeña.
+Cuando `ChartConfig::overlay_style_editor` está activado, seleccionar un Overlay muestra el panel de estilo en la esquina superior derecha del área del gráfico. Ofrece 8 colores del tema, estilo de línea continuo/discontinuo, los anchos predefinidos 1.5 / 3 / 6 px, la alternancia de relleno, la alternancia de etiquetas de porcentaje y el restablecimiento; los controles que no se aplican a la herramienta seleccionada (o que pertenecen a un objeto bloqueado) quedan desactivados. El panel se oculta mientras el diálogo de parámetros de indicador está abierto o cuando el área disponible del gráfico es demasiado pequeña. El botón × de la cabecera del panel deselecciona y oculta el panel sin eliminar el objeto.
 
 ## Barra de herramientas
 

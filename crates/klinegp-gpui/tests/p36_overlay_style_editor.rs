@@ -239,7 +239,7 @@ fn style_editor_clicks_update_scene_atomically_with_toolbar_and_preserve_selecti
         layout.rect.top(),
         toolbar.rect.bottom() + OVERLAY_STYLE_EDITOR_MARGIN
     );
-    assert_eq!(layout.controls.len(), 16);
+    assert_eq!(layout.controls.len(), 17);
     for control in &layout.controls {
         let should_enable = !matches!(
             control.action,
@@ -461,14 +461,18 @@ fn style_editor_clicks_update_scene_atomically_with_toolbar_and_preserve_selecti
     );
     let _ = take_events(&events);
 
-    // 锁定后所有 UI 控件禁用，真实点击与 API 均拒绝且不改样式。
+    // 锁定后除关闭外的 UI 控件禁用，真实点击与 API 均拒绝且不改样式。
     assert!(cx.update(|_, cx| view.update(cx, |view, cx| view.set_overlay_locked(id, true, cx))));
     draw(cx);
     let locked = snapshot(cx, &view, |view| {
         view.overlay_style_editor_layout()
             .expect("locked selected overlay still shows disabled panel")
     });
-    assert!(locked.controls.iter().all(|control| !control.enabled));
+    assert!(
+        locked.controls.iter().all(|control| {
+            control.action == OverlayStyleEditorAction::Close || !control.enabled
+        })
+    );
     click_control(cx, &view, OverlayStyleEditorAction::SetColor(5));
     assert_eq!(selected_style(cx, &view, id), OverlayStyle::default());
     assert!(!apply(
@@ -816,6 +820,7 @@ fn style_editor_layout_is_localized_and_hides_for_narrow_area_or_param_dialog(
             "Fill",
             "Percent labels",
             "Reset",
+            "Close",
         ]
     );
     let first = layout
@@ -939,6 +944,78 @@ fn style_editor_layout_is_localized_and_hides_for_narrow_area_or_param_dialog(
     cx.update(|_, cx| dialog_view.update(cx, |view, cx| view.cancel_param_dialog(cx)));
     draw(cx);
     assert!(snapshot(cx, &dialog_view, |view| view
+        .overlay_style_editor_layout()
+        .is_some()));
+}
+
+#[gpui::test]
+fn style_editor_close_button_clears_selection_without_deleting_overlay(cx: &mut TestAppContext) {
+    let config = ChartConfig {
+        overlay_toolbar: true,
+        overlay_style_editor: true,
+        ..ChartConfig::single_pane()
+    };
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(make_series(180), config, Theme::dark(), cx)
+    });
+    cx.simulate_resize(size(px(900.0), px(640.0)));
+    draw(cx);
+    let id = create_overlay(
+        cx,
+        &view,
+        OverlayKind::Rect,
+        vec![point_at(110, 1204.0), point_at(145, 1218.0)],
+    );
+    draw(cx);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.selected_overlay()),
+        Some(id)
+    );
+    assert!(snapshot(cx, &view, |view| view
+        .overlay_style_editor_layout()
+        .is_some()));
+    let style_before = selected_style(cx, &view, id);
+    let overlays_before = snapshot(cx, &view, |view| view.overlays().len());
+
+    let close = snapshot(cx, &view, |view| {
+        let layout = view.overlay_style_editor_layout().expect("panel visible");
+        let control = layout
+            .control(OverlayStyleEditorAction::Close)
+            .expect("panel has a close control");
+        assert_eq!(control.label, "关闭");
+        assert!(control.enabled);
+        assert!(control.rect.left() >= layout.rect.left());
+        assert!(control.rect.right() <= layout.rect.right());
+        assert!(control.rect.top() >= layout.rect.top());
+        assert!(control.rect.bottom() <= layout.rect.bottom());
+        control.rect
+    });
+    assert_eq!(
+        cx.debug_bounds("overlay-style-16"),
+        Some(gpui::Bounds {
+            origin: point(px(close.left() as f32), px(close.top() as f32)),
+            size: size(px(close.width as f32), px(close.height as f32)),
+        })
+    );
+
+    click_control(cx, &view, OverlayStyleEditorAction::Close);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.overlay_style_editor_layout()),
+        None,
+        "close hides the style panel"
+    );
+    assert_eq!(snapshot(cx, &view, |view| view.selected_overlay()), None);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.overlays().len()),
+        overlays_before
+    );
+    assert_eq!(selected_style(cx, &view, id), style_before);
+    assert!(!apply(cx, &view, OverlayStyleEditorAction::Close));
+
+    // 重新点击对象仍会选中并恢复面板；关闭不改变对象。
+    assert!(cx.update(|_, cx| view.update(cx, |view, cx| view.select_overlay(id, cx))));
+    draw(cx);
+    assert!(snapshot(cx, &view, |view| view
         .overlay_style_editor_layout()
         .is_some()));
 }

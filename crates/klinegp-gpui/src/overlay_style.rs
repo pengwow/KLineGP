@@ -21,6 +21,8 @@ pub const OVERLAY_STYLE_LINE_WIDTH_PRESETS: [f64; 3] = [1.5, 3.0, 6.0];
 
 const PADDING: f64 = 8.0;
 const SWATCH_GAP: f64 = 6.0;
+/// 标题栏关闭按钮边长（逻辑 px）。
+const CLOSE_BUTTON_SIZE: f64 = 20.0;
 
 /// 样式编辑面板的一个点击动作；`SetLineWidth` 只接受面板预设值。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +39,8 @@ pub enum OverlayStyleEditorAction {
     ToggleShowLabels,
     /// 恢复 `OverlayStyle::default()`（颜色 0、1.5 px、实线、填充与标签开启）。
     Reset,
+    /// 关闭样式面板：仅取消当前 Overlay 选中，不修改或删除对象。
+    Close,
 }
 
 impl OverlayStyleEditorAction {
@@ -153,6 +157,13 @@ impl OverlayStyleEditorAction {
                     "Reset"
                 } else {
                     "重置"
+                }
+            }
+            Self::Close => {
+                if en {
+                    "Close"
+                } else {
+                    "关闭"
                 }
             }
         }
@@ -313,6 +324,20 @@ pub fn overlay_style_editor_layout(
         active: false,
         enabled: unlocked && style != OverlayStyle::default(),
     });
+    let close = OverlayStyleEditorAction::Close;
+    controls.push(OverlayStyleEditorControl {
+        action: close,
+        label: close.label_for(locale),
+        rect: Rect::new(
+            left + OVERLAY_STYLE_EDITOR_WIDTH - PADDING - CLOSE_BUTTON_SIZE,
+            top + 6.0,
+            CLOSE_BUTTON_SIZE,
+            CLOSE_BUTTON_SIZE,
+        ),
+        // 关闭只取消选中，不修改样式，因此锁定对象上仍可用。
+        active: false,
+        enabled: true,
+    });
     Some(OverlayStyleEditorLayout { rect, controls })
 }
 
@@ -351,5 +376,7 @@ pub(crate) fn apply_style_action(
             Some(next)
         }
         OverlayStyleEditorAction::Reset => Some(OverlayStyle::default()),
+        // Close 不修改样式，由 View 在 `apply_overlay_style_editor_action` 中处理。
+        OverlayStyleEditorAction::Close => None,
     }
 }
