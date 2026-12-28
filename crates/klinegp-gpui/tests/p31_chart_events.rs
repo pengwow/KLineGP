@@ -8,7 +8,9 @@ use klinegp_core::{
     Bar, DataPoint, InputEvent, Overlay, OverlayId, OverlayKind, OverlayStyle, PaneId, Period,
     Point as CorePoint, Series, Tick, TickOutcome,
 };
-use klinegp_gpui::{ChartConfig, ChartEvent, ChartEventListener, KLineChartView};
+use klinegp_gpui::{
+    ChartConfig, ChartEvent, ChartEventListener, KLineChartView, ViewportActionKind,
+};
 
 const SYMBOL: &str = "P31-EVENTS";
 const BASE_TS: i64 = 1_704_067_200_000;
@@ -139,8 +141,8 @@ fn listener_reports_viewport_crosshair_and_data_changes_without_historical_repla
     let changed = take_events(&events);
     assert_eq!(
         changed.len(),
-        1,
-        "only one visible-range event: {changed:?}"
+        2,
+        "scrolling emits VisibleRangeChanged then ViewportAction: {changed:?}"
     );
     match &changed[0] {
         ChartEvent::VisibleRangeChanged {
@@ -164,6 +166,22 @@ fn listener_reports_viewport_crosshair_and_data_changes_without_historical_repla
         }
         other => panic!("expected VisibleRangeChanged, got {other:?}"),
     }
+    match &changed[1] {
+        ChartEvent::ViewportAction {
+            pane,
+            kind,
+            viewport,
+        } => {
+            assert_eq!(*pane, PaneId(0));
+            assert_eq!(*kind, ViewportActionKind::Scroll);
+            assert_eq!(
+                *viewport,
+                snapshot(cx, &view, |view| view.viewport()),
+                "action viewport matches current state"
+            );
+        }
+        other => panic!("expected ViewportAction after scroll, got {other:?}"),
+    }
 
     let zoomed = cx.update(|_, cx| {
         view.update(cx, |view, cx| {
@@ -175,7 +193,11 @@ fn listener_reports_viewport_crosshair_and_data_changes_without_historical_repla
         "zooming around the centered index changes the viewport"
     );
     let changed = take_events(&events);
-    assert_eq!(changed.len(), 1, "only one zoom event: {changed:?}");
+    assert_eq!(
+        changed.len(),
+        2,
+        "zooming emits VisibleRangeChanged then ViewportAction: {changed:?}"
+    );
     match &changed[0] {
         ChartEvent::VisibleRangeChanged {
             viewport,
@@ -194,6 +216,22 @@ fn listener_reports_viewport_crosshair_and_data_changes_without_historical_repla
             );
         }
         other => panic!("expected VisibleRangeChanged from zoom, got {other:?}"),
+    }
+    match &changed[1] {
+        ChartEvent::ViewportAction {
+            pane,
+            kind,
+            viewport,
+        } => {
+            assert_eq!(*pane, PaneId(0));
+            assert_eq!(*kind, ViewportActionKind::Zoom);
+            assert_eq!(
+                *viewport,
+                snapshot(cx, &view, |view| view.viewport()),
+                "action viewport matches current state"
+            );
+        }
+        other => panic!("expected ViewportAction after zoom, got {other:?}"),
     }
 
     let plot = snapshot(cx, &view, |view| {

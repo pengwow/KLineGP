@@ -60,7 +60,9 @@ use klinegp_core::{
     visible_range, x_to_index, y_to_price, zoom_at,
 };
 
-use crate::chart_events::{ChartEvent, ChartEventListener, ChartEventSubscriptionId};
+use crate::chart_events::{
+    ChartEvent, ChartEventListener, ChartEventSubscriptionId, ViewportActionKind,
+};
 use crate::element::{KLineChartElement, KLineChartPrepaint};
 use crate::event::{
     key_down_core, local_position, modifiers_to_core, mouse_down_core, mouse_move_core,
@@ -554,6 +556,8 @@ pub struct KLineChartView {
     realtime_subscription: Option<Box<dyn RealtimeSubscription>>,
     /// 等待订阅 future 完成期间的更新接收端；drain 期间保留克隆供 teardown 同步关闭通道。
     realtime_pending_receiver: Option<async_channel::Receiver<RealtimeUpdate>>,
+    /// 最近一次左键按下时命中的 pane（pan 动作的事件归属）；按下会话之外为 None。
+    viewport_gesture_pane: Option<PaneId>,
 }
 
 /// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
@@ -656,6 +660,7 @@ impl KLineChartView {
             realtime_drain_task: None,
             realtime_subscription: None,
             realtime_pending_receiver: None,
+            viewport_gesture_pane: None,
         }
     }
 
@@ -3061,6 +3066,7 @@ impl KLineChartView {
 
     /// 结束分隔条拖动、删除正在绘制的 Overlay 草稿、重置输入状态机并清除十字光标。
     fn reset_pointer_transients(&mut self) {
+        self.viewport_gesture_pane = None;
         let _ = self.divider.end();
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 布局操作后留下一个未完成的 anchor 占位对象。
@@ -3496,6 +3502,8 @@ impl KLineChartView {
         if !self.user_input_allowed(event) {
             return false;
         }
+        let before_viewport = self.state.viewport();
+        let had_session = self.machine.has_active_pointer_session();
         let was_near_left_edge = self.is_near_left_load_boundary();
         let solved = self.input_solved_layout();
         let context = PaneInteractionContext {
@@ -3540,8 +3548,75 @@ impl KLineChartView {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
-        self.emit_chart_events();
+        match event {
+            InputEvent::MouseDown {
+                pos,
+                button: CoreMouseButton::Left,
+            } if !had_session => {
+                self.viewport_gesture_pane = pane_at_plot(&solved, pos);
+            }
+            InputEvent::MouseUp { .. }
+            | InputEvent::Leave
+            | InputEvent::FocusLost
+            | InputEvent::MouseMove { pressed: None, .. } => {
+                self.viewport_gesture_pane = None;
+            }
+            _ => {}
+        }
+        let trailing =
+            if self.event_listener.has_handler() && before_viewport != self.state.viewport() {
+                self.viewport_action_for_input(event, &solved)
+                    .map(|(pane, kind)| {
+                        vec![ChartEvent::ViewportAction {
+                            pane,
+                            kind,
+                            viewport: self.state.viewport(),
+                        }]
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+        self.emit_chart_events_with(trailing);
         outcome.consumed
+    }
+
+    /// 将一次输入事件分类为视口动作的 `(pane, kind)`；无动作的事件返回 `None`。
+    ///
+    /// 滚轮归属指针命中的 pane；键盘归属生效布局第一个可见 pane；左键拖动归属按下
+    /// 时记录的 pane（缺失时回退当前指针命中的 pane）。是否真的改变视口由调用方比较
+    /// 动作前后的 `ChartState` 视口决定。
+    fn viewport_action_for_input(
+        &self,
+        event: InputEvent,
+        solved: &SolvedLayout,
+    ) -> Option<(PaneId, ViewportActionKind)> {
+        match event {
+            InputEvent::Wheel { pos, .. } => {
+                pane_at_plot(solved, pos).map(|pane| (pane, ViewportActionKind::Zoom))
+            }
+            InputEvent::Key { key, .. } => {
+                let kind = match key {
+                    Key::Plus | Key::Minus => ViewportActionKind::Zoom,
+                    Key::ArrowLeft
+                    | Key::ArrowRight
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Home
+                    | Key::End => ViewportActionKind::Scroll,
+                    _ => return None,
+                };
+                solved.panes.first().map(|layout| (layout.pane_id, kind))
+            }
+            InputEvent::MouseMove {
+                pressed: Some(CoreMouseButton::Left),
+                pos,
+            } => self
+                .viewport_gesture_pane
+                .or_else(|| pane_at_plot(solved, pos))
+                .map(|pane| (pane, ViewportActionKind::Scroll)),
+            _ => None,
+        }
     }
 
     /// 诊断/程序化视口入口：在已知 plot 宽度时 clamp，并通过 `ChartState::apply` 更新。
@@ -3551,7 +3626,7 @@ impl KLineChartView {
     pub fn set_viewport(&mut self, viewport: Viewport, cx: &mut Context<Self>) {
         match self.valid_plot_width() {
             Some(width) => {
-                let _ = self.set_viewport_for_width(viewport, width, cx);
+                let _ = self.set_viewport_for_width(viewport, width, None, cx);
             }
             None => {
                 let was_near_left_edge = self.is_near_left_load_boundary();
@@ -3633,8 +3708,10 @@ impl KLineChartView {
         &mut self,
         viewport: Viewport,
         width: f64,
+        action: Option<(PaneId, ViewportActionKind)>,
         cx: &mut Context<Self>,
     ) -> bool {
+        let before = self.state.viewport();
         let was_near_left_edge = self.is_near_left_load_boundary();
         let next = clamp_viewport(viewport, self.series.len(), width);
         let auto_follow = is_auto_follow(&next, self.series.len(), width);
@@ -3644,7 +3721,21 @@ impl KLineChartView {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
-        self.emit_chart_events();
+        let after = self.state.viewport();
+        let trailing = if after != before && self.event_listener.has_handler() {
+            action
+                .map(|(pane, kind)| {
+                    vec![ChartEvent::ViewportAction {
+                        pane,
+                        kind,
+                        viewport: after,
+                    }]
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.emit_chart_events_with(trailing);
         changed
     }
 
@@ -3672,7 +3763,7 @@ impl KLineChartView {
             right: viewport.right + distance_px / viewport.bar_width,
             ..viewport
         };
-        self.set_viewport_for_width(next, width, cx)
+        self.set_viewport_for_width(next, width, Some((pane, ViewportActionKind::Scroll)), cx)
     }
 
     /// 将指定连续数据索引（可为小数）滚动到绘图区水平中央并保持当前缩放。
@@ -3698,7 +3789,7 @@ impl KLineChartView {
             right: data_index + width / viewport.bar_width / 2.0,
             ..viewport
         };
-        self.set_viewport_for_width(next, width, cx)
+        self.set_viewport_for_width(next, width, Some((pane, ViewportActionKind::Scroll)), cx)
     }
 
     /// 将指定 UTC 毫秒时间戳（允许位于 bar 之间）滚动到绘图区水平中央。
@@ -3729,7 +3820,13 @@ impl KLineChartView {
             ),
             ..viewport
         };
-        self.set_viewport_for_width(next, width, cx)
+        let pane = self
+            .effective_layout()
+            .panes
+            .first()
+            .map(|pane| pane.id)
+            .unwrap_or(PaneId(0));
+        self.set_viewport_for_width(next, width, Some((pane, ViewportActionKind::Scroll)), cx)
     }
 
     /// 以场景局部逻辑 px 的 `anchor_x` 为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
@@ -3758,7 +3855,7 @@ impl KLineChartView {
             return false;
         }
         let next = zoom_at(&self.state.viewport(), anchor_x, factor, plot);
-        self.set_viewport_for_width(next, plot.width, cx)
+        self.set_viewport_for_width(next, plot.width, Some((pane, ViewportActionKind::Zoom)), cx)
     }
 
     /// 以连续数据索引处为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
@@ -3786,7 +3883,7 @@ impl KLineChartView {
             return false;
         }
         let next = zoom_at(&self.state.viewport(), anchor_x, factor, plot);
-        self.set_viewport_for_width(next, plot.width, cx)
+        self.set_viewport_for_width(next, plot.width, Some((pane, ViewportActionKind::Zoom)), cx)
     }
 
     /// 以指定 UTC 毫秒时间戳处为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
@@ -5832,6 +5929,15 @@ fn rect_contains(rect: Rect, point: CorePoint) -> bool {
         && point.x <= rect.right()
         && point.y >= rect.top()
         && point.y <= rect.bottom()
+}
+
+/// 返回指针命中的可见 pane（含边界，多命中取最靠上）；坐标非有限或未命中返回 None。
+fn pane_at_plot(solved: &SolvedLayout, position: CorePoint) -> Option<PaneId> {
+    solved
+        .panes
+        .iter()
+        .find(|pane| rect_contains(pane.plot, position))
+        .map(|pane| pane.pane_id)
 }
 
 fn dialog_key_from_event(event: &KeyDownEvent) -> (Key, Option<char>) {
