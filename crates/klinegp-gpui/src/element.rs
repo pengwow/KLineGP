@@ -9,7 +9,8 @@ use std::sync::Arc;
 use gpui::{
     App, Bounds, DispatchPhase, Element, ElementId, Entity, GlobalElementId, Hitbox, HitboxId,
     InspectorElementId, KeyDownEvent, LayoutId, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Refineable, ScrollEvent, Style, StyleRefinement, Styled, Window,
+    MouseUpEvent, Pixels, Point, Refineable, ScrollEvent, Style, StyleRefinement, Styled,
+    TouchDragEvent, Window,
 };
 use klinegp_core::{CrosshairState, Interaction, Scene, SolvedLayout};
 
@@ -116,6 +117,16 @@ impl KLineChartElement {
                 return;
             }
             exit_view.update(cx, |view, cx| view.on_mouse_exit(event, window, cx));
+        });
+
+        // 触摸拖动：GPUI 默认把触摸识别成 Scroll/Tap；元素在 Started 阶段通过
+        // `prevent_default()` 认领手势后，才会收到 Moved/Ended/Cancelled 的 TouchDragEvent。
+        let touch_view = self.view.clone();
+        window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
+            if phase != DispatchPhase::Bubble {
+                return;
+            }
+            touch_view.update(cx, |view, cx| view.on_touch_drag(event, origin, window, cx));
         });
     }
 }
