@@ -35,7 +35,9 @@ pub mod text;
 pub mod theme;
 pub mod view;
 
-pub use chart_events::{ChartEvent, ChartEventListener, ChartEventSubscriptionId};
+pub use chart_events::{
+    ChartEvent, ChartEventListener, ChartEventSubscriptionId, ViewportActionKind,
+};
 pub use element::{KLineChartElement, KLineChartPrepaint};
 pub use event::{
     PointerButton, PointerModifiers, WHEEL_ZOOM_SENSITIVITY, key_down_core, key_from_keystroke,

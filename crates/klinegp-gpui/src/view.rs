@@ -571,6 +571,8 @@ struct EventSnapshot {
     hovered_marker: Option<MarkerId>,
     active_marker: Option<MarkerId>,
     realtime_status: RealtimeStatus,
+    panes: Vec<Pane>,
+    maximized: Option<PaneId>,
 }
 
 impl KLineChartView {
@@ -1711,11 +1713,22 @@ impl KLineChartView {
             hovered_marker: self.hovered_marker,
             active_marker: self.active_marker,
             realtime_status: self.realtime_status.clone(),
+            panes: self.layout.panes.clone(),
+            maximized: self.maximized_pane,
         }
     }
 
     /// 比较上一次公开状态并同步派发变化事件；未设置监听器时零快照/零回调。
     fn emit_chart_events(&mut self) {
+        self.emit_chart_events_with(Vec::new());
+    }
+
+    /// 比较上一次公开状态并派发状态事件，随后追加 `trailing` 动作事件。
+    ///
+    /// 无监听器时直接返回（不建立快照、不比较）；无基线时只写入当前快照并丢弃
+    /// `trailing`，不重放历史。分隔条拖动期间不比较或更新 pane 快照，使比例在
+    /// 拖动结束时与 `PaneDividerDragged` 同一批次派发。
+    fn emit_chart_events_with(&mut self, trailing: Vec<ChartEvent>) {
         if !self.event_listener.has_handler() {
             return;
         }
@@ -1781,6 +1794,29 @@ impl KLineChartView {
             });
             previous.realtime_status = realtime_status.clone();
         }
+        if !self.divider.is_dragging() {
+            let panes_changed = previous.panes.len() != self.layout.panes.len()
+                || previous
+                    .panes
+                    .iter()
+                    .zip(&self.layout.panes)
+                    .any(|(previous, current)| {
+                        previous.id != current.id
+                            || previous.kind != current.kind
+                            || previous.height_ratio != current.height_ratio
+                    })
+                || previous.maximized != self.maximized_pane;
+            if panes_changed {
+                let panes = self.layout.panes.clone();
+                events.push(ChartEvent::PanesChanged {
+                    panes: panes.clone(),
+                    maximized: self.maximized_pane,
+                });
+                previous.panes = panes;
+            }
+            previous.maximized = self.maximized_pane;
+        }
+        events.extend(trailing);
         previous.viewport = viewport;
         previous.auto_follow = auto_follow;
         previous.range = range;
@@ -1917,6 +1953,7 @@ impl KLineChartView {
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
+        self.emit_chart_events();
         Ok((pane_id, indicator_id))
     }
 
@@ -1988,8 +2025,9 @@ impl KLineChartView {
 
     /// 仅修改指定 pane 的配置高度比例；要求有限、> 0、pane 存在且值实际不同。
     ///
-    /// 成功时只写完整布局配置、失效场景缓存、递增修订并请求重绘；不重算已求解布局、
-    /// 不重置交互、不清十字光标或选择、不派发事件。最大化期间仍可写隐藏 pane。
+    /// 成功时只写完整布局配置、失效场景缓存、递增修订、请求重绘并派发 `PanesChanged`
+    /// （含完整布局与当前最大化状态）；不重算已求解布局、不重置交互、不清十字光标或选择。
+    /// 最大化期间仍可写隐藏 pane。
     pub fn set_pane_height_ratio(
         &mut self,
         pane: PaneId,
@@ -2014,6 +2052,7 @@ impl KLineChartView {
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
+        self.emit_chart_events();
         true
     }
 
@@ -2989,6 +3028,37 @@ impl KLineChartView {
         self.emit_chart_events();
     }
 
+    /// 结束当前分隔条拖动并派发拖动结束事件。
+    ///
+    /// 先记录分隔条索引与相邻 pane id，再结束拖动状态；无有效索引或相邻 pane 时只结束
+    /// 状态、不发事件。有效时递增修订、请求重绘，并把 `PaneDividerDragged` 追加在状态
+    /// 事件（比例实际变化时先有 `PanesChanged`）之后。
+    fn finish_divider_drag(&mut self, cx: &mut Context<Self>) {
+        let Some(divider_index) = self.divider.divider() else {
+            let _ = self.divider.end();
+            return;
+        };
+        let endpoints = self
+            .layout
+            .panes
+            .get(divider_index)
+            .zip(self.layout.panes.get(divider_index + 1))
+            .map(|(left, right)| (left.id, right.id));
+        let _ = self.divider.end();
+        let Some((left, right)) = endpoints else {
+            return;
+        };
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        if self.event_listener.has_handler() {
+            self.emit_chart_events_with(vec![ChartEvent::PaneDividerDragged {
+                divider_index,
+                left,
+                right,
+            }]);
+        }
+    }
+
     /// 结束分隔条拖动、删除正在绘制的 Overlay 草稿、重置输入状态机并清除十字光标。
     fn reset_pointer_transients(&mut self) {
         let _ = self.divider.end();
@@ -3318,6 +3388,7 @@ impl KLineChartView {
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
+        self.emit_chart_events();
         true
     }
 
@@ -3880,7 +3951,7 @@ impl KLineChartView {
             let _ = this.handle_input_event(InputEvent::FocusLost, cx);
             let was_dividing = this.divider.is_dragging();
             if was_dividing {
-                let _ = this.divider.end();
+                this.finish_divider_drag(cx);
             }
             let had_dialog = this.param_dialog.take().is_some();
             let had_menu = this.open_overlay_toolbar_group.take().is_some();
@@ -4168,9 +4239,7 @@ impl KLineChartView {
                     window.focus(&self.focus_handle, cx);
                     window.capture_pointer(hitbox_id);
                     cx.notify();
-                    if had_hovered {
-                        self.emit_chart_events();
-                    }
+                    self.emit_chart_events();
                 }
                 return;
             }
@@ -4259,7 +4328,7 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) {
         if self.divider.is_dragging() {
-            let _ = self.divider.end();
+            self.finish_divider_drag(cx);
             window.release_pointer();
             cx.notify();
             return;
@@ -4300,7 +4369,7 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) {
         if self.divider.is_dragging() {
-            let _ = self.divider.end();
+            self.finish_divider_drag(cx);
             window.release_pointer();
             cx.notify();
             return;
