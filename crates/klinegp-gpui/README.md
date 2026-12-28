@@ -12,7 +12,7 @@ klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
-The host must use the same `gpui` version (`=0.3.0`) as this crate. This release is tested with Rust 1.100.0 on macOS arm64.
+The host must use the same `gpui` version as this crate. This release is tested with Rust 1.100.0 on macOS arm64.
 
 - API documentation: <https://docs.rs/klinegp-gpui>
 - Guide and examples: <https://github.com/pengwow/KLineGP>
