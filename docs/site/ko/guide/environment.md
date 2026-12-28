@@ -29,7 +29,10 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 
 ## 플랫폼과 데스크톱 세션
 
-- 릴리스는 `macOS arm64`에서 검증되었으며 다른 플랫폼은 검증되지 않았습니다.
+- 릴리스 검증은 여전히 `macOS arm64`만 대상으로 하며 다른 플랫폼은 릴리스 검증되지 않습니다.
+- CI에는 Linux x86_64(`ubuntu-latest`)와 Windows x86_64(`windows-latest`) 빌드 프로필 매트릭스도 포함됩니다: `cargo check --workspace --all-targets`와 `cargo test -p klinegp-core --all-targets`.
+- Linux 러너는 GPUI 빌드 의존성 `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1`, `mesa-vulkan-drivers`를 설치하고, Windows 러너는 사전 설치된 MSVC C++ 도구와 Windows SDK를 사용합니다.
+- 이 빌드 프로필은 컴파일과 `klinegp-core` 테스트만 검증하며 Linux/Windows에서는 GPUI headless 테스트, 실제 창, 성능 게이트를 실행하지 않습니다.
 - 실제 창 예제와 P8/P10 성능 게이트는 로그인되어 잠금 해제된 데스크톱 세션이 필요합니다.
 - 호스티드 CI 러너에서 측정한 수치는 고정 머신 베이스라인과 직접 비교할 수 없습니다.
 
@@ -61,7 +64,7 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 
 ## 제한
 
-- `macOS arm64`만 릴리스 검증되었으며 다른 플랫폼은 검증되지 않았습니다.
+- `macOS arm64`만 릴리스 검증되었으며 Linux/Windows CI는 빌드 프로필 전용(컴파일 + core 테스트)으로 릴리스, 창, 성능 검증을 의미하지 않습니다.
 - 웹 미리보기는 데스크톱 브라우저를 대상으로 하고 모바일이나 터치 SLA를 약속하지 않습니다.
 - 첫 WASM 로드는 비교적 커서 느린 네트워크에서는 눈에 띄게 시간이 걸릴 수 있습니다.
 
