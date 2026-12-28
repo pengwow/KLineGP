@@ -16,6 +16,19 @@ Esta página descreve como o gráfico responde depois que recebe foco: entrada d
 - Um separador de painel pode ser arrastado quando o pressionamento cai dentro da tolerância de acerto do separador; `resizing_divider()` informa o arraste ativo do separador.
 - Posicionamento, seleção, arraste do objeto inteiro, edição de alças de âncora e comportamento de bloqueio/ocultação de Overlays são tratados em [Desenho e Overlays](overlays.md); hover e fixação por clique de marcadores, em [Marcadores de eventos](markers.md).
 - Clicar fora do menu agrupado expandido o recolhe; o painel de estilo, o diálogo de parâmetros e o menu agrupado expandido têm precedência sobre cliques no gráfico.
+- `CandleBarClicked` é emitido para um clique esquerdo que atinge um candle do painel principal: o painel de preço principal deve estar visível, o pressionamento e a soltura devem atingir o mesmo slot de candle principal e o mesmo painel, e o ponteiro deve se mover no máximo `DRAG_START_THRESHOLD_PX` (3 px lógicos); desativar o zoom ou a rolagem não suprime a notificação de clique. Áreas vazias, eixos, legenda, ferramenta/sessão de Overlay ativa, bolhas de marcador, barra de ferramentas de Overlay, diálogo de parâmetros, popups do menu agrupado/painel de estilo, banner de nova tentativa, separador, marcador ativo e painel principal oculto não o emitem.
+- O zoom pela roda e o deslocamento por arraste esquerdo emitem `ViewportAction` após os eventos de estado (após `VisibleRangeChanged`) quando mudam de fato o viewport. O zoom pela roda é `Zoom` no painel visível atingido pelo ponteiro; o arraste esquerdo é `Scroll` no painel onde o botão foi pressionado (recorre ao painel atingido se ausente). O teclado `Plus`/`Minus` emite `Zoom`; as setas esquerda/direita / `PageUp` / `PageDown` / `Home` / `End` emitem `Scroll` no primeiro painel visível do layout efetivo; `ViewportActionKind` é `{ Zoom, Scroll }`. Interruptores desativados e gestos sem efeito não emitem `ViewportAction`.
+- Arrastar um separador de painel não emite nenhum `PanesChanged` durante o arraste; ao soltar, sair do mouse que termina o arraste ou perder o foco, emite primeiro `PanesChanged` somente se uma proporção mudou, e depois exatamente um `PaneDividerDragged` (`divider_index` corresponde a `resizing_divider()`). Soltar sem movimento emite somente `PaneDividerDragged`.
+
+## Interruptores de zoom e rolagem em tempo de execução
+
+`ChartConfig.zoom_enabled` e `ChartConfig.scroll_enabled` têm ambos o padrão `true` e controlam apenas gestos e ações de atalho do usuário:
+
+- `zoom_enabled`: a roda do mouse e as ações `HotkeyAction::ZoomIn` / `ZoomOut`, incluindo vinculações personalizadas.
+- `scroll_enabled`: a rolagem por arraste esquerdo, a navegação por teclado com setas / `PageUp` / `PageDown` / `Home` / `End` e as ações `HotkeyAction::Scroll*`, incluindo `ScrollToRealTime`.
+- Quando um interruptor está desligado, a entrada correspondente não altera o viewport nem o acompanhamento automático e, sem sessão Overlay ativa, é retornada sem consumir. As chamadas programáticas `zoom_at_*`, `scroll_*` e `set_viewport` sempre funcionam. Desativar o zoom ou a rolagem desativa apenas os gestos correspondentes e não cancela a notificação `CandleBarClicked`.
+- A prioridade do diálogo de parâmetros, da barra de ferramentas, do desenho e arraste de Overlays, dos marcadores e do arraste de divisórias permanece inalterada.
+- Leia os valores atuais com `zoom_enabled()` / `scroll_enabled()` e altere-os com `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. Os setters apenas gravam configuração: não repintam, não invalidam o cache de cena e não limpam o cursor em cruz, a seleção nem a ferramenta ativa; retornam `false` para um valor igual.
 
 ## Atalhos de teclado
 

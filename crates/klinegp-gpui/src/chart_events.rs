@@ -11,15 +11,29 @@ use std::{
 };
 
 use klinegp_core::{
-    ChartMarker, CrosshairState, MarkerId, Overlay, OverlayId, OverlayKind, Viewport,
+    Bar, ChartMarker, CrosshairState, MarkerId, Overlay, OverlayId, OverlayKind, Pane, PaneId,
+    Viewport,
 };
+
+use crate::realtime::RealtimeStatus;
+
+/// 一次视口动作的类型；用于 [`ChartEvent::ViewportAction`]。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewportActionKind {
+    /// 缩放动作。
+    Zoom,
+    /// 平移动作。
+    Scroll,
+}
 
 /// 图表公开状态变化事件；只携带变化后的值，不携带 Entity 或可变引用。
 ///
 /// 单次操作可能同时产生多个事件（例如新增 Overlay 同时改变对象列表与选择）；
 /// View 按 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、
 /// `SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、
-/// `MarkerInteractionChanged` 的固定顺序派发。
+/// `MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、
+/// `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` 的固定顺序派发。
+/// 同一次操作同时产生状态事件与动作事件时，状态事件在前、动作事件在后。
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ChartEvent {
@@ -71,6 +85,46 @@ pub enum ChartEvent {
         hovered_marker: Option<MarkerId>,
         /// 变化后的固定标记 id；`None` 表示没有固定详情。
         active_marker: Option<MarkerId>,
+    },
+    /// 手动实时订阅状态变化（含失败与通道关闭）。
+    RealtimeStatusChanged {
+        /// 变化后的实时订阅状态。
+        status: RealtimeStatus,
+    },
+    /// 窗格数量/顺序、任一窗格的 id/kind/height_ratio 或最大化状态实际变化时
+    /// （忽略 `y_axes` 与仅 indicators 变化）。
+    PanesChanged {
+        /// 变化后的完整窗格配置（含隐藏窗格、价格轴与指标绑定），保持当前顺序。
+        panes: Vec<Pane>,
+        /// 变化后的最大化窗格；`None` 表示未最大化。
+        maximized: Option<PaneId>,
+    },
+    /// 一次缩放/平移动作实际改变视口后（在 `VisibleRangeChanged` 之后），`kind` 区分动作。
+    ViewportAction {
+        /// 动作所属的窗格。
+        pane: PaneId,
+        /// 动作类型（缩放或平移）。
+        kind: ViewportActionKind,
+        /// 动作完成后的横向视口。
+        viewport: Viewport,
+    },
+    /// 主图蜡烛被用户单击（未拖动、未命中 Overlay/标记/控件）时。
+    CandleBarClicked {
+        /// 命中的主图价格窗格。
+        pane: PaneId,
+        /// 命中蜡烛在序列中的下标（含 forming）。
+        data_index: usize,
+        /// 命中的 bar 副本。
+        bar: Bar,
+    },
+    /// 用户结束一次窗格分隔条拖动时。
+    PaneDividerDragged {
+        /// 被拖动分隔条的索引（`i` 表示 pane `i` 与 `i+1` 之间）。
+        divider_index: usize,
+        /// 分隔条左侧（上方）的 pane。
+        left: PaneId,
+        /// 分隔条右侧（下方）的 pane。
+        right: PaneId,
     },
 }
 

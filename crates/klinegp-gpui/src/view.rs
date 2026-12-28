@@ -20,7 +20,7 @@ use gpui::{
 };
 use klinegp_core::indicator::{
     CustomIndicatorKey, IndicatorBuildError, IndicatorDefinition, IndicatorDefinitionError,
-    IndicatorId, IndicatorKey, IndicatorRegistry, IndicatorSpec,
+    IndicatorId, IndicatorKey, IndicatorRegistry, IndicatorRuntime, IndicatorSpec,
 };
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::marker::{
@@ -32,22 +32,23 @@ use klinegp_core::overlay::{
 };
 use klinegp_core::scene::build_markers;
 use klinegp_core::{
-    AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters,
+    AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome,
     COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartState, ChartStyle,
-    CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DataLoader,
-    DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
-    DividerMachine, IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
-    InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
-    LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION,
-    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers, OutputDraw, OverlayRenderContext,
-    PaneAxisScales, PaneId, PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period,
-    Point as CorePoint, PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick,
-    Prim, Rect, RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout,
-    SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick,
-    TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
-    auto_follow_right, build_candles_with_style, build_indicator_circles,
-    build_indicator_circles_with_blocks, build_indicator_histogram,
-    build_indicator_histogram_with_blocks, build_indicator_lines,
+    CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO,
+    DRAG_START_THRESHOLD_PX, DataLoader, DataLoaderController, DialogKeyOutcome, DialogLayout,
+    DirtyFlag, DisplayOptions, DividerMachine, IndicatorBinding, IndicatorSet, InputEvent,
+    Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
+    LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO,
+    MAX_PRICE_PRECISION, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers,
+    MouseButton as CoreMouseButton, OutputDraw, OverlayRenderContext, Pane, PaneAxisScales, PaneId,
+    PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
+    PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, RealtimeSink,
+    RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect, RequestTicket, Scene,
+    SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest, SvgExportError,
+    SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick, TickOutcome,
+    TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId, auto_follow_right,
+    build_candles_with_style, build_indicator_circles, build_indicator_circles_with_blocks,
+    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
     build_indicator_lines_with_blocks, build_last_price_line_with_style, build_legends_with_locale,
     build_load_banner_with_locale, build_overlays_with_context,
     build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
@@ -59,7 +60,9 @@ use klinegp_core::{
     visible_range, x_to_index, y_to_price, zoom_at,
 };
 
-use crate::chart_events::{ChartEvent, ChartEventListener, ChartEventSubscriptionId};
+use crate::chart_events::{
+    ChartEvent, ChartEventListener, ChartEventSubscriptionId, ViewportActionKind,
+};
 use crate::element::{KLineChartElement, KLineChartPrepaint};
 use crate::event::{
     key_down_core, local_position, modifiers_to_core, mouse_down_core, mouse_move_core,
@@ -76,6 +79,7 @@ use crate::overlay_toolbar_groups::{
     OverlayToolbarGroupMenuLayout, grouped_toolbar_entries, layout_grouped_toolbar,
 };
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
+use crate::realtime::{RealtimeStatus, SubscriptionGuard};
 use crate::text::{TextCache, TextCacheStats, TextKey};
 
 /// KLineChartView 的构造配置（P4 多 pane 与指标、P22 主图形态）。
@@ -138,6 +142,13 @@ pub struct ChartConfig {
     pub theme_overrides: ThemeOverrides,
     /// 焦点内快捷键配置；默认启用原内置导航键且没有自定义绑定。
     pub hotkeys: HotkeyBindings,
+    /// 是否允许用户手势/快捷键缩放（滚轮、键盘缩放、ZoomIn/ZoomOut 绑定）；
+    /// 默认 true。程序化 `zoom_at_*` 始终可用；禁用不重绘、不清选择/十字光标。
+    pub zoom_enabled: bool,
+    /// 是否允许用户手势/快捷键平移（左键拖动、键盘导航、Scroll* 绑定与
+    /// ScrollToRealTime）；默认 true。程序化 `scroll_*` / `set_viewport` 始终可用；
+    /// 禁用不重绘、不清选择/十字光标，Overlay 绘制/拖动优先级不变。
+    pub scroll_enabled: bool,
 }
 
 impl Default for ChartConfig {
@@ -164,6 +175,8 @@ impl Default for ChartConfig {
             tooltip_formatter: TooltipFormatter::default(),
             theme_overrides: ThemeOverrides::default(),
             hotkeys: HotkeyBindings::default(),
+            zoom_enabled: true,
+            scroll_enabled: true,
         }
     }
 }
@@ -177,6 +190,15 @@ impl ChartConfig {
             ..Self::default()
         }
     }
+}
+
+/// 新建指标窗格的插入位置。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneInsert {
+    /// 插入到指定 pane 之后；目标必须位于当前完整布局中。
+    After(PaneId),
+    /// 追加到完整布局末尾。
+    End,
 }
 
 /// Overlay 工具栏单行高度（逻辑 px）。工具栏位于图表 Element 上方；按钮按可用宽度自动
@@ -433,6 +455,8 @@ struct SceneCache {
     key: SceneCacheKey,
     solved: SolvedLayout,
     scene: Arc<Scene>,
+    /// 本帧可见布局的首个 pane 是否为 `PaneKind::Main`（主图专属层与命中门禁）。
+    main_visible: bool,
     axis_scales: Vec<PaneAxisScales>,
     /// 每个 pane 的每条轴各自缓存的刻度（顺序同该 pane 的 `axes`）。
     price_ticks: Vec<Vec<Vec<PriceTick>>>,
@@ -445,6 +469,14 @@ struct SceneCache {
     load_banner: Option<LoadBannerLayout>,
     /// 本帧标记布局（命中矩形与卡片矩形）；输入层与命中直接读取。
     marker_layout: MarkerFrameLayout,
+}
+
+/// 主图单击候选：按下时记录的主图 pane、起点与主图槽位下标，松开在阈值内且仍命中
+/// 同一 pane 的同一蜡烛槽位时发事件。
+struct CandleClickCandidate {
+    down: CorePoint,
+    pane: PaneId,
+    data_index: usize,
 }
 
 /// P4 多 pane 视图：Series、core 图表状态/交互状态机、指标集合、主题、配置与跨帧缓存。
@@ -460,6 +492,8 @@ pub struct KLineChartView {
     theme_revision: u64,
     config: ChartConfig,
     layout: ChartLayout,
+    /// 当前最大化的 pane；`None` 表示正常显示完整布局。
+    maximized_pane: Option<PaneId>,
     /// 最近一次 prepaint 按窗口视口宽度决定的紧凑价格轴状态；未开启响应式时恒为 false。
     price_axis_compact: bool,
     indicators: IndicatorSet,
@@ -518,6 +552,22 @@ pub struct KLineChartView {
     hovered_marker: Option<MarkerId>,
     /// 当前点击固定的标记（优先于 hover，显示完整详情卡）。
     active_marker: Option<MarkerId>,
+    /// 当前手动实时订阅状态。
+    realtime_status: RealtimeStatus,
+    /// 实时会话 epoch；停止、重启或替换时递增，旧任务据此丢弃。
+    realtime_epoch: u64,
+    /// 最近一次订阅 future 任务；停止后保留以便其自行退订迟到句柄。
+    realtime_task: Option<Task<()>>,
+    /// 正在运行的 drain 任务；停止或替换时取消并关闭接收端。
+    realtime_drain_task: Option<Task<()>>,
+    /// 活跃的订阅句柄；停止或替换时退订。
+    realtime_subscription: Option<Box<dyn RealtimeSubscription>>,
+    /// 等待订阅 future 完成期间的更新接收端；drain 期间保留克隆供 teardown 同步关闭通道。
+    realtime_pending_receiver: Option<async_channel::Receiver<RealtimeUpdate>>,
+    /// 最近一次左键按下时命中的 pane（pan 动作的事件归属）；按下会话之外为 None。
+    viewport_gesture_pane: Option<PaneId>,
+    /// 主图单击候选；仅在有监听器且左键按下命中主图蜡烛时建立，松开/离开/拖动超阈值即清空。
+    candle_click: Option<CandleClickCandidate>,
 }
 
 /// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
@@ -534,6 +584,9 @@ struct EventSnapshot {
     markers_revision: u64,
     hovered_marker: Option<MarkerId>,
     active_marker: Option<MarkerId>,
+    realtime_status: RealtimeStatus,
+    panes: Vec<Pane>,
+    maximized: Option<PaneId>,
 }
 
 impl KLineChartView {
@@ -571,6 +624,7 @@ impl KLineChartView {
             theme_revision: 0,
             config,
             layout,
+            maximized_pane: None,
             price_axis_compact: false,
             indicators,
             indicator_registry,
@@ -610,6 +664,14 @@ impl KLineChartView {
             markers_revision: 0,
             hovered_marker: None,
             active_marker: None,
+            realtime_status: RealtimeStatus::Idle,
+            realtime_epoch: 0,
+            realtime_task: None,
+            realtime_drain_task: None,
+            realtime_subscription: None,
+            realtime_pending_receiver: None,
+            viewport_gesture_pane: None,
+            candle_click: None,
         }
     }
 
@@ -619,6 +681,7 @@ impl KLineChartView {
     /// 为 false 时只 clamp，不会无条件重置到最右端。首帧诊断计时从本调用开始，
     /// 到下一次 paint 结束；不重建实体。
     pub fn set_data(&mut self, series: Series, cx: &mut Context<Self>) {
+        self.teardown_realtime();
         let previous_solved = self.last_solved.clone();
         self.series = series;
         self.symbol_meta = None;
@@ -633,6 +696,8 @@ impl KLineChartView {
         self.scene_cache = None;
         self.machine.reset();
         let _ = self.state.apply(Action::SetCrosshair(None));
+        self.viewport_gesture_pane = None;
+        self.candle_click = None;
         let _ = self.divider.end();
         self.param_dialog = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
@@ -680,7 +745,9 @@ impl KLineChartView {
 
     /// 提供数据加载器；之后可通过加载 API 驱动异步加载。
     pub fn set_loader(&mut self, loader: Arc<dyn DataLoader>) {
+        self.teardown_realtime();
         self.loader = Some(loader);
+        self.emit_chart_events();
     }
 
     /// 当前加载状态（供宿主与测试读取）。
@@ -762,10 +829,12 @@ impl KLineChartView {
         let Some(loader) = self.loader.clone() else {
             return false;
         };
+        self.teardown_realtime();
         let ticket = self.loader_controller.refresh();
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         self.spawn_load_task(loader, ticket, cx);
+        self.emit_chart_events();
         true
     }
 
@@ -797,6 +866,7 @@ impl KLineChartView {
         loader: Arc<dyn DataLoader>,
         cx: &mut Context<Self>,
     ) {
+        self.teardown_realtime();
         let ticket = self.loader_controller.switch(symbol.clone(), period);
         self.series = Series::new(symbol, period);
         self.indicators.rebuild_all(&self.series);
@@ -809,6 +879,8 @@ impl KLineChartView {
         let _ = self.state.apply(Action::SetCrosshair(None));
         let _ = self.divider.end();
         self.machine.reset();
+        self.viewport_gesture_pane = None;
+        self.candle_click = None;
         self.param_dialog = None;
         self.dirty.clear();
         self.pending_realtime_updates = 0;
@@ -842,9 +914,13 @@ impl KLineChartView {
         let Some(ticket) = self.loader_controller.retry(&self.series) else {
             return false;
         };
+        if ticket.kind == LoadKind::Latest {
+            self.teardown_realtime();
+        }
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         self.spawn_load_task(loader, ticket, cx);
+        self.emit_chart_events();
         true
     }
 
@@ -871,11 +947,14 @@ impl KLineChartView {
                 self.indicators.rebuild_all(&self.series);
                 self.machine.reset();
                 let _ = self.state.apply(Action::SetCrosshair(None));
+                self.viewport_gesture_pane = None;
+                self.candle_click = None;
                 self.param_dialog = None;
                 self.dirty.clear();
                 self.pending_realtime_updates = 0;
                 self.auto_load_older_armed = true;
                 self.ui_revision = self.ui_revision.wrapping_add(1);
+                self.start_realtime_subscription(cx);
                 cx.notify();
             }
             LoadApply::Prepended { count, .. } => {
@@ -916,6 +995,254 @@ impl KLineChartView {
         }
         self.emit_chart_events();
         Ok(outcome)
+    }
+
+    /// 推入一根完整实时 bar：有效更新只置脏并计数，由下一次 prepaint 消费（不 notify）。
+    pub fn push_bar(&mut self, bar: Bar, turnover: Option<f64>) -> Result<BarOutcome, SeriesError> {
+        let outcome = self.series.apply_bar(bar, turnover)?;
+        if !matches!(outcome, BarOutcome::Dropped(_)) {
+            self.dirty.mark();
+            self.pending_realtime_updates = self.pending_realtime_updates.saturating_add(1);
+        }
+        self.emit_chart_events();
+        Ok(outcome)
+    }
+
+    /// 当前手动实时订阅状态。
+    ///
+    /// 初始为 `Idle`；`restart_realtime` 受理后进入 `Subscribing`，订阅 future 成功后
+    /// 进入 `Subscribed`，不支持/失败/通道关闭分别进入 `Unsupported` / `Error`。
+    pub fn realtime_status(&self) -> &RealtimeStatus {
+        &self.realtime_status
+    }
+
+    /// 手动发起或重启实时订阅，返回订阅 future 是否被 loader 受理。
+    ///
+    /// 先退订当前会话（递增 epoch、关闭旧通道、取消旧 drain 任务）再发起新请求；
+    /// 无 loader 或当前序列为空时保持 `Idle` 并返回 false；loader 不支持订阅时进入
+    /// `Unsupported` 并返回 false；受理后立即进入 `Subscribing` 并返回 true，
+    /// 后续结果由异步任务落入 `Subscribed` 或 `Error`。状态实际变化时请求一次重绘，
+    /// 并同步派发 `RealtimeStatusChanged`。
+    pub fn restart_realtime(&mut self, cx: &mut Context<Self>) -> bool {
+        let previous = self.realtime_status.clone();
+        let started = self.start_realtime_subscription(cx);
+        if self.realtime_status != previous {
+            cx.notify();
+        }
+        self.emit_chart_events();
+        started
+    }
+
+    /// 手动停止实时订阅并释放会话资源；仅当确实停止或清理了资源时返回 true。
+    ///
+    /// 停止会递增 epoch、关闭更新通道、取消 drain 任务并退订当前句柄，状态回到 `Idle`；
+    /// 待完成的 subscribe future 仍由其任务持有，成功后自动退订迟到句柄且不改写状态。
+    pub fn stop_realtime(&mut self, cx: &mut Context<Self>) -> bool {
+        let had = self.realtime_status != RealtimeStatus::Idle
+            || self.realtime_subscription.is_some()
+            || self.realtime_pending_receiver.is_some()
+            || self.realtime_drain_task.is_some();
+        self.teardown_realtime();
+        if had {
+            cx.notify();
+            self.emit_chart_events();
+        }
+        had
+    }
+
+    /// 拆除当前实时会话：递增 epoch、关闭更新通道、取消 drain 任务并退订句柄，回到 `Idle`。
+    ///
+    /// GPUI 的 `Task` 取消在 async-task 中延迟到执行器下一次处理该任务，因此这里显式
+    /// `close()` 保留的接收端克隆，让旧 sink 在下一次发送时立即得到关闭错误。保留
+    /// `realtime_task` 让待完成的 subscribe future 自行清理迟到的句柄；不发出通知或事件。
+    fn teardown_realtime(&mut self) {
+        self.realtime_epoch = self.realtime_epoch.wrapping_add(1);
+        if let Some(receiver) = self.realtime_pending_receiver.take() {
+            receiver.close();
+        }
+        self.realtime_drain_task = None;
+        if let Some(subscription) = self.realtime_subscription.take() {
+            subscription.unsubscribe();
+        }
+        self.realtime_status = RealtimeStatus::Idle;
+    }
+
+    /// 为当前 symbol/period 向 loader 发起一次订阅；返回 future 是否被受理。
+    fn start_realtime_subscription(&mut self, cx: &mut Context<Self>) -> bool {
+        self.teardown_realtime();
+        let Some(loader) = self.loader.clone() else {
+            return false;
+        };
+        if self.series.is_empty() {
+            return false;
+        }
+        let (sender, receiver) = async_channel::unbounded::<RealtimeUpdate>();
+        let sink = RealtimeSink::new(move |update| {
+            sender.try_send(update).map_err(|_| RealtimeSinkClosed)
+        });
+        let request = SubscribeRequest {
+            symbol: self.loader_controller.symbol().clone(),
+            period: self.loader_controller.period(),
+        };
+        let Some(future) = loader.subscribe(request, sink) else {
+            self.realtime_status = RealtimeStatus::Unsupported;
+            return false;
+        };
+        self.realtime_pending_receiver = Some(receiver);
+        self.realtime_status = RealtimeStatus::Subscribing;
+        let epoch = self.realtime_epoch;
+        let task = cx.spawn(async move |weak, cx| match future.await {
+            Ok(subscription) => {
+                let mut guard = SubscriptionGuard::new(subscription);
+                let _ = weak.update(cx, |view, cx| {
+                    view.finish_realtime_subscribe(epoch, &mut guard, cx);
+                });
+            }
+            Err(error) => {
+                let _ = weak.update(cx, |view, cx| {
+                    view.fail_realtime_subscribe(epoch, error, cx);
+                });
+            }
+        });
+        // 替换前分离旧任务：直接覆盖会 Drop 并取消仍在等待的旧 subscribe future，
+        // 使迟到句柄只随通道丢弃而未经 `unsubscribe()`；分离后旧任务继续运行到完成，
+        // 由 epoch 不匹配路径的 `SubscriptionGuard` 显式退订。
+        if let Some(previous) = self.realtime_task.take() {
+            previous.detach();
+        }
+        self.realtime_task = Some(task);
+        true
+    }
+
+    /// 订阅 future 成功：仅在 epoch 仍匹配时接管句柄并启动 drain 任务。
+    fn finish_realtime_subscribe(
+        &mut self,
+        epoch: u64,
+        guard: &mut SubscriptionGuard,
+        cx: &mut Context<Self>,
+    ) {
+        if epoch != self.realtime_epoch {
+            return;
+        }
+        let Some(receiver) = self.realtime_pending_receiver.take() else {
+            return;
+        };
+        self.realtime_subscription = guard.take();
+        // drain 期间在 View 保留一个接收端克隆，供 teardown 同步 close 通道。
+        self.realtime_pending_receiver = Some(receiver.clone());
+        self.start_realtime_drain(epoch, receiver, cx);
+        self.realtime_status = RealtimeStatus::Subscribed;
+        cx.notify();
+        self.emit_chart_events();
+    }
+
+    /// 订阅 future 失败：仅在 epoch 仍匹配时清掉待完成接收端并进入 `Error`。
+    fn fail_realtime_subscribe(&mut self, epoch: u64, error: LoadError, cx: &mut Context<Self>) {
+        if epoch != self.realtime_epoch {
+            return;
+        }
+        self.realtime_pending_receiver = None;
+        self.realtime_status = RealtimeStatus::Error {
+            message: error.message,
+            retryable: error.retryable,
+        };
+        cx.notify();
+        self.emit_chart_events();
+    }
+
+    /// 启动 drain 任务：逐批接收更新并交给 View 应用；通道关闭时报告可重试错误。
+    fn start_realtime_drain(
+        &mut self,
+        epoch: u64,
+        receiver: async_channel::Receiver<RealtimeUpdate>,
+        cx: &mut Context<Self>,
+    ) {
+        let task = cx.spawn(async move |weak, cx| {
+            loop {
+                match receiver.recv().await {
+                    Ok(first) => {
+                        let mut batch = vec![first];
+                        while let Ok(update) = receiver.try_recv() {
+                            batch.push(update);
+                        }
+                        if weak
+                            .update(cx, |view, cx| {
+                                view.apply_realtime_batch(epoch, batch, cx);
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        let _ = weak.update(cx, |view, cx| {
+                            view.handle_realtime_channel_closed(epoch, cx);
+                        });
+                        break;
+                    }
+                }
+            }
+        });
+        self.realtime_drain_task = Some(task);
+    }
+
+    /// 应用一批实时更新：按到达顺序逐条应用，有效更新才置脏/计数，整批只 emit 一次、notify 至多一次。
+    fn apply_realtime_batch(
+        &mut self,
+        epoch: u64,
+        batch: Vec<RealtimeUpdate>,
+        cx: &mut Context<Self>,
+    ) {
+        if epoch != self.realtime_epoch {
+            return;
+        }
+        let mut applied = false;
+        for update in batch {
+            match update {
+                RealtimeUpdate::Tick(tick) => {
+                    if let Ok(outcome) = self.series.apply_tick(tick)
+                        && !matches!(outcome, TickOutcome::Dropped(_))
+                    {
+                        self.dirty.mark();
+                        self.pending_realtime_updates =
+                            self.pending_realtime_updates.saturating_add(1);
+                        applied = true;
+                    }
+                }
+                RealtimeUpdate::Bar(realtime_bar) => {
+                    if let Ok(outcome) = self
+                        .series
+                        .apply_bar(realtime_bar.bar, realtime_bar.turnover)
+                        && !matches!(outcome, BarOutcome::Dropped(_))
+                    {
+                        self.dirty.mark();
+                        self.pending_realtime_updates =
+                            self.pending_realtime_updates.saturating_add(1);
+                        applied = true;
+                    }
+                }
+            }
+        }
+        self.emit_chart_events();
+        if applied {
+            cx.notify();
+        }
+    }
+
+    /// 更新通道关闭：退订句柄并进入可重试的 `Error` 状态。
+    fn handle_realtime_channel_closed(&mut self, epoch: u64, cx: &mut Context<Self>) {
+        if epoch != self.realtime_epoch {
+            return;
+        }
+        if let Some(subscription) = self.realtime_subscription.take() {
+            subscription.unsubscribe();
+        }
+        self.realtime_status = RealtimeStatus::Error {
+            message: "realtime channel closed".to_string(),
+            retryable: true,
+        };
+        cx.notify();
+        self.emit_chart_events();
     }
 
     /// 替换基主题并重新叠加当前覆盖层：清文本缓存、失效 Scene 并请求重绘，不重建 Entity。
@@ -986,6 +1313,41 @@ impl KLineChartView {
             return false;
         }
         self.config.hotkeys = hotkeys;
+        true
+    }
+
+    /// 当前是否允许用户手势/快捷键缩放；默认 true。
+    pub fn zoom_enabled(&self) -> bool {
+        self.config.zoom_enabled
+    }
+
+    /// 启用或禁用用户手势/快捷键缩放；等值返回 false。
+    ///
+    /// 仅写配置：不 notify、不改 `ui_revision`、不清 `scene_cache`、不派发事件、
+    /// 不重置状态机，也不清十字光标/选择/Overlay。程序化 `zoom_at_*` 不受影响。
+    pub fn set_zoom_enabled(&mut self, enabled: bool) -> bool {
+        if self.config.zoom_enabled == enabled {
+            return false;
+        }
+        self.config.zoom_enabled = enabled;
+        true
+    }
+
+    /// 当前是否允许用户手势/快捷键平移；默认 true。
+    pub fn scroll_enabled(&self) -> bool {
+        self.config.scroll_enabled
+    }
+
+    /// 启用或禁用用户手势/快捷键平移；等值返回 false。
+    ///
+    /// 仅写配置：不 notify、不改 `ui_revision`、不清 `scene_cache`、不派发事件、
+    /// 不重置状态机，也不清十字光标/选择/Overlay。程序化 `scroll_*` 与
+    /// `set_viewport` 不受影响。
+    pub fn set_scroll_enabled(&mut self, enabled: bool) -> bool {
+        if self.config.scroll_enabled == enabled {
+            return false;
+        }
+        self.config.scroll_enabled = enabled;
         true
     }
 
@@ -1372,11 +1734,23 @@ impl KLineChartView {
             markers_revision: self.markers_revision,
             hovered_marker: self.hovered_marker,
             active_marker: self.active_marker,
+            realtime_status: self.realtime_status.clone(),
+            panes: self.layout.panes.clone(),
+            maximized: self.maximized_pane,
         }
     }
 
     /// 比较上一次公开状态并同步派发变化事件；未设置监听器时零快照/零回调。
     fn emit_chart_events(&mut self) {
+        self.emit_chart_events_with(Vec::new());
+    }
+
+    /// 比较上一次公开状态并派发状态事件，随后追加 `trailing` 动作事件。
+    ///
+    /// 无监听器时直接返回（不建立快照、不比较）；无基线时只写入当前快照并丢弃
+    /// `trailing`，不重放历史。分隔条拖动期间不比较或更新 pane 快照，使比例在
+    /// 拖动结束时与 `PaneDividerDragged` 同一批次派发。
+    fn emit_chart_events_with(&mut self, trailing: Vec<ChartEvent>) {
         if !self.event_listener.has_handler() {
             return;
         }
@@ -1435,6 +1809,36 @@ impl KLineChartView {
                 active_marker,
             });
         }
+        let realtime_status = self.realtime_status.clone();
+        if previous.realtime_status != realtime_status {
+            events.push(ChartEvent::RealtimeStatusChanged {
+                status: realtime_status.clone(),
+            });
+            previous.realtime_status = realtime_status.clone();
+        }
+        if !self.divider.is_dragging() {
+            let panes_changed = previous.panes.len() != self.layout.panes.len()
+                || previous
+                    .panes
+                    .iter()
+                    .zip(&self.layout.panes)
+                    .any(|(previous, current)| {
+                        previous.id != current.id
+                            || previous.kind != current.kind
+                            || previous.height_ratio != current.height_ratio
+                    })
+                || previous.maximized != self.maximized_pane;
+            if panes_changed {
+                let panes = self.layout.panes.clone();
+                events.push(ChartEvent::PanesChanged {
+                    panes: panes.clone(),
+                    maximized: self.maximized_pane,
+                });
+                previous.panes = panes;
+            }
+            previous.maximized = self.maximized_pane;
+        }
+        events.extend(trailing);
         previous.viewport = viewport;
         previous.auto_follow = auto_follow;
         previous.range = range;
@@ -1444,6 +1848,7 @@ impl KLineChartView {
         previous.tool = tool;
         previous.hovered_marker = hovered_marker;
         previous.active_marker = active_marker;
+        previous.realtime_status = realtime_status;
         self.last_event_snapshot = Some(previous);
         if events.is_empty() {
             return;
@@ -1490,6 +1895,217 @@ impl KLineChartView {
         true
     }
 
+    /// 原子创建“指标窗格 + 指标实例”，成功返回新 pane id 与指标 id。
+    ///
+    /// 新 pane 默认高度比例 0.16、主轴为右侧 Linear，且不修改已有 pane 的比例。
+    /// 新指标立即与当前 Series 同步且全部输出默认可见；创建不改动视口、选择、
+    /// 活动工具或已有十字光标。任何校验失败均不留下空 pane、不改变指标集合与缓存。
+    pub fn create_indicator_pane(
+        &mut self,
+        key: IndicatorKey,
+        insert: PaneInsert,
+        cx: &mut Context<Self>,
+    ) -> Option<(PaneId, IndicatorId)> {
+        let runtime = IndicatorRuntime::from_key(&key)?;
+        self.insert_indicator_pane(runtime, insert, cx).ok()
+    }
+
+    /// 用已注册的自定义指标原子创建“指标窗格 + 指标实例”。
+    ///
+    /// 未知定义与非法参数保留原始构建错误；未知插入目标、id 耗尽或内部添加失败
+    /// 返回带 `cannot create indicator pane` 前缀的无效错误且零副作用。
+    pub fn create_registered_indicator_pane(
+        &mut self,
+        key: CustomIndicatorKey,
+        insert: PaneInsert,
+        cx: &mut Context<Self>,
+    ) -> Result<(PaneId, IndicatorId), IndicatorBuildError> {
+        let runtime = self.indicator_registry.build(&key)?;
+        self.insert_indicator_pane(runtime, insert, cx)
+    }
+
+    fn insert_indicator_pane(
+        &mut self,
+        runtime: IndicatorRuntime,
+        insert: PaneInsert,
+        cx: &mut Context<Self>,
+    ) -> Result<(PaneId, IndicatorId), IndicatorBuildError> {
+        let insert_index = match insert {
+            PaneInsert::End => self.layout.panes.len(),
+            PaneInsert::After(target) => self
+                .layout
+                .panes
+                .iter()
+                .position(|pane| pane.id == target)
+                .map(|index| index + 1)
+                .ok_or_else(|| {
+                    IndicatorBuildError::invalid(format!(
+                        "cannot create indicator pane: unknown pane {}",
+                        target.0
+                    ))
+                })?,
+        };
+        let pane_id = self.next_pane_id().ok_or_else(|| {
+            IndicatorBuildError::invalid("cannot create indicator pane: no available pane id")
+        })?;
+        let indicator_id = self.next_indicator_id().ok_or_else(|| {
+            IndicatorBuildError::invalid("cannot create indicator pane: no available indicator id")
+        })?;
+        self.layout.panes.insert(
+            insert_index,
+            Pane {
+                id: pane_id,
+                kind: PaneKind::Indicator(indicator_id),
+                height_ratio: 0.16,
+                y_axes: vec![YAxis::right_linear()],
+                indicators: vec![indicator_id],
+            },
+        );
+        if !self
+            .indicators
+            .add_runtime_with_axis(indicator_id, pane_id, runtime, None)
+        {
+            self.layout.panes.remove(insert_index);
+            return Err(IndicatorBuildError::invalid(
+                "cannot create indicator pane: duplicate indicator id",
+            ));
+        }
+        let _ = self.indicators.sync_all(&self.series);
+        self.refresh_solved_for_layout();
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        Ok((pane_id, indicator_id))
+    }
+
+    fn next_pane_id(&self) -> Option<PaneId> {
+        match self.layout.panes.iter().map(|pane| pane.id.0).max() {
+            None => Some(PaneId(0)),
+            Some(maximum) => maximum.checked_add(1).map(PaneId),
+        }
+    }
+
+    /// 移除整个窗格及其指标；主图或未知 pane 返回 false 且零副作用。
+    ///
+    /// 成功时清理指标集合与布局引用、关闭参数弹窗、重置输入暂态、清空悬停/固定标记，
+    /// 若删除的是最大化窗格则先恢复完整布局，随后刷新求解布局、失效缓存、递增修订、
+    /// 请求重绘并派发既有事件。删除不重排其余 pane id。
+    pub fn remove_pane(&mut self, pane: PaneId, cx: &mut Context<Self>) -> bool {
+        let Some((is_main, pane_indicators)) = self
+            .layout
+            .panes
+            .iter()
+            .find(|candidate| candidate.id == pane)
+            .map(|candidate| {
+                (
+                    matches!(candidate.kind, PaneKind::Main),
+                    candidate.indicators.clone(),
+                )
+            })
+        else {
+            return false;
+        };
+        if is_main {
+            return false;
+        }
+        let mut removed_ids: Vec<IndicatorId> = self
+            .indicators
+            .entries()
+            .iter()
+            .filter(|entry| entry.pane() == pane)
+            .map(|entry| entry.id())
+            .collect();
+        for id in pane_indicators {
+            if !removed_ids.contains(&id) {
+                removed_ids.push(id);
+            }
+        }
+        for id in &removed_ids {
+            let _ = self.indicators.remove(*id);
+        }
+        self.layout.panes.retain(|candidate| candidate.id != pane);
+        for remaining in &mut self.layout.panes {
+            remaining.indicators.retain(|id| !removed_ids.contains(id));
+            if let PaneKind::Indicator(kind_id) = remaining.kind
+                && (removed_ids.contains(&kind_id) || !remaining.indicators.contains(&kind_id))
+                && let Some(first) = remaining.indicators.first().copied()
+            {
+                remaining.kind = PaneKind::Indicator(first);
+            }
+        }
+        self.param_dialog = None;
+        self.reset_pointer_transients();
+        self.hovered_marker = None;
+        self.active_marker = None;
+        if self.maximized_pane == Some(pane) {
+            self.maximized_pane = None;
+        }
+        self.after_pane_layout_change(cx);
+        true
+    }
+
+    /// 仅修改指定 pane 的配置高度比例；要求有限、> 0、pane 存在且值实际不同。
+    ///
+    /// 成功时只写完整布局配置、失效场景缓存、递增修订、请求重绘并派发 `PanesChanged`
+    /// （含完整布局与当前最大化状态）；不重算已求解布局、不重置交互、不清十字光标或选择。
+    /// 最大化期间仍可写隐藏 pane。
+    pub fn set_pane_height_ratio(
+        &mut self,
+        pane: PaneId,
+        ratio: f64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !ratio.is_finite() || ratio <= 0.0 {
+            return false;
+        }
+        let Some(target) = self
+            .layout
+            .panes
+            .iter_mut()
+            .find(|candidate| candidate.id == pane)
+        else {
+            return false;
+        };
+        if target.height_ratio == ratio {
+            return false;
+        }
+        target.height_ratio = ratio;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        true
+    }
+
+    /// 最大化指定窗格（`Some`）或恢复正常布局（`None`）。
+    ///
+    /// 请求值与当前状态相同、未知 pane 或未最大化时的 `None` 返回 false 且零副作用。
+    /// 成功时结束分隔条拖动、删除绘图草稿、重置输入状态机、清十字光标与悬停/固定标记，
+    /// 再经共享布局更新路径重算求解布局、失效缓存、递增修订、请求重绘并派发既有事件。
+    /// 不修改数据、指标集合、选择、活动工具、视口或完整布局配置。
+    pub fn set_pane_maximized(&mut self, pane: Option<PaneId>, cx: &mut Context<Self>) -> bool {
+        if let Some(id) = pane
+            && !self.layout.panes.iter().any(|candidate| candidate.id == id)
+        {
+            return false;
+        }
+        if self.maximized_pane == pane {
+            return false;
+        }
+        self.maximized_pane = pane;
+        self.reset_pointer_transients();
+        self.hovered_marker = None;
+        self.active_marker = None;
+        self.after_pane_layout_change(cx);
+        true
+    }
+
+    /// 当前最大化的 pane；未最大化时为 None。
+    pub fn maximized_pane(&self) -> Option<PaneId> {
+        self.maximized_pane
+    }
+
     /// 最近一帧求解出的布局；尚未完成首次绘制时为 None。
     pub fn solved_layout(&self) -> Option<SolvedLayout> {
         self.last_solved.clone()
@@ -1513,7 +2129,8 @@ impl KLineChartView {
     /// 最近一帧布局下指定 pane 各轴的求解矩形；尚未布局或未知 pane 时为 None。
     pub fn y_axis_layouts(&self, pane: PaneId) -> Option<PaneYAxisLayout> {
         let solved = self.last_solved.as_ref()?;
-        solve_y_axes(&self.layout, solved)
+        let layout = self.effective_layout();
+        solve_y_axes(&layout, solved)
             .into_iter()
             .find(|layout| layout.pane_id == pane)
     }
@@ -1777,6 +2394,24 @@ impl KLineChartView {
         changed
     }
 
+    /// 按 id 删除指定未锁定的 Overlay；成功时返回 true 并请求重绘。
+    ///
+    /// 与 `delete_selected_overlay` 一致：未知 id 或锁定对象返回 false，且不调用
+    /// `after_overlay_change`，Overlay 列表、选择、状态 revision、场景缓存与事件均不改变。
+    /// 成功时通过 `Action::DeleteOverlay` 删除对象；若它为当前选择则清空选择，随后经
+    /// `after_overlay_change` 关闭工具栏分组菜单、重置输入状态机、清理正在绘制的草稿与
+    /// 十字光标、递增 ui revision 并派发 `OverlaysChanged` 与必要的 `SelectionChanged`
+    /// （顺序沿用现有事件顺序）。活动画线工具本身不被该路径改变。
+    /// 与强制清空全部（含锁定对象）并清空选择/活动工具的 `clear_overlays` 不同，
+    /// 本方法不能删除锁定对象。
+    pub fn remove_overlay(&mut self, id: OverlayId, cx: &mut Context<Self>) -> bool {
+        let changed = self.state.apply(Action::DeleteOverlay(id));
+        if changed {
+            self.after_overlay_change(cx);
+        }
+        changed
+    }
+
     /// 设置指定 Overlay 的锁定状态；成功时返回 true 并请求重绘。
     pub fn set_overlay_locked(
         &mut self,
@@ -1897,6 +2532,9 @@ impl KLineChartView {
     /// 对象的手柄，再逆序对象本体；不可见对象不参与。
     pub fn overlay_hit_at(&self, position: CorePoint) -> Option<OverlayHit> {
         let cache = self.scene_cache.as_ref()?;
+        if !cache.main_visible {
+            return None;
+        }
         let plot = cache.solved.panes.first()?.plot;
         let price_scale = cache.axis_scales.first()?.primary()?.scale;
         hit_test_overlay(
@@ -1928,6 +2566,9 @@ impl KLineChartView {
         let Some(cache) = self.scene_cache.as_ref() else {
             return Vec::new();
         };
+        if !cache.main_visible {
+            return Vec::new();
+        }
         let Some(plot) = cache.solved.panes.first().map(|pane| pane.plot) else {
             return Vec::new();
         };
@@ -2381,6 +3022,11 @@ impl KLineChartView {
     }
 
     fn after_axis_change(&mut self, cx: &mut Context<Self>) {
+        self.after_pane_layout_change(cx);
+    }
+
+    /// 用最近可用矩形按当前生效布局刷新 `last_solved` / `last_plot_width`。
+    fn refresh_solved_for_layout(&mut self) {
         if let Some(current) = self.last_solved.as_ref() {
             let available = current.available;
             let layout = self.effective_layout();
@@ -2393,18 +3039,83 @@ impl KLineChartView {
                 .map(|plot| plot.width);
             self.last_solved = Some(next);
         }
+    }
+
+    /// 共享的布局更新收尾：刷新求解布局、失效场景缓存、递增修订、请求重绘并派发事件。
+    fn after_pane_layout_change(&mut self, cx: &mut Context<Self>) {
+        self.refresh_solved_for_layout();
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         self.emit_chart_events();
     }
 
+    /// 结束当前分隔条拖动并派发拖动结束事件。
+    ///
+    /// 先记录分隔条索引与相邻 pane id，再结束拖动状态；无有效索引或相邻 pane 时只结束
+    /// 状态、不发事件。有效时递增修订、请求重绘，并把 `PaneDividerDragged` 追加在状态
+    /// 事件（比例实际变化时先有 `PanesChanged`）之后。
+    fn finish_divider_drag(&mut self, cx: &mut Context<Self>) {
+        let Some(divider_index) = self.divider.divider() else {
+            let _ = self.divider.end();
+            return;
+        };
+        let endpoints = self
+            .layout
+            .panes
+            .get(divider_index)
+            .zip(self.layout.panes.get(divider_index + 1))
+            .map(|(left, right)| (left.id, right.id));
+        let _ = self.divider.end();
+        let Some((left, right)) = endpoints else {
+            return;
+        };
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        if self.event_listener.has_handler() {
+            self.emit_chart_events_with(vec![ChartEvent::PaneDividerDragged {
+                divider_index,
+                left,
+                right,
+            }]);
+        }
+    }
+
+    /// 结束分隔条拖动、删除正在绘制的 Overlay 草稿、重置输入状态机并清除十字光标。
+    fn reset_pointer_transients(&mut self) {
+        self.viewport_gesture_pane = None;
+        self.candle_click = None;
+        let _ = self.divider.end();
+        // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
+        // 布局操作后留下一个未完成的 anchor 占位对象。
+        let draft_id = match self.machine.interaction() {
+            Interaction::DrawingOverlay { id, .. } => Some(id),
+            _ => None,
+        };
+        self.machine.reset();
+        if let Some(id) = draft_id {
+            let _ = self.state.apply(Action::DeleteOverlay(id));
+        }
+        let _ = self.state.apply(Action::SetCrosshair(None));
+    }
+
     /// 当前生效的布局：紧凑价格轴开启时以 [`COMPACT_PRICE_AXIS_WIDTH`] 覆盖
-    /// `layout.y_axis_width`（宽屏基准值保持不变）；其余字段原样返回。
+    /// `layout.y_axis_width`（宽屏基准值保持不变）；最大化时仅保留目标 pane 的
+    /// 临时布局（其余字段仍来自完整配置），不修改存储的完整布局。
     fn effective_layout(&self) -> ChartLayout {
         let mut layout = self.layout.clone();
         if self.price_axis_compact {
             layout.y_axis_width = COMPACT_PRICE_AXIS_WIDTH;
+        }
+        if let Some(maximized) = self.maximized_pane
+            && let Some(pane) = self
+                .layout
+                .panes
+                .iter()
+                .find(|pane| pane.id == maximized)
+                .cloned()
+        {
+            layout.panes = vec![pane];
         }
         layout
     }
@@ -2688,14 +3399,20 @@ impl KLineChartView {
             self.param_dialog = None;
         }
         if layout_changed {
-            let _ = self.divider.end();
-            self.machine.reset();
-            let _ = self.state.apply(Action::SetCrosshair(None));
+            self.reset_pointer_transients();
             self.param_dialog = None;
+            if self
+                .maximized_pane
+                .is_some_and(|id| !self.layout.panes.iter().any(|pane| pane.id == id))
+            {
+                self.maximized_pane = None;
+            }
+            self.refresh_solved_for_layout();
         }
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
+        self.emit_chart_events();
         true
     }
 
@@ -2795,7 +3512,25 @@ impl KLineChartView {
     /// 使用最近求解布局的第一个 pane plot；尚无 scene 时使用无 pane 的零尺寸布局
     /// （FocusLost / Leave 仍能清理状态）。这是事件回调、宿主与测试注入共用的唯一
     /// 状态变更路径。
+    ///
+    /// 用户手势/快捷键先经过 `zoom_enabled` / `scroll_enabled` 集中门控：禁用时
+    /// 返回 false 且不进入状态机、不改视口或自动跟随；程序化 API 不经过此门控。
+    /// Overlay 绘制/拖动、弹窗、工具栏、图例、标记与分隔条在调用方保留既有优先级。
     pub fn handle_input_event(&mut self, event: InputEvent, cx: &mut Context<Self>) -> bool {
+        if matches!(
+            event,
+            InputEvent::Leave
+                | InputEvent::FocusLost
+                | InputEvent::MouseUp { .. }
+                | InputEvent::MouseMove { pressed: None, .. }
+        ) {
+            self.candle_click = None;
+        }
+        if !self.user_input_allowed(event) {
+            return false;
+        }
+        let before_viewport = self.state.viewport();
+        let had_session = self.machine.has_active_pointer_session();
         let was_near_left_edge = self.is_near_left_load_boundary();
         let solved = self.input_solved_layout();
         let context = PaneInteractionContext {
@@ -2805,6 +3540,7 @@ impl KLineChartView {
         let overlay_price_scale = self
             .scene_cache
             .as_ref()
+            .filter(|cache| cache.main_visible)
             .and_then(|cache| cache.axis_scales.first())
             .and_then(PaneAxisScales::primary)
             .map(|axis| axis.scale);
@@ -2839,8 +3575,75 @@ impl KLineChartView {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
-        self.emit_chart_events();
+        match event {
+            InputEvent::MouseDown {
+                pos,
+                button: CoreMouseButton::Left,
+            } if !had_session => {
+                self.viewport_gesture_pane = pane_at_plot(&solved, pos);
+            }
+            InputEvent::MouseUp { .. }
+            | InputEvent::Leave
+            | InputEvent::FocusLost
+            | InputEvent::MouseMove { pressed: None, .. } => {
+                self.viewport_gesture_pane = None;
+            }
+            _ => {}
+        }
+        let trailing =
+            if self.event_listener.has_handler() && before_viewport != self.state.viewport() {
+                self.viewport_action_for_input(event, &solved)
+                    .map(|(pane, kind)| {
+                        vec![ChartEvent::ViewportAction {
+                            pane,
+                            kind,
+                            viewport: self.state.viewport(),
+                        }]
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+        self.emit_chart_events_with(trailing);
         outcome.consumed
+    }
+
+    /// 将一次输入事件分类为视口动作的 `(pane, kind)`；无动作的事件返回 `None`。
+    ///
+    /// 滚轮归属指针命中的 pane；键盘归属生效布局第一个可见 pane；左键拖动归属按下
+    /// 时记录的 pane（缺失时回退当前指针命中的 pane）。是否真的改变视口由调用方比较
+    /// 动作前后的 `ChartState` 视口决定。
+    fn viewport_action_for_input(
+        &self,
+        event: InputEvent,
+        solved: &SolvedLayout,
+    ) -> Option<(PaneId, ViewportActionKind)> {
+        match event {
+            InputEvent::Wheel { pos, .. } => {
+                pane_at_plot(solved, pos).map(|pane| (pane, ViewportActionKind::Zoom))
+            }
+            InputEvent::Key { key, .. } => {
+                let kind = match key {
+                    Key::Plus | Key::Minus => ViewportActionKind::Zoom,
+                    Key::ArrowLeft
+                    | Key::ArrowRight
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Home
+                    | Key::End => ViewportActionKind::Scroll,
+                    _ => return None,
+                };
+                solved.panes.first().map(|layout| (layout.pane_id, kind))
+            }
+            InputEvent::MouseMove {
+                pressed: Some(CoreMouseButton::Left),
+                pos,
+            } => self
+                .viewport_gesture_pane
+                .or_else(|| pane_at_plot(solved, pos))
+                .map(|pane| (pane, ViewportActionKind::Scroll)),
+            _ => None,
+        }
     }
 
     /// 诊断/程序化视口入口：在已知 plot 宽度时 clamp，并通过 `ChartState::apply` 更新。
@@ -2850,7 +3653,7 @@ impl KLineChartView {
     pub fn set_viewport(&mut self, viewport: Viewport, cx: &mut Context<Self>) {
         match self.valid_plot_width() {
             Some(width) => {
-                let _ = self.set_viewport_for_width(viewport, width, cx);
+                let _ = self.set_viewport_for_width(viewport, width, None, cx);
             }
             None => {
                 let was_near_left_edge = self.is_near_left_load_boundary();
@@ -2932,8 +3735,10 @@ impl KLineChartView {
         &mut self,
         viewport: Viewport,
         width: f64,
+        action: Option<(PaneId, ViewportActionKind)>,
         cx: &mut Context<Self>,
     ) -> bool {
+        let before = self.state.viewport();
         let was_near_left_edge = self.is_near_left_load_boundary();
         let next = clamp_viewport(viewport, self.series.len(), width);
         let auto_follow = is_auto_follow(&next, self.series.len(), width);
@@ -2943,7 +3748,21 @@ impl KLineChartView {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
-        self.emit_chart_events();
+        let after = self.state.viewport();
+        let trailing = if after != before && self.event_listener.has_handler() {
+            action
+                .map(|(pane, kind)| {
+                    vec![ChartEvent::ViewportAction {
+                        pane,
+                        kind,
+                        viewport: after,
+                    }]
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.emit_chart_events_with(trailing);
         changed
     }
 
@@ -2971,7 +3790,7 @@ impl KLineChartView {
             right: viewport.right + distance_px / viewport.bar_width,
             ..viewport
         };
-        self.set_viewport_for_width(next, width, cx)
+        self.set_viewport_for_width(next, width, Some((pane, ViewportActionKind::Scroll)), cx)
     }
 
     /// 将指定连续数据索引（可为小数）滚动到绘图区水平中央并保持当前缩放。
@@ -2997,7 +3816,7 @@ impl KLineChartView {
             right: data_index + width / viewport.bar_width / 2.0,
             ..viewport
         };
-        self.set_viewport_for_width(next, width, cx)
+        self.set_viewport_for_width(next, width, Some((pane, ViewportActionKind::Scroll)), cx)
     }
 
     /// 将指定 UTC 毫秒时间戳（允许位于 bar 之间）滚动到绘图区水平中央。
@@ -3028,7 +3847,13 @@ impl KLineChartView {
             ),
             ..viewport
         };
-        self.set_viewport_for_width(next, width, cx)
+        let pane = self
+            .effective_layout()
+            .panes
+            .first()
+            .map(|pane| pane.id)
+            .unwrap_or(PaneId(0));
+        self.set_viewport_for_width(next, width, Some((pane, ViewportActionKind::Scroll)), cx)
     }
 
     /// 以场景局部逻辑 px 的 `anchor_x` 为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
@@ -3057,7 +3882,7 @@ impl KLineChartView {
             return false;
         }
         let next = zoom_at(&self.state.viewport(), anchor_x, factor, plot);
-        self.set_viewport_for_width(next, plot.width, cx)
+        self.set_viewport_for_width(next, plot.width, Some((pane, ViewportActionKind::Zoom)), cx)
     }
 
     /// 以连续数据索引处为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
@@ -3085,7 +3910,7 @@ impl KLineChartView {
             return false;
         }
         let next = zoom_at(&self.state.viewport(), anchor_x, factor, plot);
-        self.set_viewport_for_width(next, plot.width, cx)
+        self.set_viewport_for_width(next, plot.width, Some((pane, ViewportActionKind::Zoom)), cx)
     }
 
     /// 以指定 UTC 毫秒时间戳处为锚缩放 `pane` 的横向视口；`factor > 1` 放大。
@@ -3250,7 +4075,7 @@ impl KLineChartView {
             let _ = this.handle_input_event(InputEvent::FocusLost, cx);
             let was_dividing = this.divider.is_dragging();
             if was_dividing {
-                let _ = this.divider.end();
+                this.finish_divider_drag(cx);
             }
             let had_dialog = this.param_dialog.take().is_some();
             let had_menu = this.open_overlay_toolbar_group.take().is_some();
@@ -3287,6 +4112,121 @@ impl KLineChartView {
         }
     }
 
+    /// 当前主图是否可见（最大化非主图 pane 时为 false）；尚无场景缓存时按生效布局判断。
+    fn main_chart_visible(&self) -> bool {
+        match self.scene_cache.as_ref() {
+            Some(cache) => cache.main_visible,
+            None => self
+                .effective_layout()
+                .panes
+                .first()
+                .is_some_and(|pane| matches!(pane.kind, PaneKind::Main)),
+        }
+    }
+
+    /// 主图蜡烛命中：主图可见、指针在生效布局的主图 plot 内，且最近整数槽位落在
+    /// 当前序列（含 forming）内。右侧留白/左侧空白按真实下标判断，不 clamp；
+    /// y 只需在 plot 内，不额外做烛体几何判断。
+    fn main_candle_hit(&self, position: CorePoint) -> Option<(PaneId, usize, Bar)> {
+        if !self.main_chart_visible() {
+            return None;
+        }
+        let main_pane_id = self
+            .layout
+            .panes
+            .iter()
+            .find(|pane| matches!(pane.kind, PaneKind::Main))
+            .map(|pane| pane.id)?;
+        let solved = self.input_solved_layout();
+        let plot = solved
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id == main_pane_id)?
+            .plot;
+        if !plot.is_valid() || !rect_contains(plot, position) {
+            return None;
+        }
+        let viewport = self.state.viewport();
+        if !viewport.bar_width.is_finite() || viewport.bar_width <= 0.0 {
+            return None;
+        }
+        let raw = x_to_index(&viewport, position.x, plot).round();
+        if !raw.is_finite() || raw < 0.0 || raw >= self.series.len() as f64 {
+            return None;
+        }
+        let index = raw as usize;
+        let bar = self.series.get(index)?;
+        Some((main_pane_id, index, bar))
+    }
+
+    /// 禁用 scroll 时左键按下是否仍应由 Overlay 处理：主图可见、指针在可见主图 plot 内，
+    /// 且存在 Overlay 绘制/拖动会话、活动 Overlay 工具或 `overlay_hit_at` 命中。
+    fn overlay_input_active_at(&self, position: CorePoint) -> bool {
+        if !self.main_chart_visible() {
+            return false;
+        }
+        let Some(plot) = self
+            .input_solved_layout()
+            .panes
+            .first()
+            .map(|pane| pane.plot)
+        else {
+            return false;
+        };
+        if !rect_contains(plot, position) {
+            return false;
+        }
+        matches!(
+            self.machine.interaction(),
+            Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
+        ) || self.state.active_overlay_tool().is_some()
+            || self.overlay_hit_at(position).is_some()
+    }
+
+    /// zoom / scroll 用户交互开关的集中门控；返回 false 时事件不得进入状态机。
+    ///
+    /// 只门控用户手势与键盘：Wheel 需要 `zoom_enabled`；键盘缩放键需要
+    /// `zoom_enabled`，导航键需要 `scroll_enabled`，Escape 与其余键不受限；
+    /// 禁用 scroll 时左键按下仅在主图可见且由 Overlay 处理时放行，左键移动在非
+    /// Overlay 会话中若存在 pending pan/Panning 则重置状态机并返回 false。
+    /// MouseUp / Leave / FocusLost 始终放行以清理会话。
+    fn user_input_allowed(&mut self, event: InputEvent) -> bool {
+        match event {
+            InputEvent::Wheel { .. } => self.config.zoom_enabled,
+            InputEvent::Key { key, .. } => match key {
+                Key::Plus | Key::Minus => self.config.zoom_enabled,
+                Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::PageUp
+                | Key::PageDown
+                | Key::Home
+                | Key::End => self.config.scroll_enabled,
+                _ => true,
+            },
+            InputEvent::MouseDown {
+                pos,
+                button: CoreMouseButton::Left,
+            } if !self.config.scroll_enabled => self.overlay_input_active_at(pos),
+            InputEvent::MouseMove {
+                pressed: Some(CoreMouseButton::Left),
+                ..
+            } if !self.config.scroll_enabled => {
+                if matches!(
+                    self.machine.interaction(),
+                    Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
+                ) {
+                    return true;
+                }
+                if self.machine.has_pending_pan() || self.machine.is_panning() {
+                    self.machine.reset();
+                    return false;
+                }
+                true
+            }
+            _ => true,
+        }
+    }
+
     /// 当前已展开分组菜单的外框（窗口局部逻辑 px）；关闭/隐藏时为 None。
     fn expanded_group_menu_rect(&self) -> Option<Rect> {
         self.overlay_grouped_toolbar_layout()?
@@ -3312,6 +4252,7 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) {
         let position = core_local_point(event.position, origin);
+        self.candle_click = None;
         if self.param_dialog.is_some() {
             let dialog_layout = self
                 .scene_cache
@@ -3458,9 +4399,7 @@ impl KLineChartView {
                     window.focus(&self.focus_handle, cx);
                     window.capture_pointer(hitbox_id);
                     cx.notify();
-                    if had_hovered {
-                        self.emit_chart_events();
-                    }
+                    self.emit_chart_events();
                 }
                 return;
             }
@@ -3474,7 +4413,24 @@ impl KLineChartView {
             window.focus(&self.focus_handle, cx);
             return;
         }
+        let had_pointer_session = self.machine.has_active_pointer_session();
+        let click_candidate = if event.button == GpuiMouseButton::Left
+            && self.event_listener.has_handler()
+            && !had_pointer_session
+        {
+            self.main_candle_hit(position)
+                .map(|(pane, data_index, _)| CandleClickCandidate {
+                    down: position,
+                    pane,
+                    data_index,
+                })
+        } else {
+            None
+        };
         let consumed = self.handle_input_event(mouse_down_core(event, origin), cx);
+        if !had_pointer_session {
+            self.candle_click = click_candidate;
+        }
         if consumed && event.button == GpuiMouseButton::Left {
             window.focus(&self.focus_handle, cx);
             if self.machine.has_active_pointer_session() {
@@ -3492,6 +4448,18 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) {
         let position = core_local_point(event.position, origin);
+        let clear_candidate = match self.candle_click.as_ref() {
+            Some(candidate) => {
+                let distance = (position.x - candidate.down.x).hypot(position.y - candidate.down.y);
+                event.pressed_button != Some(GpuiMouseButton::Left)
+                    || !distance.is_finite()
+                    || distance > DRAG_START_THRESHOLD_PX
+            }
+            None => false,
+        };
+        if clear_candidate {
+            self.candle_click = None;
+        }
         if self.divider.is_dragging() {
             if let Some(ratios) = self.divider.update(position.y) {
                 for (pane, ratio) in self.layout.panes.iter_mut().zip(ratios) {
@@ -3548,8 +4516,10 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let click = self.candle_click.take();
+        let position = core_local_point(event.position, origin);
         if self.divider.is_dragging() {
-            let _ = self.divider.end();
+            self.finish_divider_drag(cx);
             window.release_pointer();
             cx.notify();
             return;
@@ -3562,6 +4532,23 @@ impl KLineChartView {
         let has_pointer_session = self.machine.has_active_pointer_session();
         if !has_pointer_session && (had_pointer_session || event.button == GpuiMouseButton::Left) {
             window.release_pointer();
+        }
+        if let Some(click) = click
+            && event.button == GpuiMouseButton::Left
+        {
+            let distance = (position.x - click.down.x).hypot(position.y - click.down.y);
+            if distance.is_finite()
+                && distance <= DRAG_START_THRESHOLD_PX
+                && let Some((pane, data_index, bar)) = self.main_candle_hit(position)
+                && pane == click.pane
+                && data_index == click.data_index
+            {
+                self.emit_chart_events_with(vec![ChartEvent::CandleBarClicked {
+                    pane,
+                    data_index,
+                    bar,
+                }]);
+            }
         }
     }
 
@@ -3589,8 +4576,9 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.candle_click = None;
         if self.divider.is_dragging() {
-            let _ = self.divider.end();
+            self.finish_divider_drag(cx);
             window.release_pointer();
             cx.notify();
             return;
@@ -3711,9 +4699,11 @@ impl KLineChartView {
         if let Some(key) = HotkeyKey::from_keystroke(&event.keystroke) {
             let modifiers = modifiers_to_core(&event.keystroke.modifiers);
             if let Some(action) = self.config.hotkeys.action_for(key, modifiers) {
-                self.execute_hotkey_action(action, cx);
-                cx.stop_propagation();
-                return true;
+                let consumed = self.execute_hotkey_action(action, cx);
+                if consumed {
+                    cx.stop_propagation();
+                }
+                return consumed;
             }
         }
         if !self.config.hotkeys.builtin_enabled() {
@@ -3729,7 +4719,31 @@ impl KLineChartView {
         }
         consumed
     }
-    fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) {
+    /// 执行快捷键动作；返回是否消费该键。
+    ///
+    /// 平移类动作需要 `scroll_enabled`，缩放类动作需要 `zoom_enabled`，禁用时
+    /// 返回 false 且不改视口/自动跟随；Cancel / DeleteSelectedOverlay / ToggleTheme /
+    /// Suppress 始终返回 true。启用的导航/缩放动作仍经 `handle_input_event`
+    /// 走原路径，自定义绑定保持“命中即消费”。
+    fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) -> bool {
+        let scroll_action = matches!(
+            action,
+            HotkeyAction::ScrollLeft
+                | HotkeyAction::ScrollRight
+                | HotkeyAction::ScrollPageUp
+                | HotkeyAction::ScrollPageDown
+                | HotkeyAction::ScrollToStart
+                | HotkeyAction::ScrollToEnd
+                | HotkeyAction::ScrollToRealTime
+        );
+        if scroll_action && !self.config.scroll_enabled {
+            return false;
+        }
+        if matches!(action, HotkeyAction::ZoomIn | HotkeyAction::ZoomOut)
+            && !self.config.zoom_enabled
+        {
+            return false;
+        }
         let navigation = match action {
             HotkeyAction::ScrollLeft => Some(Key::ArrowLeft),
             HotkeyAction::ScrollRight => Some(Key::ArrowRight),
@@ -3763,6 +4777,7 @@ impl KLineChartView {
                 cx,
             );
         }
+        true
     }
 
     /// 在展开菜单中移动键盘高亮：Down/Tab 首尾向前循环，Up/Shift+Tab 反向循环，
@@ -3836,6 +4851,10 @@ impl KLineChartView {
         ));
 
         let effective_layout = self.effective_layout();
+        let main_visible = effective_layout
+            .panes
+            .first()
+            .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
         let price_axis_style = self.effective_price_axis_style();
         let solved = solve_layout(&effective_layout, Rect::new(0.0, 0.0, width, height));
         if let Some(plot) = solved.panes.first().map(|pane| pane.plot)
@@ -3935,6 +4954,7 @@ impl KLineChartView {
                 key,
                 solved: solved.clone(),
                 scene: built.scene,
+                main_visible,
                 axis_scales,
                 price_ticks: built.price_ticks,
                 time_ticks: built.time_ticks,
@@ -4574,6 +5594,10 @@ fn build_scene_data(
     active_marker: Option<MarkerId>,
     marker_cards_allowed: bool,
 ) -> BuiltSceneData {
+    let main_visible = chart_layout
+        .panes
+        .first()
+        .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
     let pane_axes = solve_y_axes(chart_layout, solved);
     let primary_plot = solved.panes.first().map(|pane| pane.plot);
     let primary_price_scale = axis_scales
@@ -4587,7 +5611,7 @@ fn build_scene_data(
         .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
     // 最新价标签气泡：与 `build_last_price_line` 共用同一几何。先算出矩形，供下方
     // 在绘制价格轴时把被气泡压住的刻度文本剔除；网格线仍按完整刻度绘制。
-    let last_price_bubble = if show_last_price_line {
+    let last_price_bubble = if show_last_price_line && main_visible {
         primary_plot
             .zip(primary_price_scale)
             .and_then(|(plot, scale)| {
@@ -4836,7 +5860,7 @@ fn build_scene_data(
         locale,
     );
     let mut marker_layout = MarkerFrameLayout::default();
-    if let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
+    if main_visible && let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
         let overlay_context = OverlayRenderContext {
             price_axis: primary_price_axis,
             display: display_options,
@@ -4914,6 +5938,13 @@ fn build_scene_data(
         indicator_prims,
         load_banner,
         marker_layout,
+    }
+}
+
+impl Drop for KLineChartView {
+    fn drop(&mut self) {
+        self.teardown_realtime();
+        self.realtime_task = None;
     }
 }
 
@@ -5010,6 +6041,15 @@ fn rect_contains(rect: Rect, point: CorePoint) -> bool {
         && point.x <= rect.right()
         && point.y >= rect.top()
         && point.y <= rect.bottom()
+}
+
+/// 返回指针命中的可见 pane（含边界，多命中取最靠上）；坐标非有限或未命中返回 None。
+fn pane_at_plot(solved: &SolvedLayout, position: CorePoint) -> Option<PaneId> {
+    solved
+        .panes
+        .iter()
+        .find(|pane| rect_contains(pane.plot, position))
+        .map(|pane| pane.pane_id)
 }
 
 fn dialog_key_from_event(event: &KeyDownEvent) -> (Key, Option<char>) {
@@ -5114,6 +6154,16 @@ mod tests {
         assert!(single.indicators.is_empty());
         assert_eq!(config.load_page_size, DEFAULT_LOAD_LIMIT);
         assert_eq!(single.load_page_size, DEFAULT_LOAD_LIMIT);
+        assert!(config.zoom_enabled, "zoom_enabled defaults to true");
+        assert!(config.scroll_enabled, "scroll_enabled defaults to true");
+        assert!(
+            single.zoom_enabled,
+            "single_pane inherits zoom_enabled = true"
+        );
+        assert!(
+            single.scroll_enabled,
+            "single_pane inherits scroll_enabled = true"
+        );
     }
 
     #[test]

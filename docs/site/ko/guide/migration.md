@@ -22,6 +22,8 @@ KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.2.0`(2026
 - `Period`에 `Second1`, `Second5`, `Second15`, `Second30`, `Year1`, `Custom(PeriodSpec)`이 추가되고, 새 공개 타입 `PeriodSpec { unit: PeriodUnit, span: u32 }`와 `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`이 도입됩니다. `"Min1"` 같은 기존 주기 JSON 값은 계속 읽을 수 있으며 사용자 정의 주기는 외부 태그 형식 `{"Custom":{"unit":"Minute","span":2}}`를 사용합니다.`Custom(PeriodSpec)`이 데이터를 가지므로 `Period`는 더 이상 필드 없는 열거형이 아닙니다. `period as u8` 같은 정수 캐스트는 더 이상 컴파일되지 않습니다. 아래 `tag` 매핑과 같은 명시적 `match`, `label()`, 또는 serde로 바꾸세요.
 - `DisplayOptions`의 `price_precision`과 `group_thousands` 사이에 `volume_precision: Option<u8>`이 추가됩니다. 완전한 구조체 리터럴은 필드를 추가하거나 `..Default::default()`를 사용해야 합니다.완전한 구조 분해 패턴도 마찬가지로 필드를 추가하거나 `..`를 사용해야 합니다.
 - `SymbolMeta`는 core 크레이트와 파사드에서 내보내지며, 뷰에는 `set_symbol_meta(meta, cx)`와 `symbol_meta()`가 추가됩니다. `set_symbol_meta`는 두 정밀도 필드를 `0..=12`로 클램프하며, 정규화된 값이 같으면 장면 캐시 무효화, `ui_revision` 증가, 알림 없이 `false`를 반환합니다. 값이 바뀌면 캐시를 무효화하고 `ui_revision`을 증가시키며 알림을 보냅니다. `set_data`와 성공한 `switch_symbol`은 메타데이터를 지우고, `switch_period`는 유지하며, 로더가 없어 실패한 심볼 전환은 변경하지 않습니다. `SymbolMeta::display_name`은 접근성 요약에만 영향을 줍니다. `DisplayOptions::with_symbol_meta`가 유일한 병합 진입점이며 심볼 정밀도가 우선하고 전역 옵션이 폴백입니다.
+- `ChartConfig` 끝에 두 개의 `bool` 필드 `zoom_enabled`와 `scroll_enabled`가 추가되며 둘 다 기본값은 `true`입니다. 완전한 구조체 리터럴은 두 필드를 추가하거나 `..Default::default()`(`ChartConfig::single_pane()` 같은 다른 기반값 포함)를 사용해야 합니다. 완전한 구조 분해 패턴도 마찬가지로 필드를 추가하거나 `..`를 사용해야 합니다. 둘 다 런타임에 뷰 getter/setter로 다시 그리지 않고 전환할 수 있습니다. `PaneInsert`와 새 패널, 오버레이, 뷰포트 메서드는 추가 API이며 `overlay_store` JSON 버전은 변하지 않습니다.
+- `ChartEvent`(이미 `#[non_exhaustive]`)는 `RealtimeStatusChanged` 뒤에 네 가지 배리언트를 추가합니다: `PanesChanged { panes: Vec<Pane>, maximized: Option<PaneId> }`, `ViewportAction { pane: PaneId, kind: ViewportActionKind, viewport: Viewport }`, `CandleBarClicked { pane: PaneId, data_index: usize, bar: Bar }`, `PaneDividerDragged { divider_index: usize, left: PaneId, right: PaneId }`, 그리고 새 공개 타입 `ViewportActionKind { Zoom, Scroll }`입니다. 와일드카드 갈래가 있는 기존 match는 계속 컴파일되며, 기존 7가지 이벤트와 `RealtimeStatusChanged`의 의미와 상대 순서는 그대로입니다. `set_pane_height_ratio`는 이제 성공 시 `PanesChanged`를 발생시킵니다. 프로그램 방식 `zoom_at_*`와 `scroll_*`(`scroll_to_real_time` 포함)는 이제 뷰포트가 실제로 바뀔 때 `VisibleRangeChanged` 뒤에 `ViewportAction`을 발생시킵니다. `set_viewport`는 여전히 `VisibleRangeChanged`만 발생시킵니다. Cargo, 버전, `overlay_store` 변경은 없습니다.
 
 마이그레이션 예:
 
@@ -48,6 +50,11 @@ let tag = match period {
     Period::Min1 => 0,
     Period::Day1 => 6,
     _ => 255,
+};
+let config = ChartConfig {
+    zoom_enabled: false,
+    scroll_enabled: false,
+    ..ChartConfig::single_pane()
 };
 ```
 

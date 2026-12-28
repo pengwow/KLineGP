@@ -32,6 +32,8 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 | `tooltip_formatter` | `TooltipFormatter` | 空 | 省略可能な OHLC tooltip 行コールバック。 |
 | `theme_overrides` | `ThemeOverrides` | 空 | 基本テーマの上に適用する部分的なトークン上書き。 |
 | `hotkeys` | `HotkeyBindings` | 既定 | 組み込みのナビゲーションキーが有効で、カスタムバインディングなし。 |
+| `zoom_enabled` | `bool` | `true` | ユーザーのジェスチャーとショートカットによるズーム（ホイール、キーボードズーム、`ZoomIn`/`ZoomOut`）を許可します。プログラムによる `zoom_at_*` は常に利用できます。 |
+| `scroll_enabled` | `bool` | `true` | ユーザーのジェスチャーとショートカットによるパン（左ボタンドラッグ、キーボードナビゲーション、`Scroll*`）を許可します。プログラムによる `scroll_*` と `set_viewport` は常に利用できます。 |
 
 `display` は `price_precision` と `volume_precision` を含むグローバルのフォールバックです。`SymbolMeta` は `ChartConfig` の一部ではないため、実行時に `set_symbol_meta(meta, cx)` で設定します。銘柄の精度は対応するグローバル精度を上書きし、未設定の銘柄フィールドは `display` にフォールバックします。
 
@@ -88,6 +90,7 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 - `load_page_size` は構築時にロードコントローラーが消費します。
 - `layout` は実行時に `add_y_axis`、`update_y_axis`、`remove_y_axis` とインジケーターの作成/削除メソッドで調整できます。
 - `chart_style`、`display`、`locale`、`tick_formatters`、`tooltip_formatter`、`theme_overrides`、`hotkeys` には実行時 setter があります。[View API リファレンス](api-view.md) のグループ別メソッド表を参照してください。
+- `zoom_enabled` と `scroll_enabled` は、実行時に View の getter/setter（`zoom_enabled()`、`set_zoom_enabled(enabled)`、`scroll_enabled()`、`set_scroll_enabled(enabled)`）で切り替えられます。変更は再描画を伴わず、ユーザーのジェスチャーとショートカットだけをゲートし、プログラム API、クロスヘア、選択、シーンキャッシュは変わりません。
 
 ## 制限
 

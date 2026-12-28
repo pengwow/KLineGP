@@ -244,6 +244,7 @@ impl IndicatorDefinition for HighLowChannelDef {
 | `register_indicator(Arc<dyn IndicatorDefinition>)` | 在当前视图的注册表注册定义。重复 id、非法元数据、默认参数被拒或默认构建失败时返回 `IndicatorDefinitionError` 且不写入任何内容。注册只让定义可用于后续创建，不修改现有指标、布局或场景。 |
 | `create_registered_indicator(pane, key, cx)` | 在窗格主轴创建实例并返回 `Result<IndicatorId, IndicatorBuildError>`。未知定义、非法参数、未知窗格或 id 耗尽时返回错误，且不留下半成品实例。 |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id: Option<YAxisId>, cx)` | 同上，但绑定到指定 Y 轴（`Some` id 绑定该轴；`None` 或未知轴 id 会归一为主轴，与内置指标创建规则一致）。 |
+| `create_registered_indicator_pane(key, insert: PaneInsert, cx)` | 原子创建新的指标窗格及其已注册实例，返回 `Result<(PaneId, IndicatorId), IndicatorBuildError>`。未知定义或非法参数保留原始 `IndicatorBuildError`（`UnknownDefinition` 或 `Invalid`）；`PaneInsert::After` 目标未知或 pane/indicator id 耗尽返回 `Invalid`。失败不会留下半成品窗格或实例，成功时指标立即与当前序列同步。 |
 | `set_registered_indicator_params(id, key, cx)` | 替换已有自定义实例的参数并返回 `Result<bool, IndicatorBuildError>`。只接受同一定义；相同参数返回 `Ok(false)`。 |
 | `indicator_registry()` | 返回视图 `IndicatorRegistry` 的引用，宿主可读取 `len`、`is_empty` 与已注册定义。 |
 

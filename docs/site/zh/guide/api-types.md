@@ -85,7 +85,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | 类型 | 字段与语义 |
 |---|---|
 | `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`。`right` 是绘图区右边界处的连续索引。 |
-| `PaneId` | `pub struct PaneId(pub u32)`，0 基并按布局顺序分配。 |
+| `PaneId` | `pub struct PaneId(pub u32)`，0 基。初始布局按顺序分配 id；运行时新建窗格取当前最大 id 的 checked +1，删除窗格不重排其余 id。 |
+| `PaneInsert` | `{ After(PaneId), End }`；运行时新建指标窗格的插入位置：插入到指定窗格之后，或追加到完整布局末尾。 |
 | `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`。 |
 | `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`；`analysis_default()` 与 `single_main()` 构建标准布局。 |
 | `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`。 |
@@ -118,7 +119,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | 类型 | 字段与语义 |
 |---|---|
-| `ChartEvent` | 七个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`。 |
+| `ChartEvent` | 十二个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`。 |
+| `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` 的动作类型。 |
 | `ChartEventListener` | 可克隆的回调表，提供 `new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler` 与 `dispatch`。 |
 | `ChartEventSubscriptionId` | 由 `ChartEventListener` 分配的单调订阅 id，移除后不复用。 |
 

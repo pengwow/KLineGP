@@ -22,6 +22,8 @@ A próxima versão menor (0.3, não publicada) introduz as seguintes mudanças n
 - `Period` adiciona `Second1`, `Second5`, `Second15`, `Second30`, `Year1` e `Custom(PeriodSpec)`, junto com os novos tipos públicos `PeriodSpec { unit: PeriodUnit, span: u32 }` e `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Valores JSON de período existentes como `"Min1"` continuam legíveis; períodos personalizados usam o formato externo com tag `{"Custom":{"unit":"Minute","span":2}}`. Como `Custom(PeriodSpec)` carrega dados, `Period` deixou de ser um enum sem campos: conversões inteiras como `period as u8` não compilam mais. Substitua-as por um `match` explícito (como o mapeamento `tag` abaixo), `label()` ou serde.
 - `DisplayOptions` ganha `volume_precision: Option<u8>` entre `price_precision` e `group_thousands`. Qualquer literal de estrutura completo deve adicionar o campo ou usar `..Default::default()`. O mesmo vale para padrões de desestruturação exaustivos: adicione o campo ou use `..`.
 - `SymbolMeta` é exportado do crate core e da fachada, e a visualização adiciona `set_symbol_meta(meta, cx)` e `symbol_meta()`. `set_symbol_meta` limita ambos os campos de precisão a `0..=12`; um valor normalizado igual retorna `false` sem invalidar o cache de cena, incrementar `ui_revision` ou notificar. Uma alteração invalida o cache, incrementa `ui_revision` e notifica. `set_data` e um `switch_symbol` bem-sucedido limpam os metadados, `switch_period` os preserva, e uma troca de símbolo que falha por falta de loader os mantém inalterados. `SymbolMeta::display_name` afeta apenas o resumo de acessibilidade. `DisplayOptions::with_symbol_meta` é o único ponto de mesclagem: a precisão do símbolo tem prioridade e as opções globais servem de fallback.
+- `ChartConfig` ganha dois campos `bool` no final: `zoom_enabled` e `scroll_enabled`, ambos com padrão `true`. Literais de estrutura completos devem adicionar ambos os campos ou usar `..Default::default()` (ou outra base como `ChartConfig::single_pane()`); padrões de desestruturação exaustivos devem adicioná-los ou usar `..`. Ambos podem ser alternados em tempo de execução pelos getters e setters da visualização sem repintar. `PaneInsert` e os novos métodos de painel, Overlay e viewport são APIs aditivas; a versão JSON de `overlay_store` não muda.
+- `ChartEvent` (já `#[non_exhaustive]`) acrescenta quatro variantes após `RealtimeStatusChanged`: `PanesChanged { panes: Vec<Pane>, maximized: Option<PaneId> }`, `ViewportAction { pane: PaneId, kind: ViewportActionKind, viewport: Viewport }`, `CandleBarClicked { pane: PaneId, data_index: usize, bar: Bar }` e `PaneDividerDragged { divider_index: usize, left: PaneId, right: PaneId }`, com o novo tipo público `ViewportActionKind { Zoom, Scroll }`. Correspondências existentes com um braço curinga continuam compilando, e os sete tipos de evento existentes mais `RealtimeStatusChanged` mantêm sua semântica e ordem relativa. `set_pane_height_ratio` agora emite `PanesChanged` em caso de sucesso. Chamadas programáticas `zoom_at_*` e `scroll_*` (incluindo `scroll_to_real_time`) agora emitem `ViewportAction` após `VisibleRangeChanged` quando o viewport muda de fato; `set_viewport` continua emitindo apenas `VisibleRangeChanged`. Sem mudanças em Cargo, versão ou `overlay_store`.
 
 Exemplo de migração:
 
@@ -48,6 +50,11 @@ let tag = match period {
     Period::Min1 => 0,
     Period::Day1 => 6,
     _ => 255,
+};
+let config = ChartConfig {
+    zoom_enabled: false,
+    scroll_enabled: false,
+    ..ChartConfig::single_pane()
 };
 ```
 

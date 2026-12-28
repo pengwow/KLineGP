@@ -1,11 +1,11 @@
 ---
 title: 事件
-description: 七类 ChartEvent 的负载与固定派发顺序、ChartEventListener 以及动态订阅的基线语义。
+description: 十二类 ChartEvent 的负载与固定派发顺序、ChartEventListener 以及动态订阅的基线语义。
 ---
 
 # 事件
 
-KLineGP 通过七个 `ChartEvent` 变体向宿主代码通知公开状态变化。事件只携带变化后的状态值，从不携带实体或可变引用。派发是同步的，发生在视图应用变化之后，因此回调看到的是公开状态的一致快照。
+KLineGP 通过十二个 `ChartEvent` 变体向宿主代码通知公开状态变化。事件只携带变化后的状态值，从不携带实体或可变引用。派发是同步的，发生在视图应用变化之后，因此回调看到的是公开状态的一致快照。
 
 ## 事件模型
 
@@ -25,11 +25,21 @@ KLineGP 通过七个 `ChartEvent` 变体向宿主代码通知公开状态变化�
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | 活动画线工具变化，包括回到选择模式（`None`）。 |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | 通过 `replace_markers` 或 `clear_markers` 实际改变了标记列表。负载是全部标记的副本，保持宿主顺序。 |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | 悬停预览或点击固定状态变化，包括被清理。 |
+| `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | 实时订阅状态实际发生变化：启动或停止、订阅成功或失败、更新通道关闭，或由加载、切换、替换数据触发的自动清理。每次实际状态变化只派发一次。 |
+| `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | 配置的窗格布局实际变化。比较窗格数量与顺序、每个窗格的 `id`、`kind` 与 `height_ratio`，以及最大化窗格；仅 `y_axes` 或 `indicators` 变化不触发。`panes` 是完整配置布局（最大化时仍为完整布局），`maximized` 单独报告临时的最大化窗格。由 `create_indicator_pane` / `create_registered_indicator_pane`、成功的 `set_pane_height_ratio`、`remove_indicator`（含自动移除指标窗格）、`remove_pane`、`set_pane_maximized` 触发，并在分隔条拖动结束且比例实际变化时触发。 |
+| `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | 缩放或平移动作实际改变了横向视口。在状态事件之后（`VisibleRangeChanged` 之后）派发，每次动作一个事件。`ViewportActionKind` 为 `{ Zoom, Scroll }`：滚轮缩放为指针命中的可见窗格上的 `Zoom`；键盘 `Plus`/`Minus` 为 `Zoom`，左/右方向键 / `PageUp` / `PageDown` / `Home` / `End` 为生效布局第一个可见窗格上的 `Scroll`；左键拖动平移为按下时所在窗格上的 `Scroll`，即使指针跨过窗格（缺失时回退到命中窗格）；程序化 `zoom_at_*` 为 `Zoom`，`scroll_*` / `scroll_to_real_time` 为 `Scroll`，窗格为显式传入的窗格或生效布局的第一个可见窗格。`set_viewport` 从不触发它；无操作、无效目标、禁用开关与 plot 外输入不派发；仅 `auto_follow` 变化不算视口动作。 |
+| `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | 用户左键单击主图蜡烛：主图价格窗格必须可见，按下与松开必须命中同一主图蜡烛槽位与窗格，且指针移动不超过 `DRAG_START_THRESHOLD_PX`（3 逻辑 px）。`data_index` 是 `[0, len)` 内四舍五入的蜡烛槽位下标（不夹取），包含 forming bar；`bar` 在事件时从当前 `Series` 读取，与 `Series::get(data_index)` 一致。空白区域、右侧留白、价格轴、其他窗格、图例命中、Overlay 命中、活动的 Overlay 工具或会话、标记气泡、Overlay 工具栏、指标参数弹窗、分组菜单、样式面板及其弹窗、重试横幅、分隔条、活动标记以及主图隐藏均不派发。禁用缩放或滚动不会取消点击通知。 |
+| `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | 用户结束一次窗格分隔条拖动（鼠标松开、结束拖动的鼠标离开或失焦）。每次拖动只派发一次；`divider_index` 与 `resizing_divider()` 一致，`left` / `right` 为拖动开始时相邻窗格的 id。拖动中不派发 `PanesChanged`；结束时，仅当比例实际变化才先派发 `PanesChanged`，随后 `PaneDividerDragged`。无位移的松开只派发 `PaneDividerDragged`；程序化结束或取消不派发它。 |
 
 ## 派发顺序与规则
 
-- 固定顺序为 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`。
+- 固定顺序为 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`。
 - 原有五类事件的相对顺序不变。两个标记事件追加在 `OverlayToolChanged` 之后，先 `MarkersChanged` 后 `MarkerInteractionChanged`。
+- `RealtimeStatusChanged` 追加在既有七类事件之后，仅在 `RealtimeStatus` 实际变化时派发（包括失败与通道关闭）。从订阅排空的一批实时更新按到达顺序应用，并在批末统一派发一次事件，而不是每条更新各派发一次。
+- `PanesChanged` 追加在 `RealtimeStatusChanged` 之后。比较完整布局的窗格数量与顺序、每个窗格的 id、kind 与 `height_ratio`，以及最大化窗格，忽略仅 `y_axes` 与 `indicators` 的变化。负载为完整配置布局（最大化时亦然），`maximized` 单独报告。
+- `ViewportAction`、`CandleBarClicked` 与 `PaneDividerDragged` 是追加在所有状态事件之后的动作事件，顺序如上。`ViewportAction` 仅在视口实际变化时派发，每次动作一个；触发条件与窗格/kind 规则见上表。
+- 分隔条拖动期间不派发 `PanesChanged`。在用户松开、结束拖动的鼠标离开或失焦时，若比例实际变化先派发 `PanesChanged`，随后恰好一次 `PaneDividerDragged`；无位移的松开只派发 `PaneDividerDragged`。程序化结束或取消结束拖动，不派发 `PaneDividerDragged`。
+- 只有通过阈值与同一槽位检查、命中可见主图价格窗格的左键单击才派发 `CandleBarClicked`；`data_index` 包含 forming bar，`bar` 与事件时的当前序列一致。点击与视口通知不新增公开 API。
 - 派发是按注册顺序执行的同步广播。派发开始时会把回调收集成快照，因此回调内新增或移除的回调不会影响本轮派发。
 - 回调应快速返回，不得在回调内同步修改当前视图或触发同一实体的重入更新。
 - 事件快照只保存标记 revision 与悬停/固定标记 id，因此从未调用 `replace_markers` 的宿主不会收到标记事件。
@@ -89,7 +99,7 @@ chart.update(cx, |view, _cx| {
 
 ## 限制
 
-- 只有七类状态事件，没有更细粒度交互、主题变化或指标更新的独立事件域。
+- 只有十二类状态事件，没有更细粒度交互、主题变化或指标更新的独立事件域。
 - 不支持优先级、条件过滤、防抖或异步队列；回调在触发调用中同步执行。
 - 不支持通配订阅：回调会收到每个事件，需要自行匹配关心的变体。
 - 事件负载只包含公开状态值，不暴露视图、场景或可变句柄。

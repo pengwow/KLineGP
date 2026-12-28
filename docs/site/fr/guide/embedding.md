@@ -56,7 +56,7 @@ La même configuration contrôle le style du graphique, les indicateurs initiaux
 
 L’hôte fournit toutes les données de marché. Pour partir de données vides, construisez un `Series` vide, passez-le à `KLineChartView::new`, puis injectez les barres chargées avec `set_data` lorsqu’elles sont prêtes.
 
-Pour le chargement incrémentiel de l’historique, `DataLoader` effectue un chargement asynchrone avec des tickets de requête et des générations, des demandes automatiques de pages plus anciennes à l’approche de la limite gauche, et des états de chargement, d’échec et de nouvelle tentative. `push_tick` fusionne un tick poussé par l’hôte dans la barre en formation ou le reporte dans une nouvelle barre. KLineGP ne fournit aucun flux de données de marché ni cycle de vie d’abonnement : l’hôte intègre le sien et appelle les API du chargeur et de poussée de ticks. Les API du chargeur, des ticks et de la pagination sont décrites dans [Intégration des données](data-integration.md).
+Pour le chargement incrémentiel de l’historique, `DataLoader` effectue un chargement asynchrone avec des tickets de requête et des générations, des demandes automatiques de pages plus anciennes à l’approche de la limite gauche, et des états de chargement, d’échec et de nouvelle tentative. `push_tick` fusionne un tick poussé par l’hôte dans la barre en formation ou le reporte dans une nouvelle barre. KLineGP ne fournit aucun flux de données de marché ni client réseau. L’hôte intègre son propre flux et appelle les API du chargeur, de poussée de ticks et de poussée de barres ; il peut aussi implémenter `DataLoader::subscribe`, après quoi la vue gère automatiquement la session d’abonnement temps réel. Les API du chargeur, des ticks, de poussée de barres et de pagination sont décrites dans [Intégration des données](data-integration.md).
 
 ## Thème et langue
 
@@ -70,7 +70,7 @@ Les indicateurs ont leurs propres guides : [Indicateurs](indicators.md) traite l
 
 ## Événements et marqueurs
 
-`ChartEvent` et `ChartEventListener` couvrent sept types de changements d’état, avec diffusion synchrone dans l’ordre d’inscription, suppression par identifiant d’abonnement et un état de référence pour un nouvel écouteur fixé à l’état courant. La liste des variantes, les charges utiles et l’ordre de diffusion sont dans [Événements](events.md).
+`ChartEvent` et `ChartEventListener` couvrent douze types de changements d’état, avec diffusion synchrone dans l’ordre d’inscription, suppression par identifiant d’abonnement et un état de référence pour un nouvel écouteur fixé à l’état courant. La liste des variantes, les charges utiles et l’ordre de diffusion sont dans [Événements](events.md).
 
 Depuis 0.2.0, la vue accepte aussi une couche de marqueurs d’événements en lecture seule sur le panneau de prix principal. Appelez `KLineChartView::replace_markers` avec une liste complète de valeurs `ChartMarker`, retirez-la avec `clear_markers` et relisez-la avec `markers()`. Les marqueurs sont uniquement destinés à l’affichage et distincts des `Overlay`, de la barre d’outils de dessin et d’`overlay_store` ; le modèle de données, la disposition et les règles d’interaction sont dans [Marqueurs d’événements](markers.md).
 

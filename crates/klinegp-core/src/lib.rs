@@ -32,8 +32,8 @@ pub use axis::{
 pub use axis_formatter::{AxisTickFormatters, PriceLabelContext, TimeLabelContext};
 pub use axis_scale::{AxisScale, PaneAxisScales, compute_axis_scales, resolve_indicator_axis_id};
 pub use data::{
-    Bar, BarError, DropReason, Period, PeriodSpec, PeriodUnit, Series, SeriesError, SymbolId,
-    SymbolMeta, Tick, TickError, TickOutcome,
+    Bar, BarDropReason, BarError, BarOutcome, DropReason, Period, PeriodSpec, PeriodUnit, Series,
+    SeriesError, SymbolId, SymbolMeta, Tick, TickError, TickOutcome,
 };
 pub use format::{
     DisplayOptions, MAX_PRICE_PRECISION, TimeZoneOffset, format_change_percent_with_options,
@@ -65,7 +65,8 @@ pub use layout::{
 };
 pub use loader::{
     BoxFuture, DEFAULT_LOAD_LIMIT, DataLoader, DataLoaderController, LoadApply, LoadError,
-    LoadKind, LoadRequest, LoadResponse, LoadStatus, RequestTicket,
+    LoadKind, LoadRequest, LoadResponse, LoadStatus, RealtimeBar, RealtimeSink, RealtimeSinkClosed,
+    RealtimeSubscribeFuture, RealtimeSubscription, RealtimeUpdate, RequestTicket, SubscribeRequest,
 };
 pub use marker::{
     ChartMarker, MARKER_ANCHOR_GAP, MARKER_BUBBLE_HEIGHT, MARKER_BUBBLE_PAD_X,

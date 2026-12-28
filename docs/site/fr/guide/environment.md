@@ -29,7 +29,10 @@ Les hôtes qui n’ont besoin que des données, des indicateurs et de la constru
 
 ## Plateformes et sessions de bureau
 
-- La version est vérifiée sur `macOS arm64` ; les autres plateformes ne sont pas vérifiées.
+- La vérification de version reste limitée à `macOS arm64` ; les autres plateformes ne sont pas vérifiées pour la version.
+- La CI comporte aussi une matrice multiplateforme pour Linux x86_64 (`ubuntu-latest`) et Windows x86_64 (`windows-latest`) : `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets`, et des tests headless via `cargo test -p klinegp-gpui --features gpui-test-support` (même ensemble de cibles de test que la tâche CI macOS).
+- L’exécuteur Linux installe les dépendances de construction GPUI `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` et `mesa-vulkan-drivers` ; l’exécuteur Windows utilise les outils C++ MSVC et le SDK Windows préinstallés.
+- Les fenêtres réelles et les portes de performance ne s’exécutent pas sous Linux/Windows.
 - Les exemples en fenêtre réelle et les portes de performance P8/P10 nécessitent une session de bureau connectée et déverrouillée.
 - Les chiffres mesurés sur les exécuteurs CI hébergés ne peuvent pas être comparés directement aux références de machine fixe.
 
@@ -61,7 +64,7 @@ Les portes de régression utilisent une machine de référence fixe `macOS arm64
 
 ## Limites
 
-- Seul `macOS arm64` est vérifié pour la version ; les autres plateformes ne sont pas vérifiées.
+- Seul `macOS arm64` est vérifié pour la version ; la CI Linux/Windows exécute la compilation, les tests `klinegp-core` et les tests headless `gpui-test-support`, et ne représente pas une vérification de version, de fenêtre réelle ou de performance.
 - L’aperçu Web cible les navigateurs de bureau et ne promet aucun SLA mobile ou tactile.
 - Le premier chargement WASM est relativement volumineux, de sorte qu’un réseau lent peut prendre un temps notable.
 

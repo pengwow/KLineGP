@@ -85,7 +85,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | 型 | フィールドと意味論 |
 |---|---|
 | `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`。`right` は描画領域の右端における連続インデックスです。 |
-| `PaneId` | `pub struct PaneId(pub u32)`。0 始まりで、レイアウト順に割り当てられます。 |
+| `PaneId` | `pub struct PaneId(pub u32)`。0 始まりです。初期レイアウトは順に id を割り当て、実行時に作成されたペインは現在の最大 id の checked +1 を取ります。ペインを削除しても残りの id は振り直されません。 |
+| `PaneInsert` | `{ After(PaneId), End }`。実行時に新しいインジケーターペインを挿入する位置：指定したペインの後ろ、または完全なレイアウトの末尾に追加します。 |
 | `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`。 |
 | `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`。`analysis_default()` と `single_main()` が標準レイアウトを構築します。 |
 | `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`。 |
@@ -118,7 +119,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | 型 | フィールドと意味論 |
 |---|---|
-| `ChartEvent` | 7 つのバリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`。 |
+| `ChartEvent` | 12 個のバリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`。 |
+| `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` のアクション種別。 |
 | `ChartEventListener` | クローン可能なコールバックテーブル。`new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler`、`dispatch` を持ちます。 |
 | `ChartEventSubscriptionId` | `ChartEventListener` が割り当てる単調なサブスクリプション id。削除後に再利用されません。 |
 

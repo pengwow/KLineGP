@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert hat (ein gleicher Wert, eine unbekannte ID oder eine nicht verfügbare Aktion liefert `false`); Methoden, die eine Instanz anlegen oder eine ganze Liste annehmen, liefern `Option`, `Result` oder eine neue ID. Mutierende Methoden, die ein Neuzeichnen brauchen, nehmen den GPUI-Kontext `cx` entgegen und benachrichtigen die Ansicht selbst — außer `push_tick`, der die Ansicht nur als schmutzig markiert und sich für das Neuzeichnen auf den Host verlässt.
+Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert hat (ein gleicher Wert, eine unbekannte ID oder eine nicht verfügbare Aktion liefert `false`); Methoden, die eine Instanz anlegen oder eine ganze Liste annehmen, liefern `Option`, `Result` oder eine neue ID. Mutierende Methoden, die ein Neuzeichnen brauchen, nehmen den GPUI-Kontext `cx` entgegen und benachrichtigen die Ansicht selbst — außer `push_tick` und `push_bar`, die die Ansicht nur als schmutzig markieren und sich für das Neuzeichnen auf den Host verlassen.
 
 ## Konstruktoren und Zustandsabfragen
 
@@ -34,6 +34,7 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `new(series, config, theme, cx)` | Erstellt die Ansichts-Entity aus initialer Serie, `ChartConfig` und Basisdesign; erstellt kein Fenster und keine Wurzel. |
 | `layout()` | Aktuelle Bereichskonfiguration (Trennlinien-Ziehen aktualisiert Bereichshöhenverhältnisse sofort). |
 | `solved_layout()` | Aus dem jüngsten Frame aufgelöstes Layout; `None` vor dem ersten Paint. |
+| `maximized_pane()` | Aktuell maximierter Bereich oder `None`, wenn das vollständige Layout angezeigt wird. |
 | `axis_layout_options()` | Aktuelle Höhe der Zeitachse, Breiten externer Achsen und Bereichsabstände in logischen px. |
 | `set_axis_layout_options(options, cx)` | Ersetzt diese Achslayout-Optionen atomar; liefert, ob sich etwas geändert hat. |
 | `state()` | Aktueller Kern-Chartzustand: Viewport, Auto-Follow, Fadenkreuz und Revision. |
@@ -44,6 +45,18 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `text_cache_stats()` | Kumulierte Text-Cache-Statistik. |
 | `accessibility_summary()` | Lokalisierte Barrierefreiheits-Zusammenfassung: Symbol, Periode, Balkenanzahl, Overlay-Anzahl, Auswahl, aktives Werkzeug und Design. |
 
+## Bereiche
+
+| Methode | Verhalten |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | Erstellt atomar einen neuen Indikatorbereich und seine integrierte Instanz; `insert: PaneInsert` ist `After(PaneId)` oder `End`. Liefert `None` für einen ungültigen Schlüssel, ein unbekanntes `After`-Ziel oder erschöpfte Bereichs-/Indikator-IDs und lässt Layout und Zustand unverändert. |
+| `create_registered_indicator_pane(key, insert, cx)` | Dieselbe atomare Erstellung aus einer registrierten benutzerdefinierten Definition; liefert `Result<(PaneId, IndicatorId), IndicatorBuildError>`, mit `Invalid` für unbekanntes Ziel oder erschöpfte IDs. |
+| `remove_pane(pane, cx)` | Entfernt einen Nicht-Hauptbereich samt seiner Indikatoren; `false` für den Hauptbereich oder eine unbekannte ID. Verbleibende Bereichs-IDs werden nicht neu nummeriert; das Entfernen des maximierten Bereichs stellt zuerst das vollständige Layout wieder her. |
+| `set_pane_height_ratio(pane, ratio, cx)` | Schreibt nur das konfigurierte Höhengewicht; erfordert ein finites Verhältnis `> 0`, liefert, ob es sich geändert hat, löst bei Erfolg `PanesChanged` aus und löst weder Geometrie neu auf noch setzt es Interaktionen zurück. |
+| `set_pane_maximized(pane, cx)` | Maximiert einen Bereich (`Some`) oder stellt das vollständige Layout wieder her (`None`); nur ein temporäres Ein-Bereich-Layout wird aufgelöst, sodass `layout()` die vollständige Konfiguration behält. Liefert `false` bei unverändertem Wert oder unbekanntem Bereich. |
+
+`maximized_pane()` meldet den aktiv maximierten Bereich oder `None`.
+
 ## Daten und Laden
 
 | Methode | Verhalten |
@@ -51,6 +64,10 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `set_data(series, cx)` | Ersetzt die Serie: setzt den Loader auf `Idle` zurück, baut Indikatoren neu auf, leert Caches und Fadenkreuz und benachrichtigt. Auto-Follow entscheidet, ob der Viewport an die rechte Kante zurückspringt. |
 | `set_turnover(turnover, cx)` | Setzt oder entfernt die Umsatzspalte der aktuellen Serie und baut Indikatoren neu auf; liefert `Result<(), SeriesError>`. |
 | `push_tick(tick)` | Wendet einen intervallausgerichteten Tick auf den sich bildenden Balken an; gültige Aktualisierungen markieren die Ansicht nur als schmutzig und benachrichtigen nie. |
+| `push_bar(bar, turnover)` | Wendet einen vollständigen Echtzeitbalken über `Series::apply_bar` an; gültige Aktualisierungen markieren die Ansicht nur als schmutzig und benachrichtigen nie. Liefert `Result<BarOutcome, SeriesError>`. |
+| `realtime_status()` | Aktueller `RealtimeStatus`: `Idle`, `Unsupported`, `Subscribing`, `Subscribed` oder `Error`. |
+| `restart_realtime(cx)` | Verwirft die aktuelle Sitzung und startet ein Abonnement für das aktuelle Symbol und die aktuelle Periode; liefert, ob der Loader es angenommen hat. Ohne Loader oder bei leerer Serie endet der Status in `Idle` und die Methode liefert `false`; ein nicht unterstützender Loader setzt `Unsupported` und liefert `false`. |
+| `stop_realtime(cx)` | Beendet die aktuelle Abonnement-Sitzung und liefert, ob Zustand oder Ressourcen tatsächlich freigegeben wurden; der Status kehrt zu `Idle` zurück. |
 | `series()` | Referenz auf die aktuelle `Series`. |
 | `set_loader(loader)` | Installiert den asynchronen `DataLoader`, den die Lade-APIs nutzen. |
 | `load_latest(cx)` | Fordert die neueste Seite an; liefert `false` ohne Loader. |
@@ -64,15 +81,17 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `has_more_older()` | Ob älterer Verlauf für Paging verfügbar ist. |
 | `is_loading_latest()` | Ob eine Latest-Anfrage läuft. |
 | `is_loading_older()` | Ob eine Anfrage für eine ältere Seite läuft. |
-| `is_realtime_dirty()` | Ob Echtzeit-Tick-Aktualisierungen auf das nächste Prepaint warten. |
+| `is_realtime_dirty()` | Ob Echtzeit-Tick- oder Balken-Aktualisierungen auf das nächste Prepaint warten. |
 | `load_retry_rect()` | Gecachte Wiederholungs-Trefferfläche des Ladebanners, falls das Banner aktuell gültig ist. |
 | `load_banner_layout()` | Gecachtes Layout des Ladebanners oder `None`, wenn noch nicht gezeichnet oder veraltet. |
+
+`push_bar` folgt derselben Regel wie `push_tick`: Gültige Aktualisierungen markieren die Ansicht nur als schmutzig und zählen eine ausstehende Aktualisierung; der Host plant den nächsten Frame. Ein erfolgreicher Latest-Load startet automatisch ein Echtzeit-Abonnement, wenn der Loader `subscribe` implementiert und die geladene Serie nicht leer ist: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, ein Latest-`retry_load` und das Verwerfen der Ansicht verwerfen zuerst die aktuelle Sitzung; `load_older` und eine Older-Wiederholung lassen sie unberührt. Ein fehlgeschlagenes oder nicht unterstütztes Abonnement ändert niemals `LoadStatus` oder die Serie. Abonnementänderungen werden über das Ereignis `RealtimeStatusChanged` nach den anderen Ereignisarten gemeldet.
 
 ## Viewport und Koordinaten
 
 | Methode | Verhalten |
 |---|---|
-| `set_viewport(viewport, cx)` | Programmgesteuerte Viewport-Aktualisierung, auf zulässige Grenzen beschränkt, wenn die Diagrammbreite bekannt ist; aktualisiert Auto-Follow und kann automatisches Laden älterer Seiten auslösen. |
+| `set_viewport(viewport, cx)` | Programmgesteuerte Viewport-Aktualisierung, auf zulässige Grenzen beschränkt, wenn die Diagrammbreite bekannt ist; aktualisiert Auto-Follow und kann automatisches Laden älterer Seiten auslösen. Löst nur `VisibleRangeChanged` aus, nie `ViewportAction`. |
 | `scroll_by_distance(pane, distance_px, cx)` | Scrollt horizontal um eine Pixeldistanz; positive Werte bewegen zu neueren Daten, negative zu älteren. |
 | `scroll_to_data_index(pane, data_index, cx)` | Scrollt einen kontinuierlichen Datenindex (Brüche erlaubt) in die horizontale Mitte und behält das Zoomniveau. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | Scrollt einen UTC-Millisekunden-Zeitstempel (zwischen Balken erlaubt) in die horizontale Mitte. |
@@ -87,6 +106,12 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Dieselbe Umwandlung per Zeitstempel auf einer bestimmten Y-Achse. |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | Umkehrung auf einer bestimmten Y-Achse. |
 | `visible_range(pane)` | Sichtbarer Datenindexbereich des Bereichs, einschließlich eines Balkens Overscan auf jeder Seite. |
+| `zoom_enabled()` | Ob Benutzergesten und Tastenkürzel zoomen dürfen; Standard `true`. |
+| `scroll_enabled()` | Ob Benutzergesten und Tastenkürzel schwenken dürfen; Standard `true`. |
+| `set_zoom_enabled(enabled)` | Aktiviert oder deaktiviert Mausrad-/Tastatur-Zoom des Benutzers und die Aktionen `ZoomIn`/`ZoomOut`; bei gleichem Wert `false`, und es wird nicht neu gezeichnet oder Fadenkreuz bzw. Auswahl gelöscht. Programmgesteuertes `zoom_at_*` bleibt verfügbar. |
+| `set_scroll_enabled(enabled)` | Aktiviert oder deaktiviert Benutzer-Ziehen/Tastatur-Schwenken und `Scroll*`-Aktionen; bei gleichem Wert `false`, und es wird nicht neu gezeichnet oder Fadenkreuz bzw. Auswahl gelöscht. Programmgesteuertes `scroll_*` und `set_viewport` bleiben verfügbar. |
+
+Jede `scroll_*`- / `zoom_at_*`-Methode löst eine `ViewportAction` nach `VisibleRangeChanged` aus, wenn sie `true` liefert und sich der Viewport tatsächlich geändert hat: `zoom_at_*` hat die Art `Zoom`, `scroll_*` und `scroll_to_real_time` die Art `Scroll`; das Pane ist das explizit übergebene Pane oder bei `scroll_to_real_time` das erste sichtbare Pane des wirksamen Layouts. `set_viewport` löst nur `VisibleRangeChanged` aus, nie `ViewportAction`. Alle Ereignisse und die feste Dispatch-Reihenfolge stehen unter [Ereignisse](events.md).
 
 ## Indikatoren
 
@@ -133,6 +158,7 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `set_overlay_tool(tool, cx)` | Aktiviert ein Zeichenwerkzeug oder kehrt in den Auswahlmodus zurück; setzt transienten Interaktionszustand zurück und leert das Fadenkreuz. |
 | `select_overlay(id, cx)` | Wählt ein sichtbares Overlay aus. |
 | `delete_selected_overlay(cx)` | Löscht das ausgewählte Overlay, sofern es nicht gesperrt ist. |
+| `remove_overlay(id, cx)` | Löscht das Overlay mit dieser ID, sofern es nicht gesperrt ist; eine unbekannte ID oder ein gesperrtes Objekt liefert `false` ohne Nebenwirkungen. Das Löschen des ausgewählten Overlays hebt die Auswahl auf; das aktive Zeichenwerkzeug bleibt erhalten, ein Zeichenentwurf wird verworfen und Zeiger-Transienten sowie das Fadenkreuz werden zurückgesetzt. Anders als diese Methode löscht `clear_overlays` weiterhin gesperrte Objekte und setzt das aktive Werkzeug zurück. |
 | `set_overlay_locked(id, locked, cx)` | Setzt den Sperrzustand. |
 | `set_overlay_visible(id, visible, cx)` | Setzt die Sichtbarkeit; das Ausblenden des ausgewählten Objekts hebt auch die Auswahl auf. |
 | `clear_overlays(cx)` | Entfernt jedes Overlay (einschließlich gesperrter) und setzt Auswahl und aktives Werkzeug zurück. |
@@ -219,7 +245,7 @@ Markierungen sind reine Anzeigedaten und getrennt von Overlays; Semantik und Gre
 - Test-Helfer `*_for_tests` werden hinter einem Test-Feature kompiliert und hier absichtlich weggelassen.
 - Signaturen werden nicht inline ausgeschrieben; wenn ein Parametertyp unklar ist, prüfen Sie auf docs.rs die genaue Signatur für `0.2.0`.
 - Die Konfiguration erfolgt normalerweise beim Erstellen über `ChartConfig`; Laufzeit-Setter (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) liefern `false`, wenn sich der Wert nicht tatsächlich ändert.
-- `push_tick` und `set_hotkeys` fordern selbst kein Neuzeichnen an; der Host plant den nächsten Frame für Ticks und konfiguriert die Tastenabgleichung für Hotkeys.
+- `push_tick`, `push_bar` und `set_hotkeys` fordern selbst kein Neuzeichnen an; der Host plant den nächsten Frame für Echtzeit-Ticks oder vollständige Balken und konfiguriert die Tastenabgleichung für Hotkeys.
 
 ## Verwandte Themen
 

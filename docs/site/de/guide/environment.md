@@ -29,7 +29,10 @@ Hosts, die nur Daten, Indikatoren und Szenenkonstruktion brauchen, können von `
 
 ## Plattformen und Desktop-Sitzungen
 
-- Das Release ist auf `macOS arm64` verifiziert; andere Plattformen sind nicht verifiziert.
+- Die Release-Verifizierung bleibt auf `macOS arm64` beschränkt; andere Plattformen sind nicht release-verifiziert.
+- CI enthält zusätzlich eine plattformübergreifende Matrix für Linux x86_64 (`ubuntu-latest`) und Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` und Headless-Tests mit `cargo test -p klinegp-gpui --features gpui-test-support` (dieselbe Testzielmenge wie der macOS-CI-Job).
+- Der Linux-Runner installiert die GPUI-Build-Abhängigkeiten `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` und `mesa-vulkan-drivers`; der Windows-Runner nutzt die vorinstallierten MSVC-C++-Tools und das Windows SDK.
+- Echte Fenster und Performance-Gates laufen nicht auf Linux/Windows.
 - Echtfenster-Beispiele und die P8/P10-Performance-Gates erfordern eine angemeldete, entsperrte Desktop-Sitzung.
 - Auf gehosteten CI-Runnern gemessene Zahlen sind mit Festmaschinen-Baselines nicht direkt vergleichbar.
 
@@ -61,7 +64,7 @@ Die Regressions-Gates nutzen eine feste `macOS arm64`-Basismaschine (`Apple M4`)
 
 ## Grenzen
 
-- Nur `macOS arm64` ist release-verifiziert; andere Plattformen sind unverifiziert.
+- Nur `macOS arm64` ist release-verifiziert; CI unter Linux/Windows führt Kompilierung, `klinegp-core`-Tests und `gpui-test-support`-Headless-Tests aus und steht nicht für Release-, Echtfenster- oder Performance-Verifizierung.
 - Die Web-Vorschau zielt auf Desktop-Browser und verspricht kein Mobile- oder Touch-SLA.
 - Der erste WASM-Ladevorgang ist relativ groß, sodass ein langsames Netz spürbare Zeit brauchen kann.
 

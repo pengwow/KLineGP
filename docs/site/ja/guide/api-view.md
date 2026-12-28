@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-`bool` を返すメソッドは状態が実際に変わったかどうかを報告します（同じ値、未知の id、実行できないアクションは `false` を返します）。インスタンスを割り当てたりリスト全体を受け取ったりするメソッドは `Option`、`Result`、または新しい id を返します。再描画が必要な変更系メソッドは GPUI の `cx` コンテキストを受け取り自らビューに通知しますが、`push_tick` だけは例外で、ビューをダーティとしてマークするだけで、再描画のトリガーはホストに委ねます。
+`bool` を返すメソッドは状態が実際に変わったかどうかを報告します（同じ値、未知の id、実行できないアクションは `false` を返します）。インスタンスを割り当てたりリスト全体を受け取ったりするメソッドは `Option`、`Result`、または新しい id を返します。再描画が必要な変更系メソッドは GPUI の `cx` コンテキストを受け取り自らビューに通知しますが、`push_tick` と `push_bar` は例外で、ビューをダーティとしてマークするだけで、再描画のトリガーはホストに委ねます。
 
 ## コンストラクタと状態クエリ
 
@@ -34,6 +34,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `new(series, config, theme, cx)` | 初期シリーズ、`ChartConfig`、ベーステーマからビューエンティティを作成します。ウィンドウやルートは作成しません。 |
 | `layout()` | 現在のペイン構成（仕切りドラッグはペインの高さ比率を即座に更新します）。 |
 | `solved_layout()` | 最新フレームから解決されたレイアウト。初回描画前は `None`。 |
+| `maximized_pane()` | 現在最大化されているペイン。完全なレイアウト表示時は `None`。 |
 | `axis_layout_options()` | 現在の時間軸の高さ、外部軸の幅、ペイン間隔（論理 px）。 |
 | `set_axis_layout_options(options, cx)` | それらの軸レイアウトオプションをアトミックに置き換えます。何かが変わったかどうかを返します。 |
 | `state()` | 現在のコアチャート状態：ビューポート、自動追従、クロスヘア、リビジョン。 |
@@ -44,6 +45,18 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `text_cache_stats()` | 累積のテキストキャッシュ統計。 |
 | `accessibility_summary()` | ローカライズされたアクセシブル要約：銘柄、期間、バー数、オーバーレイ数、選択、アクティブなツール、テーマ。 |
 
+## ペイン
+
+| メソッド | 動作 |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | 新しいインジケーターペインとその組み込みインスタンスをアトミックに作成します。`insert: PaneInsert` は `After(PaneId)` または `End`。無効な key、未知の `After` ターゲット、ペイン/インジケーター id の枯渇では `None` を返し、レイアウトと状態は変わりません。 |
+| `create_registered_indicator_pane(key, insert, cx)` | 登録済みのカスタム定義から同じアトミック作成を行います。`Result<(PaneId, IndicatorId), IndicatorBuildError>` を返し、未知のターゲットや id 枯渇では `Invalid`。 |
+| `remove_pane(pane, cx)` | メイン以外のペインとそのインジケーターを削除します。メインまたは未知の id では `false`。残りのペイン id は振り直されず、最大化中のペインを削除すると先に完全なレイアウトへ戻します。 |
+| `set_pane_height_ratio(pane, ratio, cx)` | 設定の高さ比率だけを書き込みます。有限かつ `> 0` の ratio が必要で、変化したかを返し、成功時は `PanesChanged` を発行し、ジオメトリの再解決やインタラクションのリセットは行いません。 |
+| `set_pane_maximized(pane, cx)` | 1 ペインを最大化（`Some`）するか完全なレイアウトに戻します（`None`）。一時的な単一ペインのレイアウトだけを解決するため、`layout()` は完全な構成を保持します。変化がない場合や未知のペインでは `false`。 |
+
+`maximized_pane()` は現在最大化中のペイン、または `None` を返します。
+
 ## データとロード
 
 | メソッド | 動作 |
@@ -51,6 +64,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_data(series, cx)` | シリーズを置き換えます：ローダーを `Idle` にリセットし、インジケーターを再構築し、キャッシュとクロスヘアをクリアし、通知します。自動追従がビューポートを右端に戻すかどうかを決めます。 |
 | `set_turnover(turnover, cx)` | 現在のシリーズの売買代金列を設定または解除し、インジケーターを再構築します。`Result<(), SeriesError>` を返します。 |
 | `push_tick(tick)` | バケットに揃えられたティックを形成中のバーに適用します。有効な更新はビューをダーティとしてマークするだけで、通知は決して行いません。 |
+| `push_bar(bar, turnover)` | `Series::apply_bar` を通じて完全なリアルタイムバーを適用します。有効な更新はビューをダーティとしてマークするだけで、通知は決して行いません。`Result<BarOutcome, SeriesError>` を返します。 |
+| `realtime_status()` | 現在の `RealtimeStatus`：`Idle`、`Unsupported`、`Subscribing`、`Subscribed`、`Error`。 |
+| `restart_realtime(cx)` | 現在のセッションを破棄し、現在の銘柄と期間で購読を開始します。ローダーが受理したかどうかを返します。ローダーがない場合やシリーズが空の場合は `Idle` になって `false` を返し、ローダーが購読非対応の場合は `Unsupported` になって `false` を返します。 |
+| `stop_realtime(cx)` | 現在の購読セッションを停止し、状態やリソースが実際に解放されたかどうかを返します。状態は `Idle` に戻ります。 |
 | `series()` | 現在の `Series` の参照。 |
 | `set_loader(loader)` | ロード API が使う非同期の `DataLoader` をインストールします。 |
 | `load_latest(cx)` | 最新ページを要求します。ローダーがなければ `false` を返します。 |
@@ -64,15 +81,17 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `has_more_older()` | ページングのためにさらに古い履歴が利用可能かどうか。 |
 | `is_loading_latest()` | Latest リクエストが実行中かどうか。 |
 | `is_loading_older()` | 古いページのリクエストが実行中かどうか。 |
-| `is_realtime_dirty()` | リアルタイムのティック更新が次の prepaint を待っているかどうか。 |
+| `is_realtime_dirty()` | リアルタイムのティックまたはバー更新が次の prepaint を待っているかどうか。 |
 | `load_retry_rect()` | ロードバナーの再試行ヒット領域のキャッシュ（バナーが現在有効な場合）。 |
 | `load_banner_layout()` | ロードバナーのレイアウトのキャッシュ。まだ描画されていないか古い場合は `None`。 |
+
+`push_bar` は `push_tick` と同じ規則に従います。有効な更新はビューをダーティとしてマークし保留中の更新を数えるだけで、次のフレームはホストがスケジュールします。ローダーが `subscribe` を実装しており、読み込まれたシリーズが空でない場合、Latest のロード成功時にリアルタイム購読が自動的に開始されます。`set_loader`、`set_data`、`switch_symbol`、`switch_period`、`load_latest`、Latest の `retry_load`、ビューの破棄は現在のセッションを先に破棄します。`load_older` と Older の再試行は購読に触れません。購読の失敗や非対応は `LoadStatus` やシリーズを変更しません。購読状態の変化は他のイベント種別の後に `RealtimeStatusChanged` イベントで報告されます。
 
 ## ビューポートと座標
 
 | メソッド | 動作 |
 |---|---|
-| `set_viewport(viewport, cx)` | プログラムによるビューポート更新。プロット幅が分かるときは合法的な範囲にクランプされます。自動追従を更新し、古いページの自動ロードをトリガーすることがあります。 |
+| `set_viewport(viewport, cx)` | プログラムによるビューポート更新。プロット幅が分かるときは合法的な範囲にクランプされます。自動追従を更新し、古いページの自動ロードをトリガーすることがあります。`VisibleRangeChanged` のみを発行し、`ViewportAction` は発行しません。 |
 | `scroll_by_distance(pane, distance_px, cx)` | ピクセル距離で水平にスクロールします。正の値は新しいデータへ、負の値は古いデータへ移動します。 |
 | `scroll_to_data_index(pane, data_index, cx)` | 連続データインデックス（小数可）を水平中央へスクロールし、ズームレベルを維持します。 |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | UTC ミリ秒のタイムスタンプ（バー間も可）を水平中央へスクロールします。 |
@@ -87,6 +106,12 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 特定の Y 軸でタイムスタンプによる同じ変換。 |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | 特定の Y 軸での逆変換。 |
 | `visible_range(pane)` | ペインの可視データインデックス範囲。両側に描画される 1 本分のオーバースキャンを含みます。 |
+| `zoom_enabled()` | ユーザーのジェスチャーとショートカットでズームできるか。既定は `true`。 |
+| `scroll_enabled()` | ユーザーのジェスチャーとショートカットでパンできるか。既定は `true`。 |
+| `set_zoom_enabled(enabled)` | ユーザーのホイール/キーボードズームと `ZoomIn`/`ZoomOut` アクションを有効/無効にします。同じ値なら `false` を返し、再描画やクロスヘア・選択のクリアは行いません。プログラムによる `zoom_at_*` は常に利用できます。 |
+| `set_scroll_enabled(enabled)` | ユーザーのドラッグ/キーボードパンと `Scroll*` アクションを有効/無効にします。同じ値なら `false` を返し、再描画やクロスヘア・選択のクリアは行いません。プログラムによる `scroll_*` と `set_viewport` は常に利用できます。 |
+
+各 `scroll_*` / `zoom_at_*` メソッドは、`true` を返しビューポートが実際に変わった場合、`VisibleRangeChanged` の後に `ViewportAction` を 1 つ発行します。`zoom_at_*` の kind は `Zoom`、`scroll_*` と `scroll_to_real_time` は `Scroll` です。ペインは明示的に渡されたペインで、`scroll_to_real_time` は実効レイアウトの最初の可視ペインです。`set_viewport` は `VisibleRangeChanged` のみを発行し、`ViewportAction` は発行しません。すべてのイベントと固定のディスパッチ順は[イベント](events.md)を参照してください。
 
 ## インジケーター
 
@@ -133,6 +158,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_overlay_tool(tool, cx)` | 描画ツールを有効にするか選択モードに戻します。インタラクションの一時状態をリセットし、クロスヘアをクリアします。 |
 | `select_overlay(id, cx)` | 表示中の Overlay を選択します。 |
 | `delete_selected_overlay(cx)` | 選択中の Overlay を削除します。ロックされている場合は削除しません。 |
+| `remove_overlay(id, cx)` | 指定 id のロックされていない Overlay を削除します。未知の id やロックされたオブジェクトでは副作用なく `false` を返します。選択中の Overlay を削除すると選択をクリアします。アクティブな描画ツールは維持されますが、描画中の草稿は破棄され、ポインターの一時状態とクロスヘアはリセットされます。`clear_overlays` と異なりロックされたオブジェクトは削除できず、`clear_overlays` はロックされたオブジェクトも削除してアクティブなツールをクリアします。 |
 | `set_overlay_locked(id, locked, cx)` | ロック状態を設定します。 |
 | `set_overlay_visible(id, visible, cx)` | 可視性を設定します。選択中のオブジェクトを隠すと選択も解除されます。 |
 | `clear_overlays(cx)` | すべての Overlay（ロックされたものも含む）を削除し、選択とアクティブなツールをクリアします。 |
@@ -219,7 +245,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - テスト専用の `*_for_tests` ヘルパーはテスト機能の背後でコンパイルされ、ここでは意図的に省略しています。
 - シグネチャはインラインで展開していません。パラメーター型が不明な場合は docs.rs で `0.2.0` の正確なシグネチャを確認してください。
 - 構成は通常、構築時に `ChartConfig` で行います。実行時のセッター（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys`、...）は値が実際に変わらない場合 `false` を返します。
-- `push_tick` と `set_hotkeys` は自ら再描画を要求しません。ティックの次のフレームはホストがスケジュールし、ホットキーのキーマッチングはホストが構成します。
+- `push_tick`、`push_bar`、`set_hotkeys` は自ら再描画を要求しません。リアルタイムのティックや完全なバーの次のフレームはホストがスケジュールし、ホットキーのキーマッチングはホストが構成します。
 
 ## 関連リンク
 

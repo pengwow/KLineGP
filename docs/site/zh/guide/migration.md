@@ -22,6 +22,8 @@ KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.2.0`（2026-12-25
 - `Period` 新增 `Second1`、`Second5`、`Second15`、`Second30`、`Year1` 与 `Custom(PeriodSpec)`，并新增公开类型 `PeriodSpec { unit: PeriodUnit, span: u32 }` 与 `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`。`"Min1"` 等旧周期 JSON 仍可读取；自定义周期使用外部标签形状 `{"Custom":{"unit":"Minute","span":2}}`。由于 `Custom(PeriodSpec)` 携带数据，`Period` 不再是无字段枚举：`period as u8` 等整数转换不再编译。请改用显式 `match`（例如下方 `tag` 映射）、`label()` 或 serde。
 - `DisplayOptions` 在 `price_precision` 与 `group_thousands` 之间新增 `volume_precision: Option<u8>`。所有完整结构体字面量都必须补上该字段，或改用 `..Default::default()`。穷尽解构同理：补上该字段，或使用 `..`。
 - `SymbolMeta` 由 core crate 与门面导出，视图新增 `set_symbol_meta(meta, cx)` 与 `symbol_meta()`。`set_symbol_meta` 把两个精度字段夹到 `0..=12`；归一化后的值相等时返回 `false`，不失效场景缓存、不递增 `ui_revision`、不发出通知。值变化时失效缓存、递增 `ui_revision` 并通知。`set_data` 与成功的 `switch_symbol` 会清空元数据，`switch_period` 保留它，因缺少加载器而失败的品种切换不会改动它。`SymbolMeta::display_name` 仅影响无障碍摘要。`DisplayOptions::with_symbol_meta` 是唯一合并入口，标的精度优先，全局选项兜底。
+- `ChartConfig` 末尾新增两个 `bool` 字段：`zoom_enabled` 与 `scroll_enabled`，默认均为 `true`。完整结构体字面量须补上这两个字段，或改用 `..Default::default()`（或 `ChartConfig::single_pane()` 等其他基值）；穷尽解构模式须补上它们或使用 `..`。二者可在运行时通过视图 getter/setter 切换且不重绘。`PaneInsert` 与新增的窗格、Overlay 及视口方法均为追加 API；`overlay_store` JSON 版本不变。
+- `ChartEvent`（已是 `#[non_exhaustive]`）在 `RealtimeStatusChanged` 之后追加四个变体：`PanesChanged { panes: Vec<Pane>, maximized: Option<PaneId> }`、`ViewportAction { pane: PaneId, kind: ViewportActionKind, viewport: Viewport }`、`CandleBarClicked { pane: PaneId, data_index: usize, bar: Bar }` 与 `PaneDividerDragged { divider_index: usize, left: PaneId, right: PaneId }`，并新增公开类型 `ViewportActionKind { Zoom, Scroll }`。带通配分支的现有 match 继续编译，既有七类事件与 `RealtimeStatusChanged` 的语义和相对顺序不变。`set_pane_height_ratio` 现在成功时会派发 `PanesChanged`。程序化 `zoom_at_*` 与 `scroll_*`（含 `scroll_to_real_time`）现在在视口实际变化时于 `VisibleRangeChanged` 之后派发 `ViewportAction`；`set_viewport` 仍只派发 `VisibleRangeChanged`。Cargo、版本号与 `overlay_store` 均无变更。
 
 迁移示例：
 
@@ -48,6 +50,11 @@ let tag = match period {
     Period::Min1 => 0,
     Period::Day1 => 6,
     _ => 255,
+};
+let config = ChartConfig {
+    zoom_enabled: false,
+    scroll_enabled: false,
+    ..ChartConfig::single_pane()
 };
 ```
 

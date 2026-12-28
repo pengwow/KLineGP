@@ -16,6 +16,19 @@ description: 鼠标、滚轮与键盘交互、默认快捷键、弹窗与工具�
 - 按压落在分隔条命中容差内时可以拖动窗格分隔条；`resizing_divider()` 报告当前正在拖动的分隔条。
 - Overlay 的放置、选择、整体拖动、锚点手柄编辑与锁定/隐藏行为见[画线与覆盖物](overlays.md)；标记悬停与点击固定见[事件标记](markers.md)。
 - 点击展开的分组工具栏菜单之外区域会将其收起；样式面板、参数弹窗与展开的分组菜单优先消费图表点击。
+- 主图蜡烛左键单击通过阈值与命中检查时派发 `CandleBarClicked`：主图价格窗格必须可见，按下与松开必须命中同一主图蜡烛槽位与窗格，指针移动不超过 `DRAG_START_THRESHOLD_PX`（3 逻辑 px）；禁用缩放或滚动不会抑制点击通知。空白区域、坐标轴、图例、活动的 Overlay 工具/会话、标记气泡、Overlay 工具栏、参数弹窗、分组菜单/样式面板弹窗、重试横幅、分隔条、活动标记与主图隐藏均不派发。
+- 滚轮缩放与左键拖动平移在视口实际变化时，在状态事件之后（`VisibleRangeChanged` 之后）派发 `ViewportAction`。滚轮缩放为指针命中的可见窗格上的 `Zoom`；左键拖动平移为按下时所在窗格上的 `Scroll`（缺失时回退到命中窗格）。键盘 `Plus`/`Minus` 派发 `Zoom`，左/右方向键 / `PageUp` / `PageDown` / `Home` / `End` 派发生效布局第一个可见窗格上的 `Scroll`；`ViewportActionKind` 为 `{ Zoom, Scroll }`。禁用开关与无效果手势不派发 `ViewportAction`。
+- 拖动窗格分隔条期间不派发 `PanesChanged`；用户松开、结束拖动的鼠标离开或失焦时，仅当比例变化才先派发 `PanesChanged`，随后恰好一次 `PaneDividerDragged`（`divider_index` 与 `resizing_divider()` 一致）。无位移的松开只派发 `PaneDividerDragged`。
+
+## 运行时缩放与平移开关
+
+`ChartConfig.zoom_enabled` 与 `ChartConfig.scroll_enabled` 均默认 `true`，只门控用户手势与快捷键动作：
+
+- `zoom_enabled`：鼠标滚轮与 `HotkeyAction::ZoomIn` / `ZoomOut` 动作（含自定义绑定）。
+- `scroll_enabled`：左键拖动平移、键盘方向键 / `PageUp` / `PageDown` / `Home` / `End` 导航与 `HotkeyAction::Scroll*` 动作（含 `ScrollToRealTime`）。
+- 开关关闭时，对应输入不改变视口或自动跟随，且在没有活动 Overlay 会话时返回未消费。程序化 `zoom_at_*`、`scroll_*` 与 `set_viewport` 始终生效。禁用缩放或滚动只禁用对应手势动作，不取消 `CandleBarClicked` 通知。
+- 参数弹窗、工具栏、Overlay 绘制与拖动、标记以及分隔条拖动的优先级保持不变。
+- 用 `zoom_enabled()` / `scroll_enabled()` 读取当前值，用 `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)` 修改。setter 只写配置：不重绘、不失效场景缓存，也不清空十字光标、选择或活动工具；等值返回 `false`。
 
 ## 键盘快捷键
 

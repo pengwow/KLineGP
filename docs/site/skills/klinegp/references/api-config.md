@@ -27,6 +27,8 @@
 | `tooltip_formatter` | `TooltipFormatter` | empty | Optional OHLC tooltip line callback. |
 | `theme_overrides` | `ThemeOverrides` | empty | Partial token overrides applied on top of the base theme. |
 | `hotkeys` | `HotkeyBindings` | default | Built-in navigation keys enabled and no custom bindings. |
+| `zoom_enabled` | `bool` | `true` | Allows user gestures and shortcuts to zoom (wheel, keyboard zoom and `ZoomIn`/`ZoomOut`); programmatic `zoom_at_*` stays available. |
+| `scroll_enabled` | `bool` | `true` | Allows user gestures and shortcuts to pan (left-drag, keyboard navigation and `Scroll*`); programmatic `scroll_*` and `set_viewport` stay available. |
 
 `display` is the global fallback, including for `price_precision` and `volume_precision`. `SymbolMeta` is not part of `ChartConfig`; install it at runtime with `set_symbol_meta(meta, cx)`. Symbol precision overrides the matching global precision, while unset symbol fields fall back to `display`.
 
@@ -83,6 +85,7 @@ Some fields only take effect at construction or must be changed through a dedica
 - `load_page_size` is consumed at construction by the loading controller.
 - `layout` can be adjusted at runtime with `add_y_axis`, `update_y_axis`, `remove_y_axis` and the indicator create/remove methods.
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` and `hotkeys` have runtime setters; see the grouped method tables in [View API Reference](https://pengwow.github.io/KLineGP/guide/api-view.html).
+- `zoom_enabled` and `scroll_enabled` can be toggled at runtime through the View getters and setters (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`); a change does not repaint and only gates user gestures and shortcuts, leaving programmatic APIs, the crosshair, selection and scene cache intact.
 
 ## Limits
 

@@ -85,7 +85,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | 타입 | 필드와 의미 |
 |---|---|
 | `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`. `right`는 그리기 영역 오른쪽 가장자리의 연속 인덱스입니다. |
-| `PaneId` | `pub struct PaneId(pub u32)`. 0 기반이며 레이아웃 순서대로 할당됩니다. |
+| `PaneId` | `pub struct PaneId(pub u32)`. 0 기반입니다. 초기 레이아웃은 순서대로 id를 할당하고, 런타임에 생성된 패널은 현재 최대 id의 checked +1을 취하며, 패널을 삭제해도 나머지 id는 다시 번호가 매겨지지 않습니다. |
+| `PaneInsert` | `{ After(PaneId), End }`. 런타임에 새 지표 패널을 삽입할 위치: 지정한 패널 뒤에 삽입하거나 전체 레이아웃 끝에 추가합니다. |
 | `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`. |
 | `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`. `analysis_default()`와 `single_main()`이 표준 레이아웃을 만듭니다. |
 | `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`. |
@@ -118,7 +119,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | 타입 | 필드와 의미 |
 |---|---|
-| `ChartEvent` | 7개 배리언트: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`. |
+| `ChartEvent` | 12개 배리언트: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`. |
+| `ViewportActionKind` | `{ Zoom, Scroll }`: `ViewportAction`의 동작 종류. |
 | `ChartEventListener` | 복제 가능한 콜백 테이블이며 `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler`, `dispatch`를 가집니다. |
 | `ChartEventSubscriptionId` | `ChartEventListener`가 할당하는 단조 구독 ID. 제거 후 재사용되지 않습니다. |
 

@@ -30,11 +30,14 @@ mod marker_input;
 pub mod overlay_style;
 pub mod overlay_toolbar_groups;
 pub mod painter;
+pub mod realtime;
 pub mod text;
 pub mod theme;
 pub mod view;
 
-pub use chart_events::{ChartEvent, ChartEventListener, ChartEventSubscriptionId};
+pub use chart_events::{
+    ChartEvent, ChartEventListener, ChartEventSubscriptionId, ViewportActionKind,
+};
 pub use element::{KLineChartElement, KLineChartPrepaint};
 pub use event::{
     PointerButton, PointerModifiers, WHEEL_ZOOM_SENSITIVITY, key_down_core, key_from_keystroke,
@@ -54,6 +57,7 @@ pub use overlay_toolbar_groups::{
     OverlayToolbarGroupMenuLayout, grouped_toolbar_entries,
 };
 pub use painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
+pub use realtime::RealtimeStatus;
 pub use text::{
     DEFAULT_TEXT_CACHE_CAPACITY, MAX_TEXT_CACHE_CAPACITY, TextCache, TextCacheStats, TextKey,
 };
@@ -61,5 +65,5 @@ pub use theme::{hsla, rgba};
 pub use view::{
     AUTO_LOAD_OLDER_EDGE_BARS, ChartConfig, ChartCoordinate, FrameStats, KLineChartView,
     OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT, OverlayHandleRect, OverlayToolbarAction,
-    OverlayToolbarButtonLayout, OverlayToolbarLayout,
+    OverlayToolbarButtonLayout, OverlayToolbarLayout, PaneInsert,
 };

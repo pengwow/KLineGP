@@ -51,7 +51,7 @@ The config also controls the chart style, initial indicators, the optional Overl
 
 The host supplies all market data. To start from empty data, construct an empty `Series`, pass it to `KLineChartView::new`, and inject the loaded bars with `set_data` when they are ready.
 
-For incremental history loading, `DataLoader` provides asynchronous loading with request tickets and generations, automatic requests for older pages near the left boundary, and loading/failure/retry states. `push_tick` merges a host-pushed tick into the forming bar or rolls it into a new bar. KLineGP ships no market-data feed or subscription lifecycle — the host integrates its own and calls the loader and tick-push APIs. The loader, tick and paging APIs are covered in [Data Integration](https://pengwow.github.io/KLineGP/guide/data-integration.html).
+For incremental history loading, `DataLoader` provides asynchronous loading with request tickets and generations, automatic requests for older pages near the left boundary, and loading/failure/retry states. `push_tick` merges a host-pushed tick into the forming bar or rolls it into a new bar. KLineGP ships no market-data feed or network client. The host integrates its own feed and calls the loader, tick-push and bar-push APIs; it may also implement `DataLoader::subscribe`, after which the view manages the real-time subscription session automatically. The loader, tick, bar-push and paging APIs are covered in [Data Integration](https://pengwow.github.io/KLineGP/guide/data-integration.html).
 
 ## Theme and locale
 
@@ -65,7 +65,7 @@ Indicators keep their own guides: [Indicators](https://pengwow.github.io/KLineGP
 
 ## Chart events and markers
 
-`ChartEvent` and `ChartEventListener` cover seven kinds of state changes, with synchronous broadcast in registration order, subscription-ID removal and a new listener's baseline set to the current state. The variant list, payloads and dispatch order are in [Events](https://pengwow.github.io/KLineGP/guide/events.html).
+`ChartEvent` and `ChartEventListener` cover twelve kinds of state changes, with synchronous broadcast in registration order, subscription-ID removal and a new listener's baseline set to the current state. The variant list, payloads and dispatch order are in [Events](https://pengwow.github.io/KLineGP/guide/events.html).
 
 Since 0.2.0 the view also accepts a read-only event-marker layer on the main price pane. Call `KLineChartView::replace_markers` with a complete list of `ChartMarker` values, clear it with `clear_markers`, and read it back with `markers()`. Markers are display-only and separate from `Overlay`, the drawing toolbar and `overlay_store`; the data model, layout and interaction rules are in [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html).
 

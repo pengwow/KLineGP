@@ -57,9 +57,10 @@ Toda la interfaz de barra de herramientas y paneles se activa explícitamente me
 | `selected_overlay() -> Option<OverlayId>` | Identificador del Overlay seleccionado actualmente. |
 | `select_overlay(id, cx) -> bool` | Selecciona un Overlay visible. |
 | `delete_selected_overlay(cx) -> bool` | Elimina el Overlay seleccionado a menos que esté bloqueado. |
+| `remove_overlay(id, cx) -> bool` | Elimina el Overlay con el identificador dado si no está bloqueado. Un identificador desconocido o un objeto bloqueado devuelve `false` sin efectos secundarios. Eliminar el Overlay seleccionado borra la selección; la herramienta de dibujo activa se conserva, cualquier borrador de dibujo en curso se descarta, se restablecen los estados transitorios del puntero y la retícula y se cierra el menú agrupado abierto. El resto de la limpieza es igual que en `delete_selected_overlay`. |
 | `set_overlay_locked(id, locked, cx) -> bool` | Bloquea o desbloquea; los objetos bloqueados no se pueden arrastrar, cambiar de estilo ni eliminar. |
 | `set_overlay_visible(id, visible, cx) -> bool` | Muestra u oculta; los objetos ocultos no se dibujan ni se prueban en el trazado de aciertos. Ocultar el objeto seleccionado borra la selección. |
-| `clear_overlays(cx) -> bool` | Elimina todos los Overlays (incluidos los bloqueados) y borra la selección y la herramienta activa. |
+| `clear_overlays(cx) -> bool` | Elimina forzosamente todos los Overlays (incluidos los bloqueados) y borra la selección y la herramienta activa. |
 | `replace_overlays(overlays, cx) -> Result<(), OverlayError>` | Reemplaza toda la lista de forma atómica (la vía de importación); un fallo de validación deja el estado actual sin cambios. |
 | `set_overlay_tool(Option<OverlayKind>, cx) -> bool` | Activa una herramienta de dibujo de un solo uso, o `None` para volver al modo de selección. |
 | `active_overlay_tool() -> Option<OverlayKind>` | La herramienta de dibujo activa, si existe. |

@@ -57,9 +57,10 @@ KLineGP はチャート上に描画するための 18 種の組み込み Overlay
 | `selected_overlay() -> Option<OverlayId>` | 現在選択されている Overlay の id。 |
 | `select_overlay(id, cx) -> bool` | 表示中の Overlay を選択します。 |
 | `delete_selected_overlay(cx) -> bool` | 選択中の Overlay を削除します。ロックされている場合は削除しません。 |
+| `remove_overlay(id, cx) -> bool` | 指定した id のロックされていない Overlay を削除します。未知の id やロックされたオブジェクトは副作用なく `false` を返します。選択中の Overlay を削除すると選択をクリアします。アクティブな描画ツールは維持され、描画中の草稿は破棄され、ポインターの一時状態とクロスヘアはリセットされ、開いているグループ化メニューは閉じられます。事後のクリーンアップは `delete_selected_overlay` と同じです。 |
 | `set_overlay_locked(id, locked, cx) -> bool` | ロック/解除を行います。ロックされたオブジェクトはドラッグ、スタイル変更、削除ができません。 |
 | `set_overlay_visible(id, visible, cx) -> bool` | 表示/非表示を切り替えます。非表示のオブジェクトは描画されず、ヒットテストもされません。選択中のオブジェクトを隠すと選択が解除されます。 |
-| `clear_overlays(cx) -> bool` | すべての Overlay（ロックされたものも含む）を削除し、選択とアクティブなツールをクリアします。 |
+| `clear_overlays(cx) -> bool` | すべての Overlay（ロックされたものも含む）を強制的に削除し、選択とアクティブなツールをクリアします。 |
 | `replace_overlays(overlays, cx) -> Result<(), OverlayError>` | リスト全体をアトミックに置き換えます（インポートの経路）。検証に失敗した場合は現在の状態を変更しません。 |
 | `set_overlay_tool(Option<OverlayKind>, cx) -> bool` | 一度限りの描画ツールを有効にします。`None` で選択モードに戻ります。 |
 | `active_overlay_tool() -> Option<OverlayKind>` | アクティブな描画ツール（あれば）。 |

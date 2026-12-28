@@ -57,9 +57,10 @@ Die gesamte Werkzeugleisten- und Panel-UI wird über `ChartConfig` ausdrücklich
 | `selected_overlay() -> Option<OverlayId>` | ID des aktuell ausgewählten Overlays. |
 | `select_overlay(id, cx) -> bool` | Wählt ein sichtbares Overlay aus. |
 | `delete_selected_overlay(cx) -> bool` | Löscht das ausgewählte Overlay, sofern es nicht gesperrt ist. |
+| `remove_overlay(id, cx) -> bool` | Löscht das Overlay mit der angegebenen ID, sofern es nicht gesperrt ist. Eine unbekannte ID oder ein gesperrtes Objekt liefert `false` ohne Nebenwirkungen. Das Löschen des ausgewählten Overlays hebt die Auswahl auf; das aktive Zeichenwerkzeug bleibt erhalten, ein laufender Zeichenentwurf wird verworfen, Zeiger-Transienten und das Fadenkreuz werden zurückgesetzt und ein offenes Gruppierungsmenü wird geschlossen. Die übrige Bereinigung entspricht `delete_selected_overlay`. |
 | `set_overlay_locked(id, locked, cx) -> bool` | Sperrt oder entsperrt; gesperrte Objekte können nicht gezogen, umgestaltet oder gelöscht werden. |
 | `set_overlay_visible(id, visible, cx) -> bool` | Zeigt oder blendet aus; ausgeblendete Objekte werden nicht gezeichnet und nicht auf Treffer geprüft. Das Ausblenden des ausgewählten Objekts hebt die Auswahl auf. |
-| `clear_overlays(cx) -> bool` | Entfernt jedes Overlay (einschließlich gesperrter) und setzt Auswahl und aktives Werkzeug zurück. |
+| `clear_overlays(cx) -> bool` | Entfernt zwangsweise jedes Overlay (einschließlich gesperrter) und setzt Auswahl und aktives Werkzeug zurück. |
 | `replace_overlays(overlays, cx) -> Result<(), OverlayError>` | Ersetzt die gesamte Liste atomar (der Importpfad); ein Validierungsfehler lässt den aktuellen Zustand unverändert. |
 | `set_overlay_tool(Option<OverlayKind>, cx) -> bool` | Aktiviert ein einmaliges Zeichenwerkzeug oder `None`, um in den Auswahlmodus zurückzukehren. |
 | `active_overlay_tool() -> Option<OverlayKind>` | Das aktive Zeichenwerkzeug, falls vorhanden. |

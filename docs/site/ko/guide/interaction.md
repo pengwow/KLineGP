@@ -16,6 +16,19 @@ description: 포인터, 휠, 키보드 상호작용, 기본 단축키 바인딩,
 - 패널 구분선은 누른 위치가 구분선 히트 허용 범위 안에 있을 때 드래그할 수 있습니다. `resizing_divider()`가 활성 구분선 드래그를 보고합니다.
 - Overlay 배치, 선택, 객체 전체 드래그, 앵커 핸들 편집, 잠금/숨김 동작은 [드로잉과 오버레이](overlays.md)에서, 마커 호버와 클릭 고정은 [이벤트 마커](markers.md)에서 다룹니다.
 - 펼쳐진 그룹화 도구 모음 메뉴 바깥을 클릭하면 접힙니다. 스타일 패널, 매개변수 대화상자, 펼쳐진 그룹화 메뉴는 차트 클릭보다 우선합니다.
+- 메인 패널 캔들에 대한 왼쪽 클릭이 임계값과 히트 검사를 통과하면 `CandleBarClicked`를 발생시킵니다. 메인 가격 패널이 보여야 하고, 누름과 놓음이 같은 메인 캔들 슬롯과 패널에 닿아야 하며, 포인터 이동이 `DRAG_START_THRESHOLD_PX`(3 논리 px) 이하여야 합니다. 확대/축소 또는 스크롤이 비활성화되어도 클릭 알림은 억제되지 않습니다. 빈 영역, 축, 범례, 활성 Overlay 도구/세션, 마커 버블, Overlay 도구 모음, 매개변수 대화상자, 그룹화 메뉴/스타일 패널 팝업, 재시도 배너, 구분선, 활성 마커, 숨겨진 메인 패널에서는 발생하지 않습니다.
+- 휠 확대/축소와 왼쪽 드래그 팬은 뷰포트가 실제로 바뀐 경우 상태 이벤트 뒤(`VisibleRangeChanged` 뒤)에 `ViewportAction`을 발생시킵니다. 휠 확대/축소는 포인터가 닿은 가시 패널의 `Zoom`, 왼쪽 드래그 팬은 버튼을 누른 패널의 `Scroll`(닿은 패널로 폴백)입니다. 키보드 `Plus`/`Minus`는 `Zoom`, 왼쪽/오른쪽 화살표 / `PageUp` / `PageDown` / `Home` / `End`는 유효 레이아웃의 첫 가시 패널에서 `Scroll`를 발생시킵니다. `ViewportActionKind`는 `{ Zoom, Scroll }`입니다. 비활성화된 스위치와 효과 없는 제스처는 `ViewportAction`을 발생시키지 않습니다.
+- 패널 구분선을 드래그하는 동안에는 `PanesChanged`를 발생시키지 않습니다. 사용자의 놓음, 드래그를 끝내는 마우스 이탈, 포커스 상실 시 비율이 바뀐 경우에만 먼저 `PanesChanged`를 발생시키고, 이어서 정확히 한 번의 `PaneDividerDragged`를 발생시킵니다(`divider_index`는 `resizing_divider()`와 일치). 이동 없는 놓음은 `PaneDividerDragged`만 발생시킵니다.
+
+## 런타임 확대/축소 및 스크롤 스위치
+
+`ChartConfig.zoom_enabled`와 `ChartConfig.scroll_enabled`는 둘 다 기본값 `true`이며 사용자 제스처와 단축키 동작만 제어합니다:
+
+- `zoom_enabled`: 마우스 휠과 `HotkeyAction::ZoomIn` / `ZoomOut` 동작(사용자 정의 바인딩 포함).
+- `scroll_enabled`: 왼쪽 드래그 팬, 키보드 방향키 / `PageUp` / `PageDown` / `Home` / `End` 탐색, `HotkeyAction::Scroll*` 동작(`ScrollToRealTime` 포함).
+- 스위치가 꺼져 있으면 해당 입력은 뷰포트나 자동 추적을 변경하지 않고, 활성 Overlay 세션이 없을 때 소비되지 않음으로 반환됩니다. 프로그래밍 방식 `zoom_at_*`, `scroll_*`, `set_viewport`는 항상 작동합니다. 확대/축소 또는 스크롤을 비활성화하면 해당 제스처 동작만 비활성화되며 `CandleBarClicked` 알림은 취소되지 않습니다.
+- 매개변수 대화상자, 도구 모음, Overlay 그리기와 드래그, 마커, 구분선 드래그의 우선순위는 그대로입니다.
+- 현재 값은 `zoom_enabled()` / `scroll_enabled()`로 읽고 `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`로 변경합니다. setter는 구성만 기록하며, 다시 그리거나 씬 캐시를 무효화하지 않고 십자선, 선택, 활성 도구를 지우지 않습니다. 같은 값이면 `false`를 반환합니다.
 
 ## 키보드 단축키
 

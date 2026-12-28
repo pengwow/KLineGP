@@ -20,7 +20,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-Methods that return `bool` report whether state actually changed (an equal value, an unknown id or an unavailable action returns `false`); methods that allocate an instance or accept a whole list return `Option`, `Result` or a new id. Mutating methods that need a repaint take the GPUI `cx` context and notify the view themselves, except `push_tick`, which only marks the view dirty and relies on the host to trigger the redraw.
+Methods that return `bool` report whether state actually changed (an equal value, an unknown id or an unavailable action returns `false`); methods that allocate an instance or accept a whole list return `Option`, `Result` or a new id. Mutating methods that need a repaint take the GPUI `cx` context and notify the view themselves, except `push_tick` and `push_bar`, which only mark the view dirty and rely on the host to trigger the redraw.
 
 ## Constructors and state queries
 
@@ -29,6 +29,7 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `new(series, config, theme, cx)` | Creates the view entity from an initial series, `ChartConfig` and base theme; it creates no window or root. |
 | `layout()` | Current pane configuration (divider drags update pane height ratios immediately). |
 | `solved_layout()` | Layout solved from the most recent frame; `None` before the first paint. |
+| `maximized_pane()` | Currently maximized pane, or `None` when the full layout is shown. |
 | `axis_layout_options()` | Current time-axis height, external axis widths and pane spacing in logical px. |
 | `set_axis_layout_options(options, cx)` | Replaces those axis layout options atomically; returns whether anything changed. |
 | `state()` | Current core chart state: viewport, auto-follow, crosshair and revision. |
@@ -39,6 +40,18 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `text_cache_stats()` | Cumulative text cache statistics. |
 | `accessibility_summary()` | Localized accessible summary: symbol, period, bar count, overlay count, selection, active tool and theme. |
 
+## Panes
+
+| Method | Behavior |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | Atomically creates a new indicator pane and its built-in instance; `insert: PaneInsert` is `After(PaneId)` or `End`. Returns `None` for an invalid key, an unknown `After` target or exhausted pane/indicator ids, leaving layout and state unchanged. |
+| `create_registered_indicator_pane(key, insert, cx)` | Same atomic creation from a registered custom definition; returns `Result<(PaneId, IndicatorId), IndicatorBuildError>`, with `Invalid` for an unknown target or exhausted ids. |
+| `remove_pane(pane, cx)` | Removes a non-main pane and its indicators; `false` for the main pane or an unknown id. Remaining pane ids are not renumbered, and removing the maximized pane restores the full layout first. |
+| `set_pane_height_ratio(pane, ratio, cx)` | Writes the configured height weight only; requires a finite ratio `> 0`, returns whether it changed, emits `PanesChanged` on success, and does not resolve geometry or reset interaction. |
+| `set_pane_maximized(pane, cx)` | Maximizes one pane (`Some`) or restores the full layout (`None`); only a temporary single-pane layout is solved, so `layout()` keeps the full configuration. Returns `false` when unchanged or for an unknown pane. |
+
+`maximized_pane()` reports the active maximized pane, or `None`.
+
 ## Data and loading
 
 | Method | Behavior |
@@ -46,6 +59,10 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `set_data(series, cx)` | Replaces the series: resets the loader to `Idle`, rebuilds indicators, clears caches and crosshair, and notifies. Auto-follow decides whether the viewport snaps back to the right edge. |
 | `set_turnover(turnover, cx)` | Sets or clears the turnover column on the current series and rebuilds indicators; returns `Result<(), SeriesError>`. |
 | `push_tick(tick)` | Applies a bucket-aligned tick to the forming bar; valid updates only mark the view dirty and never notify. |
+| `push_bar(bar, turnover)` | Applies a complete realtime bar through `Series::apply_bar`; valid updates only mark the view dirty and never notify. Returns `Result<BarOutcome, SeriesError>`. |
+| `realtime_status()` | Current `RealtimeStatus`: `Idle`, `Unsupported`, `Subscribing`, `Subscribed` or `Error`. |
+| `restart_realtime(cx)` | Tears down the current session and starts a subscription for the current symbol and period; returns whether the loader accepted it. Without a loader or with an empty series it ends in `Idle` and returns `false`; an unsupported loader becomes `Unsupported` and returns `false`. |
+| `stop_realtime(cx)` | Stops the current subscription session and returns whether state or resources were actually released; the status returns to `Idle`. |
 | `series()` | Current `Series` reference. |
 | `set_loader(loader)` | Installs the async `DataLoader` used by the loading APIs. |
 | `load_latest(cx)` | Requests the newest page; returns `false` without a loader. |
@@ -59,15 +76,17 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `has_more_older()` | Whether older history is available for paging. |
 | `is_loading_latest()` | Whether a Latest request is in flight. |
 | `is_loading_older()` | Whether an older-page request is in flight. |
-| `is_realtime_dirty()` | Whether realtime tick updates are waiting for the next prepaint. |
+| `is_realtime_dirty()` | Whether realtime tick or bar updates are waiting for the next prepaint. |
 | `load_retry_rect()` | Cached retry hit area of the loading banner, if the banner is currently valid. |
 | `load_banner_layout()` | Cached loading banner layout, or `None` if not yet drawn or stale. |
+
+`push_bar` follows the same rule as `push_tick`: valid updates only mark the view dirty and count a pending update; the host schedules the next frame. A successful Latest load starts a realtime subscription automatically when the loader implements `subscribe` and the loaded series is non-empty: `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, a Latest `retry_load` and dropping the view tear down the current session first; `load_older` and an Older retry leave it untouched. A failed or unsupported subscription never changes `LoadStatus` or the series. Subscription changes are reported through the `RealtimeStatusChanged` event after the other event kinds.
 
 ## Viewport and coordinates
 
 | Method | Behavior |
 |---|---|
-| `set_viewport(viewport, cx)` | Programmatic viewport update, clamped to legal limits when the plot width is known; updates auto-follow and can trigger automatic older-page loading. |
+| `set_viewport(viewport, cx)` | Programmatic viewport update, clamped to legal limits when the plot width is known; updates auto-follow and can trigger automatic older-page loading. Emits only `VisibleRangeChanged`, never `ViewportAction`. |
 | `scroll_by_distance(pane, distance_px, cx)` | Scrolls horizontally by a pixel distance; positive values move toward newer data, negative toward older data. |
 | `scroll_to_data_index(pane, data_index, cx)` | Scrolls a continuous data index (fractions allowed) to the horizontal center, keeping the zoom level. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | Scrolls a UTC-millisecond timestamp (between bars allowed) to the horizontal center. |
@@ -82,6 +101,12 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Same conversion by timestamp on a specific Y axis. |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | Inverse conversion on a specific Y axis. |
 | `visible_range(pane)` | Visible data index range for the pane, including the one-bar overscan drawn on each side. |
+| `zoom_enabled()` | Whether user gestures and shortcuts may zoom; defaults to `true`. |
+| `scroll_enabled()` | Whether user gestures and shortcuts may pan; defaults to `true`. |
+| `set_zoom_enabled(enabled)` | Enables or disables user wheel/keyboard zoom and the `ZoomIn`/`ZoomOut` actions; an equal value returns `false`, and it does not repaint or clear the crosshair or selection. Programmatic `zoom_at_*` stays available. |
+| `set_scroll_enabled(enabled)` | Enables or disables user drag/keyboard pan and `Scroll*` actions; an equal value returns `false`, and it does not repaint or clear the crosshair or selection. Programmatic `scroll_*` and `set_viewport` stay available. |
+
+Each `scroll_*` / `zoom_at_*` method emits one `ViewportAction` after `VisibleRangeChanged` when it returns `true` and the viewport actually changed: `zoom_at_*` uses kind `Zoom`, while `scroll_*` and `scroll_to_real_time` use `Scroll`; the pane is the explicitly passed pane, or the first visible pane of the effective layout for `scroll_to_real_time`. `set_viewport` emits only `VisibleRangeChanged`, never `ViewportAction`. See [Events](https://pengwow.github.io/KLineGP/guide/events.html) for every event and the fixed dispatch order.
 
 ## Indicators
 
@@ -128,6 +153,7 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `set_overlay_tool(tool, cx)` | Activates a drawing tool or returns to selection mode; resets interaction transient state and clears the crosshair. |
 | `select_overlay(id, cx)` | Selects a visible Overlay. |
 | `delete_selected_overlay(cx)` | Deletes the selected Overlay unless it is locked. |
+| `remove_overlay(id, cx)` | Deletes the Overlay with that id unless it is locked; an unknown id or a locked object returns `false` without side effects. Deleting the selected Overlay clears the selection; the active drawing tool is kept, any drawing draft is discarded, and pointer transients and the crosshair are reset. Unlike this method, `clear_overlays` still deletes locked objects and clears the active tool. |
 | `set_overlay_locked(id, locked, cx)` | Sets the lock state. |
 | `set_overlay_visible(id, visible, cx)` | Sets visibility; hiding the selected object also clears the selection. |
 | `clear_overlays(cx)` | Removes every Overlay (including locked ones) and clears selection and active tool. |
@@ -214,7 +240,7 @@ Markers are display-only and separate from Overlays; see [Capabilities](https://
 - Test-only `*_for_tests` helpers are compiled behind a test feature and are intentionally omitted here.
 - Signatures are not expanded inline; when a parameter type is unclear, check docs.rs for the exact signature at `0.2.0`.
 - Configuration is normally done through `ChartConfig` at construction; runtime setters (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) return `false` when the value does not actually change.
-- `push_tick` and `set_hotkeys` do not request a repaint by themselves; the host schedules the next frame for ticks and configures key matching for hotkeys.
+- `push_tick`, `push_bar` and `set_hotkeys` do not request a repaint by themselves; the host schedules the next frame for realtime ticks or complete bars and configures key matching for hotkeys.
 
 ## Related
 

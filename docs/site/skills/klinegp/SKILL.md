@@ -94,7 +94,7 @@ impl Render for ChartHost {
 }
 ```
 
-`ChartConfig::default()` builds the four-pane analysis layout; `ChartConfig::single_pane()` keeps defaults but uses one main pane with no indicators. All 21 fields are listed in `references/api-config.md`.
+`ChartConfig::default()` builds the four-pane analysis layout; `ChartConfig::single_pane()` keeps defaults but uses one main pane with no indicators. All 23 fields are listed in `references/api-config.md`.
 
 ### Series, `set_data` and `push_tick` — see `references/data-integration.md`, `references/examples.md`
 
@@ -147,7 +147,7 @@ Do not call `DataLoader::load` yourself and push bars into `Series`; let the vie
 |---|---|
 | "I remember how another charting library names this method." | Different API surface. Open `references/api-view.md` and copy the verified signature. |
 | "This snippet will probably compile." | Compare it line by line with `references/embedding.md`; do not guess imports or lifetimes. |
-| "I'll fill the missing `ChartConfig` field from memory." | `references/api-config.md` lists all 21 fields and defaults. Read it. |
+| "I'll fill the missing `ChartConfig` field from memory." | `references/api-config.md` lists all 23 fields and defaults. Read it. |
 | "Quick fix now, read the references later." | Quick fixes with unverified symbols turn into build errors and wrong data. Read first. |
 | "The compiler error is obvious, I'll add a method to silence it." | Look the error up in `references/errors.md`; never invent APIs to make the build pass. |
 | "The user is in a hurry, so skip the reference." | Urgency does not make unverified symbols compile. Read the matching reference. |
@@ -166,7 +166,7 @@ Before claiming a KLineGP task is done:
 ## Boundaries
 
 - Documentation and references describe version `0.2.0`; signatures follow docs.rs and the references. For version differences see `references/migration.md`.
-- KLineGP ships no market-data feed, network client, matching engine or real-time subscription lifecycle. Demo data is deterministic synthetic data.
+- KLineGP ships no market-data feed, network client or matching engine. The host supplies market data, calls the loader, tick-push and bar-push APIs, and may implement `DataLoader::subscribe`; the view can then manage the real-time subscription session automatically. Demo data is deterministic synthetic data.
 - Indicators are compile-time Rust only; there is no script/DSL engine or hot reload.
 - Custom overlay registration is unavailable; `export_svg` produces scene-level SVG only.
 - Time labels support fixed UTC offsets only, not IANA zones or daylight saving time.

@@ -91,6 +91,8 @@ Output draw primitives are `OutputDraw::Line` (polyline), `OutputDraw::Histogram
 | `create_indicator(pane, key, cx) -> Option<IndicatorId>` | Creates an instance on the pane's primary axis. Fails (returns `None`) for an invalid key or unknown pane, without modifying state. |
 | `create_indicator_on_axis(pane, key, y_axis_id: Option<YAxisId>, cx) -> Option<IndicatorId>` | Same, bound to a specific Y axis; an unknown axis id is normalized to the primary axis. |
 | `remove_indicator(id, cx) -> bool` | Removes the instance and its legend/auto-range binding. If a non-main pane has no indicators left, that pane is removed too (the main pane is always kept). |
+| `create_indicator_pane(key, insert: PaneInsert, cx) -> Option<(PaneId, IndicatorId)>` | Validates the built-in key like `create_indicator`, then atomically creates a new indicator pane and its instance. `PaneInsert::After(pane)` inserts after an existing pane (an unknown target fails), `PaneInsert::End` appends to the layout. The new pane defaults to height ratio 0.16 with one right-side linear axis; the indicator immediately syncs against the current series and belongs to that new pane; failures change nothing. |
+| `remove_pane(pane, cx) -> bool` | Removes a non-main pane together with its indicators; `false` for the main pane or an unknown id. Remaining pane ids are not renumbered, and the auto-remove rule for `remove_indicator` (a non-main pane left without indicators is removed too) is preserved. |
 | `indicators() -> &IndicatorSet` | Reads the current entries, parameter keys, outputs and per-output visibility. |
 | `toggle_indicator_output(id, output_index, cx) -> bool` | Flips one output's visibility; identical to clicking that output in the legend. |
 

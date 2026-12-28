@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-`bool`을 반환하는 메서드는 상태가 실제로 바뀌었는지 보고합니다(같은 값, 알 수 없는 id, 실행할 수 없는 동작은 `false` 반환). 인스턴스를 할당하거나 목록 전체를 받는 메서드는 `Option`, `Result`, 또는 새 id를 반환합니다. 다시 그리기가 필요한 변경 메서드는 GPUI `cx` 컨텍스트를 받아 스스로 뷰에 알리지만, `push_tick`만 예외로 뷰를 더티로 표시할 뿐 다시 그리기 트리거는 호스트에 맡깁니다.
+`bool`을 반환하는 메서드는 상태가 실제로 바뀌었는지 보고합니다(같은 값, 알 수 없는 id, 실행할 수 없는 동작은 `false` 반환). 인스턴스를 할당하거나 목록 전체를 받는 메서드는 `Option`, `Result`, 또는 새 id를 반환합니다. 다시 그리기가 필요한 변경 메서드는 GPUI `cx` 컨텍스트를 받아 스스로 뷰에 알리지만, `push_tick`과 `push_bar`는 예외로 뷰를 더티로 표시할 뿐 다시 그리기 트리거는 호스트에 맡깁니다.
 
 ## 생성자와 상태 쿼리
 
@@ -34,6 +34,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `new(series, config, theme, cx)` | 초기 시리즈, `ChartConfig`, 기본 테마로 뷰 엔티티를 만듭니다. 창이나 루트는 만들지 않습니다. |
 | `layout()` | 현재 패널 구성(구분선 드래그는 패널 높이 비율을 즉시 갱신). |
 | `solved_layout()` | 마지막 프레임에서 해석된 레이아웃. 첫 페인트 전에는 `None`. |
+| `maximized_pane()` | 현재 최대화된 패널. 전체 레이아웃 표시 중에는 `None`. |
 | `axis_layout_options()` | 현재 시간축 높이, 외부 축 너비, 패널 간격(논리 px). |
 | `set_axis_layout_options(options, cx)` | 해당 축 레이아웃 옵션을 원자적으로 교체합니다. 변경 여부를 반환합니다. |
 | `state()` | 현재 코어 차트 상태: 뷰포트, 자동 추적, 십자선, 리비전. |
@@ -44,6 +45,18 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `text_cache_stats()` | 누적 텍스트 캐시 통계. |
 | `accessibility_summary()` | 현지화된 접근성 요약: 심볼, 주기, 바 수, 오버레이 수, 선택, 활성 도구, 테마. |
 
+## 패널
+
+| 메서드 | 동작 |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | 새 지표 패널과 그 내장 인스턴스를 원자적으로 생성합니다. `insert: PaneInsert`는 `After(PaneId)` 또는 `End`. 잘못된 key, 알 수 없는 `After` 대상, 패널/지표 id 소진 시 `None`을 반환하며 레이아웃과 상태는 변하지 않습니다. |
+| `create_registered_indicator_pane(key, insert, cx)` | 등록된 사용자 정의 정의로 같은 원자적 생성을 수행합니다. `Result<(PaneId, IndicatorId), IndicatorBuildError>`를 반환하며, 알 수 없는 대상이나 id 소진 시 `Invalid`. |
+| `remove_pane(pane, cx)` | 메인이 아닌 패널과 그 지표를 제거합니다. 메인 패널 또는 알 수 없는 id는 `false`. 나머지 패널 id는 다시 번호가 매겨지지 않으며, 최대화된 패널을 제거하면 먼저 전체 레이아웃을 복원합니다. |
+| `set_pane_height_ratio(pane, ratio, cx)` | 구성된 높이 가중치만 기록합니다. 유한하고 `> 0`인 ratio가 필요하며, 변경 여부를 반환하고, 성공 시 `PanesChanged`를 발생시키며, 지오메트리를 다시 풀거나 상호작용을 초기화하지 않습니다. |
+| `set_pane_maximized(pane, cx)` | 한 패널을 최대화(`Some`)하거나 전체 레이아웃을 복원(`None`)합니다. 임시 단일 패널 레이아웃만 풀기 때문에 `layout()`은 전체 구성을 유지합니다. 변경이 없거나 알 수 없는 패널이면 `false`. |
+
+`maximized_pane()`은 현재 최대화된 패널 또는 `None`을 반환합니다.
+
 ## 데이터와 로드
 
 | 메서드 | 동작 |
@@ -51,6 +64,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_data(series, cx)` | 시리즈를 교체합니다: 로더를 `Idle`로 재설정, 지표를 다시 작성, 캐시와 십자선을 지우고 알립니다. 자동 추적이 뷰포트를 오른쪽 끝으로 되돌릴지 결정합니다. |
 | `set_turnover(turnover, cx)` | 현재 시리즈의 거래대금 열을 설정하거나 해제하고 지표를 다시 작성합니다. `Result<(), SeriesError>` 반환. |
 | `push_tick(tick)` | 버킷에 정렬된 틱을 형성 중인 바에 적용합니다. 유효한 업데이트는 뷰를 더티로 표시할 뿐 알리지 않습니다. |
+| `push_bar(bar, turnover)` | `Series::apply_bar`를 통해 완전한 실시간 바를 적용합니다. 유효한 업데이트는 뷰를 더티로 표시할 뿐 알리지 않습니다. `Result<BarOutcome, SeriesError>`를 반환합니다. |
+| `realtime_status()` | 현재 `RealtimeStatus`: `Idle`, `Unsupported`, `Subscribing`, `Subscribed`, `Error`. |
+| `restart_realtime(cx)` | 현재 세션을 해체하고 현재 심볼과 주기로 구독을 시작합니다. 로더가 요청을 수락했는지 반환합니다. 로더가 없거나 시리즈가 비어 있으면 `Idle`이 되고 `false`를 반환하며, 로더가 구독을 지원하지 않으면 `Unsupported`가 되고 `false`를 반환합니다. |
+| `stop_realtime(cx)` | 현재 구독 세션을 중지하고 상태나 리소스가 실제로 해제되었는지 반환합니다. 상태는 `Idle`로 돌아갑니다. |
 | `series()` | 현재 `Series` 참조. |
 | `set_loader(loader)` | 로드 API가 사용하는 비동기 `DataLoader`를 설치합니다. |
 | `load_latest(cx)` | 최신 페이지를 요청합니다. 로더가 없으면 `false`. |
@@ -64,15 +81,17 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `has_more_older()` | 페이징을 위해 더 이전 기록이 있는지 여부. |
 | `is_loading_latest()` | Latest 요청이 진행 중인지 여부. |
 | `is_loading_older()` | 이전 페이지 요청이 진행 중인지 여부. |
-| `is_realtime_dirty()` | 실시간 틱 업데이트가 다음 prepaint를 기다리는지 여부. |
+| `is_realtime_dirty()` | 실시간 틱 또는 바 업데이트가 다음 prepaint를 기다리는지 여부. |
 | `load_retry_rect()` | 로드 배너의 재시도 히트 영역 캐시(배너가 현재 유효한 경우). |
 | `load_banner_layout()` | 로드 배너 레이아웃 캐시. 아직 그리지 않았거나 오래되면 `None`. |
+
+`push_bar`는 `push_tick`과 같은 규칙을 따릅니다. 유효한 업데이트는 뷰를 더티로 표시하고 대기 중인 업데이트를 셀 뿐이며, 다음 프레임은 호스트가 스케줄합니다. 로더가 `subscribe`를 구현하고 로드된 시리즈가 비어 있지 않으면 Latest 로드가 성공할 때 실시간 구독이 자동으로 시작됩니다. `set_loader`, `set_data`, `switch_symbol`, `switch_period`, `load_latest`, Latest의 `retry_load`, 뷰 삭제는 현재 세션을 먼저 해체합니다. `load_older`와 Older 재시도는 구독을 건드리지 않습니다. 구독 실패나 미지원은 `LoadStatus`나 시리즈를 변경하지 않습니다. 구독 상태 변화는 다른 이벤트 종류 뒤에 `RealtimeStatusChanged` 이벤트로 보고됩니다.
 
 ## 뷰포트와 좌표
 
 | 메서드 | 동작 |
 |---|---|
-| `set_viewport(viewport, cx)` | 프로그래밍 방식 뷰포트 갱신. 플롯 너비를 알면 합법적 범위로 클램프됩니다. 자동 추적을 갱신하고 이전 페이지 자동 로드를 트리거할 수 있습니다. |
+| `set_viewport(viewport, cx)` | 프로그래밍 방식 뷰포트 갱신. 플롯 너비를 알면 합법적 범위로 클램프됩니다. 자동 추적을 갱신하고 이전 페이지 자동 로드를 트리거할 수 있습니다. `VisibleRangeChanged`만 발생시키며 `ViewportAction`은 발생시키지 않습니다. |
 | `scroll_by_distance(pane, distance_px, cx)` | 픽셀 거리로 수평 스크롤합니다. 양수는 새 데이터 방향, 음수는 이전 데이터 방향. |
 | `scroll_to_data_index(pane, data_index, cx)` | 연속 데이터 인덱스(소수 허용)를 수평 중앙으로 스크롤하고 확대 수준을 유지합니다. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | UTC 밀리초 타임스탬프(바 사이 허용)를 수평 중앙으로 스크롤합니다. |
@@ -87,6 +106,12 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 특정 Y축에서 타임스탬프로 하는 같은 변환. |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | 특정 Y축에서의 역변환. |
 | `visible_range(pane)` | 패널의 가시 데이터 인덱스 범위. 양쪽에 그려지는 한 바 오버스캔 포함. |
+| `zoom_enabled()` | 사용자 제스처와 단축키로 확대/축소가 가능한지. 기본값 `true`. |
+| `scroll_enabled()` | 사용자 제스처와 단축키로 팬이 가능한지. 기본값 `true`. |
+| `set_zoom_enabled(enabled)` | 사용자 휠/키보드 확대/축소와 `ZoomIn`/`ZoomOut` 동작을 활성/비활성화합니다. 같은 값이면 `false`를 반환하고, 다시 그리지 않으며 십자선이나 선택을 지우지 않습니다. 프로그래밍 방식 `zoom_at_*`는 항상 사용 가능합니다. |
+| `set_scroll_enabled(enabled)` | 사용자 드래그/키보드 팬과 `Scroll*` 동작을 활성/비활성화합니다. 같은 값이면 `false`를 반환하고, 다시 그리지 않으며 십자선이나 선택을 지우지 않습니다. 프로그래밍 방식 `scroll_*`와 `set_viewport`는 항상 사용 가능합니다. |
+
+각 `scroll_*` / `zoom_at_*` 메서드는 `true`를 반환하고 뷰포트가 실제로 바뀐 경우 `VisibleRangeChanged` 뒤에 `ViewportAction` 하나를 발생시킵니다. `zoom_at_*`의 kind는 `Zoom`, `scroll_*`와 `scroll_to_real_time`은 `Scroll`입니다. 패널은 명시적으로 전달된 패널이며, `scroll_to_real_time`은 유효 레이아웃의 첫 번째 가시 패널입니다. `set_viewport`는 `VisibleRangeChanged`만 발생시키고 `ViewportAction`은 발생시키지 않습니다. 모든 이벤트와 고정 디스패치 순서는 [이벤트](events.md)를 참고하세요.
 
 ## 지표
 
@@ -133,6 +158,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_overlay_tool(tool, cx)` | 그리기 도구를 활성화하거나 선택 모드로 되돌립니다. 상호작용 임시 상태를 재설정하고 십자선을 지웁니다. |
 | `select_overlay(id, cx)` | 표시 중인 Overlay를 선택합니다. |
 | `delete_selected_overlay(cx)` | 잠겨 있지 않으면 선택된 Overlay를 삭제합니다. |
+| `remove_overlay(id, cx)` | 지정한 id의 잠금 해제된 Overlay를 삭제합니다. 알 수 없는 id나 잠긴 객체는 부작용 없이 `false`를 반환합니다. 선택된 Overlay를 삭제하면 선택이 해제됩니다. 활성 그리기 도구는 유지되지만 그리는 중인 초안은 버려지고 포인터 임시 상태와 십자선이 초기화됩니다. `clear_overlays`와 달리 잠긴 객체는 삭제할 수 없으며, `clear_overlays`는 잠긴 객체도 삭제하고 활성 도구를 초기화합니다. |
 | `set_overlay_locked(id, locked, cx)` | 잠금 상태를 설정합니다. |
 | `set_overlay_visible(id, visible, cx)` | 표시 여부를 설정합니다. 선택된 객체를 숨기면 선택도 해제됩니다. |
 | `clear_overlays(cx)` | 모든 Overlay(잠긴 것 포함)를 제거하고 선택과 활성 도구를 초기화합니다. |
@@ -219,7 +245,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 테스트 전용 `*_for_tests` 헬퍼는 테스트 기능 뒤에 컴파일되며 여기서 의도적으로 생략합니다.
 - 시그니처는 인라인으로 펼치지 않습니다. 매개변수 타입이 불분명하면 docs.rs에서 `0.2.0`의 정확한 시그니처를 확인하세요.
 - 구성은 보통 생성 시 `ChartConfig`로 합니다. 런타임 setter(`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...)는 값이 실제로 바뀌지 않으면 `false`를 반환합니다.
-- `push_tick`과 `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 틱의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
+- `push_tick`, `push_bar`, `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 실시간 틱이나 완전한 바의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
 
 ## 관련 링크
 

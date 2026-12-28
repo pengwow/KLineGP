@@ -91,6 +91,8 @@ KLineGP는 27개 내장 지표와 사용자 정의 지표를 위한 컴파일 �
 | `create_indicator(pane, key, cx) -> Option<IndicatorId>` | 패널의 주 축에 인스턴스를 생성합니다. 잘못된 키나 알 수 없는 패널에서는 상태를 변경하지 않고 실패합니다(`None` 반환). |
 | `create_indicator_on_axis(pane, key, y_axis_id: Option<YAxisId>, cx) -> Option<IndicatorId>` | 같지만 특정 Y축에 바인딩합니다. 알 수 없는 축 id는 주 축으로 정규화됩니다. |
 | `remove_indicator(id, cx) -> bool` | 인스턴스와 범례/자동 범위 바인딩을 제거합니다. 메인 패널이 아닌 패널에 남은 지표가 없으면 해당 패널도 제거됩니다(메인 패널은 항상 유지). |
+| `create_indicator_pane(key, insert: PaneInsert, cx) -> Option<(PaneId, IndicatorId)>` | `create_indicator`처럼 내장 키를 검증한 뒤 새 지표 패널과 그 인스턴스를 원자적으로 생성합니다. `PaneInsert::After(pane)`는 기존 패널 뒤에 삽입하고(알 수 없는 대상이면 실패), `PaneInsert::End`는 레이아웃 끝에 추가합니다. 새 패널은 기본 높이 비율 0.16과 오른쪽 선형 축 하나를 가지며, 지표는 즉시 현재 시리즈와 동기화되어 새 패널에 속합니다. 실패 시 아무것도 바뀌지 않습니다. |
+| `remove_pane(pane, cx) -> bool` | 메인이 아닌 패널을 그 지표와 함께 제거합니다. 메인 패널 또는 알 수 없는 id는 `false`. 나머지 패널 id는 다시 번호가 매겨지지 않으며, `remove_indicator`의 자동 제거 규칙(비메인 패널에 지표가 남지 않으면 해당 패널도 제거)은 유지됩니다. |
 | `indicators() -> &IndicatorSet` | 현재 항목, 매개변수 키, 출력, 출력별 표시 여부를 읽습니다. |
 | `toggle_indicator_output(id, output_index, cx) -> bool` | 출력 하나의 표시 여부를 반전합니다. 범례에서 해당 출력을 클릭하는 것과 같습니다. |
 

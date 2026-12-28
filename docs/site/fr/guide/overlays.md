@@ -57,9 +57,10 @@ Toute l’interface de barre d’outils et de panneaux s’active explicitement 
 | `selected_overlay() -> Option<OverlayId>` | Identifiant de l’Overlay actuellement sélectionné. |
 | `select_overlay(id, cx) -> bool` | Sélectionne un Overlay visible. |
 | `delete_selected_overlay(cx) -> bool` | Supprime l’Overlay sélectionné à moins qu’il ne soit verrouillé. |
+| `remove_overlay(id, cx) -> bool` | Supprime l’Overlay ayant l’identifiant donné s’il n’est pas verrouillé. Un identifiant inconnu ou un objet verrouillé renvoie `false` sans effet de bord. Supprimer l’Overlay sélectionné efface la sélection ; l’outil de dessin actif est conservé, tout brouillon de dessin en cours est abandonné, les états transitoires du pointeur et le réticule sont réinitialisés et le menu groupé ouvert se ferme. Le reste du nettoyage est identique à `delete_selected_overlay`. |
 | `set_overlay_locked(id, locked, cx) -> bool` | Verrouille ou déverrouille ; les objets verrouillés ne peuvent être glissés, restylés ni supprimés. |
 | `set_overlay_visible(id, visible, cx) -> bool` | Affiche ou masque ; les objets masqués ne sont ni dessinés ni testés au ciblage. Masquer l’objet sélectionné efface la sélection. |
-| `clear_overlays(cx) -> bool` | Supprime tous les Overlays (y compris verrouillés) et efface la sélection et l’outil actif. |
+| `clear_overlays(cx) -> bool` | Supprime de force tous les Overlays (y compris verrouillés) et efface la sélection et l’outil actif. |
 | `replace_overlays(overlays, cx) -> Result<(), OverlayError>` | Remplace atomiquement la liste entière (le chemin d’import) ; un échec de validation laisse l’état courant inchangé. |
 | `set_overlay_tool(Option<OverlayKind>, cx) -> bool` | Active un outil de dessin à usage unique, ou `None` pour revenir au mode sélection. |
 | `active_overlay_tool() -> Option<OverlayKind>` | L’outil de dessin actif, s’il y en a un. |

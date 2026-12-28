@@ -91,6 +91,8 @@ KLineGP は 27 種類の組み込みインジケーターと、カスタムイ�
 | `create_indicator(pane, key, cx) -> Option<IndicatorId>` | ペインの主軸にインスタンスを作成します。不正なキーや未知のペインでは状態を変更せずに失敗します（`None` を返します）。 |
 | `create_indicator_on_axis(pane, key, y_axis_id: Option<YAxisId>, cx) -> Option<IndicatorId>` | 同様ですが特定の Y 軸にバインドします。未知の軸 id は主軸に正規化されます。 |
 | `remove_indicator(id, cx) -> bool` | インスタンスとその凡例/自動範囲バインドを削除します。メイン以外のペインにインジケーターが残っていない場合、そのペインも削除されます（メインペインは常に保持されます）。 |
+| `create_indicator_pane(key, insert: PaneInsert, cx) -> Option<(PaneId, IndicatorId)>` | `create_indicator` と同様に組み込みキーを検証してから、新しいインジケーターペインとそのインスタンスをアトミックに作成します。`PaneInsert::After(pane)` は既存のペインの後ろに挿入し（未知のターゲットでは失敗）、`PaneInsert::End` はレイアウトの末尾に追加します。新しいペインは既定で高さ比率 0.16 と 1 つの右側線形軸を持ち、インジケーターは現在のシリーズに即座に同期してその新しいペインに属します。失敗時は何も変わりません。 |
+| `remove_pane(pane, cx) -> bool` | メイン以外のペインをそのインジケーターとともに削除します。メインまたは未知の id では `false`。残りのペイン id は振り直されず、`remove_indicator` の自動削除規則（メイン以外のペインにインジケーターが残っていなければそのペインも削除）は維持されます。 |
 | `indicators() -> &IndicatorSet` | 現在のエントリ、パラメーターキー、出力、出力ごとの可視性を読み取ります。 |
 | `toggle_indicator_output(id, output_index, cx) -> bool` | 1 つの出力の可視性を反転します。凡例でその出力をクリックするのと同じです。 |
 

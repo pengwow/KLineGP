@@ -244,6 +244,7 @@ impl IndicatorDefinition for HighLowChannelDef {
 | `register_indicator(Arc<dyn IndicatorDefinition>)` | このビューのレジストリに定義を登録します。id の重複、不正なメタデータ、拒否された既定パラメーター、既定ビルドの失敗は `IndicatorDefinitionError` を返し、何も書き込みません。登録は後で作成できるようにするだけで、既存のインジケーター、レイアウト、シーンには触れません。 |
 | `create_registered_indicator(pane, key, cx)` | ペインの主軸にインスタンスを作成し、`Result<IndicatorId, IndicatorBuildError>` を返します。未知の定義、不正なパラメーター、未知のペイン、枯渇した id は、部分的なインスタンスを残さずエラーを返します。 |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id: Option<YAxisId>, cx)` | 上記と同じですが特定の Y 軸にバインドします（`Some` の id はその軸にバインドし、`None` または未知の軸 id は組み込みインジケーターの作成と同様に主軸へ正規化されます）。 |
+| `create_registered_indicator_pane(key, insert: PaneInsert, cx)` | 新しいインジケーターペインと登録済みインスタンスをアトミックに作成し、`Result<(PaneId, IndicatorId), IndicatorBuildError>` を返します。未知の定義や不正なパラメーターは元の `IndicatorBuildError`（`UnknownDefinition` または `Invalid`）を保持し、未知の `PaneInsert::After` ターゲットやペイン/インジケーター id の枯渇は `Invalid` を返します。失敗時は部分的なペインやインスタンスを残さず、成功時はインジケーターが現在のシリーズに即座に同期します。 |
 | `set_registered_indicator_params(id, key, cx)` | 既存のカスタムインスタンスのパラメーターを置き換え、`Result<bool, IndicatorBuildError>` を返します。同じ定義のみを受け付け、同一のパラメーターは `Ok(false)` を返します。 |
 | `indicator_registry()` | ビューの `IndicatorRegistry` への参照を返し、ホストが `len`、`is_empty`、登録済み定義を確認できるようにします。 |
 

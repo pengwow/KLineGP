@@ -91,6 +91,8 @@ KLineGP 内置 27 个指标，并提供编译期 Rust 自定义指标扩展路�
 | `create_indicator(pane, key, cx) -> Option<IndicatorId>` | 在窗格主轴创建实例。非法键或未知窗格返回 `None` 且不修改状态。 |
 | `create_indicator_on_axis(pane, key, y_axis_id: Option<YAxisId>, cx) -> Option<IndicatorId>` | 同上，但绑定到指定 Y 轴；未知轴 id 会被归一为主轴。 |
 | `remove_indicator(id, cx) -> bool` | 删除实例及其图例/自动范围绑定。若副图窗格因删除而不再有指标，会一并移除该窗格（主图始终保留）。 |
+| `create_indicator_pane(key, insert: PaneInsert, cx) -> Option<(PaneId, IndicatorId)>` | 与 `create_indicator` 一样校验内置 key，然后原子创建新的指标窗格及其实例。`PaneInsert::After(pane)` 插入到已有窗格之后（目标未知时失败），`PaneInsert::End` 追加到布局末尾。新窗格默认高度比例 0.16、单个右侧线性轴，指标立即与当前序列同步并属于新窗格；任何失败都不改变状态。 |
+| `remove_pane(pane, cx) -> bool` | 移除非主图窗格及其指标；主图或未知 id 返回 `false`。其余窗格 id 不重排，`remove_indicator` 删空副图即自动移除窗格的规则保留。 |
 | `indicators() -> &IndicatorSet` | 读取当前条目、参数键、输出与逐输出可见性。 |
 | `toggle_indicator_output(id, output_index, cx) -> bool` | 翻转单个输出的可见性，与点击图例中对应输出等效。 |
 

@@ -22,6 +22,8 @@ The next minor release (0.3, unreleased) introduces the following source-level c
 - `Period` adds `Second1`, `Second5`, `Second15`, `Second30`, `Year1` and `Custom(PeriodSpec)`, with the new public types `PeriodSpec { unit: PeriodUnit, span: u32 }` and `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Existing period JSON values such as `"Min1"` remain readable; custom periods use the externally tagged shape `{"Custom":{"unit":"Minute","span":2}}`. Because `Custom(PeriodSpec)` carries data, `Period` is no longer a fieldless enum: integer casts such as `period as u8` no longer compile. Replace them with an explicit `match` (for example the `tag` mapping below), `label()` or serde.
 - `DisplayOptions` gains `volume_precision: Option<u8>` between `price_precision` and `group_thousands`. Any full struct literal must add the field or use `..Default::default()`. The same applies to exhaustive destructuring: add the field or use `..`.
 - `SymbolMeta` is exported from the core crate and facade, and the view adds `set_symbol_meta(meta, cx)` and `symbol_meta()`. `set_symbol_meta` clamps both precision fields to `0..=12`; an equal normalized value returns `false` without invalidating the scene cache, incrementing `ui_revision` or notifying. A change invalidates the cache, increments `ui_revision` and notifies. `set_data` and a successful `switch_symbol` clear the metadata, `switch_period` preserves it, and a failed symbol switch caused by a missing loader leaves it unchanged. `SymbolMeta::display_name` affects only the accessibility summary. `DisplayOptions::with_symbol_meta` is the single merge entry point, with symbol precision taking priority and global options as fallback.
+- `ChartConfig` gains two `bool` fields at the end: `zoom_enabled` and `scroll_enabled`, both defaulting to `true`. Full struct literals must add both fields or use `..Default::default()` (or another base such as `ChartConfig::single_pane()`); exhaustive destructuring patterns must add them or `..`. Both can be toggled at runtime through the view getters and setters without a repaint. `PaneInsert` and the new pane, overlay and viewport methods are additive APIs; the `overlay_store` JSON version is unchanged.
+- `ChartEvent` (already `#[non_exhaustive]`) appends four variants after `RealtimeStatusChanged`: `PanesChanged { panes: Vec<Pane>, maximized: Option<PaneId> }`, `ViewportAction { pane: PaneId, kind: ViewportActionKind, viewport: Viewport }`, `CandleBarClicked { pane: PaneId, data_index: usize, bar: Bar }` and `PaneDividerDragged { divider_index: usize, left: PaneId, right: PaneId }`, with the new public type `ViewportActionKind { Zoom, Scroll }`. Existing matches with a wildcard arm keep compiling, and the existing seven event kinds plus `RealtimeStatusChanged` keep their semantics and relative order. `set_pane_height_ratio` now emits `PanesChanged` on success. Programmatic `zoom_at_*` and `scroll_*` (including `scroll_to_real_time`) now emit `ViewportAction` after `VisibleRangeChanged` when the viewport actually changes; `set_viewport` still emits only `VisibleRangeChanged`. No Cargo, version or `overlay_store` change.
 
 Migration example:
 
@@ -48,6 +50,11 @@ let tag = match period {
     Period::Min1 => 0,
     Period::Day1 => 6,
     _ => 255,
+};
+let config = ChartConfig {
+    zoom_enabled: false,
+    scroll_enabled: false,
+    ..ChartConfig::single_pane()
 };
 ```
 

@@ -27,7 +27,10 @@ const PAGES = {
       'before_ts', 'has_more_older', 'generation', 'push_tick', 'set_loader', 'load_latest',
       'load_older', 'retry_load', 'switch_symbol', 'switch_period', 'load_page_size',
       'Second1', 'Second5', 'Second15', 'Second30', 'Year1', 'PeriodSpec', 'PeriodUnit',
-      'Custom', 'label'
+      'Custom', 'label', 'RealtimeStatus', 'RealtimeSink', 'RealtimeSinkClosed',
+      'RealtimeUpdate', 'RealtimeBar', 'RealtimeSubscription', 'SubscribeRequest',
+      'restart_realtime', 'stop_realtime', 'realtime_status', 'push_bar', 'apply_bar',
+      'BarOutcome', 'BarDropReason', 'subscribe'
     ]
   },
   indicators: {
@@ -50,7 +53,8 @@ const PAGES = {
       'toggle_indicator_output', 'set_indicator_key', 'open_param_dialog',
       'confirm_param_dialog', 'cancel_param_dialog', 'set_indicator_axis',
       'IndicatorDefinition', 'register_indicator', 'create_registered_indicator',
-      'IndicatorParamSpec', 'IndicatorState', 'OutputSpec'
+      'IndicatorParamSpec', 'IndicatorState', 'OutputSpec',
+      'create_indicator_pane', 'remove_pane'
     ]
   },
   overlays: {
@@ -75,7 +79,7 @@ const PAGES = {
       'replace_overlays', 'set_overlay_style', 'set_overlay_text', 'set_overlay_tool',
       'overlay_store', 'serialize_overlays', 'deserialize_overlays',
       'OVERLAY_FORMAT_VERSION', 'color_index', 'line_width', 'line_style',
-      'show_labels', 'fill'
+      'show_labels', 'fill', 'remove_overlay'
     ]
   },
   'api-view': {
@@ -104,7 +108,12 @@ const PAGES = {
       'set_display_options', 'set_chart_style', 'set_tick_formatters',
       'set_tooltip_formatter', 'set_hotkeys', 'event_listener',
       'subscribe_chart_events', 'unsubscribe_chart_events', 'export_svg',
-      'frame_stats', 'accessibility_summary', 'handle_input_event'
+      'frame_stats', 'accessibility_summary', 'handle_input_event',
+      'push_bar', 'realtime_status', 'restart_realtime', 'stop_realtime',
+      'create_indicator_pane', 'create_registered_indicator_pane', 'remove_pane',
+      'set_pane_height_ratio', 'set_pane_maximized', 'maximized_pane',
+      'remove_overlay', 'zoom_enabled', 'scroll_enabled', 'set_zoom_enabled',
+      'set_scroll_enabled', 'PanesChanged', 'ViewportAction'
     ]
   },
   'custom-indicators': {
@@ -125,7 +134,8 @@ const PAGES = {
       'OutputColor', 'OutputId', 'step_with_turnover', 'snapshot', 'recompute_all',
       'IndicatorParams', 'register_indicator', 'create_registered_indicator',
       'create_registered_indicator_on_axis', 'set_registered_indicator_params',
-      'indicator_registry', 'warmup', 'example.high-low-channel'
+      'indicator_registry', 'warmup', 'example.high-low-channel',
+      'create_registered_indicator_pane'
     ]
   },
   'axes-and-formatting': {
@@ -169,7 +179,9 @@ const PAGES = {
       'OverlayKind', 'ChartMarker', 'MarkerId', 'event_listener', 'set_event_listener',
       'subscribe_chart_events', 'unsubscribe_chart_events', 'clear_chart_event_subscriptions',
       'chart_event_subscription_count', 'with_handler', 'add_handler', 'remove_handler',
-      'dispatch'
+      'dispatch', 'RealtimeStatusChanged', 'RealtimeStatus',
+      'PanesChanged', 'ViewportAction', 'ViewportActionKind', 'CandleBarClicked',
+      'PaneDividerDragged', 'Pane', 'PaneId', 'Bar'
     ]
   },
   markers: {
@@ -234,7 +246,8 @@ const PAGES = {
       'default_analysis_indicators', 'AxisLayoutOptions', 'DEFAULT_BAR_WIDTH',
       'DEFAULT_RIGHT_PADDING_RATIO', 'DEFAULT_LOAD_LIMIT', 'DEFAULT_PRICE_AXIS_WIDTH',
       'DEFAULT_TIME_AXIS_HEIGHT', 'DEFAULT_PANE_GAP', 'MIN_PANE_HEIGHT',
-      'COMPACT_PRICE_AXIS_BREAKPOINT', 'COMPACT_PRICE_AXIS_WIDTH', 'volume_precision'
+      'COMPACT_PRICE_AXIS_BREAKPOINT', 'COMPACT_PRICE_AXIS_WIDTH', 'volume_precision',
+      'zoom_enabled', 'scroll_enabled'
     ]
   },
   'api-types': {
@@ -256,12 +269,14 @@ const PAGES = {
       'IndicatorDefinition', 'IndicatorState', 'IndicatorParamSpec', 'OutputSpec', 'Overlay',
       'OverlayId', 'OverlayKind', 'OverlayStyle', 'OverlayLineStyle', 'DataPoint', 'SnapOptions',
       'OverlayEnvelope', 'ChartMarker', 'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle',
-      'MarkerDetail', 'MarkerError', 'Viewport', 'PaneId', 'PaneKind', 'ChartLayout', 'Pane',
+      'MarkerDetail', 'MarkerError', 'Viewport', 'PaneId', 'PaneInsert', 'PaneKind', 'ChartLayout', 'Pane',
       'YAxis', 'YAxisId', 'YAxisSide', 'AxisRange', 'AxisLayoutOptions', 'PriceScaleMode',
       'PriceScale', 'Theme', 'ThemeOverrides', 'Color', 'DisplayOptions', 'TimeZoneOffset',
       'Locale', 'AxisTickFormatters', 'TimeLabelContext', 'TooltipFormatter', 'TooltipContext',
       'MAX_TOOLTIP_LINES', 'ChartEvent', 'ChartEventListener', 'ChartEventSubscriptionId',
-      'overlay_store', 'SymbolMeta', 'PeriodSpec', 'PeriodUnit', 'volume_precision'
+      'RealtimeStatusChanged', 'PanesChanged', 'ViewportAction', 'ViewportActionKind',
+      'CandleBarClicked', 'PaneDividerDragged', 'overlay_store', 'SymbolMeta', 'PeriodSpec',
+      'PeriodUnit', 'volume_precision'
     ]
   },
   faq: {
@@ -302,7 +317,10 @@ const PAGES = {
       'validate_markers', 'markers', 'replace_markers', 'clear_markers', 'hovered_marker',
       'active_marker', 'dismiss_marker_detail', 'overlay_store', 'gpui = "=0.3.0"',
       '1.100', 'edition 2024', 'Apache-2.0', 'macOS arm64', 'non_exhaustive',
-      'volume_precision', 'PeriodSpec', 'PeriodUnit', 'set_symbol_meta'
+      'volume_precision', 'PeriodSpec', 'PeriodUnit', 'set_symbol_meta',
+      'ChartConfig', 'zoom_enabled', 'scroll_enabled',
+      'PanesChanged', 'ViewportAction', 'ViewportActionKind', 'CandleBarClicked',
+      'PaneDividerDragged'
     ]
   },
   charts: {
@@ -324,7 +342,9 @@ const PAGES = {
       'analysis_default', 'single_pane', 'solved_layout', 'resizing_divider',
       'show_last_price_line', 'push_tick', 'set_data', 'TooltipFormatter',
       'MAX_TOOLTIP_LINES', 'CrosshairChanged', 'LodLevel', 'Full', 'Thin', 'Line',
-      'Column', 'decide_lod', '64-bar', 'bar_width'
+      'Column', 'decide_lod', '64-bar', 'bar_width',
+      'PaneInsert', 'create_indicator_pane', 'remove_pane', 'set_pane_height_ratio',
+      'set_pane_maximized', 'maximized_pane', 'PanesChanged', 'PaneDividerDragged'
     ]
   },
   interaction: {
@@ -347,7 +367,9 @@ const PAGES = {
       'ToggleTheme', 'Suppress', 'with_builtin_enabled', 'with_binding', 'action_for',
       'set_hotkeys', 'hotkeys', 'DRAG_START_THRESHOLD_PX', 'WHEEL_ZOOM_SENSITIVITY',
       'KEYBOARD_PAN_FRACTION', 'KEYBOARD_ZOOM_FACTOR', 'FocusLost',
-      'accessibility_summary', 'resizing_divider', 'CrosshairChanged'
+      'accessibility_summary', 'resizing_divider', 'CrosshairChanged',
+      'zoom_enabled', 'scroll_enabled', 'set_zoom_enabled', 'set_scroll_enabled',
+      'ViewportAction', 'ViewportActionKind', 'CandleBarClicked', 'PaneDividerDragged'
     ]
   },
   examples: {
@@ -436,7 +458,10 @@ const PAGES = {
       'wasm32-unknown-unknown', 'gpui-test-support', 'p17-present-probe',
       'TestAppContext', 'gpui/profiler', 'WebGPU', 'WebGL2', 'Node 22', 'VitePress',
       'Trunk', '0.22.2', 'wasm-bindgen-cli', '0.2.130', 'embed=1', '1280', '596',
-      'macOS arm64', 'Apple M4', '15%', 'P95', 'package.json', 'node_modules'
+      'macOS arm64', 'Apple M4', '15%', 'P95', 'package.json', 'node_modules',
+      'ubuntu-latest', 'windows-latest', 'Linux x86_64', 'Windows x86_64',
+      'cargo check --workspace --all-targets', 'cargo test -p klinegp-core --all-targets',
+      'cargo test -p klinegp-gpui --features gpui-test-support'
     ]
   },
   'local-development': {

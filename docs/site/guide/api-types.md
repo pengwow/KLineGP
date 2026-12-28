@@ -85,7 +85,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | Type | Fields and semantics |
 |---|---|
 | `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`. `right` is the continuous index at the plot's right edge. |
-| `PaneId` | `pub struct PaneId(pub u32)`, zero-based and assigned in layout order. |
+| `PaneId` | `pub struct PaneId(pub u32)`, zero-based. Initial layouts assign ids in order; a runtime-created pane takes the current maximum id plus one (checked for overflow), and deleting a pane does not renumber the rest. |
+| `PaneInsert` | `{ After(PaneId), End }`; where a new runtime indicator pane is inserted: after the given pane or appended to the end of the full layout. |
 | `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`. |
 | `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`; `analysis_default()` and `single_main()` build the standard layouts. |
 | `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`. |
@@ -118,7 +119,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | Type | Fields and semantics |
 |---|---|
-| `ChartEvent` | Seven variants: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`. |
+| `ChartEvent` | Twelve variants: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`. |
+| `ViewportActionKind` | `{ Zoom, Scroll }`; the kind of a `ViewportAction`. |
 | `ChartEventListener` | Cloneable callback table with `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` and `dispatch`. |
 | `ChartEventSubscriptionId` | Monotonic subscription id allocated by a `ChartEventListener`; never reused after removal. |
 

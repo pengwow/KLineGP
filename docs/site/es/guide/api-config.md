@@ -32,6 +32,8 @@ description: Cada campo de ChartConfig y su valor predeterminado, además del di
 | `tooltip_formatter` | `TooltipFormatter` | vacío | Callback opcional de líneas del tooltip OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vacío | Sobrescrituras parciales de tokens aplicadas sobre el tema base. |
 | `hotkeys` | `HotkeyBindings` | predeterminado | Teclas de navegación integradas habilitadas y sin vinculaciones personalizadas. |
+| `zoom_enabled` | `bool` | `true` | Permite que los gestos y atajos del usuario hagan zoom (rueda, zoom de teclado y `ZoomIn`/`ZoomOut`); el `zoom_at_*` programático sigue disponible. |
+| `scroll_enabled` | `bool` | `true` | Permite que los gestos y atajos del usuario desplacen (arrastre izquierdo, navegación por teclado y `Scroll*`); el `scroll_*` programático y `set_viewport` siguen disponibles. |
 
 `display` sigue siendo el respaldo global, también para `price_precision` y `volume_precision`. `SymbolMeta` no forma parte de `ChartConfig`; se instala en tiempo de ejecución con `set_symbol_meta(meta, cx)`. La precisión del símbolo sobrescribe la precisión global correspondiente, mientras que los campos del símbolo no definidos recurren a `display`.
 
@@ -88,6 +90,7 @@ Algunos campos solo surten efecto en la construcción o deben cambiarse mediante
 - `load_page_size` lo consume el controlador de carga en la construcción.
 - `layout` puede ajustarse en tiempo de ejecución con `add_y_axis`, `update_y_axis`, `remove_y_axis` y los métodos de creación/eliminación de indicadores.
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` y `hotkeys` tienen setters en tiempo de ejecución; consulte las tablas de métodos agrupadas en la [Referencia de la API de View](api-view.md).
+- `zoom_enabled` y `scroll_enabled` pueden alternarse en tiempo de ejecución mediante los getters y setters de la vista (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`); un cambio no repinta y solo condiciona gestos y atajos del usuario, dejando intactos las API programáticas, la retícula, la selección y la caché de escena.
 
 ## Límites
 

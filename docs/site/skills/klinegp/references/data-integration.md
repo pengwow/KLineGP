@@ -1,6 +1,6 @@
 # Data Integration
 
-All market data is supplied by the host. KLineGP stores, validates, aggregates and renders bars and ticks, but ships no market-data feed, no network client, and no real-time subscription lifecycle. This page covers the data model (`Bar`, `Tick`, `Series`, `Period`), asynchronous historical loading through `DataLoader`, real-time `push_tick`, symbol and period switching, and the pitfalls that most often trip up host integrations. For mounting the view itself, start with [Embedding](https://pengwow.github.io/KLineGP/guide/embedding.html).
+All market data is supplied by the host. KLineGP stores, validates, aggregates and renders bars and ticks, but ships no market-data feed and no network client. `DataLoader` may optionally implement `subscribe` for real-time updates; the view then manages the subscription session and applies incoming ticks and complete bars. This page covers the data model (`Bar`, `Tick`, `Series`, `Period`), asynchronous historical loading through `DataLoader`, real-time `push_tick` and subscriptions, symbol and period switching, and the pitfalls that most often trip up host integrations. For mounting the view itself, start with [Embedding](https://pengwow.github.io/KLineGP/guide/embedding.html).
 
 ## Data model
 
@@ -69,6 +69,15 @@ A `Tick` is a market increment that the upstream feed has already aligned to a b
 ```rust
 pub trait DataLoader: Send + Sync {
     fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>;
+
+    // Optional: the default returns None, meaning real-time subscription is unsupported.
+    fn subscribe(
+        &self,
+        req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        None
+    }
 }
 ```
 
@@ -185,6 +194,117 @@ match view.push_tick(tick) {
 cx.notify();
 ```
 
+## Real-time subscriptions
+
+`DataLoader::subscribe` is an optional real-time contract. Its default implementation returns `None`, so existing loaders that only implement `load` keep compiling and behave as before. A loader that wants to push live updates implements `subscribe`; the view calls it for the current symbol and period when it needs a subscription.
+
+| Type | Role |
+|---|---|
+| `SubscribeRequest` | Subscription parameters `{ symbol, period }` for the symbol and period currently shown. |
+| `RealtimeSink` | Thread-safe sender created by the view. The loader calls `send(update)` from its feed thread; `send` does not block on the UI and returns `Err(RealtimeSinkClosed)` once the subscription has been stopped or replaced. |
+| `RealtimeUpdate` | One update: `Tick(Tick)` for a bucket-aligned tick, or `Bar(RealtimeBar)` for a complete bar. |
+| `RealtimeBar` | `{ bar: Bar, turnover: Option<f64> }`. With `Some`, the turnover value is written for the forming bar (creating the column if needed); with `None` the current turnover position is left unchanged. |
+| `RealtimeSubscription` | Handle returned when the subscribe future completes. `unsubscribe(&self)` stops the feed, is idempotent, can be called from any thread and must not block on network I/O. |
+| `RealtimeSubscribeFuture` | Boxed future returned from `subscribe`; it resolves to `Result<Box<dyn RealtimeSubscription>, LoadError>`. |
+
+`RealtimeStatus` is a `#[non_exhaustive]` enum with five states: `Idle` (no subscription session), `Unsupported` (the loader's `subscribe` returned `None`), `Subscribing` (the subscribe future is pending), `Subscribed` (updates flow through the sink) and `Error { message, retryable }` (the subscription failed or the update channel closed).
+
+### Manual control and automatic lifecycle
+
+`realtime_status()` returns the current `RealtimeStatus`. `restart_realtime(cx)` tears down any current session and starts a new subscription for the current symbol and period; it returns `true` when the loader accepted the request. Without a loader, or with an empty series, it ends in `Idle` and returns `false`; when the loader does not implement `subscribe` it sets `Unsupported` and returns `false`. `stop_realtime(cx)` stops the session, releases its resources and returns whether anything was actually stopped.
+
+The view also manages subscriptions automatically:
+
+- A successful Latest load starts a subscription for the new data once the series is non-empty and the loader implements `subscribe`. `load_latest`, `switch_symbol`, `switch_period`, `set_data`, `set_loader`, a Latest `retry_load` and dropping the view tear down the previous session first. `load_older` and an Older retry leave the current subscription untouched.
+- A failed or unsupported subscription never changes `LoadStatus` or the `Series` data. A subscribe error or a closed update channel becomes `Error { message, retryable }`; recover by calling `restart_realtime(cx)`.
+- After teardown or replacement, old sinks fail with `RealtimeSinkClosed` and cannot contaminate the new session. A subscribe future that completes after its session was replaced is unsubscribed immediately and does not overwrite the current status.
+- `Unsupported` is not retried automatically; call `restart_realtime(cx)` after installing a loader that supports `subscribe`.
+
+### Applying updates and bar semantics
+
+The view drains queued updates in batches on the UI executor. Within a batch, updates are applied in arrival order through `Series::apply_tick` or `Series::apply_bar`; only valid, non-dropped updates mark the view dirty and increment the pending realtime update counter. A batch ends with a single event emission and at most one repaint notification; invalid, stale or dropped updates change nothing and do not panic. The sink never blocks on the UI: sends are queued without waiting for a frame, the host controls the send rate, and a successful send is not silently discarded.
+
+`push_bar(&mut self, bar: Bar, turnover: Option<f64>) -> Result<BarOutcome, SeriesError>` forwards to `Series::apply_bar` and, like `push_tick`, does not notify the view; the host schedules the next repaint. `Series::apply_bar` semantics:
+
+- With a forming bar, a bar with the same `ts` fully replaces the forming bar (`UpdatedForming`, no `max`/`min` merge); a bar with a later `ts` closes the old forming bar unchanged and starts a new forming bar (`RolledForming`); an earlier `ts` is dropped with `StaleLowerTs { bar_ts, forming_ts }`.
+- With no forming bar, a bar whose `ts` is not later than the last closed bar is dropped with `AlreadyClosed { bar_ts, last_closed_ts }`; otherwise it starts the first forming bar (`StartedForming`).
+- `BarOutcome` is `UpdatedForming`, `RolledForming`, `StartedForming` or `Dropped(BarDropReason)`. The bar and any explicit `turnover` are validated before mutation; a dropped or invalid bar leaves the series and its `revision` unchanged.
+- The turnover sidecar follows the forming bar: the first `Some` value creates the column for the historical bars (unknown positions are `NaN`) and advances `epoch`; later `Some` values overwrite the current forming position, `None` keeps the existing value, and a new forming bar appends an unknown position. Closed bars are never rewritten.
+
+A minimal `subscribe` implementation without any async runtime:
+
+```rust
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use klinegp_core::loader::{
+    BoxFuture, DataLoader, LoadError, LoadRequest, LoadResponse, RealtimeSink,
+    RealtimeSubscribeFuture, RealtimeSubscription, RealtimeUpdate, SubscribeRequest,
+};
+use klinegp_core::{Bar, RealtimeBar};
+
+struct DemoLoader;
+
+struct DemoSubscription {
+    stop: Arc<AtomicBool>,
+}
+
+impl RealtimeSubscription for DemoSubscription {
+    fn unsubscribe(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl DataLoader for DemoLoader {
+    fn load(&self, _req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>> {
+        // A non-empty Latest page lets the view start the subscription automatically.
+        let bars = vec![Bar {
+            ts: 1_704_067_200_000,
+            open: 100.0,
+            high: 101.0,
+            low: 99.0,
+            close: 100.5,
+            volume: 10.0,
+        }];
+        Box::pin(async move { Ok(LoadResponse::new(bars, false)) })
+    }
+
+    fn subscribe(
+        &self,
+        _req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut ts = 1_704_067_260_000_i64;
+            while !thread_stop.load(Ordering::SeqCst) {
+                let update = RealtimeUpdate::Bar(RealtimeBar {
+                    bar: Bar {
+                        ts,
+                        open: 100.0,
+                        high: 101.0,
+                        low: 99.0,
+                        close: 100.5,
+                        volume: 10.0,
+                    },
+                    turnover: Some(1_000.0),
+                });
+                if sink.send(update).is_err() {
+                    break; // Unsubscribed or replaced: the sink is closed.
+                }
+                ts += 60_000;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let subscription: Box<dyn RealtimeSubscription> = Box::new(DemoSubscription { stop });
+        Some(Box::pin(async move { Ok(subscription) }))
+    }
+}
+```
+
+With this loader installed, `view.set_loader(Arc::new(DemoLoader)); view.load_latest(cx);` loads the initial page and, once the Latest response succeeds with a non-empty series, starts the subscription automatically. The feed thread sends updates through the sink until `unsubscribe` sets the stop flag or `send` returns `RealtimeSinkClosed`.
+
 ## Switching symbol and period
 
 `switch_symbol(symbol, cx)` and `switch_period(period, cx)` require a loader installed with `set_loader`; without one they return `false` and leave the view unchanged. When they succeed, the view:
@@ -205,7 +325,7 @@ No extra API is exposed for rich symbol pickers; the host decides where symbols 
 - **Non-finite numbers and negative volume are rejected.** NaN or infinite OHLCV, negative volume, negative tick deltas and non-increasing timestamps are refused rather than repaired. Validate host data before handing it to the library; invalid Latest pages surface as a retryable `Error`.
 - **Time zone.** Only fixed UTC offsets are supported for display (`DisplayOptions`); there are no IANA zones and no daylight-saving transitions.
 - **Older pages are filtered by time.** An Older response only contributes bars strictly older than the current oldest bar. If nothing older is returned, `has_more_older` becomes false and no bars are prepended.
-- **No feed, no subscription lifecycle, no timers.** The library never opens sockets, polls or resubscribes. The host owns connectivity, transport-level retries (expose them as `LoadError { retryable: true }` so the built-in banner retry can be used), and tick fan-out.
+- **No feed, no network client, no timers.** The library never opens sockets, polls or resubscribes by itself. The host owns connectivity, transport-level retries (expose them as `LoadError { retryable: true }` so the built-in banner retry can be used), and the actual `subscribe` implementation; the view only drives the subscription session when `DataLoader::subscribe` is implemented.
 
 ## Related
 

@@ -25,7 +25,7 @@ if let Some(id) = view.create_indicator(
 let svg = view.export_svg(&SvgExportOptions::default());
 ```
 
-返回 `bool` 的方法用于报告状态是否真的发生变化（值未改变、未知 id 或动作不可用时返回 `false`）；分配实例或接收整份列表的方法返回 `Option`、`Result` 或新分配的 id。需要重绘的修改方法接收 GPUI 的 `cx` 上下文并自行通知视图，唯一的例外是 `push_tick`：它只把视图标记为脏，由宿主调度重绘。
+返回 `bool` 的方法用于报告状态是否真的发生变化（值未改变、未知 id 或动作不可用时返回 `false`）；分配实例或接收整份列表的方法返回 `Option`、`Result` 或新分配的 id。需要重绘的修改方法接收 GPUI 的 `cx` 上下文并自行通知视图，例外是 `push_tick` 与 `push_bar`：它们只把视图标记为脏，由宿主调度重绘。
 
 ## 构造与状态查询
 
@@ -34,6 +34,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `new(series, config, theme, cx)` | 用初始序列、`ChartConfig` 与基主题创建视图实体；不创建窗口或 Root。 |
 | `layout()` | 当前窗格配置（拖动分隔条后窗格高度比例立即更新）。 |
 | `solved_layout()` | 最近一帧求解出的布局；首次绘制前为 `None`。 |
+| `maximized_pane()` | 当前最大化的窗格；显示完整布局时为 `None`。 |
 | `axis_layout_options()` | 当前时间轴高度、外置价格轴宽度与窗格间距（逻辑 px）。 |
 | `set_axis_layout_options(options, cx)` | 原子替换这些轴布局选项；返回是否真的发生变化。 |
 | `state()` | 当前核心图表状态：视口、自动跟随、十字光标与 revision。 |
@@ -44,6 +45,18 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `text_cache_stats()` | 文本缓存累计统计。 |
 | `accessibility_summary()` | 随界面语言变化的无障碍摘要：标的、周期、bar 数、画线数、选中项、活动工具与主题。 |
 
+## 窗格
+
+| 方法 | 行为 |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | 原子创建新的指标窗格及其内置指标实例；`insert: PaneInsert` 为 `After(PaneId)` 或 `End`。key 非法、`After` 目标未知或 pane/indicator id 耗尽时返回 `None`，布局与状态保持不变。 |
+| `create_registered_indicator_pane(key, insert, cx)` | 用已注册的自定义定义执行同样的原子创建；返回 `Result<(PaneId, IndicatorId), IndicatorBuildError>`，目标未知或 id 耗尽时为 `Invalid`。 |
+| `remove_pane(pane, cx)` | 移除一个非主图窗格及其指标；主图或未知 id 返回 `false`。其余窗格 id 不重排；删除最大化窗格时先恢复完整布局。 |
+| `set_pane_height_ratio(pane, ratio, cx)` | 只写入配置高度权重；要求有限且 `> 0` 的 ratio，返回是否发生变化，成功时派发 `PanesChanged`，不重算几何也不重置交互。 |
+| `set_pane_maximized(pane, cx)` | 最大化指定窗格（`Some`）或恢复完整布局（`None`）；只求解单 pane 临时布局，`layout()` 仍保留完整配置。值未变化或窗格未知时返回 `false`。 |
+
+`maximized_pane()` 返回当前最大化的窗格，或 `None`。
+
 ## 数据与加载
 
 | 方法 | 行为 |
@@ -51,6 +64,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_data(series, cx)` | 替换序列：把加载控制器重置为 `Idle`、重建指标、清理缓存与十字光标并通知视图。是否贴回右边界由自动跟随决定。 |
 | `set_turnover(turnover, cx)` | 设置或清除当前序列的成交额列，并重建指标；返回 `Result<(), SeriesError>`。 |
 | `push_tick(tick)` | 把已按桶对齐的 tick 应用到 forming bar；有效更新只置脏并计数，不通知视图。 |
+| `push_bar(bar, turnover)` | 通过 `Series::apply_bar` 应用一根完整实时 bar；有效更新只置脏并计数，不通知视图。返回 `Result<BarOutcome, SeriesError>`。 |
+| `realtime_status()` | 当前 `RealtimeStatus`：`Idle`、`Unsupported`、`Subscribing`、`Subscribed` 或 `Error`。 |
+| `restart_realtime(cx)` | 拆除当前会话并为当前品种与周期发起订阅；返回加载器是否受理。没有加载器或序列为空时状态为 `Idle` 并返回 `false`；加载器不支持订阅时进入 `Unsupported` 并返回 `false`。 |
+| `stop_realtime(cx)` | 停止当前订阅会话，返回是否确实释放了状态或资源；状态回到 `Idle`。 |
 | `series()` | 当前 `Series` 引用。 |
 | `set_loader(loader)` | 安装加载 API 使用的异步 `DataLoader`。 |
 | `load_latest(cx)` | 请求最新一页；没有加载器时返回 `false`。 |
@@ -64,15 +81,17 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `has_more_older()` | 是否还有更早历史可继续向前翻页。 |
 | `is_loading_latest()` | 是否有 Latest 请求在途。 |
 | `is_loading_older()` | 是否有更早历史页请求在途。 |
-| `is_realtime_dirty()` | 是否有尚未被 prepaint 消费的实时 tick 更新。 |
+| `is_realtime_dirty()` | 是否有尚未被 prepaint 消费的实时 tick 或 bar 更新。 |
 | `load_retry_rect()` | 加载横幅的重试命中区域（横幅当前有效时）。 |
 | `load_banner_layout()` | 缓存的加载横幅布局；尚未绘制或已过期时为 `None`。 |
+
+`push_bar` 与 `push_tick` 遵循同一规则：有效更新只置脏并计数，下一帧由宿主调度。当加载器实现了 `subscribe` 且加载后的序列非空时，Latest 加载成功会自动发起实时订阅：`set_loader`、`set_data`、`switch_symbol`、`switch_period`、`load_latest`、Latest 的 `retry_load` 以及丢弃视图都会先拆除当前会话；`load_older` 与 Older 重试不会影响它。订阅失败或不受支持不会改变 `LoadStatus` 或序列。订阅状态变化通过 `RealtimeStatusChanged` 事件报告，位于其他事件类型之后。
 
 ## 视口与坐标
 
 | 方法 | 行为 |
 |---|---|
-| `set_viewport(viewport, cx)` | 程序化更新视口，已知绘图宽度时按合法范围 clamp；同步更新自动跟随，并可能触发自动翻页。 |
+| `set_viewport(viewport, cx)` | 程序化更新视口，已知绘图宽度时按合法范围 clamp；同步更新自动跟随，并可能触发自动翻页。只派发 `VisibleRangeChanged`，从不派发 `ViewportAction`。 |
 | `scroll_by_distance(pane, distance_px, cx)` | 按像素距离横向滚动；正数朝更晚的数据移动，负数朝更早的数据移动。 |
 | `scroll_to_data_index(pane, data_index, cx)` | 把连续数据索引（可为小数）滚动到水平中央并保持当前缩放。 |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | 把 UTC 毫秒时间戳（允许位于 bar 之间）滚动到水平中央。 |
@@ -87,6 +106,12 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 按指定 Y 轴、从时间戳出发的换算。 |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | 按指定 Y 轴的逆换算。 |
 | `visible_range(pane)` | 窗格当前可见的数据下标范围（含每侧 1 根 overscan）。 |
+| `zoom_enabled()` | 是否允许用户手势与快捷键缩放；默认 `true`。 |
+| `scroll_enabled()` | 是否允许用户手势与快捷键平移；默认 `true`。 |
+| `set_zoom_enabled(enabled)` | 启用或禁用用户滚轮/键盘缩放与 `ZoomIn`/`ZoomOut` 动作；等值返回 `false`，且不重绘、不清十字光标或选择。程序化 `zoom_at_*` 始终可用。 |
+| `set_scroll_enabled(enabled)` | 启用或禁用用户拖动/键盘平移与 `Scroll*` 动作；等值返回 `false`，且不重绘、不清十字光标或选择。程序化 `scroll_*` 与 `set_viewport` 始终可用。 |
+
+每个 `scroll_*` / `zoom_at_*` 方法在返回 `true` 且视口实际变化时，在 `VisibleRangeChanged` 之后派发一个 `ViewportAction`：`zoom_at_*` 的 kind 为 `Zoom`，`scroll_*` 与 `scroll_to_real_time` 为 `Scroll`；窗格为显式传入的窗格，`scroll_to_real_time` 使用生效布局的第一个可见窗格。`set_viewport` 只派发 `VisibleRangeChanged`，从不派发 `ViewportAction`。全部事件与固定派发顺序见[事件](events.md)。
 
 ## 指标
 
@@ -133,6 +158,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_overlay_tool(tool, cx)` | 激活画线工具或回到选择模式；重置交互暂态并清除十字光标。 |
 | `select_overlay(id, cx)` | 选中指定可见 Overlay。 |
 | `delete_selected_overlay(cx)` | 删除当前选中的 Overlay；已锁定时不删除。 |
+| `remove_overlay(id, cx)` | 删除指定 id 的未锁定 Overlay；未知 id 或锁定对象返回 `false` 且无副作用。删除选中项会清空选择；活动画线工具保留，但会丢弃绘制中的草稿并重置指针暂态与十字光标。与 `clear_overlays` 不同，本方法不能删除锁定对象，而 `clear_overlays` 仍会删除锁定对象并清空活动工具。 |
 | `set_overlay_locked(id, locked, cx)` | 设置锁定状态。 |
 | `set_overlay_visible(id, visible, cx)` | 设置可见性；隐藏选中对象会同时清空选择。 |
 | `clear_overlays(cx)` | 清除全部 Overlay（含锁定对象），并清空选择与活动工具。 |
@@ -219,7 +245,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 仅测试使用的 `*_for_tests` 辅助方法位于测试 feature 之后，本页有意不列出。
 - 本页不展开参数签名；当参数类型不明确时，请以 docs.rs 上 `0.2.0` 的签名为准。
 - 配置通常在构造时通过 `ChartConfig` 完成；运行时 setter（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys` 等）在值未实际变化时返回 `false`。
-- `push_tick` 与 `set_hotkeys` 自身不请求重绘：实时 tick 的下一帧由宿主调度，快捷键只影响后续按键匹配。
+- `push_tick`、`push_bar` 与 `set_hotkeys` 自身不请求重绘：实时 tick 或完整 bar 的下一帧由宿主调度，快捷键只影响后续按键匹配。
 
 ## 相关链接
 

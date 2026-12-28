@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::bar::Bar;
+use super::bar_update::{BarDropReason, BarOutcome};
 use super::blocks::{BAR_BLOCK_SIZE, BarBlock};
 use super::error::SeriesError;
 use super::period::Period;
@@ -630,6 +631,85 @@ impl Series {
         self.revision = self.revision.wrapping_add(1);
         Ok(TickOutcome::StartedForming)
     }
+
+    /// 应用一根完整实时 bar（OHLCV 全量覆盖，不做 tick 式合并）。
+    ///
+    /// 先校验 `bar`，再校验显式 `turnover`（`Some` 时必须有限非负，复用已收盘路径的
+    /// 同一校验），任何校验失败都在修改前返回。通过校验后语义：
+    ///
+    /// - 有 forming 且 `bar.ts < forming.ts`：丢弃并返回 `StaleLowerTs`，状态不变。
+    /// - 有 forming 且 `bar.ts == forming.ts`：全量替换 forming（不取 max/min 合并），
+    ///   返回 `UpdatedForming`；`revision += 1`。
+    /// - 有 forming 且 `bar.ts > forming.ts`：旧 forming 原样收盘、刷新完整块摘要，并以
+    ///   传入 bar 建立新 forming，返回 `RolledForming`；`revision += 1`。
+    /// - 无 forming 且不晚于最后 closed 的 `ts`：丢弃并返回 `AlreadyClosed`，状态不变。
+    /// - 无 forming 且（无 closed 或晚于最后 closed）：传入 bar 成为第一根 forming，返回
+    ///   `StartedForming`；`revision += 1`。
+    ///
+    /// 成交额 sidecar：未建立时 `None` 保持无列；首次 `Some(value)` 会建立全 `NaN` 历史列、
+    /// 写当前 forming 位置并令 `epoch += 1`；已有列时 `Some` 覆盖当前 forming 位置、`None`
+    /// 保留旧值，新 forming 位置按 `NaN` 追加。不补中间空桶，不修改已收盘 bar。
+    pub fn apply_bar(
+        &mut self,
+        bar: Bar,
+        turnover: Option<f64>,
+    ) -> Result<BarOutcome, SeriesError> {
+        bar.validate()?;
+        if let Some(value) = turnover {
+            validate_turnover(&[value], 1)?;
+        }
+
+        if let Some(forming) = self.forming {
+            if bar.ts < forming.ts {
+                return Ok(BarOutcome::Dropped(BarDropReason::StaleLowerTs {
+                    bar_ts: bar.ts,
+                    forming_ts: forming.ts,
+                }));
+            }
+            if bar.ts == forming.ts {
+                self.forming = Some(bar);
+                self.apply_forming_turnover(turnover);
+                self.revision = self.revision.wrapping_add(1);
+                return Ok(BarOutcome::UpdatedForming);
+            }
+            // bar.ts > forming.ts：旧 forming 原样收盘，新 forming 为传入 bar。
+            self.closed.push(forming);
+            self.refresh_bar_blocks();
+            self.forming = Some(bar);
+            self.push_missing_turnover(1);
+            self.apply_forming_turnover(turnover);
+            self.revision = self.revision.wrapping_add(1);
+            return Ok(BarOutcome::RolledForming);
+        }
+
+        if let Some(last) = self.closed.last()
+            && bar.ts <= last.ts
+        {
+            return Ok(BarOutcome::Dropped(BarDropReason::AlreadyClosed {
+                bar_ts: bar.ts,
+                last_closed_ts: last.ts,
+            }));
+        }
+        self.forming = Some(bar);
+        self.push_missing_turnover(1);
+        self.apply_forming_turnover(turnover);
+        self.revision = self.revision.wrapping_add(1);
+        Ok(BarOutcome::StartedForming)
+    }
+
+    /// 当前 forming 位置已就位后写入 `Some(value)`：已有列写末位，无列则建全 `NaN` 列、
+    /// 写末位并令 `epoch += 1`；`None` 不改变 sidecar。
+    fn apply_forming_turnover(&mut self, turnover: Option<f64>) {
+        let Some(value) = turnover else {
+            return;
+        };
+        if self.turnover.is_none() {
+            self.turnover = Some(vec![f64::NAN; self.len()]);
+            self.epoch = self.epoch.wrapping_add(1);
+        }
+        let index = self.len() - 1;
+        self.turnover.as_mut().expect("turnover column exists")[index] = value;
+    }
 }
 
 /// 校验显式提供的成交额列：长度与 bar 数一致，每项有限且非负。
@@ -880,5 +960,30 @@ mod bar_block_tests {
             series.bar_price_bounds(0..series.len()),
             naive_bounds(&series, 0, series.len())
         );
+    }
+
+    #[test]
+    fn apply_bar_roll_refreshes_bar_blocks() {
+        let mut series = Series::from_closed("APPLY-BAR-BLOCKS", Period::Min1, (0..63).map(bar))
+            .expect("valid 63-bar prefix");
+        assert!(series.bar_blocks().is_empty());
+        assert_eq!(
+            series.apply_bar(bar(63), None),
+            Ok(BarOutcome::StartedForming)
+        );
+        assert_eq!(series.len_closed(), 63);
+        assert!(series.bar_blocks().is_empty());
+        assert_eq!(series.forming(), Some(&bar(63)));
+
+        assert_eq!(
+            series.apply_bar(bar(64), None),
+            Ok(BarOutcome::RolledForming)
+        );
+        assert_eq!(series.len_closed(), 64);
+        assert_eq!(series.bar_blocks().len(), 1);
+        assert_blocks_match(&series);
+        assert_eq!(series.bar_price_bounds(0..64), naive_bounds(&series, 0, 64));
+        assert_eq!(series.forming(), Some(&bar(64)));
+        assert_eq!(series.closed().last(), Some(&bar(63)));
     }
 }

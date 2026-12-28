@@ -1,0 +1,3 @@
+# Golden snapshots are compared byte-for-byte against LF JSON from serde_json.
+# Keep them LF on Windows checkouts so cargo test -p klinegp-core passes there.
+crates/klinegp-core/tests/golden/*.json text eol=lf

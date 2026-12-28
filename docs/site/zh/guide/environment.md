@@ -29,7 +29,10 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 
 ## 平台与桌面会话
 
-- 发布版本仅在 `macOS arm64` 上验证；其他平台未验证。
+- 发布验证仍仅限 `macOS arm64`；其他平台未做发布验证。
+- CI 另含 Linux x86_64（`ubuntu-latest`）与 Windows x86_64（`windows-latest`）跨平台矩阵：`cargo check --workspace --all-targets`、`cargo test -p klinegp-core --all-targets`，以及 `cargo test -p klinegp-gpui --features gpui-test-support` headless 测试（与 macOS CI job 相同的测试目标集）。
+- Linux runner 安装 GPUI 构建依赖 `build-essential`、`pkg-config`、`libfontconfig-dev`、`libwayland-dev`、`libxkbcommon-dev`、`libxcb1-dev`、`libxkbcommon-x11-dev`、`libx11-xcb-dev`、`libxcb-randr0-dev`、`libxcb-xfixes0-dev`、`libvulkan1` 与 `mesa-vulkan-drivers`；Windows runner 使用预装的 MSVC C++ 工具与 Windows SDK。
+- 真实窗口与性能门禁不在 Linux/Windows 运行。
 - 真实窗口示例与 P8/P10 性能门禁需要已登录且未锁屏的桌面会话。
 - 托管 CI runner 上的数值不能与固定机器基线直接比较。
 
@@ -61,7 +64,7 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 
 ## 限制
 
-- 仅 `macOS arm64` 经发布验证；其他平台未验证。
+- 仅 `macOS arm64` 经发布验证；Linux/Windows CI 运行编译、`klinegp-core` 测试与 `gpui-test-support` headless 测试，不代表发布、真实窗口或性能验证。
 - Web 预览面向桌面浏览器，不承诺移动端或触控 SLA。
 - WASM 首次加载体积较大，慢网下可能需要明显等待。
 

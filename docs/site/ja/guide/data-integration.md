@@ -1,11 +1,11 @@
 ---
 title: データ連携
-description: データモデル、期間、非同期 DataLoader のページング、push_tick、銘柄と期間の切り替え、よくある落とし穴を説明します。
+description: データモデル、期間、非同期 DataLoader のページング、push_tick、リアルタイム購読、銘柄と期間の切り替え、よくある落とし穴を説明します。
 ---
 
 # データ連携
 
-市場データはすべてホストが提供します。KLineGP はバーとティックの保存、検証、集計、描画を行いますが、市場データフィード、ネットワーククライアント、リアルタイム購読のライフサイクルは含みません。このページではデータモデル（`Bar`、`Tick`、`Series`、`Period`）、`DataLoader` による非同期の履歴ロード、リアルタイムの `push_tick`、銘柄と期間の切り替え、そしてホスト統合でよくつまずく落とし穴を扱います。ビュー自体の組み込みは[組み込み](embedding.md)から始めてください。
+市場データはすべてホストが提供します。KLineGP はバーとティックの保存、検証、集計、描画を行いますが、市場データフィードとネットワーククライアントは含みません。`DataLoader` はオプションで `subscribe` を実装してリアルタイム更新を提供でき、ビューが購読セッションを管理して受信したティックと完全なバーを適用します。このページではデータモデル（`Bar`、`Tick`、`Series`、`Period`）、`DataLoader` による非同期の履歴ロード、リアルタイムの `push_tick` と購読、銘柄と期間の切り替え、そしてホスト統合でよくつまずく落とし穴を扱います。ビュー自体の組み込みは[組み込み](embedding.md)から始めてください。
 
 ## データモデル
 
@@ -74,6 +74,15 @@ description: データモデル、期間、非同期 DataLoader のページン�
 ```rust
 pub trait DataLoader: Send + Sync {
     fn load(&self, req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>>;
+
+    // Optional: the default returns None, meaning real-time subscription is unsupported.
+    fn subscribe(
+        &self,
+        req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        None
+    }
 }
 ```
 
@@ -190,6 +199,117 @@ match view.push_tick(tick) {
 cx.notify();
 ```
 
+## リアルタイム購読
+
+`DataLoader::subscribe` はオプションのリアルタイム契約です。デフォルト実装は `None` を返すため、`load` だけを実装する既存のローダーは変更なしでコンパイルでき、動作も変わりません。リアルタイム更新をプッシュしたいローダーが `subscribe` を実装します。ビューは購読が必要なときに現在の銘柄と期間でそれを呼び出します。
+
+| 型 | 役割 |
+|---|---|
+| `SubscribeRequest` | 現在表示中の銘柄と期間に対応する購読パラメーター `{ symbol, period }`。 |
+| `RealtimeSink` | ビューが作成するスレッド安全な送信端。ローダーは独自のフィードスレッドから `send(update)` を呼びます。`send` は UI をブロックせず、購読が停止または置き換えられると `Err(RealtimeSinkClosed)` を返します。 |
+| `RealtimeUpdate` | 1 件の更新：バケットに揃えられたティックの `Tick(Tick)`、または完全なバーの `Bar(RealtimeBar)`。 |
+| `RealtimeBar` | `{ bar: Bar, turnover: Option<f64> }`。`Some` は形成中のバーに売買代金を書き込み（必要なら列を作成し）、`None` は現在の売買代金の位置を変更しません。 |
+| `RealtimeSubscription` | 購読 future の完了時に返されるハンドル。`unsubscribe(&self)` はフィードを停止し、冪等で任意のスレッドから呼べ、ネットワーク IO を待ってブロックしてはいけません。 |
+| `RealtimeSubscribeFuture` | `subscribe` が返すボックス化された future。`Result<Box<dyn RealtimeSubscription>, LoadError>` に解決します。 |
+
+`RealtimeStatus` は 5 つの状態を持つ `#[non_exhaustive]` 列挙型です：`Idle`（購読セッションなし）、`Unsupported`（ローダーの `subscribe` が `None` を返した）、`Subscribing`（購読 future が保留中）、`Subscribed`（更新が sink を流れる）、`Error { message, retryable }`（購読の失敗または更新チャネルの閉鎖）。
+
+### 手動制御と自動ライフサイクル
+
+`realtime_status()` は現在の `RealtimeStatus` を返します。`restart_realtime(cx)` は現在のセッションを破棄し、現在の銘柄と期間で新しい購読を開始します。ローダーがリクエストを受理すると `true` を返します。ローダーがない場合やシリーズが空の場合は `Idle` になって `false` を返し、ローダーが `subscribe` を実装していない場合は `Unsupported` になって `false` を返します。`stop_realtime(cx)` はセッションを停止してリソースを解放し、実際に何かを停止したかどうかを返します。
+
+ビューは購読も自動的に管理します：
+
+- Latest のロードが成功しシリーズが空でなく、ローダーが `subscribe` を実装している場合、ビューは新しいデータの購読を開始します。`load_latest`、`switch_symbol`、`switch_period`、`set_data`、`set_loader`、Latest の `retry_load`、ビューの破棄は、先に以前のセッションを破棄します。`load_older` と Older の再試行は現在の購読に触れません。
+- 購読の失敗や非対応は `LoadStatus` や `Series` のデータを変更しません。購読エラーや更新チャネルの閉鎖は `Error { message, retryable }` になります。`restart_realtime(cx)` を呼び出して再購読できます。
+- 破棄または置き換え後、古い sink は `RealtimeSinkClosed` で失敗し、新しいセッションを汚染しません。セッションが置き換えられた後に完了した購読 future は直ちに退訂され、現在の状態を上書きしません。
+- `Unsupported` は自動再試行されません。`subscribe` に対応するローダーをインストールした後、`restart_realtime(cx)` を呼び出してください。
+
+### 更新の適用とバーの意味論
+
+ビューは UI エグゼキューター上でキュー済みの更新をバッチでドレインします。バッチ内では `Series::apply_tick` または `Series::apply_bar` を通じて到着順に適用され、有効で破棄されていない更新だけがビューをダーティにし、保留中のリアルタイム更新カウンターを増やします。バッチの終わりにはイベントが 1 回だけ発行され、再描画通知は最大 1 回です。不正・古い・破棄された更新は何も変更せず、panic もしません。sink は UI をブロックしません。送信はフレームを待たずにキューに入り、送信レートはホストが制御し、成功した送信は黙って破棄されません。
+
+`push_bar(&mut self, bar: Bar, turnover: Option<f64>) -> Result<BarOutcome, SeriesError>` は `Series::apply_bar` に転送され、`push_tick` と同様にビューへ通知しません。次の再描画はホストがスケジュールします。`Series::apply_bar` の意味論：
+
+- 形成中のバーがある場合：同じ `ts` のバーは形成中のバーを全量置換（`UpdatedForming`、`max`/`min` のマージなし）。より後の `ts` は古い形成中のバーをそのまま確定させ新しい形成中のバーを開始（`RolledForming`）。より前の `ts` は `StaleLowerTs { bar_ts, forming_ts }` で破棄。
+- 形成中のバーがない場合：`ts` が最後の確定済みバー以前のバーは `AlreadyClosed { bar_ts, last_closed_ts }` で破棄。そうでなければ最初の形成中のバーになります（`StartedForming`）。
+- `BarOutcome` は `UpdatedForming`、`RolledForming`、`StartedForming`、`Dropped(BarDropReason)`。バーと明示的な `turnover` は変更前に検証され、破棄または不正なバーはシリーズとその `revision` を変更しません。
+- 売買代金 sidecar は形成中のバーに追随します。最初の `Some` は履歴バーの列を作成し（未知位置は `NaN`）、`epoch` を進めます。後の `Some` は現在の形成中位置を上書きし、`None` は既存値を保ち、新しい形成中のバーは未知位置を追加します。確定済みバーは書き換えられません。
+
+非同期ランタイムに依存しない最小の `subscribe` 実装：
+
+```rust
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use klinegp_core::loader::{
+    BoxFuture, DataLoader, LoadError, LoadRequest, LoadResponse, RealtimeSink,
+    RealtimeSubscribeFuture, RealtimeSubscription, RealtimeUpdate, SubscribeRequest,
+};
+use klinegp_core::{Bar, RealtimeBar};
+
+struct DemoLoader;
+
+struct DemoSubscription {
+    stop: Arc<AtomicBool>,
+}
+
+impl RealtimeSubscription for DemoSubscription {
+    fn unsubscribe(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl DataLoader for DemoLoader {
+    fn load(&self, _req: LoadRequest) -> BoxFuture<Result<LoadResponse, LoadError>> {
+        // A non-empty Latest page lets the view start the subscription automatically.
+        let bars = vec![Bar {
+            ts: 1_704_067_200_000,
+            open: 100.0,
+            high: 101.0,
+            low: 99.0,
+            close: 100.5,
+            volume: 10.0,
+        }];
+        Box::pin(async move { Ok(LoadResponse::new(bars, false)) })
+    }
+
+    fn subscribe(
+        &self,
+        _req: SubscribeRequest,
+        sink: RealtimeSink,
+    ) -> Option<RealtimeSubscribeFuture> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut ts = 1_704_067_260_000_i64;
+            while !thread_stop.load(Ordering::SeqCst) {
+                let update = RealtimeUpdate::Bar(RealtimeBar {
+                    bar: Bar {
+                        ts,
+                        open: 100.0,
+                        high: 101.0,
+                        low: 99.0,
+                        close: 100.5,
+                        volume: 10.0,
+                    },
+                    turnover: Some(1_000.0),
+                });
+                if sink.send(update).is_err() {
+                    break; // Unsubscribed or replaced: the sink is closed.
+                }
+                ts += 60_000;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let subscription: Box<dyn RealtimeSubscription> = Box::new(DemoSubscription { stop });
+        Some(Box::pin(async move { Ok(subscription) }))
+    }
+}
+```
+
+このローダーをインストールすると、`view.set_loader(Arc::new(DemoLoader)); view.load_latest(cx);` が初期ページをロードし、Latest レスポンスが成功してシリーズが空でない場合に購読を自動的に開始します。フィードスレッドは `unsubscribe` が停止フラグを立てるか、`send` が `RealtimeSinkClosed` を返すまで sink で更新を送り続けます。
+
 ## 銘柄と期間の切り替え
 
 `switch_symbol(symbol, cx)` と `switch_period(period, cx)` は `set_loader` でインストールされたローダーを必要とし、ない場合は `false` を返してビューを変更しません。成功するとビューは次のように動作します：
@@ -210,7 +330,7 @@ cx.notify();
 - **非有限の数値と負の出来高は拒否されます。** NaN や無限大の OHLCV、負の出来高、負のティック増分、増加しないタイムスタンプは修復されずに拒否されます。ホストのデータは渡す前に検証してください。不正な Latest ページは再試行可能な `Error` として表面化します。
 - **タイムゾーン。** 表示に使えるのは固定 UTC オフセット（`DisplayOptions`）のみです。IANA タイムゾーンや夏時間の切り替えはありません。
 - **古いページは時刻でフィルタリングされます。** Older レスポンスは現在の最も古いバーより厳密に古いバーだけを寄与します。それより古いバーが返されなければ `has_more_older` は false になり、バーは追加されません。
-- **フィードも購読ライフサイクルもタイマーもありません。** ライブラリがソケットを開くことも、ポーリングや再購読を行うこともありません。接続、トランスポート層の再試行（`LoadError { retryable: true }` として公開すれば内蔵バナーの再試行を利用できます）、ティックの配信はホストが所有します。
+- **フィードもネットワーククライアントもタイマーもありません。** ライブラリ自体がソケットを開いたり、ポーリングや再購読を行ったりすることはありません。接続、トランスポート層の再試行（`LoadError { retryable: true }` として公開すれば内蔵バナーの再試行を利用できます）、実際の `subscribe` 実装はホストが所有します。`DataLoader::subscribe` が実装されている場合にのみ、ビューが購読セッションを駆動します。
 
 ## 関連リンク
 

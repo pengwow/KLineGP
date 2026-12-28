@@ -32,6 +32,8 @@ description: Chaque champ ChartConfig et sa valeur par défaut, ainsi que la dis
 | `tooltip_formatter` | `TooltipFormatter` | vide | Callback facultatif des lignes de l’infobulle OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vide | Surcharges partielles de jetons appliquées par-dessus le thème de base. |
 | `hotkeys` | `HotkeyBindings` | défaut | Touches de navigation intégrées activées et aucune liaison personnalisée. |
+| `zoom_enabled` | `bool` | `true` | Autorise les gestes et raccourcis de l’utilisateur à zoomer (molette, zoom clavier et `ZoomIn`/`ZoomOut`) ; le `zoom_at_*` programmatique reste disponible. |
+| `scroll_enabled` | `bool` | `true` | Autorise les gestes et raccourcis de l’utilisateur à défiler (glissement gauche, navigation clavier et `Scroll*`) ; le `scroll_*` programmatique et `set_viewport` restent disponibles. |
 
 `display` reste le repli global, y compris pour `price_precision` et `volume_precision`. `SymbolMeta` ne fait pas partie de `ChartConfig` ; installez-le à l’exécution avec `set_symbol_meta(meta, cx)`. La précision du symbole remplace la précision globale correspondante, tandis que les champs du symbole non définis retombent sur `display`.
 
@@ -88,6 +90,7 @@ Certains champs ne prennent effet qu’à la construction ou doivent être modif
 - `load_page_size` est consommé à la construction par le contrôleur de chargement.
 - `layout` peut être ajusté à l’exécution avec `add_y_axis`, `update_y_axis`, `remove_y_axis` et les méthodes de création/suppression d’indicateurs.
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` et `hotkeys` ont des setters à l’exécution ; voir les tableaux de méthodes groupées dans la [Référence de l’API View](api-view.md).
+- `zoom_enabled` et `scroll_enabled` peuvent être basculés à l’exécution via les getters et setters de la vue (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`) ; une modification ne redessine pas et ne conditionne que les gestes et raccourcis de l’utilisateur, laissant intactes les API programmatiques, le réticule, la sélection et le cache de scène.
 
 ## Limites
 

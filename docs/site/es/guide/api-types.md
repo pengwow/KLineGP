@@ -85,7 +85,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | Tipo | Campos y semántica |
 |---|---|
 | `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`. `right` es el índice continuo en el borde derecho del área de trazado. |
-| `PaneId` | `pub struct PaneId(pub u32)`, basado en cero y asignado en orden de diseño. |
+| `PaneId` | `pub struct PaneId(pub u32)`, basado en cero. Los diseños iniciales asignan identificadores en orden; un panel creado en tiempo de ejecución toma el identificador máximo actual más uno (comprobado para desbordamiento), y eliminar un panel no renumera los demás. |
+| `PaneInsert` | `{ After(PaneId), End }`; posición donde se inserta un nuevo panel de indicador en tiempo de ejecución: después del panel indicado o al final del diseño completo. |
 | `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`. |
 | `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`; `analysis_default()` y `single_main()` construyen los diseños estándar. |
 | `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`. |
@@ -118,7 +119,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | Tipo | Campos y semántica |
 |---|---|
-| `ChartEvent` | Siete variantes: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`. |
+| `ChartEvent` | Doce variantes: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`. |
+| `ViewportActionKind` | `{ Zoom, Scroll }`: tipo de una `ViewportAction`. |
 | `ChartEventListener` | Tabla de callbacks clonable con `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` y `dispatch`. |
 | `ChartEventSubscriptionId` | Id de suscripción monótono asignado por un `ChartEventListener`; nunca se reutiliza tras eliminarse. |
 

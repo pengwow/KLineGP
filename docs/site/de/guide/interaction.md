@@ -16,6 +16,19 @@ Diese Seite beschreibt, wie der Chart reagiert, sobald er Fokus hat: Maus-, Rad-
 - Ein Bereichstrennbalken kann gezogen werden, wenn der Druck innerhalb der Treffertoleranz des Trennbalkens liegt; `resizing_divider()` meldet das aktive Ziehen eines Trennbalkens.
 - Platzierung, Auswahl, Ziehen des ganzen Objekts, Bearbeiten der Ankergriffe und Sperr-/Ausblendverhalten von Overlays werden in [Zeichnen & Overlays](overlays.md) behandelt; Hover und Klick-zum-Anheften von Markierungen in [Ereignismarkierungen](markers.md).
 - Ein Klick außerhalb des aufgeklappten gruppierten Werkzeugleistenmenüs klappt es ein; das Stilpanel, der Parameterdialog und das aufgeklappte gruppierte Menü erhalten Vorrang vor Klicks auf den Chart.
+- `CandleBarClicked` wird bei einem Linksklick auf eine Kerze im Hauptbereich ausgelöst, der die Schwellenwert- und Trefferprüfungen besteht: Das Haupt-Preis-Pane muss sichtbar sein, Druck und Loslassen müssen denselben Haupt-Kerzen-Slot und dasselbe Pane treffen, und der Zeiger darf sich höchstens `DRAG_START_THRESHOLD_PX` (3 logische px) bewegen; deaktiviertes Zoomen oder Scrollen unterdrückt die Klickbenachrichtigung nicht. Leere Bereiche, Achsen, Legende, ein aktives Overlay-Werkzeug/eine Sitzung, Marker-Bubbles, die Overlay-Werkzeugleiste, der Parameterdialog, gruppierte Menü-/Stilpanel-Popups, das Wiederholungs-Banner, Trennbalken, ein aktiver Marker und ein ausgeblendetes Haupt-Pane lösen nichts aus.
+- Mausrad-Zoom und Links-Drag-Pan lösen `ViewportAction` nach den Zustandsereignissen (nach `VisibleRangeChanged`) aus, wenn sie den Viewport tatsächlich ändern. Mausrad-Zoom ist `Zoom` auf dem vom Zeiger getroffenen sichtbaren Pane; Links-Drag-Pan ist `Scroll` auf dem Pane, auf dem die Taste gedrückt wurde (Rückfall auf das getroffene Pane). Tastatur `Plus`/`Minus` löst `Zoom` aus, Links-/Rechts-Pfeiltasten / `PageUp` / `PageDown` / `Home` / `End` lösen `Scroll` auf dem ersten sichtbaren Pane des wirksamen Layouts aus; `ViewportActionKind` ist `{ Zoom, Scroll }`. Deaktivierte Schalter und wirkungslose Gesten lösen keine `ViewportAction` aus.
+- Das Ziehen eines Bereichstrennbalkens löst während des Ziehens kein `PanesChanged` aus; bei Loslassen, Maus-Austritt, der das Ziehen beendet, oder Fokusverlust wird zuerst `PanesChanged` nur dann ausgelöst, wenn sich ein Verhältnis geändert hat, und dann genau ein `PaneDividerDragged` (`divider_index` entspricht `resizing_divider()`). Ein Loslassen ohne Bewegung löst nur `PaneDividerDragged` aus.
+
+## Schalter für Zoom und Schwenken zur Laufzeit
+
+`ChartConfig.zoom_enabled` und `ChartConfig.scroll_enabled` sind beide standardmäßig `true` und steuern nur Benutzergesten und Tastenkürzel-Aktionen:
+
+- `zoom_enabled`: das Mausrad und die Aktionen `HotkeyAction::ZoomIn` / `ZoomOut`, einschließlich eigener Bindungen.
+- `scroll_enabled`: Schwenken mit Links-Ziehen, Tastaturnavigation mit Pfeiltasten / `PageUp` / `PageDown` / `Home` / `End` und die Aktionen `HotkeyAction::Scroll*`, einschließlich `ScrollToRealTime`.
+- Ist ein Schalter aus, ändert die entsprechende Eingabe den Viewport oder Auto-Follow nicht und liefert ohne aktive Overlay-Sitzung unverbraucht zurück. Programmgesteuertes `zoom_at_*`, `scroll_*` und `set_viewport` funktioniert immer. Deaktiviertes Zoomen oder Scrollen deaktiviert nur die jeweiligen Gestenaktionen und hebt die `CandleBarClicked`-Benachrichtigung nicht auf.
+- Die Rangfolge von Parameterdialog, Werkzeugleiste, Overlay-Zeichnen und -Ziehen, Markierungen und Trennlinien-Ziehen bleibt unverändert.
+- Lesen Sie die aktuellen Werte mit `zoom_enabled()` / `scroll_enabled()` und ändern Sie sie mit `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. Die Setter schreiben nur Konfiguration: Sie zeichnen nicht neu, invalidieren den Szenen-Cache nicht und leeren weder Fadenkreuz noch Auswahl oder aktives Werkzeug; für einen gleichen Wert liefern sie `false`.
 
 ## Tastaturkürzel
 
