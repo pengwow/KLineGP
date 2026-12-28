@@ -21,6 +21,8 @@ Diese Seite indexiert die ausführbaren Beispiele im Repository und sammelt kurz
 | `p8_scale_bench` | Headless-Szenen-Stressprobe mit 1M Balken (nicht in CI-Gates eingebunden). | `--json`, `--write-baseline`, optional `--baseline`. |
 | `p10_fullview_bench` | Benchmark der Frame-Arbeit für 1M Balken in der Vollansicht (P10). | `--present-probe` erfordert das Feature `p17-present-probe`. |
 | `p17b_workloads` | Ergänzende Echtfenster-Workloads: Zoom, Echtzeit und breit. | `--workload` mit `zoom`, `realtime` oder `wide`. |
+| `realtime_subscription` | Echtfenster-Demo für `DataLoader::subscribe` nach `set_loader` + `load_latest`, `RealtimeUpdate::Bar`-Updates, `stop_realtime` sowie `RealtimeStatusChanged`-Übergänge über `subscribe_chart_events`. | `--run-secs`, `--interval-ms`; beendet sich nach wenigen Sekunden selbst. |
+| `showcase_0_3` | Rundgang durch die 0.3-Host-Funktionen im Echtfenster: eigenes `Period` (`PeriodSpec`/`PeriodUnit`), Tick-Abo mit `restart_realtime`/`stop_realtime`, `SymbolMeta` über `set_symbol_meta`, `create_overlay`/`remove_overlay`, `create_indicator_pane` samt Höhe/Maximieren/Entfernen von Bereichen, Zoom-/Scroll-Schalter, `push_bar` und Ereigniszähler für `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked` und `PaneDividerDragged`. | Beendet sich nach etwa fünf Sekunden selbst und gibt `[showcase-0.3]`-Logs aus. Kein Netzwerkzugriff. |
 
 Der P8-Regressionsgate führt den Echtfenster-Workload `basic_candles --frame-bench` aus; `p8_scale_bench` ist eine separate Headless-Szenen-Stressprobe mit 1M Balken und nicht in die CI-Gates eingebunden.
 

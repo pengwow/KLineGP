@@ -16,6 +16,8 @@ This page indexes the runnable examples in the repository and collects short, co
 | `p8_scale_bench` | 1M-bar headless scene stress probe (not wired into CI gates). | `--json`, `--write-baseline`, optional `--baseline`. |
 | `p10_fullview_bench` | 1M full-view frame-work benchmark (P10). | `--present-probe` requires the `p17-present-probe` feature. |
 | `p17b_workloads` | Supplementary real-window workloads: zoom, realtime and wide. | `--workload` with `zoom`, `realtime` or `wide`. |
+| `realtime_subscription` | Real-window `DataLoader::subscribe` flow after `set_loader` + `load_latest` with `RealtimeUpdate::Bar` pushes, `stop_realtime`, and `RealtimeStatusChanged` transitions printed via `subscribe_chart_events`. | `--run-secs`, `--interval-ms`; self-terminates after a few seconds. |
+| `showcase_0_3` | Real-window tour of 0.3 host features: custom `Period` (`PeriodSpec`/`PeriodUnit`), tick subscription with `restart_realtime`/`stop_realtime`, `SymbolMeta` via `set_symbol_meta`, `create_overlay`/`remove_overlay`, `create_indicator_pane` plus pane height/maximize/remove, zoom/scroll switches, `push_bar`, and event tallies for `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked` and `PaneDividerDragged`. | Self-terminates after about five seconds and prints `[showcase-0.3]` logs; no network access. |
 
 Note that the P8 regression gate runs the real-window `basic_candles --frame-bench` workload; `p8_scale_bench` is a separate 1M-bar headless scene stress probe and is not wired into the CI gates.
 
