@@ -4007,7 +4007,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "klinegp"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "klinegp-core",
  "klinegp-gpui",
@@ -4017,7 +4017,7 @@ dependencies = [
 
 [[package]]
 name = "klinegp-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "rustc-hash 2.1.5",
  "serde",
@@ -4028,8 +4028,9 @@ dependencies = [
 
 [[package]]
 name = "klinegp-gpui"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
+ "async-channel",
  "gpui",
  "klinegp-core",
  "web-time",
