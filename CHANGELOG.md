@@ -2,6 +2,61 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.3.0] - 2026-12-28
+
+### Changes
+
+- docs: document cross-platform headless test tier (`14ac6e6`)
+- ci: run cross-platform GPUI headless tests (`873810a`)
+- fix(core): keep golden snapshots LF on Windows (`5824b02`)
+- docs: document cross-platform CI build tier (`01076d5`)
+- ci: add Linux and Windows build checks (`6beda5e`)
+- docs: document WP4 events (`257357d`)
+- feat(gpui): emit main-pane candle clicks (`76ef8b5`)
+- feat(gpui): emit viewport action events (`14b190a`)
+- feat(gpui): emit pane and divider events (`0b629a5`)
+- docs: document runtime pane and input controls (`9ed0fe3`)
+- feat(gpui): add zoom and scroll input switches (`d5c29d3`)
+- feat(gpui): remove overlays by id (`0917805`)
+- feat(gpui): add runtime pane controls (`96d6e6c`)
+- fix(gpui): retain pending realtime subscribe tasks (`8e398da`)
+- test(docs): align capabilities browser assertions (`814c44d`)
+- docs: align remaining realtime documentation (`105cc95`)
+- docs: document 0.3 realtime sessions (`50d82e8`)
+- feat(gpui): auto-manage realtime subscriptions across loads (`7f8a647`)
+- feat(gpui): manage realtime subscription lifecycle (`83233fc`)
+- test(gpui): fix redundant borrows in p45 (`af0bc00`)
+- feat: apply and push complete realtime bars (`89410c5`)
+- feat(core): add realtime subscription contract (`107e3de`)
+- fix(demo): handle extended Period variants in preview (`d919f84`)
+- test: cover 0.3 review compatibility edge cases (`8379281`)
+- docs: close 0.3 compatibility review findings (`ce80aff`)
+- docs: document 0.3 metadata, periods and compatibility (`9e04bde`)
+- feat: extend periods with seconds, years and custom spans (`2333cef`)
+- feat(gpui): apply symbol metadata to chart display (`42348d4`)
+- feat(core): add symbol metadata and volume precision fallback (`e7f9d22`)
+- chore: mark growable chart enums non-exhaustive (`eb31bef`)
+- refactor(site): publish a single English llms.txt set (`c44fb46`)
+- fix(site): move AI guide section above feature guides (`c6cb7a0`)
+- fix(site): use GitHub Dark syntax colors for code blocks (`53df96c`)
+- feat(site): add AI assistants guide section in eight locales (`8aa188e`)
+- feat(site): generate llms.txt artifacts and add KLineGP skill (`009fd13`)
+- feat(site): complete documentation map with six final guides (`95cdbfc`)
+- docs(site): add charts, interaction, errors and development guides (`afaaad6`)
+- fix(site): keep guide pager flow and extend browser timeouts (`975b926`)
+- docs(site): refresh capabilities map and onboarding guides (`efd93af`)
+- refactor(site): derive navigation labels and checks from locale UI (`ae79664`)
+- docs(site): add custom indicator, events, markers and reference guides (`81031f2`)
+- docs(site): align guides with KLineGP 0.2.0 (`257b0cf`)
+- feat(site): group documentation navigation with a single page map (`21605c9`)
+- docs(site): add data, indicators, overlays and View API guides (`58395ba`)
+- fix(preview): keep playback running across control changes (`583a7bd`)
+- fix(preview): tolerate slow mobile startup and report boot errors (`ff1695e`)
+- docs: mark event markers as released in READMEs (`55314ca`)
+- fix(site): remove duplicate external nav arrows (`80f017d`)
+- fix(site): keep appearance switch in the nav bar (`7fc8f98`)
+- feat(site): support eight locales and browser detection (`788ed6f`)
+
 ## [Unreleased]
 
 ### Added
@@ -140,3 +195,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 
 [0.1.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.1.0
 [0.2.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.2.0
+[0.3.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.3.0
