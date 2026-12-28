@@ -12,9 +12,9 @@ use gpui::{
 };
 use klinegp::{
     ChartConfig, ChartLayout, ChartMarker, ChartStyle, DisplayOptions, IndicatorBinding,
-    IndicatorId, IndicatorKey, KLineChartView, Locale, MarkerAnchor, MarkerDetail, MarkerId,
-    MarkerSide, MarkerStyle, Pane, PaneId, PaneKind, Period, PriceScaleMode, Series, Theme,
-    TickOutcome, TimeZoneOffset, YAxis,
+    IndicatorId, IndicatorKey, IndicatorKind, KLineChartView, Locale, MarkerAnchor, MarkerDetail,
+    MarkerId, MarkerSide, MarkerStyle, Pane, PaneId, PaneInsert, PaneKind, Period, PriceScaleMode,
+    Series, SymbolMeta, Theme, TickOutcome, TimeZoneOffset, YAxis,
 };
 use wasm_bindgen::JsCast;
 
@@ -153,6 +153,54 @@ impl IndicatorChoice {
         }
     }
 
+    /// 内置指标种类；`CHANNEL` 是 Rust 自定义指标，没有内置种类。
+    fn builtin_kind(self) -> Option<IndicatorKind> {
+        match self {
+            Self::Ma => Some(IndicatorKind::Ma),
+            Self::Ema => Some(IndicatorKind::Ema),
+            Self::Boll => Some(IndicatorKind::Boll),
+            Self::Vol => Some(IndicatorKind::Vol),
+            Self::Macd => Some(IndicatorKind::Macd),
+            Self::Rsi => Some(IndicatorKind::Rsi),
+            Self::Kdj => Some(IndicatorKind::Kdj),
+            Self::Wr => Some(IndicatorKind::Wr),
+            Self::Channel => None,
+        }
+    }
+
+    /// 勾选该选项时运行时创建的内置指标键；`CHANNEL` 走自定义指标注册表。
+    fn builtin_keys(self) -> Vec<IndicatorKey> {
+        match self {
+            Self::Ma => vec![
+                IndicatorKey::ma(5),
+                IndicatorKey::ma(10),
+                IndicatorKey::ma(30),
+                IndicatorKey::ma(60),
+            ],
+            Self::Ema => vec![IndicatorKey::ema(20)],
+            Self::Boll => vec![IndicatorKey::boll(20, 2.0)],
+            Self::Vol => vec![IndicatorKey::vol()],
+            Self::Macd => vec![IndicatorKey::macd(12, 26, 9)],
+            Self::Rsi => vec![IndicatorKey::rsi(&[6, 12, 24])],
+            Self::Kdj => vec![IndicatorKey::kdj(9, 3, 3)],
+            Self::Wr => vec![IndicatorKey::wr(&[6, 10, 14])],
+            Self::Channel => Vec::new(),
+        }
+    }
+
+    /// 按指标种类匹配已有实例，这样图例里改过参数的实例仍归属原选项。
+    fn matches_key(self, key: &IndicatorKey) -> bool {
+        self.builtin_kind() == Some(key.kind)
+    }
+
+    fn is_sub(self) -> bool {
+        Self::SUB.contains(&self)
+    }
+
+    fn is_custom(self) -> bool {
+        matches!(self, Self::Channel)
+    }
+
     fn checked(self, selection: &IndicatorSelection) -> bool {
         match self {
             Self::Ma => selection.ma,
@@ -238,6 +286,8 @@ struct DemoState {
     chart_style: ChartStyle,
     price_scale_mode: PriceScaleMode,
     timezone_minutes: i32,
+    zoom_enabled: bool,
+    scroll_enabled: bool,
     indicators: IndicatorSelection,
     market: MarketDataSettings,
 }
@@ -252,6 +302,8 @@ impl Default for DemoState {
             chart_style: ChartStyle::CandleSolid,
             price_scale_mode: PriceScaleMode::Linear,
             timezone_minutes: 0,
+            zoom_enabled: true,
+            scroll_enabled: true,
             indicators: IndicatorSelection::default(),
             market: MarketDataSettings::default(),
         }
@@ -614,20 +666,10 @@ fn bind_indicator(
     id
 }
 
-pub(crate) fn build_layout_and_indicators(
-    selection: &IndicatorSelection,
-) -> (ChartLayout, Vec<IndicatorBinding>) {
-    let sub_count = [
-        selection.vol,
-        selection.macd,
-        selection.rsi,
-        selection.kdj,
-        selection.wr,
-    ]
-    .into_iter()
-    .filter(|selected| *selected)
-    .count();
-    let (main_ratio, sub_ratio) = match sub_count {
+/// 副图数量对应的主图 / 副图高度比例；`build_layout_and_indicators` 与运行时
+/// 窗格增删共用同一公式。
+fn pane_ratios(sub_count: usize) -> (f64, f64) {
+    match sub_count {
         0 => (1.0, 0.0),
         1 => (0.72, 0.28),
         2 => (0.60, 0.20),
@@ -636,7 +678,165 @@ pub(crate) fn build_layout_and_indicators(
             let ratio = 0.44 / sub_count as f64;
             (0.56, ratio)
         }
-    };
+    }
+}
+
+fn selected_sub_count(selection: &IndicatorSelection) -> usize {
+    IndicatorChoice::SUB
+        .into_iter()
+        .filter(|choice| choice.checked(selection))
+        .count()
+}
+
+/// 需要更新高度比例的窗格；跳过当前值已等于目标值的窗格，因为
+/// `KLineChartView::set_pane_height_ratio` 对未变化的值返回 false。
+fn pane_ratio_updates(panes: &[(PaneId, f64)], sub_count: usize) -> Vec<(PaneId, f64)> {
+    let (main_ratio, sub_ratio) = pane_ratios(sub_count);
+    panes
+        .iter()
+        .filter_map(|&(pane, current)| {
+            let target = if pane == PaneId(0) {
+                main_ratio
+            } else {
+                sub_ratio
+            };
+            (current != target).then_some((pane, target))
+        })
+        .collect()
+}
+
+fn demo_symbol_meta(display_name: &str) -> SymbolMeta {
+    SymbolMeta {
+        price_precision: Some(2),
+        volume_precision: Some(0),
+        display_name: Some(display_name.into()),
+    }
+}
+
+fn demo_symbol_description(locale: Locale, symbol_index: usize) -> &'static str {
+    let symbol = &SYMBOLS[symbol_index.min(SYMBOLS.len() - 1)];
+    if locale == Locale::EnUs {
+        symbol.description_en
+    } else {
+        symbol.description_zh
+    }
+}
+
+/// 运行时切换指标：只增删指标实例 / 窗格并重新平衡高度；任何一步失败都返回错误，
+/// 由调用方用 `rebuild_chart` 从选择状态回退。
+fn toggle_indicator_runtime(
+    chart: &mut KLineChartView,
+    choice: IndicatorChoice,
+    checked: bool,
+    next: &IndicatorSelection,
+    cx: &mut Context<KLineChartView>,
+) -> Result<(), String> {
+    let label = choice.label(Locale::EnUs);
+    if choice.is_custom() {
+        if checked {
+            if let Err(error) = chart.create_registered_indicator(
+                PaneId(0),
+                data::custom_indicator::channel_key(),
+                cx,
+            ) {
+                return Err(error.to_string());
+            }
+        } else {
+            let id = chart
+                .indicators()
+                .entries()
+                .iter()
+                .find(|entry| entry.builtin_key().is_none() && entry.pane() == PaneId(0))
+                .map(|entry| entry.id())
+                .ok_or_else(|| format!("{label} indicator is not present"))?;
+            if !chart.remove_indicator(id, cx) {
+                return Err(format!("cannot remove {label} indicator {}", id.0));
+            }
+        }
+        return Ok(());
+    }
+
+    if choice.is_sub() {
+        if checked {
+            let key = choice
+                .builtin_keys()
+                .into_iter()
+                .next()
+                .ok_or_else(|| format!("{label} has no built-in key"))?;
+            if chart
+                .create_indicator_pane(key, PaneInsert::End, cx)
+                .is_none()
+            {
+                return Err(format!("cannot create {label} indicator pane"));
+            }
+        } else {
+            let pane = chart
+                .indicators()
+                .entries()
+                .iter()
+                .find(|entry| {
+                    entry
+                        .builtin_key()
+                        .is_some_and(|key| choice.matches_key(key))
+                })
+                .map(|entry| entry.pane())
+                .ok_or_else(|| format!("{label} indicator pane is not present"))?;
+            if !chart.remove_pane(pane, cx) {
+                return Err(format!("cannot remove {label} indicator pane {}", pane.0));
+            }
+        }
+        // 与 build_layout_and_indicators 相同公式，重新平衡主图 / 副图高度。
+        // 已等于目标值的窗格跳过：set_pane_height_ratio 对未变化的值返回 false。
+        let panes: Vec<(PaneId, f64)> = chart
+            .layout()
+            .panes
+            .iter()
+            .map(|pane| (pane.id, pane.height_ratio))
+            .collect();
+        for (pane, ratio) in pane_ratio_updates(&panes, selected_sub_count(next)) {
+            if !chart.set_pane_height_ratio(pane, ratio, cx) {
+                return Err(format!("cannot set pane {} height ratio", pane.0));
+            }
+        }
+        return Ok(());
+    }
+
+    if checked {
+        for key in choice.builtin_keys() {
+            if chart.create_indicator(PaneId(0), key, cx).is_none() {
+                return Err(format!("cannot create {label} indicator"));
+            }
+        }
+        Ok(())
+    } else {
+        let ids: Vec<IndicatorId> = chart
+            .indicators()
+            .entries()
+            .iter()
+            .filter(|entry| {
+                entry
+                    .builtin_key()
+                    .is_some_and(|key| choice.matches_key(key))
+            })
+            .map(|entry| entry.id())
+            .collect();
+        if ids.is_empty() {
+            return Err(format!("{label} indicator is not present"));
+        }
+        for id in ids {
+            if !chart.remove_indicator(id, cx) {
+                return Err(format!("cannot remove {label} indicator {}", id.0));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn build_layout_and_indicators(
+    selection: &IndicatorSelection,
+) -> (ChartLayout, Vec<IndicatorBinding>) {
+    let sub_count = selected_sub_count(selection);
+    let (main_ratio, sub_ratio) = pane_ratios(sub_count);
     let mut bindings = Vec::new();
     let mut next_id = 0_u32;
     let mut main_indicators = Vec::new();
@@ -940,15 +1140,14 @@ fn new_workbench_chart(
     chart.update(cx, |view, cx| {
         view.replace_markers(markers, cx)
             .expect("bundled demo markers must be valid");
-    });
-    if show_channel {
-        chart.update(cx, |view, cx| {
-            view.register_indicator(data::custom_indicator::channel_definition())
-                .expect("bundled demo custom indicator definition must be valid");
+        // 始终注册定义，运行时勾选 CHANNEL 才能创建实例；只有初始已选中时才创建。
+        view.register_indicator(data::custom_indicator::channel_definition())
+            .expect("bundled demo custom indicator definition must be valid");
+        if show_channel {
             view.create_registered_indicator(PaneId(0), data::custom_indicator::channel_key(), cx)
                 .expect("bundled demo custom indicator must build");
-        });
-    }
+        }
+    });
     chart
 }
 
@@ -1096,6 +1295,8 @@ impl DemoState {
         config.overlay_style_editor = true;
         config.theme_toggle = false;
         config.show_last_price_line = true;
+        config.zoom_enabled = self.zoom_enabled;
+        config.scroll_enabled = self.scroll_enabled;
         // 完整 Demo：视口 < 1280 时右侧价格轴与最新价气泡跟随紧凑布局收缩；
         // embed 宿主在 PreviewApp::new / rebuild_chart 中显式关闭，Matrix 轻量格
         // 使用默认 false，不改变既有尺寸。
@@ -1141,7 +1342,7 @@ impl PreviewApp {
         if embed_mode.is_some() {
             sync_document_language(state.locale);
         }
-        Self {
+        let mut app = Self {
             chart,
             matrix,
             view,
@@ -1153,11 +1354,25 @@ impl PreviewApp {
             playback,
             playback_task: None,
             narrow_market_open: false,
-        }
+        };
+        app.sync_symbol_meta(cx);
+        app
     }
 
     fn both(&self, en: &'static str, zh: &'static str) -> &'static str {
         localized(self.state.locale, en, zh)
+    }
+
+    /// 标的级展示精度与当前语言的显示名；`set_data` 会清空它，所以数据 / 语言 /
+    /// 建图后都要重新写回。
+    fn sync_symbol_meta(&mut self, cx: &mut Context<Self>) {
+        let meta = demo_symbol_meta(demo_symbol_description(
+            self.state.locale,
+            self.state.symbol_index,
+        ));
+        self.chart.update(cx, |chart, cx| {
+            let _ = chart.set_symbol_meta(Some(meta), cx);
+        });
     }
 
     /// 当前真实预览状态；桥接的 ready/state/reply 都从这里读取。
@@ -1295,6 +1510,7 @@ impl PreviewApp {
             let markers = demo_markers(chart.series(), locale);
             let _ = chart.replace_markers(markers, cx);
         });
+        self.sync_symbol_meta(cx);
         if let Some(matrix) = self.matrix.as_ref() {
             matrix.update(cx, |matrix, cx| matrix.set_locale(locale, cx));
         }
@@ -1325,6 +1541,7 @@ impl PreviewApp {
                         .replace_markers(markers, cx)
                         .expect("bundled demo markers must be valid");
                 });
+                self.sync_symbol_meta(cx);
                 if playing {
                     self.spawn_playback_loop(cx);
                 }
@@ -1391,6 +1608,7 @@ impl PreviewApp {
         self.playback_task = None;
         self.playback = playback;
         self.chart = chart;
+        self.sync_symbol_meta(cx);
         if playing {
             self.spawn_playback_loop(cx);
         }
@@ -1678,6 +1896,28 @@ impl PreviewApp {
         cx.notify();
     }
 
+    fn set_zoom_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.state.zoom_enabled == enabled {
+            return;
+        }
+        self.state.zoom_enabled = enabled;
+        self.chart.update(cx, |chart, _cx| {
+            let _ = chart.set_zoom_enabled(enabled);
+        });
+        cx.notify();
+    }
+
+    fn set_scroll_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.state.scroll_enabled == enabled {
+            return;
+        }
+        self.state.scroll_enabled = enabled;
+        self.chart.update(cx, |chart, _cx| {
+            let _ = chart.set_scroll_enabled(enabled);
+        });
+        cx.notify();
+    }
+
     fn set_market_panel_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.state.market.enabled == enabled {
             return;
@@ -1722,6 +1962,8 @@ impl PreviewApp {
         self.state.chart_style = ChartStyle::CandleSolid;
         self.state.price_scale_mode = PriceScaleMode::Linear;
         self.state.timezone_minutes = 0;
+        self.state.zoom_enabled = true;
+        self.state.scroll_enabled = true;
         self.state.market = MarketDataSettings::default();
         self.narrow_market_open = false;
         self.rebuild_chart(cx);
@@ -1731,8 +1973,25 @@ impl PreviewApp {
     }
 
     fn toggle_indicator(&mut self, choice: IndicatorChoice, cx: &mut Context<Self>) {
-        choice.toggle(&mut self.state.indicators);
-        self.rebuild_chart(cx);
+        let checked = !choice.checked(&self.state.indicators);
+        let mut next = self.state.indicators;
+        choice.toggle(&mut next);
+        let outcome = self.chart.update(cx, |chart, cx| {
+            toggle_indicator_runtime(chart, choice, checked, &next, cx)
+        });
+        match outcome {
+            Ok(()) => {
+                self.state.indicators = next;
+                cx.notify();
+            }
+            Err(error) => {
+                self.rebuild_chart(cx);
+                web_sys::console::error_1(
+                    &format!("KLineGP preview: indicator update failed; chart rebuilt: {error}")
+                        .into(),
+                );
+            }
+        }
     }
 
     fn export_png(&self) {
@@ -2894,8 +3153,8 @@ impl PreviewApp {
                     .text_size(px(11.))
                     .text_color(rgb(MUTED))
                     .child(self.both(
-                        "Changing indicators rebuilds the chart, resets drawings and zoom, and stops tick playback. CHANNEL is a compile-time Rust custom indicator.",
-                        "调整指标会重建图表，并重置画线、缩放和 Tick 播放。CHANNEL 是编译期 Rust 自定义指标。",
+                        "Indicator changes apply instantly at runtime and preserve tick playback, drawings and zoom. CHANNEL is a compile-time Rust custom indicator.",
+                        "指标变更在运行时即时生效，保留 Tick 回放、绘图与缩放。CHANNEL 是编译期 Rust 自定义指标。",
                     )),
             )
             .into_any_element()
@@ -3005,6 +3264,42 @@ impl PreviewApp {
                 )
             })
             .collect::<Vec<_>>();
+        let zoom_buttons = [true, false]
+            .into_iter()
+            .enumerate()
+            .map(|(index, enabled)| {
+                let label = if enabled {
+                    self.both("On", "开启")
+                } else {
+                    self.both("Off", "关闭")
+                };
+                tab_button(
+                    ("preview-zoom-option", index),
+                    label,
+                    self.state.zoom_enabled == enabled,
+                    7.0,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.set_zoom_enabled(enabled, cx)))
+            })
+            .collect::<Vec<_>>();
+        let pan_buttons = [true, false]
+            .into_iter()
+            .enumerate()
+            .map(|(index, enabled)| {
+                let label = if enabled {
+                    self.both("On", "开启")
+                } else {
+                    self.both("Off", "关闭")
+                };
+                tab_button(
+                    ("preview-pan-option", index),
+                    label,
+                    self.state.scroll_enabled == enabled,
+                    7.0,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.set_scroll_enabled(enabled, cx)))
+            })
+            .collect::<Vec<_>>();
         let reset = action_button(
             "preview-settings-reset",
             self.both("Restore defaults", "恢复默认"),
@@ -3046,6 +3341,52 @@ impl PreviewApp {
                     .flex()
                     .gap(px(6.))
                     .children(price_buttons)
+                    .into_any_element(),
+            ))
+            .child(section_block(
+                self.both("Interaction", "交互"),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0xc3cfde))
+                                    .child(self.both("Zoom gestures", "缩放手势")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .children(zoom_buttons),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0xc3cfde))
+                                    .child(self.both("Pan gestures", "平移手势")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .children(pan_buttons),
+                            ),
+                    )
                     .into_any_element(),
             ))
             .child(section_block(
@@ -3118,8 +3459,8 @@ impl PreviewApp {
                     .text_size(px(11.))
                     .text_color(rgb(MUTED))
                     .child(self.both(
-                    "Market data options apply instantly without interrupting tick playback. Price axis changes or Restore defaults rebuild the chart and stop playback; Restore defaults also resets market data options.",
-                    "盘口数据选项即时生效，不打断 Tick 播放；切换价格轴或恢复默认会重建图表并停止播放，恢复默认同时重置盘口选项。",
+                    "Zoom/pan gesture switches and market data options apply instantly without interrupting tick playback. Price axis changes or Restore defaults rebuild the chart and stop playback; Restore defaults also resets interaction and market data options.",
+                    "缩放/平移手势与盘口数据选项即时生效，不打断 Tick 播放；切换价格轴或恢复默认会重建图表并停止播放，恢复默认同时重置交互与盘口选项。",
                 )),
             )
             .child(
@@ -3281,5 +3622,108 @@ impl Render for PreviewApp {
             )
             .children(panel)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pane_ratios_matches_the_layout_formula() {
+        assert_eq!(pane_ratios(0), (1.0, 0.0));
+        assert_eq!(pane_ratios(1), (0.72, 0.28));
+        assert_eq!(pane_ratios(2), (0.60, 0.20));
+        assert_eq!(pane_ratios(3), (0.52, 0.16));
+        assert_eq!(pane_ratios(4), (0.56, 0.11));
+        assert_eq!(pane_ratios(5), (0.56, 0.088));
+
+        let selection = IndicatorSelection::default();
+        let (layout, _) = build_layout_and_indicators(&selection);
+        let (main_ratio, sub_ratio) = pane_ratios(selected_sub_count(&selection));
+        assert_eq!(layout.panes[0].height_ratio, main_ratio);
+        assert_eq!(layout.panes.len(), 4);
+        for pane in &layout.panes[1..] {
+            assert_eq!(pane.height_ratio, sub_ratio);
+        }
+    }
+
+    #[test]
+    fn fifth_sub_pane_skips_panes_already_at_the_target_ratio() {
+        // 4 → 5 个副图时主图目标仍为 0.56；只有比例发生变化的窗格会进入更新列表。
+        let (main4, sub4) = pane_ratios(4);
+        let (main5, sub5) = pane_ratios(5);
+        assert_eq!(main4, main5);
+        let mut panes = vec![
+            (PaneId(0), main4),
+            (PaneId(1), sub4),
+            (PaneId(2), sub4),
+            (PaneId(3), sub4),
+            (PaneId(4), sub4),
+        ];
+        // 新增的第 5 个副图窗格默认高度比例 0.16。
+        panes.push((PaneId(5), 0.16));
+        let updates = pane_ratio_updates(&panes, 5);
+        assert!(
+            updates.iter().all(|(pane, _)| *pane != PaneId(0)),
+            "main pane is already at target: {updates:?}"
+        );
+        assert_eq!(
+            updates.len(),
+            5,
+            "four old sub panes plus the new one: {updates:?}"
+        );
+        for (pane, target) in updates {
+            let entry = panes.iter_mut().find(|(id, _)| *id == pane).unwrap();
+            entry.1 = target;
+        }
+        for (pane, ratio) in &panes {
+            let target = if *pane == PaneId(0) { main5 } else { sub5 };
+            assert_eq!(*ratio, target);
+        }
+    }
+
+    #[test]
+    fn indicator_key_mapping_matches_the_layout() {
+        assert_eq!(IndicatorChoice::MAIN.len(), 4);
+        assert_eq!(IndicatorChoice::SUB.len(), 5);
+        assert!(IndicatorChoice::Channel.is_custom());
+        assert!(IndicatorChoice::Channel.builtin_kind().is_none());
+        assert!(IndicatorChoice::Channel.builtin_keys().is_empty());
+
+        for choice in IndicatorChoice::MAIN {
+            assert!(!choice.is_sub());
+        }
+        for choice in IndicatorChoice::SUB {
+            assert!(choice.is_sub());
+            assert!(!choice.is_custom());
+            assert_eq!(choice.builtin_keys().len(), 1);
+            let key = &choice.builtin_keys()[0];
+            assert!(choice.matches_key(key));
+            assert_eq!(choice.builtin_kind(), Some(key.kind));
+        }
+
+        let ma_keys = IndicatorChoice::Ma.builtin_keys();
+        assert_eq!(ma_keys.len(), 4);
+        assert_eq!(
+            ma_keys,
+            vec![
+                IndicatorKey::ma(5),
+                IndicatorKey::ma(10),
+                IndicatorKey::ma(30),
+                IndicatorKey::ma(60),
+            ]
+        );
+        assert!(IndicatorChoice::Ma.matches_key(&IndicatorKey::ma(7)));
+        assert!(!IndicatorChoice::Ma.matches_key(&IndicatorKey::ema(20)));
+        assert!(IndicatorChoice::Ema.matches_key(&IndicatorKey::ema(20)));
+        assert!(IndicatorChoice::Boll.matches_key(&IndicatorKey::boll(20, 2.0)));
+    }
+
+    #[test]
+    fn interaction_gestures_default_to_enabled() {
+        let state = DemoState::default();
+        assert!(state.zoom_enabled);
+        assert!(state.scroll_enabled);
     }
 }

@@ -8,13 +8,17 @@ use gpui_kit::{
     Task, Window, div, px,
 };
 use klinegp::{
-    ChartConfig, ChartStyle, DisplayOptions, KLineChartView, Locale, PaneId, Period,
-    PriceScaleMode, Series, SvgExportOptions, Theme as ChartTheme, TickOutcome, TimeZoneOffset,
+    ChartConfig, ChartStyle, DisplayOptions, IndicatorId, KLineChartView, Locale, PaneId,
+    PaneInsert, Period, PriceScaleMode, Series, SvgExportOptions, SymbolMeta, Theme as ChartTheme,
+    TickOutcome, TimeZoneOffset,
 };
 use klinegp_preview_data as data;
 
 use crate::format::{localized, svg_filename};
-use crate::indicators::{IndicatorChoice, IndicatorSelection, build_layout_and_indicators};
+use crate::indicators::{
+    IndicatorChoice, IndicatorSelection, build_layout_and_indicators, pane_ratio_updates,
+    selected_sub_count,
+};
 use crate::matrix::{MatrixConfig, MatrixView};
 use crate::playback::{PlaybackSpeed, PlaybackState};
 
@@ -57,6 +61,8 @@ pub(crate) struct DemoState {
     pub(crate) chart_style: ChartStyle,
     pub(crate) price_scale_mode: PriceScaleMode,
     pub(crate) timezone_minutes: i32,
+    pub(crate) zoom_enabled: bool,
+    pub(crate) scroll_enabled: bool,
     pub(crate) indicators: IndicatorSelection,
     pub(crate) market: MarketDataSettings,
 }
@@ -71,6 +77,8 @@ impl Default for DemoState {
             chart_style: ChartStyle::CandleSolid,
             price_scale_mode: PriceScaleMode::Linear,
             timezone_minutes: 0,
+            zoom_enabled: true,
+            scroll_enabled: true,
             indicators: IndicatorSelection::default(),
             market: MarketDataSettings::default(),
         }
@@ -112,7 +120,127 @@ impl DemoState {
         config.overlay_style_editor = true;
         config.theme_toggle = false;
         config.show_last_price_line = true;
+        config.zoom_enabled = self.zoom_enabled;
+        config.scroll_enabled = self.scroll_enabled;
         config
+    }
+}
+
+fn demo_symbol_meta(display_name: &str) -> SymbolMeta {
+    SymbolMeta {
+        price_precision: Some(2),
+        volume_precision: Some(0),
+        display_name: Some(display_name.into()),
+    }
+}
+
+/// 运行时切换指标：只增删指标实例 / 窗格并重新平衡高度；任何一步失败都返回错误，
+/// 由调用方用 `rebuild_chart` 从选择状态回退。
+fn toggle_indicator_runtime(
+    chart: &mut KLineChartView,
+    choice: IndicatorChoice,
+    checked: bool,
+    next: &IndicatorSelection,
+    cx: &mut Context<KLineChartView>,
+) -> Result<(), String> {
+    let label = choice.label(Locale::EnUs);
+    if choice.is_custom() {
+        if checked {
+            if let Err(error) = chart.create_registered_indicator(
+                PaneId(0),
+                data::custom_indicator::channel_key(),
+                cx,
+            ) {
+                return Err(error.to_string());
+            }
+        } else {
+            let id = chart
+                .indicators()
+                .entries()
+                .iter()
+                .find(|entry| entry.builtin_key().is_none() && entry.pane() == PaneId(0))
+                .map(|entry| entry.id())
+                .ok_or_else(|| format!("{label} indicator is not present"))?;
+            if !chart.remove_indicator(id, cx) {
+                return Err(format!("cannot remove {label} indicator {}", id.0));
+            }
+        }
+        return Ok(());
+    }
+
+    if choice.is_sub() {
+        if checked {
+            let key = choice
+                .builtin_keys()
+                .into_iter()
+                .next()
+                .ok_or_else(|| format!("{label} has no built-in key"))?;
+            if chart
+                .create_indicator_pane(key, PaneInsert::End, cx)
+                .is_none()
+            {
+                return Err(format!("cannot create {label} indicator pane"));
+            }
+        } else {
+            let pane = chart
+                .indicators()
+                .entries()
+                .iter()
+                .find(|entry| {
+                    entry
+                        .builtin_key()
+                        .is_some_and(|key| choice.matches_key(key))
+                })
+                .map(|entry| entry.pane())
+                .ok_or_else(|| format!("{label} indicator pane is not present"))?;
+            if !chart.remove_pane(pane, cx) {
+                return Err(format!("cannot remove {label} indicator pane {}", pane.0));
+            }
+        }
+        // 与 build_layout_and_indicators 相同公式，重新平衡主图 / 副图高度。
+        // 已等于目标值的窗格跳过：set_pane_height_ratio 对未变化的值返回 false。
+        let panes: Vec<(PaneId, f64)> = chart
+            .layout()
+            .panes
+            .iter()
+            .map(|pane| (pane.id, pane.height_ratio))
+            .collect();
+        for (pane, ratio) in pane_ratio_updates(&panes, selected_sub_count(next)) {
+            if !chart.set_pane_height_ratio(pane, ratio, cx) {
+                return Err(format!("cannot set pane {} height ratio", pane.0));
+            }
+        }
+        return Ok(());
+    }
+
+    if checked {
+        for key in choice.builtin_keys() {
+            if chart.create_indicator(PaneId(0), key, cx).is_none() {
+                return Err(format!("cannot create {label} indicator"));
+            }
+        }
+        Ok(())
+    } else {
+        let ids: Vec<IndicatorId> = chart
+            .indicators()
+            .entries()
+            .iter()
+            .filter(|entry| {
+                entry
+                    .builtin_key()
+                    .is_some_and(|key| choice.matches_key(key))
+            })
+            .map(|entry| entry.id())
+            .collect();
+        if ids.is_empty() {
+            return Err(format!("{label} indicator is not present"));
+        }
+        for id in ids {
+            if !chart.remove_indicator(id, cx) {
+                return Err(format!("cannot remove {label} indicator {}", id.0));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -158,14 +286,15 @@ fn new_workbench_chart(
     cx: &mut Context<DesktopApp>,
 ) -> Entity<KLineChartView> {
     let chart = cx.new(|cx| KLineChartView::new(series, config, theme, cx));
-    if show_channel {
-        chart.update(cx, |view, cx| {
-            view.register_indicator(data::custom_indicator::channel_definition())
-                .expect("bundled demo custom indicator definition must be valid");
+    chart.update(cx, |view, cx| {
+        // 始终注册定义，运行时勾选 CHANNEL 才能创建实例；只有初始已选中时才创建。
+        view.register_indicator(data::custom_indicator::channel_definition())
+            .expect("bundled demo custom indicator definition must be valid");
+        if show_channel {
             view.create_registered_indicator(PaneId(0), data::custom_indicator::channel_key(), cx)
                 .expect("bundled demo custom indicator must build");
-        });
-    }
+        }
+    });
     chart
 }
 
@@ -215,7 +344,17 @@ impl DesktopApp {
             notice: None,
         };
         app.refresh_watch_quotes();
+        app.sync_symbol_meta(cx);
         app
+    }
+
+    /// 标的级展示精度与当前语言的显示名；`set_data` 会清空它，所以数据 / 语言 /
+    /// 建图后都要重新写回。
+    fn sync_symbol_meta(&mut self, cx: &mut Context<Self>) {
+        let meta = demo_symbol_meta(self.symbol_description());
+        self.chart.update(cx, |chart, cx| {
+            let _ = chart.set_symbol_meta(Some(meta), cx);
+        });
     }
 
     pub(crate) fn show_workbench(&mut self, cx: &mut Context<Self>) {
@@ -345,6 +484,7 @@ impl DesktopApp {
         self.chart.update(cx, |chart, cx| {
             let _ = chart.set_locale(locale, cx);
         });
+        self.sync_symbol_meta(cx);
         self.notice = None;
         cx.notify();
     }
@@ -360,6 +500,7 @@ impl DesktopApp {
                 self.playback = playback;
                 self.chart
                     .update(cx, |chart, cx| chart.set_data(series, cx));
+                self.sync_symbol_meta(cx);
                 self.refresh_watch_quotes();
                 self.notice = None;
                 cx.notify();
@@ -436,6 +577,7 @@ impl DesktopApp {
         self.playback_task = None;
         self.playback = playback;
         self.chart = chart;
+        self.sync_symbol_meta(cx);
         Self::apply_kit_theme(cx, self.state.light_theme);
         self.refresh_watch_quotes();
         self.notice = None;
@@ -610,6 +752,28 @@ impl DesktopApp {
         cx.notify();
     }
 
+    pub(crate) fn set_zoom_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.state.zoom_enabled == enabled {
+            return;
+        }
+        self.state.zoom_enabled = enabled;
+        self.chart.update(cx, |chart, _cx| {
+            let _ = chart.set_zoom_enabled(enabled);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn set_scroll_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.state.scroll_enabled == enabled {
+            return;
+        }
+        self.state.scroll_enabled = enabled;
+        self.chart.update(cx, |chart, _cx| {
+            let _ = chart.set_scroll_enabled(enabled);
+        });
+        cx.notify();
+    }
+
     pub(crate) fn set_market_panel_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.state.market.enabled == enabled {
             return;
@@ -639,6 +803,8 @@ impl DesktopApp {
         self.state.chart_style = ChartStyle::CandleSolid;
         self.state.price_scale_mode = PriceScaleMode::Linear;
         self.state.timezone_minutes = 0;
+        self.state.zoom_enabled = true;
+        self.state.scroll_enabled = true;
         self.state.market = MarketDataSettings::default();
         self.state.locale = Locale::ZhCn;
         self.rebuild_chart(cx);
@@ -653,8 +819,31 @@ impl DesktopApp {
         if choice.checked(&self.state.indicators) == checked {
             return;
         }
-        choice.set(&mut self.state.indicators, checked);
-        self.rebuild_chart(cx);
+        let mut next = self.state.indicators;
+        choice.set(&mut next, checked);
+        let outcome = self.chart.update(cx, |chart, cx| {
+            toggle_indicator_runtime(chart, choice, checked, &next, cx)
+        });
+        match outcome {
+            Ok(()) => {
+                self.state.indicators = next;
+                cx.notify();
+            }
+            Err(error) => {
+                self.rebuild_chart(cx);
+                self.set_notice(
+                    NoticeKind::Error,
+                    format!(
+                        "{}: {error}",
+                        self.both(
+                            "Indicator update failed; chart rebuilt",
+                            "指标更新失败，已重建图表"
+                        )
+                    ),
+                    cx,
+                );
+            }
+        }
     }
 
     pub(crate) fn export_svg(&mut self, cx: &mut Context<Self>) {

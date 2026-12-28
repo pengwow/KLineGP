@@ -4,7 +4,7 @@
 
 全部行情（K 线、Tick、盘口、最近成交）均为离线合成数据，不是实时行情或真实撮合；不联网、不需要 API Key、不写远程状态。
 
-单图工作台在创建 `KLineChartView` 后还注册并创建一个共享的编译期 Rust 自定义指标 `CHANNEL`（最高最低通道，默认窗口 20），作为预览里的自定义指标接入示例。
+单图工作台在创建 `KLineChartView` 后始终注册共享的编译期 Rust 自定义指标定义 `CHANNEL`（最高最低通道，默认窗口 20），初始勾选时创建实例；指标面板可在运行时开关它和全部内置指标，不再重建图表。
 
 标题栏右上角还有第二个视图「**性能矩阵**」：一屏放入 N 张相互独立的 `KLineChartView`（默认 4×4 × 20,000 根 × 轻量剖面 × 同步脉冲），由同一个帧时钟一起推进，并用顶部 HUD 显示真实帧统计；详见下文「性能矩阵」。
 
@@ -40,15 +40,16 @@ cd demo/preview-desktop && cargo run
 
 ### 设置与指标
 
-- **指标浮层**：主图 MA / EMA / BOLL / 最高最低通道（CHANNEL，Rust 自定义），副图 VOL / MACD / RSI / KDJ / WR。用 gpui-kit `Checkbox`；勾选后立即重建 `KLineChartView`（与 Web 一致：清空画线/缩放、停止并重置回放），浮层保持打开，`完成` 关闭。默认勾选 MA、CHANNEL、VOL、MACD、RSI。CHANNEL 的定义由 `preview-data` 的 `custom_indicator.rs` 提供，取消勾选后重建的图表不再注册/创建它，重新勾选会再次创建；主图图例中 CHANNEL 的「参数」可修改「窗口 / Window」（2–240 的整数），确认后按新窗口重算并更新图例参数，例如 `CHANNEL(20)` → `CHANNEL(30)`。矩阵不接入 CHANNEL。
-- **设置浮层**：主题（深色/浅色，壳与图表同步）、语言（中文/English，宿主与 `set_locale` 同步）、6 种蜡烛形态（全实心/全空心/涨空心/跌空心/OHLC/面积图）、价格轴（线性/百分比/对数）、时区（UTC、UTC−8、UTC−5、UTC+1、UTC+8、UTC+9）、盘口面板开关、5/8 档、最近成交开关。
-- 主题、语言、蜡烛形态、盘口显示项即时生效且不重建图表；**价格轴切换、指标变更、恢复默认**会重建图表并停止/重置回放。重置回放也会重置盘口与最近成交。
-- **恢复默认**：深色、全实心、线性轴、UTC、默认盘口（显示、8 档、最近成交开）、中文；保留当前标的、周期与指标选择，浮层不关闭。清空或重置会丢掉当前画线/缩放。
+- **指标浮层**：主图 MA / EMA / BOLL / 最高最低通道（CHANNEL，Rust 自定义），副图 VOL / MACD / RSI / KDJ / WR。用 gpui-kit `Checkbox`；勾选/取消走 0.3 运行时指标与窗格 API（`create_indicator` / `remove_indicator` / `create_indicator_pane` / `remove_pane` / `create_registered_indicator`），主图指标增删不重建图表，副图增删后用 `set_pane_height_ratio` 按与初始布局相同的高度公式重新平衡主图/副图比例；保留回放进度、画线、缩放与视口，浮层保持打开，`完成` 关闭。默认勾选 MA、CHANNEL、VOL、MACD、RSI。若任一运行时操作失败，选择状态保持不变，回退到原有 `rebuild_chart` 并在状态栏显示错误提示。CHANNEL 的定义由 `preview-data` 的 `custom_indicator.rs` 提供，始终注册；初始勾选时创建，运行时取消/重新勾选只增删实例，不重建图表。主图图例中 CHANNEL 的「参数」可修改「窗口 / Window」（2–240 的整数），确认后按新窗口重算并更新图例参数，例如 `CHANNEL(20)` → `CHANNEL(30)`。矩阵不接入 CHANNEL。
+- **设置浮层**：主题（深色/浅色，壳与图表同步）、语言（中文/English，宿主与 `set_locale` 同步）、6 种蜡烛形态（全实心/全空心/涨空心/跌空心/OHLC/面积图）、价格轴（线性/百分比/对数）、时区（UTC、UTC−8、UTC−5、UTC+1、UTC+8、UTC+9）、交互（`Zoom gestures` / 缩放手势与 `Pan gestures` / 平移手势，默认开启）、盘口面板开关、5/8 档、最近成交开关。
+- 主题、语言、蜡烛形态、交互手势开关与盘口显示项即时生效且不重建图表（手势开关经 `set_zoom_enabled` / `set_scroll_enabled` 写入当前图表，仅门控用户手势/快捷键，程序化缩放/平移不受影响）；**价格轴切换、恢复默认**会重建图表并停止/重置回放。重置回放也会重置盘口与最近成交。
+- **恢复默认**：深色、全实心、线性轴、UTC、手势开关恢复开启、默认盘口（显示、8 档、最近成交开）、中文；保留当前标的、周期与指标选择，浮层不关闭。清空或重置会丢掉当前画线/缩放。
 - 指标与设置的 `完成`、`×` 或点击遮罩关闭浮层。
 
 ### 数据与回放
 
 - 3 个标的 × 9 个周期，由 `klinegp-preview-data` 的 `SplitMix64` / `TickFeed` / `OrderBookFeed` 以固定种子生成：`KLINE-DEMO`（默认）、`ALPHA`（高波动）、`BETA`（低波动）。默认 1m 有 20,000 根 K 线。
+- **标的元数据**：图表通过 `set_symbol_meta(Some(SymbolMeta { price_precision: Some(2), volume_precision: Some(0), display_name: Some(当前语言 description) }), cx)` 设置标的级展示精度（价格 2 位 / 成交量 0 位）与当前语言显示名；首次建图、`reload_data`（`set_data` 会清空 meta，故在其后重写）、`rebuild_chart` 与 `set_locale` 都会重新写入。
 - 切换标的或周期：重新生成序列，保留主题、语言、指标选择、盘口设置、回放速度，停止并重置回放与盘口，刷新侧栏报价。
 - **播放**：1× 每 500 ms、4× 每 125 ms、16× 每 31 ms 推一个 tick；每成功 tick 更新 forming bar 的 high/low/close/volume 与最新价；K 线滚动时 K 线计数增加（15/16 ticks 收盘一根，第 17 个 tick 触发）。暂停冻结；切换速度重排计时；`重置` 回到该序列初始状态。播放期间仍可缩放、平移、画线、切主题。
 - **涨跌基准**：所有位置（侧栏、工作区标题、盘口）统一相对**前一收盘价**（`previous_close`，即初始序列最后一根已收盘 K 线的 close），不是相对最新价，也不是相对加载时的实时价。初始 `68.99 → −0.18 / −0.26%`。最近成交方向按该 tick 价相对前值（不降为买、下降为卖），仅是合成方向。
@@ -194,12 +195,12 @@ demo/preview-data/              # 共享合成行情 crate（独立 workspace；
 demo/preview-web/               # 既有 GPUI Web 预览，改为依赖 klinegp-preview-data
 ```
 
-`src/app.rs` 是唯一可变状态所有者；`shell.rs`/`panels.rs` 是渲染方法，读取 `&DesktopApp` 并通过 `cx.listener` 派发动作。`matrix.rs` 是第二个屏幕的独立视图实体（含自己的帧时钟与导出）；统计口径由共享 crate `klinegp-preview-data::matrix_metrics` 提供。`indicators.rs`/`playback.rs`/`format.rs` 为纯逻辑并有单测。壳色使用 gpui-kit `cx.theme()` 语义色；行情涨跌及盘口使用市场配色；图表主题由 `KLineChartView::set_theme` 控制。`app.rs` 的 `new_workbench_chart` 是单图工作台唯一创建入口（若勾选 CHANNEL，就在创建后注册并创建自定义实例），矩阵不使用它；`preview-data::custom_indicator` 提供共享定义、输出、状态机与单测。
+`src/app.rs` 是唯一可变状态所有者；`shell.rs`/`panels.rs` 是渲染方法，读取 `&DesktopApp` 并通过 `cx.listener` 派发动作。`matrix.rs` 是第二个屏幕的独立视图实体（含自己的帧时钟与导出）；统计口径由共享 crate `klinegp-preview-data::matrix_metrics` 提供。`indicators.rs`/`playback.rs`/`format.rs` 为纯逻辑并有单测。壳色使用 gpui-kit `cx.theme()` 语义色；行情涨跌及盘口使用市场配色；图表主题由 `KLineChartView::set_theme` 控制。`app.rs` 的 `new_workbench_chart` 是单图工作台唯一创建入口（始终注册 CHANNEL 定义，初始勾选时创建自定义实例），矩阵不使用它；`preview-data::custom_indicator` 提供共享定义、输出、状态机与单测。
 
 ## 验证
 
 ```sh
-# 单测（共享数据 13 项：含 CHANNEL 2 项、矩阵统计 5 项与 36 标的序列/tick feed；桌面 10 项：含 CHANNEL 选择 1 项与矩阵配置 4 项）
+# 单测（共享数据 13 项：含 CHANNEL 2 项、矩阵统计 5 项与 36 标的序列/tick feed；桌面 13 项：含 CHANNEL 选择 1 项、矩阵配置 4 项、pane_ratios 与 indicator key 映射 2 项、4→5 副图比例更新 1 项）
 cargo test --manifest-path demo/preview-data/Cargo.toml
 cargo test --manifest-path demo/preview-desktop/Cargo.toml --locked
 
@@ -213,6 +214,8 @@ cargo check --manifest-path demo/preview-web/Cargo.toml --target wasm32-unknown-
 ```
 
 **2026-12-22 本地验证（CHANNEL 预览接入）**：`cargo test --manifest-path demo/preview-data/Cargo.toml` 13 项与 `cargo test --manifest-path demo/preview-desktop/Cargo.toml` 10 项通过；桌面 `cargo check`、Web 的 `cargo check --target wasm32-unknown-unknown`、三个 preview workspace 的 `cargo fmt --all -- --check` 和 `git diff --check` 通过。driver 实测默认图例 `CHANNEL(20) UPPER LOWER MID`、指标浮层取消/重新勾选 CHANNEL、参数 20→30 生效；`cargo clippy` 仍报告本文件无关代码上的既有 warning，本轮没有清理。Web 未做浏览器点击实测（本机没有 Trunk / wasm-bindgen CLI）。
+
+**2026-12-28 本地验证（0.3 运行时指标 / 交互开关 / SymbolMeta）**：同步刷新 `demo/preview-desktop/Cargo.lock`（path crate 版本更新为 0.3.0，并为 `klinegp-gpui` 补上 `async-channel` 依赖）后，`cargo test --manifest-path demo/preview-desktop/Cargo.toml --locked` 13 项通过（新增 `pane_ratios_matches_the_layout_formula`、`indicator_key_mapping_matches_the_layout` 与 `fifth_sub_pane_skips_panes_already_at_the_target_ratio`），`cargo check --locked` 与 `cargo fmt --all -- --check` 通过。`cargo clippy --locked --all-targets -- -D warnings` 仍因既有 lint（`field_reassign_with_default`、`manual_is_multiple_of`、`too_many_arguments`、`redundant_closure`、测试中的 `bool_comparison`）失败，新增代码未引入新的 warning。未做真实窗口目检/点击验证：运行时指标切换、交互开关与失败回退仅通过编译与单测覆盖。
 
 ### gpui-kit 官方 driver（本地自动化验证）
 
