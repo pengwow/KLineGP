@@ -52,7 +52,7 @@ Los métodos que devuelven `bool` indican si el estado cambió realmente (un val
 | `create_indicator_pane(key, insert, cx)` | Crea de forma atómica un nuevo panel de indicador y su instancia integrada; `insert: PaneInsert` es `After(PaneId)` o `End`. Devuelve `None` para una clave inválida, un destino `After` desconocido o identificadores de panel/indicador agotados, sin cambiar la disposición ni el estado. |
 | `create_registered_indicator_pane(key, insert, cx)` | La misma creación atómica desde una definición personalizada registrada; devuelve `Result<(PaneId, IndicatorId), IndicatorBuildError>`, con `Invalid` para un destino desconocido o identificadores agotados. |
 | `remove_pane(pane, cx)` | Elimina un panel no principal y sus indicadores; `false` para el panel principal o un identificador desconocido. Los identificadores restantes no se renumeran; eliminar el panel maximizado restaura primero la disposición completa. |
-| `set_pane_height_ratio(pane, ratio, cx)` | Solo escribe el peso de altura configurado; exige un ratio finito `> 0`, devuelve si cambió y no resuelve la geometría ni reinicia la interacción. |
+| `set_pane_height_ratio(pane, ratio, cx)` | Solo escribe el peso de altura configurado; exige un ratio finito `> 0`, devuelve si cambió, emite `PanesChanged` con éxito y no resuelve la geometría ni reinicia la interacción. |
 | `set_pane_maximized(pane, cx)` | Maximiza un panel (`Some`) o restaura la disposición completa (`None`); solo se resuelve una disposición temporal de un único panel, por lo que `layout()` conserva la configuración completa. Devuelve `false` si no cambia o para un panel desconocido. |
 
 `maximized_pane()` informa del panel maximizado activo, o `None`.
@@ -91,7 +91,7 @@ Los métodos que devuelven `bool` indican si el estado cambió realmente (un val
 
 | Método | Comportamiento |
 |---|---|
-| `set_viewport(viewport, cx)` | Actualización programática de la ventana de visualización, limitada a los límites legales cuando se conoce el ancho del trazado; actualiza el seguimiento automático y puede desencadenar la carga automática de una página más antigua. |
+| `set_viewport(viewport, cx)` | Actualización programática de la ventana de visualización, limitada a los límites legales cuando se conoce el ancho del trazado; actualiza el seguimiento automático y puede desencadenar la carga automática de una página más antigua. Emite solo `VisibleRangeChanged`, nunca `ViewportAction`. |
 | `scroll_by_distance(pane, distance_px, cx)` | Desplaza horizontalmente una distancia en píxeles; los valores positivos van hacia datos más recientes y los negativos hacia datos más antiguos. |
 | `scroll_to_data_index(pane, data_index, cx)` | Desplaza un índice de datos continuo (se admiten fracciones) hasta el centro horizontal manteniendo el nivel de zoom. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | Desplaza una marca de tiempo en milisegundos UTC (se permite entre barras) hasta el centro horizontal. |
@@ -110,6 +110,8 @@ Los métodos que devuelven `bool` indican si el estado cambió realmente (un val
 | `scroll_enabled()` | Si los gestos y atajos del usuario pueden desplazar; valor predeterminado `true`. |
 | `set_zoom_enabled(enabled)` | Activa o desactiva el zoom del usuario con rueda/teclado y las acciones `ZoomIn`/`ZoomOut`; un valor igual devuelve `false`, y no repinta ni borra la retícula ni la selección. El `zoom_at_*` programático sigue disponible. |
 | `set_scroll_enabled(enabled)` | Activa o desactiva el desplazamiento del usuario con arrastre/teclado y las acciones `Scroll*`; un valor igual devuelve `false`, y no repinta ni borra la retícula ni la selección. El `scroll_*` programático y `set_viewport` siguen disponibles. |
+
+Cada método `scroll_*` / `zoom_at_*` emite una `ViewportAction` después de `VisibleRangeChanged` cuando devuelve `true` y el viewport cambió realmente: `zoom_at_*` usa el kind `Zoom`, mientras que `scroll_*` y `scroll_to_real_time` usan `Scroll`; el panel es el indicado explícitamente, o el primer panel visible de la disposición efectiva para `scroll_to_real_time`. `set_viewport` emite solo `VisibleRangeChanged`, nunca `ViewportAction`. Consulte [Eventos](events.md) para todos los eventos y el orden fijo de despacho.
 
 ## Indicadores
 

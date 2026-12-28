@@ -1,11 +1,11 @@
 ---
 title: 이벤트
-description: 8가지 ChartEvent 배리언트, 고정 디스패치 순서, ChartEventListener, 동적 구독의 기준선 의미를 설명합니다.
+description: 12가지 ChartEvent 배리언트, 고정 디스패치 순서, ChartEventListener, 동적 구독의 기준선 의미를 설명합니다.
 ---
 
 # 이벤트
 
-KLineGP는 8가지 `ChartEvent` 배리언트를 통해 공개 상태 변경을 호스트 코드에 알립니다. 이벤트는 변경된 상태 값만 전달하며 엔티티나 가변 참조는 포함하지 않습니다. 디스패치는 동기적으로 뷰가 변경을 적용한 뒤 발생하므로 콜백은 공개 상태의 일관된 스냅샷을 관찰합니다.
+KLineGP는 12가지 `ChartEvent` 배리언트를 통해 공개 상태 변경을 호스트 코드에 알립니다. 이벤트는 변경된 상태 값만 전달하며 엔티티나 가변 참조는 포함하지 않습니다. 디스패치는 동기적으로 뷰가 변경을 적용한 뒤 발생하므로 콜백은 공개 상태의 일관된 스냅샷을 관찰합니다.
 
 ## 이벤트 모델
 
@@ -26,12 +26,20 @@ KLineGP는 8가지 `ChartEvent` 배리언트를 통해 공개 상태 변경을 �
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | `replace_markers` 또는 `clear_markers`를 통해 마커 목록이 실제로 바뀌었을 때. 페이로드는 호스트 순서의 모든 마커 복사본입니다. |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | 호버 미리보기 또는 고정 세부 상태가 바뀌었을 때. 지워졌을 때도 포함합니다. |
 | `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | 실시간 구독 상태가 실제로 바뀌었을 때: 시작 또는 중지, 구독 성공 또는 실패, 업데이트 채널 종료, 또는 로드·전환·데이터 교체로 인한 자동 정리. 실제 상태 변화마다 한 번만 발생합니다. |
+| `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | 구성된 페인 레이아웃이 실제로 바뀌었을 때. 페인 개수와 순서, 각 페인의 `id`, `kind`, `height_ratio`, 그리고 최대화된 페인을 비교하며 `y_axes` 또는 `indicators`만 바뀌면 발생하지 않습니다. `panes`는 최대화 중에도 전체 구성 레이아웃이고 `maximized`는 임시 최대화 페인을 별도로 보고합니다. `create_indicator_pane` / `create_registered_indicator_pane`, 성공한 `set_pane_height_ratio`, `remove_indicator`(비게 된 지표 페인 자동 제거 포함), `remove_pane`, `set_pane_maximized`에서 발생하며, 구분선 드래그 종료 시 비율이 실제로 바뀐 경우에도 발생합니다. |
+| `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | 확대/축소 또는 스크롤 동작이 가로 뷰포트를 실제로 바꿨을 때. 상태 이벤트 뒤(`VisibleRangeChanged` 뒤)에 동작당 하나의 이벤트로 디스패치됩니다. `ViewportActionKind`는 `{ Zoom, Scroll }`: 휠 확대/축소는 포인터가 닿은 가시 페인의 `Zoom`; 키보드 `Plus`/`Minus`는 `Zoom`, 왼쪽/오른쪽 화살표 / `PageUp` / `PageDown` / `Home` / `End`는 유효 레이아웃의 첫 가시 페인에서 `Scroll`; 왼쪽 드래그 팬은 버튼을 누른 페인의 `Scroll`(포인터가 페인을 넘어가도 동일, 없으면 닿은 페인으로 폴백); 프로그램적 `zoom_at_*`는 `Zoom`, `scroll_*` / `scroll_to_real_time`은 `Scroll`이며 페인은 지정한 페인 또는 유효 레이아웃의 첫 가시 페인입니다. `set_viewport`는 발생하지 않습니다. 무동작, 잘못된 대상, 비활성화된 스위치, 플롯 밖 입력은 발생하지 않습니다. `auto_follow`만 바뀌는 것은 뷰포트 동작이 아닙니다. |
+| `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | 사용자가 메인 페인 캔들을 왼쪽 클릭했을 때. 메인 가격 페인이 보여야 하고, 누름과 놓음이 같은 메인 캔들 슬롯과 페인에 닿아야 하며, 포인터 이동이 `DRAG_START_THRESHOLD_PX`(3 논리 px) 이하여야 합니다. `data_index`는 `[0, len)` 범위의 반올림된 캔들 슬롯 인덱스(클램프 없음)이며 형성 중인 바를 포함합니다. `bar`는 이벤트 시점의 현재 `Series`에서 읽으며 `Series::get(data_index)`와 일치합니다. 빈 영역, 오른쪽 여백, 가격 축, 다른 페인, 범례 히트, Overlay 히트, 활성 Overlay 도구 또는 세션, 마커 버블, Overlay 도구 모음, 지표 매개변수 대화상자, 그룹화된 메뉴, 스타일 패널과 그 팝업, 재시도 배너, 구분선, 활성 마커, 숨겨진 메인 페인에서는 발생하지 않습니다. 확대/축소 또는 스크롤이 비활성화되어도 클릭 알림은 억제되지 않습니다. |
+| `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | 사용자가 페인 구분선 드래그를 마쳤을 때(마우스 놓음, 드래그를 끝내는 마우스 이탈, 포커스 상실). 드래그당 정확히 한 번 발생합니다. `divider_index`는 `resizing_divider()`와 일치하고 `left` / `right`는 드래그 시작 시 인접한 페인 id입니다. 드래그 중에는 `PanesChanged`가 발생하지 않습니다. 종료 시 비율이 실제로 바뀐 경우에만 먼저 `PanesChanged`가 발생하고 이어서 `PaneDividerDragged`가 발생합니다. 이동 없는 놓음은 `PaneDividerDragged`만 발생합니다. 프로그램적 종료나 취소는 발생하지 않습니다. |
 
 ## 디스패치 순서와 규칙
 
-- 고정 순서는 `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`입니다.
+- 고정 순서는 `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`입니다.
 - 원래 다섯 이벤트의 상대적 순서는 그대로입니다. 두 마커 이벤트는 `OverlayToolChanged` 뒤에 추가되며 먼저 `MarkersChanged`, 다음 `MarkerInteractionChanged`가 옵니다.
 - `RealtimeStatusChanged`는 기존 7가지 이벤트 뒤에 추가되며 `RealtimeStatus`가 실제로 바뀔 때(실패와 채널 종료 포함)에만 발생합니다. 구독에서 드레인된 실시간 업데이트 배치는 도착 순서대로 적용되며 업데이트마다가 아니라 배치 끝에서 한 번만 이벤트를 내보냅니다.
+- `PanesChanged`는 `RealtimeStatusChanged` 뒤에 추가됩니다. 전체 레이아웃의 페인 개수와 순서, 각 페인의 id, kind, `height_ratio`, 그리고 최대화된 페인을 비교하며 `y_axes`와 `indicators`만 바뀌는 변화는 무시합니다. 페이로드는 최대화 중에도 전체 구성 레이아웃이고 `maximized`는 별도로 보고됩니다.
+- `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`는 모든 상태 이벤트 뒤에 추가되는 동작 이벤트이며 순서는 위와 같습니다. `ViewportAction`은 뷰포트가 실제로 바뀐 경우에만 동작당 한 번 발생합니다. 트리거 조건과 페인/kind 규칙은 위 표에 나와 있습니다.
+- 구분선 드래그 중에는 `PanesChanged`를 발생시키지 않습니다. 사용자의 놓음, 드래그를 끝내는 마우스 이탈, 포커스 상실 시 비율이 실제로 바뀐 경우 먼저 `PanesChanged`, 이어서 정확히 한 번의 `PaneDividerDragged`를 발생시킵니다. 이동 없는 놓음은 `PaneDividerDragged`만 발생시킵니다. 프로그램적 종료나 취소는 드래그를 끝내지만 `PaneDividerDragged`를 발생시키지 않습니다.
+- `CandleBarClicked`는 임계값과 동일 슬롯 검사를 통과하고 보이는 메인 가격 페인에 닿은 왼쪽 클릭에만 발생합니다. `data_index`는 형성 중인 바를 포함하고 `bar`는 이벤트 시점의 현재 시리즈와 일치합니다. 클릭과 뷰포트 알림을 위한 새 공개 API는 없습니다.
 - 디스패치는 등록 순서에 따른 동기 브로드캐스트입니다. 핸들러는 디스패치가 시작될 때 스냅샷으로 수집되므로 콜백 중에 추가되거나 제거된 콜백은 현재 라운드에 영향을 주지 않습니다.
 - 콜백은 빨리 반환해야 하며 현재 뷰를 동기적으로 수정하거나 같은 엔티티의 재진입 업데이트를 유발해서는 안 됩니다.
 - 이벤트 스냅샷은 마커 리비전과 호버/활성 마커 ID만 저장하므로 `replace_markers`를 한 번도 호출하지 않은 호스트는 마커 이벤트를 받지 않습니다.
@@ -91,7 +99,7 @@ chart.update(cx, |view, _cx| {
 
 ## 제한
 
-- 상태 이벤트는 8가지뿐입니다. 더 세밀한 인터랙션, 테마 변경, 지표 업데이트를 위한 별도 도메인은 없습니다.
+- 상태 이벤트는 12가지뿐입니다. 더 세밀한 인터랙션, 테마 변경, 지표 업데이트를 위한 별도 도메인은 없습니다.
 - 우선순위, 조건 필터, 디바운스, 비동기 큐는 지원되지 않습니다. 콜백은 발생 호출 안에서 동기적으로 실행됩니다.
 - 와일드카드 구독은 없습니다. 콜백은 모든 이벤트를 받으며 관심 있는 배리언트를 직접 일치시켜야 합니다.
 - 이벤트 페이로드는 공개 상태 값만 포함하며 뷰, 씬, 가변 핸들을 노출하지 않습니다.

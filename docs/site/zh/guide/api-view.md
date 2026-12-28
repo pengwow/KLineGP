@@ -52,7 +52,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `create_indicator_pane(key, insert, cx)` | 原子创建新的指标窗格及其内置指标实例；`insert: PaneInsert` 为 `After(PaneId)` 或 `End`。key 非法、`After` 目标未知或 pane/indicator id 耗尽时返回 `None`，布局与状态保持不变。 |
 | `create_registered_indicator_pane(key, insert, cx)` | 用已注册的自定义定义执行同样的原子创建；返回 `Result<(PaneId, IndicatorId), IndicatorBuildError>`，目标未知或 id 耗尽时为 `Invalid`。 |
 | `remove_pane(pane, cx)` | 移除一个非主图窗格及其指标；主图或未知 id 返回 `false`。其余窗格 id 不重排；删除最大化窗格时先恢复完整布局。 |
-| `set_pane_height_ratio(pane, ratio, cx)` | 只写入配置高度权重；要求有限且 `> 0` 的 ratio，返回是否发生变化，不重算几何也不重置交互。 |
+| `set_pane_height_ratio(pane, ratio, cx)` | 只写入配置高度权重；要求有限且 `> 0` 的 ratio，返回是否发生变化，成功时派发 `PanesChanged`，不重算几何也不重置交互。 |
 | `set_pane_maximized(pane, cx)` | 最大化指定窗格（`Some`）或恢复完整布局（`None`）；只求解单 pane 临时布局，`layout()` 仍保留完整配置。值未变化或窗格未知时返回 `false`。 |
 
 `maximized_pane()` 返回当前最大化的窗格，或 `None`。
@@ -91,7 +91,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 | 方法 | 行为 |
 |---|---|
-| `set_viewport(viewport, cx)` | 程序化更新视口，已知绘图宽度时按合法范围 clamp；同步更新自动跟随，并可能触发自动翻页。 |
+| `set_viewport(viewport, cx)` | 程序化更新视口，已知绘图宽度时按合法范围 clamp；同步更新自动跟随，并可能触发自动翻页。只派发 `VisibleRangeChanged`，从不派发 `ViewportAction`。 |
 | `scroll_by_distance(pane, distance_px, cx)` | 按像素距离横向滚动；正数朝更晚的数据移动，负数朝更早的数据移动。 |
 | `scroll_to_data_index(pane, data_index, cx)` | 把连续数据索引（可为小数）滚动到水平中央并保持当前缩放。 |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | 把 UTC 毫秒时间戳（允许位于 bar 之间）滚动到水平中央。 |
@@ -110,6 +110,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `scroll_enabled()` | 是否允许用户手势与快捷键平移；默认 `true`。 |
 | `set_zoom_enabled(enabled)` | 启用或禁用用户滚轮/键盘缩放与 `ZoomIn`/`ZoomOut` 动作；等值返回 `false`，且不重绘、不清十字光标或选择。程序化 `zoom_at_*` 始终可用。 |
 | `set_scroll_enabled(enabled)` | 启用或禁用用户拖动/键盘平移与 `Scroll*` 动作；等值返回 `false`，且不重绘、不清十字光标或选择。程序化 `scroll_*` 与 `set_viewport` 始终可用。 |
+
+每个 `scroll_*` / `zoom_at_*` 方法在返回 `true` 且视口实际变化时，在 `VisibleRangeChanged` 之后派发一个 `ViewportAction`：`zoom_at_*` 的 kind 为 `Zoom`，`scroll_*` 与 `scroll_to_real_time` 为 `Scroll`；窗格为显式传入的窗格，`scroll_to_real_time` 使用生效布局的第一个可见窗格。`set_viewport` 只派发 `VisibleRangeChanged`，从不派发 `ViewportAction`。全部事件与固定派发顺序见[事件](events.md)。
 
 ## 指标
 

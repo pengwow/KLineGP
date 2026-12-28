@@ -70,7 +70,7 @@ Indikatoren haben eigene Leitfäden: [Indikatoren](indicators.md) behandelt die 
 
 ## Chart-Ereignisse und Marker
 
-`ChartEvent` und `ChartEventListener` decken acht Arten von Zustandsänderungen ab, mit synchroner Verteilung in Registrierungsreihenfolge, Entfernen per Abonnement-ID und einer Basis für neue Listener, die dem aktuellen Zustand entspricht. Variantenliste, Nutzdaten und Verteilungsreihenfolge stehen unter [Ereignisse](events.md).
+`ChartEvent` und `ChartEventListener` decken zwölf Arten von Zustandsänderungen ab, mit synchroner Verteilung in Registrierungsreihenfolge, Entfernen per Abonnement-ID und einer Basis für neue Listener, die dem aktuellen Zustand entspricht. Variantenliste, Nutzdaten und Verteilungsreihenfolge stehen unter [Ereignisse](events.md).
 
 Seit 0.2.0 akzeptiert die Ansicht außerdem eine schreibgeschützte Ebene für Ereignismarkierungen im Haupt-Preisbereich. Rufen Sie `KLineChartView::replace_markers` mit einer vollständigen Liste von `ChartMarker`-Werten auf, ziehen Sie sie mit `clear_markers` zurück und lesen Sie sie mit `markers()` wieder aus. Marker sind reine Anzeigedaten und von `Overlay`, der Zeichenwerkzeugleiste und `overlay_store` getrennt; Datenmodell, Layout und Interaktionsregeln stehen unter [Ereignismarkierungen](markers.md).
 

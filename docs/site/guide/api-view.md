@@ -52,7 +52,7 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `create_indicator_pane(key, insert, cx)` | Atomically creates a new indicator pane and its built-in instance; `insert: PaneInsert` is `After(PaneId)` or `End`. Returns `None` for an invalid key, an unknown `After` target or exhausted pane/indicator ids, leaving layout and state unchanged. |
 | `create_registered_indicator_pane(key, insert, cx)` | Same atomic creation from a registered custom definition; returns `Result<(PaneId, IndicatorId), IndicatorBuildError>`, with `Invalid` for an unknown target or exhausted ids. |
 | `remove_pane(pane, cx)` | Removes a non-main pane and its indicators; `false` for the main pane or an unknown id. Remaining pane ids are not renumbered, and removing the maximized pane restores the full layout first. |
-| `set_pane_height_ratio(pane, ratio, cx)` | Writes the configured height weight only; requires a finite ratio `> 0`, returns whether it changed, and does not resolve geometry or reset interaction. |
+| `set_pane_height_ratio(pane, ratio, cx)` | Writes the configured height weight only; requires a finite ratio `> 0`, returns whether it changed, emits `PanesChanged` on success, and does not resolve geometry or reset interaction. |
 | `set_pane_maximized(pane, cx)` | Maximizes one pane (`Some`) or restores the full layout (`None`); only a temporary single-pane layout is solved, so `layout()` keeps the full configuration. Returns `false` when unchanged or for an unknown pane. |
 
 `maximized_pane()` reports the active maximized pane, or `None`.
@@ -91,7 +91,7 @@ Methods that return `bool` report whether state actually changed (an equal value
 
 | Method | Behavior |
 |---|---|
-| `set_viewport(viewport, cx)` | Programmatic viewport update, clamped to legal limits when the plot width is known; updates auto-follow and can trigger automatic older-page loading. |
+| `set_viewport(viewport, cx)` | Programmatic viewport update, clamped to legal limits when the plot width is known; updates auto-follow and can trigger automatic older-page loading. Emits only `VisibleRangeChanged`, never `ViewportAction`. |
 | `scroll_by_distance(pane, distance_px, cx)` | Scrolls horizontally by a pixel distance; positive values move toward newer data, negative toward older data. |
 | `scroll_to_data_index(pane, data_index, cx)` | Scrolls a continuous data index (fractions allowed) to the horizontal center, keeping the zoom level. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | Scrolls a UTC-millisecond timestamp (between bars allowed) to the horizontal center. |
@@ -110,6 +110,8 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `scroll_enabled()` | Whether user gestures and shortcuts may pan; defaults to `true`. |
 | `set_zoom_enabled(enabled)` | Enables or disables user wheel/keyboard zoom and the `ZoomIn`/`ZoomOut` actions; an equal value returns `false`, and it does not repaint or clear the crosshair or selection. Programmatic `zoom_at_*` stays available. |
 | `set_scroll_enabled(enabled)` | Enables or disables user drag/keyboard pan and `Scroll*` actions; an equal value returns `false`, and it does not repaint or clear the crosshair or selection. Programmatic `scroll_*` and `set_viewport` stay available. |
+
+Each `scroll_*` / `zoom_at_*` method emits one `ViewportAction` after `VisibleRangeChanged` when it returns `true` and the viewport actually changed: `zoom_at_*` uses kind `Zoom`, while `scroll_*` and `scroll_to_real_time` use `Scroll`; the pane is the explicitly passed pane, or the first visible pane of the effective layout for `scroll_to_real_time`. `set_viewport` emits only `VisibleRangeChanged`, never `ViewportAction`. See [Events](events.md) for every event and the fixed dispatch order.
 
 ## Indicators
 

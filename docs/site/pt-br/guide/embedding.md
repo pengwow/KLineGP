@@ -70,7 +70,7 @@ Os indicadores têm guias próprios: [Indicadores](indicators.md) cobre os 27 in
 
 ## Eventos e marcadores
 
-`ChartEvent` e `ChartEventListener` cobrem oito tipos de mudança de estado, com transmissão síncrona na ordem de registro, remoção por ID de assinatura e um estado de referência do novo listener definido como o estado atual. A lista de variantes, as cargas e a ordem de despacho estão em [Eventos](events.md).
+`ChartEvent` e `ChartEventListener` cobrem doze tipos de mudança de estado, com transmissão síncrona na ordem de registro, remoção por ID de assinatura e um estado de referência do novo listener definido como o estado atual. A lista de variantes, as cargas e a ordem de despacho estão em [Eventos](events.md).
 
 Desde a versão 0.2.0, a visualização também aceita uma camada somente leitura de marcadores de eventos no painel de preços principal. Chame `KLineChartView::replace_markers` com uma lista completa de valores `ChartMarker`, retire-a com `clear_markers` e leia-a de volta com `markers()`. Os marcadores são somente para exibição e ficam separados de `Overlay`, da barra de ferramentas de desenho e de `overlay_store`; o modelo de dados, o layout e as regras de interação estão em [Marcadores de eventos](markers.md).
 

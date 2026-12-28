@@ -52,7 +52,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `create_indicator_pane(key, insert, cx)` | 새 지표 패널과 그 내장 인스턴스를 원자적으로 생성합니다. `insert: PaneInsert`는 `After(PaneId)` 또는 `End`. 잘못된 key, 알 수 없는 `After` 대상, 패널/지표 id 소진 시 `None`을 반환하며 레이아웃과 상태는 변하지 않습니다. |
 | `create_registered_indicator_pane(key, insert, cx)` | 등록된 사용자 정의 정의로 같은 원자적 생성을 수행합니다. `Result<(PaneId, IndicatorId), IndicatorBuildError>`를 반환하며, 알 수 없는 대상이나 id 소진 시 `Invalid`. |
 | `remove_pane(pane, cx)` | 메인이 아닌 패널과 그 지표를 제거합니다. 메인 패널 또는 알 수 없는 id는 `false`. 나머지 패널 id는 다시 번호가 매겨지지 않으며, 최대화된 패널을 제거하면 먼저 전체 레이아웃을 복원합니다. |
-| `set_pane_height_ratio(pane, ratio, cx)` | 구성된 높이 가중치만 기록합니다. 유한하고 `> 0`인 ratio가 필요하며, 변경 여부를 반환하고 지오메트리를 다시 풀거나 상호작용을 초기화하지 않습니다. |
+| `set_pane_height_ratio(pane, ratio, cx)` | 구성된 높이 가중치만 기록합니다. 유한하고 `> 0`인 ratio가 필요하며, 변경 여부를 반환하고, 성공 시 `PanesChanged`를 발생시키며, 지오메트리를 다시 풀거나 상호작용을 초기화하지 않습니다. |
 | `set_pane_maximized(pane, cx)` | 한 패널을 최대화(`Some`)하거나 전체 레이아웃을 복원(`None`)합니다. 임시 단일 패널 레이아웃만 풀기 때문에 `layout()`은 전체 구성을 유지합니다. 변경이 없거나 알 수 없는 패널이면 `false`. |
 
 `maximized_pane()`은 현재 최대화된 패널 또는 `None`을 반환합니다.
@@ -91,7 +91,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 | 메서드 | 동작 |
 |---|---|
-| `set_viewport(viewport, cx)` | 프로그래밍 방식 뷰포트 갱신. 플롯 너비를 알면 합법적 범위로 클램프됩니다. 자동 추적을 갱신하고 이전 페이지 자동 로드를 트리거할 수 있습니다. |
+| `set_viewport(viewport, cx)` | 프로그래밍 방식 뷰포트 갱신. 플롯 너비를 알면 합법적 범위로 클램프됩니다. 자동 추적을 갱신하고 이전 페이지 자동 로드를 트리거할 수 있습니다. `VisibleRangeChanged`만 발생시키며 `ViewportAction`은 발생시키지 않습니다. |
 | `scroll_by_distance(pane, distance_px, cx)` | 픽셀 거리로 수평 스크롤합니다. 양수는 새 데이터 방향, 음수는 이전 데이터 방향. |
 | `scroll_to_data_index(pane, data_index, cx)` | 연속 데이터 인덱스(소수 허용)를 수평 중앙으로 스크롤하고 확대 수준을 유지합니다. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | UTC 밀리초 타임스탬프(바 사이 허용)를 수평 중앙으로 스크롤합니다. |
@@ -110,6 +110,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `scroll_enabled()` | 사용자 제스처와 단축키로 팬이 가능한지. 기본값 `true`. |
 | `set_zoom_enabled(enabled)` | 사용자 휠/키보드 확대/축소와 `ZoomIn`/`ZoomOut` 동작을 활성/비활성화합니다. 같은 값이면 `false`를 반환하고, 다시 그리지 않으며 십자선이나 선택을 지우지 않습니다. 프로그래밍 방식 `zoom_at_*`는 항상 사용 가능합니다. |
 | `set_scroll_enabled(enabled)` | 사용자 드래그/키보드 팬과 `Scroll*` 동작을 활성/비활성화합니다. 같은 값이면 `false`를 반환하고, 다시 그리지 않으며 십자선이나 선택을 지우지 않습니다. 프로그래밍 방식 `scroll_*`와 `set_viewport`는 항상 사용 가능합니다. |
+
+각 `scroll_*` / `zoom_at_*` 메서드는 `true`를 반환하고 뷰포트가 실제로 바뀐 경우 `VisibleRangeChanged` 뒤에 `ViewportAction` 하나를 발생시킵니다. `zoom_at_*`의 kind는 `Zoom`, `scroll_*`와 `scroll_to_real_time`은 `Scroll`입니다. 패널은 명시적으로 전달된 패널이며, `scroll_to_real_time`은 유효 레이아웃의 첫 번째 가시 패널입니다. `set_viewport`는 `VisibleRangeChanged`만 발생시키고 `ViewportAction`은 발생시키지 않습니다. 모든 이벤트와 고정 디스패치 순서는 [이벤트](events.md)를 참고하세요.
 
 ## 지표
 

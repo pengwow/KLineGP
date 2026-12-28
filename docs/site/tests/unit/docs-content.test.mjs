@@ -113,7 +113,7 @@ const PAGES = {
       'create_indicator_pane', 'create_registered_indicator_pane', 'remove_pane',
       'set_pane_height_ratio', 'set_pane_maximized', 'maximized_pane',
       'remove_overlay', 'zoom_enabled', 'scroll_enabled', 'set_zoom_enabled',
-      'set_scroll_enabled'
+      'set_scroll_enabled', 'PanesChanged', 'ViewportAction'
     ]
   },
   'custom-indicators': {
@@ -179,7 +179,9 @@ const PAGES = {
       'OverlayKind', 'ChartMarker', 'MarkerId', 'event_listener', 'set_event_listener',
       'subscribe_chart_events', 'unsubscribe_chart_events', 'clear_chart_event_subscriptions',
       'chart_event_subscription_count', 'with_handler', 'add_handler', 'remove_handler',
-      'dispatch', 'RealtimeStatusChanged', 'RealtimeStatus'
+      'dispatch', 'RealtimeStatusChanged', 'RealtimeStatus',
+      'PanesChanged', 'ViewportAction', 'ViewportActionKind', 'CandleBarClicked',
+      'PaneDividerDragged', 'Pane', 'PaneId', 'Bar'
     ]
   },
   markers: {
@@ -272,8 +274,9 @@ const PAGES = {
       'PriceScale', 'Theme', 'ThemeOverrides', 'Color', 'DisplayOptions', 'TimeZoneOffset',
       'Locale', 'AxisTickFormatters', 'TimeLabelContext', 'TooltipFormatter', 'TooltipContext',
       'MAX_TOOLTIP_LINES', 'ChartEvent', 'ChartEventListener', 'ChartEventSubscriptionId',
-      'RealtimeStatusChanged', 'overlay_store', 'SymbolMeta', 'PeriodSpec', 'PeriodUnit',
-      'volume_precision'
+      'RealtimeStatusChanged', 'PanesChanged', 'ViewportAction', 'ViewportActionKind',
+      'CandleBarClicked', 'PaneDividerDragged', 'overlay_store', 'SymbolMeta', 'PeriodSpec',
+      'PeriodUnit', 'volume_precision'
     ]
   },
   faq: {
@@ -315,7 +318,9 @@ const PAGES = {
       'active_marker', 'dismiss_marker_detail', 'overlay_store', 'gpui = "=0.3.0"',
       '1.100', 'edition 2024', 'Apache-2.0', 'macOS arm64', 'non_exhaustive',
       'volume_precision', 'PeriodSpec', 'PeriodUnit', 'set_symbol_meta',
-      'ChartConfig', 'zoom_enabled', 'scroll_enabled'
+      'ChartConfig', 'zoom_enabled', 'scroll_enabled',
+      'PanesChanged', 'ViewportAction', 'ViewportActionKind', 'CandleBarClicked',
+      'PaneDividerDragged'
     ]
   },
   charts: {
@@ -339,7 +344,7 @@ const PAGES = {
       'MAX_TOOLTIP_LINES', 'CrosshairChanged', 'LodLevel', 'Full', 'Thin', 'Line',
       'Column', 'decide_lod', '64-bar', 'bar_width',
       'PaneInsert', 'create_indicator_pane', 'remove_pane', 'set_pane_height_ratio',
-      'set_pane_maximized', 'maximized_pane'
+      'set_pane_maximized', 'maximized_pane', 'PanesChanged', 'PaneDividerDragged'
     ]
   },
   interaction: {
@@ -363,7 +368,8 @@ const PAGES = {
       'set_hotkeys', 'hotkeys', 'DRAG_START_THRESHOLD_PX', 'WHEEL_ZOOM_SENSITIVITY',
       'KEYBOARD_PAN_FRACTION', 'KEYBOARD_ZOOM_FACTOR', 'FocusLost',
       'accessibility_summary', 'resizing_divider', 'CrosshairChanged',
-      'zoom_enabled', 'scroll_enabled', 'set_zoom_enabled', 'set_scroll_enabled'
+      'zoom_enabled', 'scroll_enabled', 'set_zoom_enabled', 'set_scroll_enabled',
+      'ViewportAction', 'ViewportActionKind', 'CandleBarClicked', 'PaneDividerDragged'
     ]
   },
   examples: {

@@ -70,7 +70,7 @@ impl Render for ChartHost {
 
 ## チャートイベントとマーカー
 
-`ChartEvent` と `ChartEventListener` は 8 種類の状態変化を扱い、登録順の同期ブロードキャスト、購読 ID による解除、新しいリスナーの基準を現在の状態に設定する動作に対応します。バリアント一覧、ペイロード、ディスパッチ順序は[イベント](events.md)にあります。
+`ChartEvent` と `ChartEventListener` は 12 種類の状態変化を扱い、登録順の同期ブロードキャスト、購読 ID による解除、新しいリスナーの基準を現在の状態に設定する動作に対応します。バリアント一覧、ペイロード、ディスパッチ順序は[イベント](events.md)にあります。
 
 0.2.0 以降、ビューはメインの価格ペイン上に読み取り専用のイベントマーカー層も受け付けます。`KLineChartView::replace_markers` で `ChartMarker` の完全な一覧を渡し、`clear_markers` で撤回し、`markers()` で読み戻します。マーカーは表示専用で、`Overlay`、描画ツールバー、`overlay_store` とは分離されています。データモデル、レイアウト、インタラクションの規則は[イベントマーカー](markers.md)にあります。
 

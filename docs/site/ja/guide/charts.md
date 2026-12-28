@@ -47,6 +47,8 @@ description: チャートスタイル、マルチペインレイアウト、最�
 - ペイン id は安定しています。初期レイアウトは順に割り当て、実行時に作成されたペインは現在の最大 id の checked +1 を取り、ペインを削除しても残りは振り直されません。`remove_pane(pane, cx)` はメイン以外のペインとそのインジケーターを削除します（メインは拒否されます）。`remove_indicator` は非メインペインの最後のインジケーターが消えたとき引き続きそのペインを自動削除します。最大化中のペインを削除する場合（この自動削除を含む）は先に完全なレイアウトへ戻します。
 - `set_pane_height_ratio(pane, ratio, cx)` は設定の高さ比率だけを変更します（有限かつ `> 0`）。ジオメトリの再解決やインタラクションのリセットは行いません。`set_pane_maximized(pane, cx)` / `maximized_pane()` は 1 ペインを最大化するか `None` で完全なレイアウトに戻します。一時的な単一ペインのレイアウトだけを解決するため、`layout()` は完全な構成を保持します。隠れているペインの `visible_range`、ピクセル変換、`y_axis_layouts`、`axis_scales`、`price_scale` は `None` を返し、`x_axis` は最大化ペインの下端に従います。
 - 別のペインを最大化してメインペインが隠れているとき、Overlay、イベントマーカー、マーカー詳細カード、最新価格ライン/バブルは描画されずヒットテストもされません（`overlay_hit_at` と `overlay_handle_rects` は空を返し、アクティブな Overlay ツールもインジケーターペイン上で描画を開始できません）。メインペインを復元するか最大化を解除すると、それらのレイヤーが再構築されます。
+- `PanesChanged` は構成されたレイアウトが実際に変わったときに発行されます：ペインの数または順序、いずれかのペインの `id`、`kind`、`height_ratio`、または最大化ペイン。ペイロードは最大化中も完全な構成レイアウトを運び `maximized` を別途報告し、`y_axes` または `indicators` だけの変化は無視されます。`set_pane_height_ratio` は成功時に発行し、ペインの作成/削除、`set_pane_maximized`、`remove_indicator` がペインを削除したとき、区切り線のドラッグ終了時に比率が変わった場合も発行します。
+- 区切り線のドラッグ中は `PanesChanged` を発行しません。ユーザーの解放、ドラッグを終えるマウス退出、フォーカス喪失時に、比率が実際に変わった場合のみ先に `PanesChanged` を発行し、続いて正確に 1 回の `PaneDividerDragged` を発行します（`divider_index` は `resizing_divider()` と一致し、左右はドラッグ開始時の隣接ペイン id）。移動のない解放は `PaneDividerDragged` のみを発行します。プログラムによる終了やキャンセルでは `PaneDividerDragged` を発行しません（ドラッグ中の比率の変化は、後続または即時の `PanesChanged` に現れる場合があります）。
 
 `ChartConfig.responsive_price_axis`（既定値 `false`）は、ビューポート幅が 1280 論理 px 未満のときに価格軸をコンパクトスタイルへ切り替えます。56 px の軸幅と、より小さな目盛りおよびバブルテキストを含みます。設定された `layout.y_axis_width` はワイドスクリーンの基準値のままです。正確な閾値とサイズは[設定とレイアウト](api-config.md)を参照してください。
 

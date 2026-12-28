@@ -152,7 +152,7 @@ Consultez [Événements](events.md) pour les charges utiles, l’ordre de diffus
 
 ## Voir aussi
 
-- [Événements](events.md) — les huit événements de graphique et la façon dont les événements de marqueur sont diffusés.
+- [Événements](events.md) — les douze événements de graphique et la façon dont les événements de marqueur sont diffusés.
 - [Dessin et Overlays](overlays.md) — objets dessinés par l’utilisateur, distincts des marqueurs en lecture seule.
 - [Fonctionnalités](capabilities.md) — la surface complète des fonctionnalités et les limites globales.
 - [Référence de l’API View](api-view.md) — les méthodes groupées de marqueurs sur `KLineChartView`.

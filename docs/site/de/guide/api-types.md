@@ -119,7 +119,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | Typ | Felder und Semantik |
 |---|---|
-| `ChartEvent` | Acht Varianten: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`. |
+| `ChartEvent` | Zwölf Varianten: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`. |
+| `ViewportActionKind` | `{ Zoom, Scroll }`: Art einer `ViewportAction`. |
 | `ChartEventListener` | Klonbare Callback-Tabelle mit `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` und `dispatch`. |
 | `ChartEventSubscriptionId` | Monotone Abonnement-ID, von einem `ChartEventListener` vergeben; nach dem Entfernen nie wiederverwendet. |
 

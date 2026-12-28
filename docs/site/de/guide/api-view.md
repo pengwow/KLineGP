@@ -52,7 +52,7 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `create_indicator_pane(key, insert, cx)` | Erstellt atomar einen neuen Indikatorbereich und seine integrierte Instanz; `insert: PaneInsert` ist `After(PaneId)` oder `End`. Liefert `None` für einen ungültigen Schlüssel, ein unbekanntes `After`-Ziel oder erschöpfte Bereichs-/Indikator-IDs und lässt Layout und Zustand unverändert. |
 | `create_registered_indicator_pane(key, insert, cx)` | Dieselbe atomare Erstellung aus einer registrierten benutzerdefinierten Definition; liefert `Result<(PaneId, IndicatorId), IndicatorBuildError>`, mit `Invalid` für unbekanntes Ziel oder erschöpfte IDs. |
 | `remove_pane(pane, cx)` | Entfernt einen Nicht-Hauptbereich samt seiner Indikatoren; `false` für den Hauptbereich oder eine unbekannte ID. Verbleibende Bereichs-IDs werden nicht neu nummeriert; das Entfernen des maximierten Bereichs stellt zuerst das vollständige Layout wieder her. |
-| `set_pane_height_ratio(pane, ratio, cx)` | Schreibt nur das konfigurierte Höhengewicht; erfordert ein finites Verhältnis `> 0`, liefert, ob es sich geändert hat, und löst weder Geometrie neu auf noch setzt es Interaktionen zurück. |
+| `set_pane_height_ratio(pane, ratio, cx)` | Schreibt nur das konfigurierte Höhengewicht; erfordert ein finites Verhältnis `> 0`, liefert, ob es sich geändert hat, löst bei Erfolg `PanesChanged` aus und löst weder Geometrie neu auf noch setzt es Interaktionen zurück. |
 | `set_pane_maximized(pane, cx)` | Maximiert einen Bereich (`Some`) oder stellt das vollständige Layout wieder her (`None`); nur ein temporäres Ein-Bereich-Layout wird aufgelöst, sodass `layout()` die vollständige Konfiguration behält. Liefert `false` bei unverändertem Wert oder unbekanntem Bereich. |
 
 `maximized_pane()` meldet den aktiv maximierten Bereich oder `None`.
@@ -91,7 +91,7 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 
 | Methode | Verhalten |
 |---|---|
-| `set_viewport(viewport, cx)` | Programmgesteuerte Viewport-Aktualisierung, auf zulässige Grenzen beschränkt, wenn die Diagrammbreite bekannt ist; aktualisiert Auto-Follow und kann automatisches Laden älterer Seiten auslösen. |
+| `set_viewport(viewport, cx)` | Programmgesteuerte Viewport-Aktualisierung, auf zulässige Grenzen beschränkt, wenn die Diagrammbreite bekannt ist; aktualisiert Auto-Follow und kann automatisches Laden älterer Seiten auslösen. Löst nur `VisibleRangeChanged` aus, nie `ViewportAction`. |
 | `scroll_by_distance(pane, distance_px, cx)` | Scrollt horizontal um eine Pixeldistanz; positive Werte bewegen zu neueren Daten, negative zu älteren. |
 | `scroll_to_data_index(pane, data_index, cx)` | Scrollt einen kontinuierlichen Datenindex (Brüche erlaubt) in die horizontale Mitte und behält das Zoomniveau. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | Scrollt einen UTC-Millisekunden-Zeitstempel (zwischen Balken erlaubt) in die horizontale Mitte. |
@@ -110,6 +110,8 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `scroll_enabled()` | Ob Benutzergesten und Tastenkürzel schwenken dürfen; Standard `true`. |
 | `set_zoom_enabled(enabled)` | Aktiviert oder deaktiviert Mausrad-/Tastatur-Zoom des Benutzers und die Aktionen `ZoomIn`/`ZoomOut`; bei gleichem Wert `false`, und es wird nicht neu gezeichnet oder Fadenkreuz bzw. Auswahl gelöscht. Programmgesteuertes `zoom_at_*` bleibt verfügbar. |
 | `set_scroll_enabled(enabled)` | Aktiviert oder deaktiviert Benutzer-Ziehen/Tastatur-Schwenken und `Scroll*`-Aktionen; bei gleichem Wert `false`, und es wird nicht neu gezeichnet oder Fadenkreuz bzw. Auswahl gelöscht. Programmgesteuertes `scroll_*` und `set_viewport` bleiben verfügbar. |
+
+Jede `scroll_*`- / `zoom_at_*`-Methode löst eine `ViewportAction` nach `VisibleRangeChanged` aus, wenn sie `true` liefert und sich der Viewport tatsächlich geändert hat: `zoom_at_*` hat die Art `Zoom`, `scroll_*` und `scroll_to_real_time` die Art `Scroll`; das Pane ist das explizit übergebene Pane oder bei `scroll_to_real_time` das erste sichtbare Pane des wirksamen Layouts. `set_viewport` löst nur `VisibleRangeChanged` aus, nie `ViewportAction`. Alle Ereignisse und die feste Dispatch-Reihenfolge stehen unter [Ereignisse](events.md).
 
 ## Indikatoren
 

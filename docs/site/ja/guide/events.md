@@ -1,11 +1,11 @@
 ---
 title: イベント
-description: 8 種類の ChartEvent バリアント、固定のディスパッチ順、ChartEventListener、動的サブスクリプションのベースライン意味論を説明します。
+description: 12 種類の ChartEvent バリアント、固定のディスパッチ順、ChartEventListener、動的サブスクリプションのベースライン意味論を説明します。
 ---
 
 # イベント
 
-KLineGP は 8 種類の `ChartEvent` バリアントを通じて、公開状態の変化をホストコードへ通知します。イベントは変化後の状態値だけを運び、エンティティや可変参照は含みません。ディスパッチは同期的で、ビューが変更を適用した後に実行されるため、コールバックは公開状態の一貫したスナップショットを観察します。
+KLineGP は 12 種類の `ChartEvent` バリアントを通じて、公開状態の変化をホストコードへ通知します。イベントは変化後の状態値だけを運び、エンティティや可変参照は含みません。ディスパッチは同期的で、ビューが変更を適用した後に実行されるため、コールバックは公開状態の一貫したスナップショットを観察します。
 
 ## イベントモデル
 
@@ -26,12 +26,20 @@ KLineGP は 8 種類の `ChartEvent` バリアントを通じて、公開状態�
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | `replace_markers` または `clear_markers` でマーカーリストが実際に変わったとき。ペイロードはホスト順の全マーカーのコピーです。 |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | ホバープレビューまたは固定詳細の状態が変わったとき。クリアされた場合も含みます。 |
 | `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | リアルタイム購読の状態が実際に変わったとき：開始・停止、購読の成功・失敗、更新チャネルの閉鎖、またはロード・切り替え・データ置換による自動クリーンアップ。実際の状態変化ごとに 1 回だけ発火します。 |
+| `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | 構成されたペインレイアウトが実際に変わったとき。ペインの数と順序、各ペインの `id`、`kind`、`height_ratio`、および最大化ペインを比較し、`y_axes` または `indicators` だけの変更では発火しません。`panes` は最大化中でも完全な構成レイアウトで、`maximized` は一時的な最大化ペインを別途報告します。`create_indicator_pane` / `create_registered_indicator_pane`、成功した `set_pane_height_ratio`、`remove_indicator`（空になったインジケーターペインの自動削除を含む）、`remove_pane`、`set_pane_maximized` で発火し、区切り線のドラッグ終了時に比率が実際に変わった場合にも発火します。 |
+| `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | ズームまたはスクロール操作が横方向のビューポートを実際に変えたとき。状態イベントの後（`VisibleRangeChanged` の後）に、1 操作につき 1 イベントでディスパッチされます。`ViewportActionKind` は `{ Zoom, Scroll }`：ホイールズームはポインターが当たった可視ペインの `Zoom`；キーボードの `Plus`/`Minus` は `Zoom`、左右の矢印 / `PageUp` / `PageDown` / `Home` / `End` は実効レイアウトの最初の可視ペインの `Scroll`；左ドラッグのパンはボタンが押されたペインの `Scroll`（ポインターがペインをまたいでも同じ、当たったペインにフォールバック）；プログラムによる `zoom_at_*` は `Zoom`、`scroll_*` / `scroll_to_real_time` は `Scroll` で、ペインは指定されたペインまたは実効レイアウトの最初の可視ペインです。`set_viewport` は発火しません。無操作、無効な対象、無効化されたスイッチ、プロット外の入力は発火しません。`auto_follow` だけの変化はビューポート操作ではありません。 |
+| `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | ユーザーがメインペインのローソク足を左クリックしたとき。メイン価格ペインが可視で、押下と解放が同じメインローソク足スロットとペインに当たり、ポインターの移動が `DRAG_START_THRESHOLD_PX`（3 論理 px）以内である必要があります。`data_index` は `[0, len)` 内の丸められたローソク足スロットインデックス（クランプなし）で、形成中のバーを含みます。`bar` はイベント時点の現在の `Series` から読み取られ、`Series::get(data_index)` と一致します。空白領域、右側の余白、価格軸、他のペイン、凡例のヒット、Overlay のヒット、アクティブな Overlay ツールまたはセッション、マーカーバブル、Overlay ツールバー、インジケーターパラメーターダイアログ、グループ化メニュー、スタイルパネルとそのポップアップ、再試行バナー、区切り線、アクティブなマーカー、非表示のメインペインでは発火しません。ズームまたはスクロールが無効でもクリック通知は抑制されません。 |
+| `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | ユーザーがペイン区切り線のドラッグを終えたとき（マウス解放、ドラッグを終えるマウス退出、フォーカス喪失）。1 回のドラッグにつき正確に 1 回発火します。`divider_index` は `resizing_divider()` と一致し、`left` / `right` はドラッグ開始時の隣接ペイン id です。ドラッグ中に `PanesChanged` は発火しません。終了時は比率が実際に変わった場合にのみ先に `PanesChanged` が発火し、その後に `PaneDividerDragged` が続きます。移動のない解放では `PaneDividerDragged` のみが発火します。プログラムによる終了やキャンセルでは発火しません。 |
 
 ## ディスパッチ順とルール
 
-- 固定順は `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged` です。
+- 固定順は `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` です。
 - 元の 5 イベントの相対順は変わりません。2 つのマーカーイベントは `OverlayToolChanged` の後に追加され、先に `MarkersChanged`、次に `MarkerInteractionChanged` が来ます。
 - `RealtimeStatusChanged` は既存の 7 種類のイベントの後に追加され、`RealtimeStatus` が実際に変わったとき（失敗とチャネル閉鎖を含む）にのみ発火します。購読からドレインされたリアルタイム更新のバッチは到着順に適用され、更新ごとではなくバッチ末尾で 1 回だけイベントを発行します。
+- `PanesChanged` は `RealtimeStatusChanged` の後に追加されます。完全なレイアウトのペイン数と順序、各ペインの id、kind、`height_ratio`、および最大化ペインを比較し、`y_axes` と `indicators` だけの変化は無視します。ペイロードは最大化中も含めて完全な構成レイアウトで、`maximized` は別途報告されます。
+- `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` はすべての状態イベントの後に追加されるアクションイベントで、順序は上記のとおりです。`ViewportAction` はビューポートが実際に変わったときにのみ、1 操作につき 1 回発火します。発火条件とペイン/kind のルールは上の表に記載しています。
+- 区切り線のドラッグ中は `PanesChanged` を発火しません。ユーザーの解放、ドラッグを終えるマウス退出、フォーカス喪失時に、比率が実際に変わった場合は先に `PanesChanged`、続いて正確に 1 回の `PaneDividerDragged` を発火します。移動のない解放は `PaneDividerDragged` のみを発火します。プログラムによる終了やキャンセルはドラッグを終了しますが `PaneDividerDragged` は発火しません。
+- `CandleBarClicked` は、しきい値と同一スロットのチェックを通過し、可視のメイン価格ペインに当たった左クリックでのみ発火します。`data_index` は形成中のバーを含み、`bar` はイベント時点の現在のシリーズと一致します。クリックとビューポート通知のために新しい公開 API は追加されません。
 - ディスパッチは登録順による同期ブロードキャストです。ハンドラーはディスパッチ開始時にスナップショットへ集められるため、コールバック中に追加または削除されたコールバックは現在のラウンドに影響しません。
 - コールバックはすばやく戻るべきで、現在のビューを同期的に変更したり、同じエンティティの再入更新を引き起こしたりしてはいけません。
 - イベントスナップショットはマーカーのリビジョンとホバー/アクティブのマーカー id だけを保存するため、`replace_markers` を一度も呼ばないホストはマーカーイベントを受け取りません。
@@ -91,7 +99,7 @@ chart.update(cx, |view, _cx| {
 
 ## 制限
 
-- 状態イベントは 8 種類だけです。より細かなインタラクション、テーマ変更、インジケーター更新のための別ドメインはありません。
+- 状態イベントは 12 種類だけです。より細かなインタラクション、テーマ変更、インジケーター更新のための別ドメインはありません。
 - 優先度、条件フィルター、デバウンス、非同期キューはサポートされません。コールバックは発行元の呼び出し内で同期的に実行されます。
 - ワイルドカードサブスクリプションはありません。コールバックはすべてのイベントを受け取り、関心のあるバリアントを自分で照合する必要があります。
 - イベントのペイロードは公開状態の値のみを含み、ビュー、シーン、可変ハンドルを公開しません。

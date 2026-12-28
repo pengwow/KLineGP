@@ -52,7 +52,7 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `create_indicator_pane(key, insert, cx)` | Crée atomiquement un nouveau panneau d’indicateur et son instance intégrée ; `insert: PaneInsert` vaut `After(PaneId)` ou `End`. Renvoie `None` pour une clé invalide, une cible `After` inconnue ou des identifiants de panneau/indicateur épuisés, sans modifier la disposition ni l’état. |
 | `create_registered_indicator_pane(key, insert, cx)` | Même création atomique depuis une définition personnalisée enregistrée ; renvoie `Result<(PaneId, IndicatorId), IndicatorBuildError>`, avec `Invalid` pour une cible inconnue ou des identifiants épuisés. |
 | `remove_pane(pane, cx)` | Supprime un panneau non principal et ses indicateurs ; `false` pour le panneau principal ou un identifiant inconnu. Les identifiants restants ne sont pas renumérotés ; supprimer le panneau maximisé restaure d’abord la disposition complète. |
-| `set_pane_height_ratio(pane, ratio, cx)` | N’écrit que le poids de hauteur configuré ; exige un ratio fini `> 0`, renvoie s’il a changé, et ne recalcule ni la géométrie ni ne réinitialise l’interaction. |
+| `set_pane_height_ratio(pane, ratio, cx)` | N’écrit que le poids de hauteur configuré ; exige un ratio fini `> 0`, renvoie s’il a changé, émet `PanesChanged` en cas de succès, et ne recalcule ni la géométrie ni ne réinitialise l’interaction. |
 | `set_pane_maximized(pane, cx)` | Maximise un panneau (`Some`) ou restaure la disposition complète (`None`) ; seule une disposition temporaire à un seul panneau est résolue, donc `layout()` conserve la configuration complète. Renvoie `false` si inchangé ou pour un panneau inconnu. |
 
 `maximized_pane()` indique le panneau maximisé actif, ou `None`.
@@ -91,7 +91,7 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 
 | Méthode | Comportement |
 |---|---|
-| `set_viewport(viewport, cx)` | Mise à jour programmatique de la fenêtre d’affichage, bornée aux limites autorisées quand la largeur du tracé est connue ; met à jour le suivi automatique et peut déclencher le chargement automatique d’une page plus ancienne. |
+| `set_viewport(viewport, cx)` | Mise à jour programmatique de la fenêtre d’affichage, bornée aux limites autorisées quand la largeur du tracé est connue ; met à jour le suivi automatique et peut déclencher le chargement automatique d’une page plus ancienne. Émet uniquement `VisibleRangeChanged`, jamais `ViewportAction`. |
 | `scroll_by_distance(pane, distance_px, cx)` | Défile horizontalement d’une distance en pixels ; les valeurs positives vont vers les données plus récentes, les négatives vers les plus anciennes. |
 | `scroll_to_data_index(pane, data_index, cx)` | Défile un indice de données continu (fractions autorisées) jusqu’au centre horizontal en conservant le niveau de zoom. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | Défile un horodatage en millisecondes UTC (entre barres autorisé) jusqu’au centre horizontal. |
@@ -110,6 +110,8 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `scroll_enabled()` | Indique si les gestes et raccourcis de l’utilisateur peuvent défiler ; par défaut `true`. |
 | `set_zoom_enabled(enabled)` | Active ou désactive le zoom molette/clavier de l’utilisateur et les actions `ZoomIn`/`ZoomOut` ; une valeur égale renvoie `false`, et il ne redessine pas et ne vide ni le réticule ni la sélection. Le `zoom_at_*` programmatique reste disponible. |
 | `set_scroll_enabled(enabled)` | Active ou désactive le défilement par glissement/clavier de l’utilisateur et les actions `Scroll*` ; une valeur égale renvoie `false`, et il ne redessine pas et ne vide ni le réticule ni la sélection. Le `scroll_*` programmatique et `set_viewport` restent disponibles. |
+
+Chaque méthode `scroll_*` / `zoom_at_*` émet une `ViewportAction` après `VisibleRangeChanged` lorsqu’elle renvoie `true` et que le viewport a réellement changé : `zoom_at_*` a le kind `Zoom`, tandis que `scroll_*` et `scroll_to_real_time` ont le kind `Scroll` ; le panneau est celui passé explicitement, ou le premier panneau visible de la disposition effective pour `scroll_to_real_time`. `set_viewport` émet uniquement `VisibleRangeChanged`, jamais `ViewportAction`. Voir [Événements](events.md) pour tous les événements et l’ordre de diffusion fixe.
 
 ## Indicateurs
 

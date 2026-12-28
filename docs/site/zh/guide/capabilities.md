@@ -16,7 +16,7 @@ description: KLineGP 0.2.0 的能力地图，覆盖数据、图表、指标、�
 | 指标 | 使用 27 个内置指标或编写编译期 Rust 自定义指标，从图例切换输出，在参数弹窗中编辑参数，并把指标绑定到 Y 轴。 | [指标](indicators.md)、[自定义指标](custom-indicators.md) |
 | 画线与覆盖物 | 用 18 个内置工具画线，支持锚点编辑与吸附、锁定与显隐、用 `remove_overlay` 按 id 删除未锁定的 Overlay、在样式面板中修改选中对象样式、把工具栏折叠为分组，并以 `overlay_store` v1 JSON 保存覆盖物。 | [画线与覆盖物](overlays.md)、[View API 速查](api-view.md) |
 | 坐标轴与显示 | 在同一窗格放置多条 Y 轴（Linear、Log、Percent），调整 `AxisLayoutOptions` 与 `DisplayOptions`，并用 `AxisTickFormatters` 和 `TooltipFormatter` 定制标签。 | [坐标轴与显示](axes-and-formatting.md) |
-| 事件与标记 | 通过 `ChartEventListener` 订阅 8 类 `ChartEvent`，并展示宿主拥有的只读 `ChartMarker` 气泡，支持悬停摘要与固定详情卡片。 | [事件](events.md)、[事件标记](markers.md) |
+| 事件与标记 | 通过 `ChartEventListener` 订阅 12 类 `ChartEvent`，并展示宿主拥有的只读 `ChartMarker` 气泡，支持悬停摘要与固定详情卡片。 | [事件](events.md)、[事件标记](markers.md) |
 | 主题与语言 | 在深/浅 `Theme` 预设间切换，用 `ThemeOverrides` 覆盖单个 token，选择 `Locale`，并把 `ChartStyle` 与字体族搭配使用。 | [主题与外观](theming.md) |
 | 导出与无障碍 | 用 `export_svg` 导出已求解场景，读取 `accessibility_summary`，并通过快捷键用键盘操作图表。 | [View API 速查](api-view.md) |
 | 性能与规模 | 凭借四档 `LOD`、`64-bar` 块摘要、指标增量同步，以及带 `P95` 预算的 P7/P8/P10 回归门禁，支持 10 万至 100 万 bar。 | [性能](performance.md) |
@@ -34,7 +34,7 @@ description: KLineGP 0.2.0 的能力地图，覆盖数据、图表、指标、�
 - **数据**：不内置真实行情源或网络客户端；宿主自行接入行情源，并通过实现 `DataLoader::subscribe` 提供实时更新，视图可自动管理订阅生命周期；见[数据接入](data-integration.md)。
 - **扩展性**：自定义指标仅支持编译期实现。不支持 script/DSL/Python、动态库、热加载或任意自定义图元，也不支持自定义 Overlay/图元注册；见[自定义指标](custom-indicators.md)。
 - **导出**：`export_svg` 仅返回场景级 SVG 字符串，不提供 PNG/JPEG/BMP 位图导出；见[View API 速查](api-view.md)。
-- **事件**：`ChartEventListener` 覆盖八类状态事件，不提供更细的事件域、优先级、条件过滤或异步队列，所有监听器按注册顺序同步广播；见[事件](events.md)。
+- **事件**：`ChartEventListener` 覆盖十二类状态事件，不提供更细的事件域、优先级、条件过滤或异步队列，所有监听器按注册顺序同步广播；见[事件](events.md)。
 - **事件标记**：标记层只读，只在主价格窗格绘制；不提供标记级键盘导航或 Tab 聚焦，高密度标记在主图边缘可能被跳过，标记也不会写入 `overlay_store`；见[事件标记](markers.md)。
 - **平台**：发布版本仅在 macOS arm64 上验证。
 

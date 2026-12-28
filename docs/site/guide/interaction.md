@@ -16,6 +16,9 @@ This page describes how the chart responds once it has focus: mouse, wheel and k
 - A pane divider can be dragged when the press lands within the divider hit tolerance; `resizing_divider()` reports the active divider drag.
 - Overlay placement, selection, whole-object dragging, anchor-handle editing and lock/hide behaviour are covered in [Overlays & Drawing](overlays.md); marker hover and click-to-pin are covered in [Event Markers](markers.md).
 - Clicking outside the expanded grouped toolbar menu collapses it; the style panel, the parameter dialog and the expanded grouped menu take precedence over chart clicks.
+- `CandleBarClicked` is emitted for a left click that hits a main-pane candle: the main price pane must be visible, press and release must hit the same main-pane candle slot and pane, and the pointer must move at most `DRAG_START_THRESHOLD_PX` (3 logical px); disabling zoom or scroll does not suppress the click notification. Blank areas, axes, the legend, an active Overlay tool or session, marker bubbles, the Overlay toolbar, the parameter dialog, grouped menu / style panel popups, the retry banner, a divider, an active marker and a hidden main pane do not emit it.
+- Wheel zoom and left-drag panning emit `ViewportAction` after the state events (after `VisibleRangeChanged`) when they actually change the viewport. Wheel zoom is `Zoom` on the pointer-hit visible pane; a left-drag pan is `Scroll` on the pane where the button went down (falling back to the hit pane). Keyboard `Plus`/`Minus` emits `Zoom`, while Left/Right arrows / `PageUp` / `PageDown` / `Home` / `End` emit `Scroll` on the first visible pane of the effective layout; `ViewportActionKind` is `{ Zoom, Scroll }`. Disabled switches and gestures with no effect emit no `ViewportAction`.
+- Dragging a pane divider emits no `PanesChanged` during the drag; on user release, mouse exit that ends the drag, or focus loss it emits `PanesChanged` first only when a ratio changed, then exactly one `PaneDividerDragged` (`divider_index` matches `resizing_divider()`). A zero-movement release emits only `PaneDividerDragged`.
 
 ## Runtime zoom and scroll switches
 
@@ -23,7 +26,7 @@ This page describes how the chart responds once it has focus: mouse, wheel and k
 
 - `zoom_enabled`: the mouse wheel and the `HotkeyAction::ZoomIn` / `ZoomOut` actions, including custom bindings.
 - `scroll_enabled`: left-drag panning, keyboard arrow / `PageUp` / `PageDown` / `Home` / `End` navigation and the `HotkeyAction::Scroll*` actions, including `ScrollToRealTime`.
-- When a switch is off, the corresponding input does not change the viewport or auto-follow, and with no active Overlay session returns unconsumed. Programmatic `zoom_at_*`, `scroll_*` and `set_viewport` always work.
+- When a switch is off, the corresponding input does not change the viewport or auto-follow, and with no active Overlay session returns unconsumed. Programmatic `zoom_at_*`, `scroll_*` and `set_viewport` always work. Disabling zoom or scroll only disables the corresponding gesture actions and does not cancel `CandleBarClicked` notifications.
 - The priority of the parameter dialog, toolbar, Overlay drawing and dragging, markers and divider dragging is unchanged.
 - Read the current values with `zoom_enabled()` / `scroll_enabled()` and change them with `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. The setters only write configuration: they do not repaint, invalidate the scene cache or clear the crosshair, selection or active tool, and they return `false` for an equal value.
 

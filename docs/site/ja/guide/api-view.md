@@ -52,7 +52,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `create_indicator_pane(key, insert, cx)` | 新しいインジケーターペインとその組み込みインスタンスをアトミックに作成します。`insert: PaneInsert` は `After(PaneId)` または `End`。無効な key、未知の `After` ターゲット、ペイン/インジケーター id の枯渇では `None` を返し、レイアウトと状態は変わりません。 |
 | `create_registered_indicator_pane(key, insert, cx)` | 登録済みのカスタム定義から同じアトミック作成を行います。`Result<(PaneId, IndicatorId), IndicatorBuildError>` を返し、未知のターゲットや id 枯渇では `Invalid`。 |
 | `remove_pane(pane, cx)` | メイン以外のペインとそのインジケーターを削除します。メインまたは未知の id では `false`。残りのペイン id は振り直されず、最大化中のペインを削除すると先に完全なレイアウトへ戻します。 |
-| `set_pane_height_ratio(pane, ratio, cx)` | 設定の高さ比率だけを書き込みます。有限かつ `> 0` の ratio が必要で、変化したかを返し、ジオメトリの再解決やインタラクションのリセットは行いません。 |
+| `set_pane_height_ratio(pane, ratio, cx)` | 設定の高さ比率だけを書き込みます。有限かつ `> 0` の ratio が必要で、変化したかを返し、成功時は `PanesChanged` を発行し、ジオメトリの再解決やインタラクションのリセットは行いません。 |
 | `set_pane_maximized(pane, cx)` | 1 ペインを最大化（`Some`）するか完全なレイアウトに戻します（`None`）。一時的な単一ペインのレイアウトだけを解決するため、`layout()` は完全な構成を保持します。変化がない場合や未知のペインでは `false`。 |
 
 `maximized_pane()` は現在最大化中のペイン、または `None` を返します。
@@ -91,7 +91,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 | メソッド | 動作 |
 |---|---|
-| `set_viewport(viewport, cx)` | プログラムによるビューポート更新。プロット幅が分かるときは合法的な範囲にクランプされます。自動追従を更新し、古いページの自動ロードをトリガーすることがあります。 |
+| `set_viewport(viewport, cx)` | プログラムによるビューポート更新。プロット幅が分かるときは合法的な範囲にクランプされます。自動追従を更新し、古いページの自動ロードをトリガーすることがあります。`VisibleRangeChanged` のみを発行し、`ViewportAction` は発行しません。 |
 | `scroll_by_distance(pane, distance_px, cx)` | ピクセル距離で水平にスクロールします。正の値は新しいデータへ、負の値は古いデータへ移動します。 |
 | `scroll_to_data_index(pane, data_index, cx)` | 連続データインデックス（小数可）を水平中央へスクロールし、ズームレベルを維持します。 |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | UTC ミリ秒のタイムスタンプ（バー間も可）を水平中央へスクロールします。 |
@@ -110,6 +110,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `scroll_enabled()` | ユーザーのジェスチャーとショートカットでパンできるか。既定は `true`。 |
 | `set_zoom_enabled(enabled)` | ユーザーのホイール/キーボードズームと `ZoomIn`/`ZoomOut` アクションを有効/無効にします。同じ値なら `false` を返し、再描画やクロスヘア・選択のクリアは行いません。プログラムによる `zoom_at_*` は常に利用できます。 |
 | `set_scroll_enabled(enabled)` | ユーザーのドラッグ/キーボードパンと `Scroll*` アクションを有効/無効にします。同じ値なら `false` を返し、再描画やクロスヘア・選択のクリアは行いません。プログラムによる `scroll_*` と `set_viewport` は常に利用できます。 |
+
+各 `scroll_*` / `zoom_at_*` メソッドは、`true` を返しビューポートが実際に変わった場合、`VisibleRangeChanged` の後に `ViewportAction` を 1 つ発行します。`zoom_at_*` の kind は `Zoom`、`scroll_*` と `scroll_to_real_time` は `Scroll` です。ペインは明示的に渡されたペインで、`scroll_to_real_time` は実効レイアウトの最初の可視ペインです。`set_viewport` は `VisibleRangeChanged` のみを発行し、`ViewportAction` は発行しません。すべてのイベントと固定のディスパッチ順は[イベント](events.md)を参照してください。
 
 ## インジケーター
 

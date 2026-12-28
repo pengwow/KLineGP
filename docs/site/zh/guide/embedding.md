@@ -70,7 +70,7 @@ impl Render for ChartHost {
 
 ## 事件与标记
 
-`ChartEvent` 与 `ChartEventListener` 覆盖八类状态变化，支持按注册顺序同步广播、按订阅 ID 移除，新监听器以当前状态为基线。事件变体、负载与派发顺序见[事件](events.md)。
+`ChartEvent` 与 `ChartEventListener` 覆盖十二类状态变化，支持按注册顺序同步广播、按订阅 ID 移除，新监听器以当前状态为基线。事件变体、负载与派发顺序见[事件](events.md)。
 
 自 0.2.0 起，视图还接受主价格窗格上的只读事件标记层。用 `KLineChartView::replace_markers` 全量提交 `ChartMarker` 列表，用 `clear_markers` 撤回，并用 `markers()` 按宿主顺序读回。标记是展示数据，与 `Overlay`、画线工具栏和 `overlay_store` 分离；数据模型、布局与交互规则见[事件标记](markers.md)。
 

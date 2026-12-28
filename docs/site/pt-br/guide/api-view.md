@@ -52,7 +52,7 @@ Métodos que retornam `bool` informam se o estado realmente mudou (um valor igua
 | `create_indicator_pane(key, insert, cx)` | Cria atomicamente um novo painel de indicador e sua instância integrada; `insert: PaneInsert` é `After(PaneId)` ou `End`. Retorna `None` para chave inválida, alvo `After` desconhecido ou IDs de painel/indicador esgotados, sem alterar o layout nem o estado. |
 | `create_registered_indicator_pane(key, insert, cx)` | Mesma criação atômica a partir de uma definição personalizada registrada; retorna `Result<(PaneId, IndicatorId), IndicatorBuildError>`, com `Invalid` para alvo desconhecido ou IDs esgotados. |
 | `remove_pane(pane, cx)` | Remove um painel não principal e seus indicadores; `false` para o painel principal ou um ID desconhecido. Os IDs restantes não são renumerados; remover o painel maximizado restaura primeiro o layout completo. |
-| `set_pane_height_ratio(pane, ratio, cx)` | Grava apenas o peso de altura configurado; exige um ratio finito `> 0`, retorna se algo mudou e não resulta geometria nem reinicia a interação. |
+| `set_pane_height_ratio(pane, ratio, cx)` | Grava apenas o peso de altura configurado; exige um ratio finito `> 0`, retorna se algo mudou, emite `PanesChanged` em caso de sucesso e não resulta geometria nem reinicia a interação. |
 | `set_pane_maximized(pane, cx)` | Maximiza um painel (`Some`) ou restaura o layout completo (`None`); apenas um layout temporário de painel único é resolvido, então `layout()` mantém a configuração completa. Retorna `false` quando não muda ou para um painel desconhecido. |
 
 `maximized_pane()` informa o painel maximizado ativo, ou `None`.
@@ -91,7 +91,7 @@ Métodos que retornam `bool` informam se o estado realmente mudou (um valor igua
 
 | Método | Comportamento |
 |---|---|
-| `set_viewport(viewport, cx)` | Atualização programática do viewport, limitada aos limites legais quando a largura da área de plotagem é conhecida; atualiza o acompanhamento automático e pode disparar o carregamento automático de uma página mais antiga. |
+| `set_viewport(viewport, cx)` | Atualização programática do viewport, limitada aos limites legais quando a largura da área de plotagem é conhecida; atualiza o acompanhamento automático e pode disparar o carregamento automático de uma página mais antiga. Emite apenas `VisibleRangeChanged`, nunca `ViewportAction`. |
 | `scroll_by_distance(pane, distance_px, cx)` | Rola horizontalmente por uma distância em pixels; valores positivos vão para dados mais recentes, negativos para dados mais antigos. |
 | `scroll_to_data_index(pane, data_index, cx)` | Rola um índice de dados contínuo (frações permitidas) até o centro horizontal, mantendo o nível de zoom. |
 | `scroll_to_timestamp(pane, timestamp_ms, cx)` | Rola um horário em milissegundos UTC (entre barras permitido) até o centro horizontal. |
@@ -110,6 +110,8 @@ Métodos que retornam `bool` informam se o estado realmente mudou (um valor igua
 | `scroll_enabled()` | Se gestos e atalhos do usuário podem rolar; padrão `true`. |
 | `set_zoom_enabled(enabled)` | Ativa ou desativa o zoom do usuário por roda/teclado e as ações `ZoomIn`/`ZoomOut`; valor igual retorna `false`, e não repinta nem limpa o cursor em cruz ou a seleção. O `zoom_at_*` programático permanece disponível. |
 | `set_scroll_enabled(enabled)` | Ativa ou desativa a rolagem do usuário por arraste/teclado e as ações `Scroll*`; valor igual retorna `false`, e não repinta nem limpa o cursor em cruz ou a seleção. O `scroll_*` programático e `set_viewport` permanecem disponíveis. |
+
+Cada método `scroll_*` / `zoom_at_*` emite uma `ViewportAction` após `VisibleRangeChanged` quando retorna `true` e o viewport mudou de fato: `zoom_at_*` usa o kind `Zoom`, enquanto `scroll_*` e `scroll_to_real_time` usam `Scroll`; o painel é o informado explicitamente, ou o primeiro painel visível do layout efetivo para `scroll_to_real_time`. `set_viewport` emite apenas `VisibleRangeChanged`, nunca `ViewportAction`. Veja [Eventos](events.md) para todos os eventos e a ordem fixa de despacho.
 
 ## Indicadores
 

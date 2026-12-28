@@ -119,7 +119,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | 类型 | 字段与语义 |
 |---|---|
-| `ChartEvent` | 八个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`。 |
+| `ChartEvent` | 十二个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`。 |
+| `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` 的动作类型。 |
 | `ChartEventListener` | 可克隆的回调表，提供 `new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler` 与 `dispatch`。 |
 | `ChartEventSubscriptionId` | 由 `ChartEventListener` 分配的单调订阅 id，移除后不复用。 |
 

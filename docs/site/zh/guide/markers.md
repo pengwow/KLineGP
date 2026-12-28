@@ -152,7 +152,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 
 ## 相关链接
 
-- [事件](events.md) — 八类图表事件以及标记事件的派发方式。
+- [事件](events.md) — 十二类图表事件以及标记事件的派发方式。
 - [画线与覆盖物](overlays.md) — 与只读标记分离的用户手绘对象。
 - [能力](capabilities.md) — 完整功能面与全局边界。
 - [View API 速查](api-view.md) — `KLineChartView` 上标记方法的分组参考。
