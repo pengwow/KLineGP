@@ -3,14 +3,20 @@
 use std::collections::BTreeSet;
 
 use klinegp_core::geometry::{Point, Rect};
-use klinegp_core::indicator::{IndicatorId, IndicatorSet, default_analysis_indicators};
+use klinegp_core::indicator::{
+    IndicatorId, IndicatorSet, OutputColor, default_analysis_indicators,
+};
 use klinegp_core::layout::{ChartLayout, SolvedLayout};
 use klinegp_core::scene::legend::{
     LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT, LegendAction,
-    LegendHit, build_legends, legend_hit,
+    LegendHit, build_legends, build_legends_with_locale_and_crosshair, legend_hit,
 };
 use klinegp_core::scene::{Layer, Prim, Scene, SceneBuilder, TextAlign, TextBaseline};
 use klinegp_core::theme::{Color, Theme};
+use klinegp_core::{
+    Bar, DisplayOptions, Locale, Period, Series, format_price_with_options,
+    format_volume_with_options,
+};
 
 fn default_setup() -> (ChartLayout, SolvedLayout, IndicatorSet, Theme) {
     let chart = ChartLayout::analysis_default();
@@ -456,4 +462,291 @@ fn empty_or_mismatched_chart_and_solved_are_safe() {
     let hits = build_legends(&mut builder, &empty, &chart, &set, &theme);
     assert!(hits.is_empty());
     assert!(builder.finish().prims.is_empty());
+}
+
+fn make_series(count: usize) -> Series {
+    let start = 1_704_067_200_000_i64;
+    let bars: Vec<Bar> = (0..count)
+        .map(|i| {
+            let base = 100.0 + (i % 29) as f64 * 0.5;
+            let wave = ((i as f64) * 0.11).sin() * 3.0;
+            let open = base;
+            let close = base + wave + if i % 2 == 0 { 0.4 } else { -0.2 };
+            Bar {
+                ts: start + i as i64 * 60_000,
+                open,
+                high: open.max(close) + 0.4,
+                low: open.min(close) - 0.3,
+                close,
+                volume: 800.0 + (i % 13) as f64 * 90.0,
+            }
+        })
+        .collect();
+    Series::from_closed("LEGEND-VALUES", Period::Min1, bars).expect("valid deterministic series")
+}
+
+fn synced_default_set(series: &Series) -> IndicatorSet {
+    let mut set = IndicatorSet::from_bindings(&default_analysis_indicators());
+    let _ = set.sync_all(series);
+    set
+}
+
+fn format_legend_value(color: OutputColor, value: f64, options: &DisplayOptions) -> String {
+    if matches!(color, OutputColor::Volume) {
+        format_volume_with_options(value, options)
+    } else {
+        format_price_with_options(value, options)
+    }
+}
+
+fn build_crosshair_legends(
+    chart: &ChartLayout,
+    solved: &SolvedLayout,
+    set: &IndicatorSet,
+    index: Option<usize>,
+    options: &DisplayOptions,
+) -> (Scene, Vec<LegendHit>) {
+    let theme = Theme::dark();
+    let mut builder = SceneBuilder::new();
+    let hits = build_legends_with_locale_and_crosshair(
+        &mut builder,
+        solved,
+        chart,
+        set,
+        &theme,
+        Locale::ZhCn,
+        index,
+        options,
+    );
+    (builder.finish(), hits)
+}
+
+fn scene_texts(scene: &Scene) -> Vec<String> {
+    legend_texts(scene)
+        .into_iter()
+        .map(|(text, ..)| text.to_owned())
+        .collect()
+}
+
+/// 按当前 bar 与展示选项计算所有可见输出的期望图例标签。
+fn expected_crosshair_labels(
+    chart: &ChartLayout,
+    set: &IndicatorSet,
+    index: usize,
+    options: &DisplayOptions,
+) -> Vec<String> {
+    let mut labels = Vec::new();
+    for pane in &chart.panes {
+        for id in &pane.indicators {
+            let Some(entry) = set.entry(*id) else {
+                continue;
+            };
+            let outputs = entry.outputs();
+            if outputs.len() == 1 {
+                if let Some(value) = entry.runtime().value(0, index) {
+                    labels.push(format!(
+                        "{}: {}",
+                        entry.display_name(),
+                        format_legend_value(outputs[0].color, value, options)
+                    ));
+                }
+            } else {
+                for (output, spec) in outputs.iter().enumerate() {
+                    if let Some(value) = entry.runtime().value(output, index) {
+                        labels.push(format!(
+                            "{}: {}",
+                            spec.name,
+                            format_legend_value(spec.color, value, options)
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    labels
+}
+
+#[test]
+fn crosshair_values_append_formatted_outputs_for_default_indicators() {
+    let series = make_series(120);
+    let set = synced_default_set(&series);
+    let (chart, solved, _, _) = default_setup();
+    let options = DisplayOptions::default();
+    let index = 110;
+    let (scene, hits) = build_crosshair_legends(&chart, &solved, &set, Some(index), &options);
+    let texts = scene_texts(&scene);
+    let expected = expected_crosshair_labels(&chart, &set, index, &options);
+    assert_eq!(expected.len(), 9, "default set has 9 outputs: {expected:?}");
+    for label in &expected {
+        assert!(
+            texts.contains(label),
+            "legend value {label:?} missing: {texts:?}"
+        );
+    }
+    for bare in [
+        "MA(20)", "MA(60)", "VOL", "DIF", "DEA", "RSI6", "RSI12", "RSI24",
+    ] {
+        assert!(
+            texts.iter().all(|text| text != bare),
+            "visible output {bare:?} must not keep a bare label: {texts:?}"
+        );
+    }
+    assert!(texts.iter().any(|text| text == "MACD(12,26,9)"));
+    assert!(texts.iter().any(|text| text == "RSI(6,12,24)"));
+    // 追加数值不改变命中动作集合。
+    let (_, without_crosshair) = build_crosshair_legends(&chart, &solved, &set, None, &options);
+    let actions: Vec<LegendAction> = hits.iter().map(|hit| hit.action).collect();
+    let expected_actions: Vec<LegendAction> =
+        without_crosshair.iter().map(|hit| hit.action).collect();
+    assert_eq!(actions, expected_actions);
+}
+
+#[test]
+fn crosshair_values_track_bar_index_and_none_matches_legacy() {
+    let series = make_series(120);
+    let set = synced_default_set(&series);
+    let (chart, solved, _, _) = default_setup();
+    let options = DisplayOptions::default();
+    let (legacy_scene, legacy_hits) = build_with_layout(&chart, &solved, &set);
+    let (none_scene, none_hits) = build_crosshair_legends(&chart, &solved, &set, None, &options);
+    assert_eq!(scene_texts(&none_scene), scene_texts(&legacy_scene));
+    assert_eq!(none_hits, legacy_hits);
+
+    let first = 110;
+    let second = 105;
+    let (first_scene, _) = build_crosshair_legends(&chart, &solved, &set, Some(first), &options);
+    let (second_scene, _) = build_crosshair_legends(&chart, &solved, &set, Some(second), &options);
+    let first_texts = scene_texts(&first_scene);
+    let second_texts = scene_texts(&second_scene);
+    for label in expected_crosshair_labels(&chart, &set, first, &options) {
+        assert!(
+            first_texts.contains(&label),
+            "bar {first} label {label:?} missing: {first_texts:?}"
+        );
+    }
+    for label in expected_crosshair_labels(&chart, &set, second, &options) {
+        assert!(
+            second_texts.contains(&label),
+            "bar {second} label {label:?} missing: {second_texts:?}"
+        );
+    }
+    assert_ne!(
+        first_texts, second_texts,
+        "legend values must follow the crosshair bar"
+    );
+}
+
+#[test]
+fn crosshair_values_skip_warmup_missing_and_out_of_range_bars() {
+    let series = make_series(120);
+    let set = synced_default_set(&series);
+    let (chart, solved, _, _) = default_setup();
+    let options = DisplayOptions::default();
+
+    // 第 10 根 bar：MA(20)/MA(60) 仍处暖机期，仅显示标签；MACD 与 RSI6 已定义，显示数值。
+    let (warmup_scene, _) = build_crosshair_legends(&chart, &solved, &set, Some(10), &options);
+    let warmup_texts = scene_texts(&warmup_scene);
+    for bare in ["MA(20)", "MA(60)"] {
+        assert!(
+            warmup_texts.iter().any(|text| text == bare),
+            "warmup output {bare:?} must keep bare label: {warmup_texts:?}"
+        );
+        assert!(
+            warmup_texts
+                .iter()
+                .all(|text| !text.starts_with(&format!("{bare}: "))),
+            "warmup output {bare:?} must not show a value: {warmup_texts:?}"
+        );
+    }
+    assert!(warmup_texts.iter().any(|text| text.starts_with("DIF: ")));
+    assert!(warmup_texts.iter().any(|text| text.starts_with("RSI6: ")));
+
+    let (none_scene, none_hits) = build_crosshair_legends(&chart, &solved, &set, None, &options);
+    let none_texts = scene_texts(&none_scene);
+    for index in [series.len(), series.len() + 10, usize::MAX] {
+        let (scene, hits) = build_crosshair_legends(&chart, &solved, &set, Some(index), &options);
+        assert_eq!(
+            scene_texts(&scene),
+            none_texts,
+            "index {index} must behave like no crosshair"
+        );
+        assert_eq!(hits, none_hits, "index {index} must not change legend hits");
+    }
+}
+
+#[test]
+fn crosshair_values_respect_output_visibility() {
+    let series = make_series(120);
+    let mut set = synced_default_set(&series);
+    let (chart, solved, _, _) = default_setup();
+    let options = DisplayOptions::default();
+    let index = 110;
+    assert!(set.set_visible(IndicatorId(0), 0, false)); // MA(20)
+    assert!(set.set_visible(IndicatorId(3), 2, false)); // MACD 柱
+    assert!(set.set_visible(IndicatorId(4), 1, false)); // RSI12
+
+    let (scene, hits) = build_crosshair_legends(&chart, &solved, &set, Some(index), &options);
+    let texts = scene_texts(&scene);
+    for bare in ["MA(20)", "MACD", "RSI12"] {
+        assert!(
+            texts.iter().any(|text| text == bare),
+            "hidden output {bare:?} must keep its bare label: {texts:?}"
+        );
+        assert!(
+            texts
+                .iter()
+                .all(|text| !text.starts_with(&format!("{bare}: "))),
+            "hidden output {bare:?} must not show a value: {texts:?}"
+        );
+    }
+    for prefix in ["MA(60): ", "VOL: ", "DIF: ", "DEA: ", "RSI6: ", "RSI24: "] {
+        assert!(
+            texts.iter().any(|text| text.starts_with(prefix)),
+            "visible output {prefix:?} should keep its value: {texts:?}"
+        );
+    }
+    assert_eq!(hits.len(), 13);
+}
+
+#[test]
+fn crosshair_values_use_display_options_precision_and_trim() {
+    let series = make_series(120);
+    let set = synced_default_set(&series);
+    let (chart, solved, _, _) = default_setup();
+    let index = 110;
+    let options = DisplayOptions {
+        price_precision: Some(4),
+        volume_precision: Some(1),
+        group_thousands: true,
+        trim_trailing_zeros: false,
+        ..DisplayOptions::default()
+    };
+    let (scene, _) = build_crosshair_legends(&chart, &solved, &set, Some(index), &options);
+    let texts = scene_texts(&scene);
+    for label in expected_crosshair_labels(&chart, &set, index, &options) {
+        assert!(
+            texts.contains(&label),
+            "formatted label {label:?} missing: {texts:?}"
+        );
+    }
+    let dif = texts
+        .iter()
+        .find(|text| text.starts_with("DIF: "))
+        .expect("DIF legend value");
+    let dif_value = dif.strip_prefix("DIF: ").expect("DIF prefix");
+    assert_eq!(
+        dif_value.split('.').nth(1).map(str::len),
+        Some(4),
+        "DIF must keep 4 decimals: {dif:?}"
+    );
+    let vol = texts
+        .iter()
+        .find(|text| text.starts_with("VOL: "))
+        .expect("VOL legend value");
+    let vol_value = vol.strip_prefix("VOL: ").expect("VOL prefix");
+    assert_eq!(
+        vol_value.split('.').nth(1).map(str::len),
+        Some(1),
+        "VOL must keep 1 decimal: {vol:?}"
+    );
 }

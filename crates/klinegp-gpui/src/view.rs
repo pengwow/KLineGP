@@ -49,15 +49,15 @@ use klinegp_core::{
     TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId, auto_follow_right,
     build_candles_with_style, build_indicator_circles, build_indicator_circles_with_blocks,
     build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks, build_last_price_line_with_style, build_legends_with_locale,
-    build_load_banner_with_locale, build_overlays_with_context,
-    build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
-    build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
-    build_param_dialog, clamp_viewport, compute_axis_scales, default_analysis_indicators,
-    divider_at, export_scene_svg, index_to_x, is_auto_follow, last_price_tag_geometry_with_style,
-    legend_hit, price_tick_text_overlaps_bubble_with_font_size, price_ticks_with_options,
-    price_to_y, resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options,
-    visible_range, x_to_index, y_to_price, zoom_at,
+    build_indicator_lines_with_blocks, build_last_price_line_with_style,
+    build_legends_with_locale_and_crosshair, build_load_banner_with_locale,
+    build_overlays_with_context, build_pane_axes_with_y_axis_ticks_with_style,
+    build_pane_background, build_pane_crosshair_with_options_and_tooltip_formatter_and_style,
+    build_pane_grid, build_param_dialog, clamp_viewport, compute_axis_scales,
+    default_analysis_indicators, divider_at, export_scene_svg, index_to_x, is_auto_follow,
+    last_price_tag_geometry_with_style, legend_hit, price_tick_text_overlaps_bubble_with_font_size,
+    price_ticks_with_options, price_to_y, resolve_indicator_axis_id, solve_layout, solve_y_axes,
+    time_ticks_with_options, visible_range, x_to_index, y_to_price, zoom_at,
 };
 
 use crate::chart_events::{
@@ -4500,7 +4500,18 @@ impl KLineChartView {
             return;
         }
         let press_left = event.pressed_button == Some(GpuiMouseButton::Left);
-        let _ = if hovered || press_left {
+        // 指针位于图例命中区时冻结十字光标：图例数值随十字光标追加并改变标签宽度，
+        // 若此时仍按指针更新十字光标，命中矩形会在点击前移动；冻结后悬停/点击期间图例
+        // 布局保持稳定，离开图例后再恢复十字光标。
+        let over_legend = !press_left
+            && !had_pointer_session
+            && self
+                .scene_cache
+                .as_ref()
+                .is_some_and(|cache| legend_hit(&cache.legend_hits, position).is_some());
+        let _ = if over_legend {
+            false
+        } else if hovered || press_left {
             self.handle_input_event(mouse_move_core(event, origin), cx)
         } else {
             self.handle_input_event(InputEvent::Leave, cx)
@@ -4509,7 +4520,7 @@ impl KLineChartView {
         // input_solved_layout 回退到零宽布局并丢失同一次移动的十字光标。状态机读完
         // 本轮布局后这里再失效缓存；本次 emit 捕获到的新十字状态会与 marker 事件
         // 按既有顺序一起派发。
-        if self.active_marker.is_none() && (hovered || press_left) {
+        if !over_legend && self.active_marker.is_none() && (hovered || press_left) {
             let allowed = self.marker_hover_allowed(position);
             let target = match self.scene_cache.as_ref() {
                 Some(cache) => resolve_hover(
@@ -5998,13 +6009,15 @@ fn build_scene_data(
         theme,
         &price_axis_style,
     );
-    let legend_hits = build_legends_with_locale(
+    let legend_hits = build_legends_with_locale_and_crosshair(
         &mut builder,
         solved,
         chart_layout,
         indicators,
         theme,
         locale,
+        crosshair.map(|state| state.index),
+        display_options,
     );
     let mut marker_layout = MarkerFrameLayout::default();
     if main_visible && let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
