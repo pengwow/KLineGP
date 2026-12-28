@@ -3,9 +3,10 @@
 use super::builder::SceneBuilder;
 use super::layer::Layer;
 use super::prim::{Prim, TextAlign, TextBaseline};
+use crate::format::{DisplayOptions, format_price_with_options, format_volume_with_options};
 use crate::geometry::{Point, Rect};
 use crate::i18n::Locale;
-use crate::indicator::{IndicatorId, IndicatorSet, OutputColor};
+use crate::indicator::{IndicatorId, IndicatorSet, OutputColor, OutputSpec};
 use crate::layout::{ChartLayout, SolvedLayout};
 use crate::theme::{Color, Theme};
 
@@ -69,6 +70,16 @@ fn legend_color(color: OutputColor, theme: &Theme) -> Color {
     }
 }
 
+/// 按输出语义格式化十字光标处的图例数值：成交量输出走成交量格式，其余走价格/
+/// 小数格式（精度、千分位与尾零折叠均受 `DisplayOptions` 控制）。
+fn legend_value(spec: &OutputSpec, value: f64, display_options: &DisplayOptions) -> String {
+    if matches!(spec.color, OutputColor::Volume) {
+        format_volume_with_options(value, display_options)
+    } else {
+        format_price_with_options(value, display_options)
+    }
+}
+
 struct LegendElement {
     label: String,
     color: Color,
@@ -99,6 +110,34 @@ pub fn build_legends_with_locale(
     indicators: &IndicatorSet,
     theme: &Theme,
     locale: Locale,
+) -> Vec<LegendHit> {
+    build_legends_with_locale_and_crosshair(
+        builder,
+        solved,
+        chart,
+        indicators,
+        theme,
+        locale,
+        None,
+        &DisplayOptions::default(),
+    )
+}
+
+/// 在 [`build_legends_with_locale`] 基础上追加十字光标处的输出数值。
+///
+/// `crosshair_index` 为 `Some(index)` 时，可见输出的图例标签后追加 `: 数值`（按
+/// `display_options` 格式化）；该输出在该 bar 缺失（NaN/Inf）、下标越界或输出被隐藏时
+/// 仅显示原标签。成交量语义输出用成交量格式，其余用价格/小数格式。
+#[allow(clippy::too_many_arguments)]
+pub fn build_legends_with_locale_and_crosshair(
+    builder: &mut SceneBuilder,
+    solved: &SolvedLayout,
+    chart: &ChartLayout,
+    indicators: &IndicatorSet,
+    theme: &Theme,
+    locale: Locale,
+    crosshair_index: Option<usize>,
+    display_options: &DisplayOptions,
 ) -> Vec<LegendHit> {
     let mut hits: Vec<LegendHit> = Vec::new();
 
@@ -134,8 +173,19 @@ pub fn build_legends_with_locale(
                 } else {
                     theme.axis_text
                 };
+                let label = if entry.is_visible(0)
+                    && let Some(index) = crosshair_index
+                    && let Some(value) = entry.runtime().value(0, index)
+                {
+                    format!(
+                        "{display_name}: {}",
+                        legend_value(&outputs[0], value, display_options)
+                    )
+                } else {
+                    display_name.to_owned()
+                };
                 elements.push(LegendElement {
-                    label: display_name.to_owned(),
+                    label,
                     color,
                     action: Some(LegendAction::ToggleOutput {
                         indicator: *indicator_id,
@@ -154,8 +204,20 @@ pub fn build_legends_with_locale(
                     } else {
                         theme.axis_text
                     };
+                    let label = if entry.is_visible(output)
+                        && let Some(index) = crosshair_index
+                        && let Some(value) = entry.runtime().value(output, index)
+                    {
+                        format!(
+                            "{}: {}",
+                            spec.name,
+                            legend_value(spec, value, display_options)
+                        )
+                    } else {
+                        spec.name.to_string()
+                    };
                     elements.push(LegendElement {
-                        label: spec.name.to_string(),
+                        label,
                         color,
                         action: Some(LegendAction::ToggleOutput {
                             indicator: *indicator_id,
