@@ -17,6 +17,16 @@ Diese Seite beschreibt, wie der Chart reagiert, sobald er Fokus hat: Maus-, Rad-
 - Platzierung, Auswahl, Ziehen des ganzen Objekts, Bearbeiten der Ankergriffe und Sperr-/Ausblendverhalten von Overlays werden in [Zeichnen & Overlays](overlays.md) behandelt; Hover und Klick-zum-Anheften von Markierungen in [Ereignismarkierungen](markers.md).
 - Ein Klick außerhalb des aufgeklappten gruppierten Werkzeugleistenmenüs klappt es ein; das Stilpanel, der Parameterdialog und das aufgeklappte gruppierte Menü erhalten Vorrang vor Klicks auf den Chart.
 
+## Schalter für Zoom und Schwenken zur Laufzeit
+
+`ChartConfig.zoom_enabled` und `ChartConfig.scroll_enabled` sind beide standardmäßig `true` und steuern nur Benutzergesten und Tastenkürzel-Aktionen:
+
+- `zoom_enabled`: das Mausrad und die Aktionen `HotkeyAction::ZoomIn` / `ZoomOut`, einschließlich eigener Bindungen.
+- `scroll_enabled`: Schwenken mit Links-Ziehen, Tastaturnavigation mit Pfeiltasten / `PageUp` / `PageDown` / `Home` / `End` und die Aktionen `HotkeyAction::Scroll*`, einschließlich `ScrollToRealTime`.
+- Ist ein Schalter aus, ändert die entsprechende Eingabe den Viewport oder Auto-Follow nicht und liefert ohne aktive Overlay-Sitzung unverbraucht zurück. Programmgesteuertes `zoom_at_*`, `scroll_*` und `set_viewport` funktioniert immer.
+- Die Rangfolge von Parameterdialog, Werkzeugleiste, Overlay-Zeichnen und -Ziehen, Markierungen und Trennlinien-Ziehen bleibt unverändert.
+- Lesen Sie die aktuellen Werte mit `zoom_enabled()` / `scroll_enabled()` und ändern Sie sie mit `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. Die Setter schreiben nur Konfiguration: Sie zeichnen nicht neu, invalidieren den Szenen-Cache nicht und leeren weder Fadenkreuz noch Auswahl oder aktives Werkzeug; für einen gleichen Wert liefern sie `false`.
+
 ## Tastaturkürzel
 
 Kürzel verwenden normalisierte Tasten und eine feste Aktionsmenge. Die Tasten-Enumeration trennt benannte Tasten von druckbaren Zeichen, damit physische Tastennamen nie in die Konfiguration gelangen.

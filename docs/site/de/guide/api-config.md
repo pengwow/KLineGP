@@ -32,6 +32,8 @@ description: Jedes ChartConfig-Feld mit Standardwert sowie das Standard-Analysel
 | `tooltip_formatter` | `TooltipFormatter` | leer | Optionaler Callback für OHLC-Tooltip-Zeilen. |
 | `theme_overrides` | `ThemeOverrides` | leer | Partielle Token-Überschreibungen, die über das Basis-Theme gelegt werden. |
 | `hotkeys` | `HotkeyBindings` | Standard | Integrierte Navigationskeys aktiviert und keine eigenen Bindungen. |
+| `zoom_enabled` | `bool` | `true` | Erlaubt Benutzergesten und Tastenkürzeln das Zoomen (Mausrad, Tastatur-Zoom und `ZoomIn`/`ZoomOut`); programmgesteuertes `zoom_at_*` bleibt verfügbar. |
+| `scroll_enabled` | `bool` | `true` | Erlaubt Benutzergesten und Tastenkürzeln das Schwenken (Links-Ziehen, Tastaturnavigation und `Scroll*`); programmgesteuertes `scroll_*` und `set_viewport` bleiben verfügbar. |
 
 `display` bleibt der globale Rückfall, auch für `price_precision` und `volume_precision`. `SymbolMeta` ist nicht Teil von `ChartConfig`; setzen Sie es zur Laufzeit über `set_symbol_meta(meta, cx)`. Die Symbolgenauigkeit überschreibt die entsprechende globale Genauigkeit, während nicht gesetzte Symbolfelder auf `display` zurückfallen.
 
@@ -88,6 +90,7 @@ Einige Felder wirken nur bei der Erstellung oder müssen über eine eigene Metho
 - `load_page_size` wird bei der Erstellung vom Laderegler konsumiert.
 - `layout` kann zur Laufzeit mit `add_y_axis`, `update_y_axis`, `remove_y_axis` und den Methoden zum Erstellen/Entfernen von Indikatoren angepasst werden.
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` und `hotkeys` haben Setter zur Laufzeit; siehe die gruppierten Methodentabellen in der [View-API-Referenz](api-view.md).
+- `zoom_enabled` und `scroll_enabled` lassen sich zur Laufzeit über die View-Getter und -Setter (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`) umschalten; eine Änderung zeichnet nicht neu und steuert nur Benutzergesten und Tastenkürzel, während programmgesteuerte APIs, Fadenkreuz, Auswahl und Szenen-Cache unverändert bleiben.
 
 ## Grenzen
 

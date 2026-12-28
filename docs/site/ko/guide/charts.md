@@ -38,11 +38,15 @@ description: 차트 스타일, 다중 패널 레이아웃, 마지막 가격선, 
 | `DIVIDER_HIT_TOLERANCE` | 4.0 | 구분선 히트 영역의 반높이, 논리 px. |
 
 - `Pane { id: PaneId, kind: PaneKind, height_ratio, y_axes, indicators }`는 패널 ID, 의미 종류, 정규화 전 높이 가중치, 가격축, 표시하는 지표 인스턴스 ID(범례 순)를 보관합니다.
-- `PaneKind`에는 세 배리언트가 있습니다: `Main`(캔들과 메인 차트 지표), `Volume`(거래량 하위 패널), `Indicator(IndicatorId)`(해당 인스턴스에 묶인 지표 하위 패널). `PaneId`는 레이아웃 순서대로 할당되는 0 기반의 불투명 식별자입니다.
+- `PaneKind`에는 세 배리언트가 있습니다: `Main`(캔들과 메인 차트 지표), `Volume`(거래량 하위 패널), `Indicator(IndicatorId)`(해당 인스턴스에 묶인 지표 하위 패널). `PaneId`는 0 기반의 불투명 식별자입니다. 초기 레이아웃은 순서대로 할당하고, 런타임에 생성된 패널은 현재 최대 id의 checked +1을 취하며, 패널을 삭제해도 나머지는 다시 번호가 매겨지지 않습니다.
 - `ChartLayout::analysis_default()`는 높이 비율 `[0.52, 0.16, 0.16, 0.16]`의 4패널 분석 레이아웃을 만듭니다: `PaneId(0)`은 MA20/MA60에 바인딩된 `Main`, `PaneId(1)`은 VOL에 바인딩된 `Volume`, `PaneId(2)`는 MACD 패널, `PaneId(3)`은 RSI 패널입니다. 모든 패널은 단일 `YAxis::right_linear()` 축을 사용합니다.
 - `ChartLayout::single_main()`은 비율 1.0이고 지표가 없는 단일 `Main` 패널을 만듭니다. `ChartConfig::single_pane()`은 빈 지표 목록과 함께 이를 사용합니다.
 - 구분선 드래그: 두 패널 경계에서 `DIVIDER_HIT_TOLERANCE`(4.0 논리 px) 이내로 누르면 드래그가 시작되며 인접한 두 패널의 높이 비율만 조정합니다. 각 패널은 최소 `MIN_PANE_HEIGHT`(60 논리 px)를 유지하고, 두 패널의 합산 높이가 너무 작으면 균등 분할합니다.
 - 뷰는 `layout()`, `solved_layout()`(가장 최근 프레임에서 해석된 레이아웃, 첫 페인트 전에는 `None`), `resizing_divider()`(현재 드래그 중인 구분선 인덱스)를 노출합니다.
+- 런타임 패널: `create_indicator_pane(key, PaneInsert, cx)`와 `create_registered_indicator_pane(key, PaneInsert, cx)`는 지표 패널과 그 인스턴스를 원자적으로 추가합니다. `PaneInsert::After(PaneId)`는 기존 패널 뒤에 삽입하고 대상이 알 수 없으면 아무것도 변경하지 않고 실패합니다. `PaneInsert::End`는 전체 레이아웃 끝에 추가합니다. 새 패널은 기본 높이 비율 0.16과 단일 오른쪽 선형 축을 가지며 기존 비율은 그대로 유지되고, 검증 실패 시 빈 패널도 지표 집합·레이아웃·캐시 변경도 남지 않습니다.
+- 패널 id는 안정적입니다. 초기 레이아웃은 순서대로 할당하고 런타임 생성 패널은 현재 최대 id의 checked +1을 취하며, 패널 삭제는 나머지를 다시 번호 매기지 않습니다. `remove_pane(pane, cx)`는 메인이 아닌 패널과 그 지표를 제거합니다(메인 패널은 거부). `remove_indicator`는 비메인 패널의 마지막 지표가 사라지면 여전히 그 패널을 자동 제거합니다. 최대화된 패널을 삭제하는 경우(이 자동 제거 포함) 먼저 전체 레이아웃을 복원합니다.
+- `set_pane_height_ratio(pane, ratio, cx)`는 구성된 높이 가중치만 변경합니다(유한, `> 0`). 지오메트리를 다시 풀거나 상호작용을 초기화하지 않습니다. `set_pane_maximized(pane, cx)` / `maximized_pane()`는 한 패널을 최대화하거나 `None`으로 전체 레이아웃을 복원합니다. 임시 단일 패널 레이아웃만 풀기 때문에 `layout()`은 전체 구성을 유지합니다. 숨겨진 패널의 `visible_range`, 픽셀 변환, `y_axis_layouts`, `axis_scales`, `price_scale`은 `None`을 반환하고 `x_axis`는 최대화된 패널의 하단을 따릅니다.
+- 다른 패널을 최대화해 메인 패널이 숨겨지면 Overlay, 이벤트 마커, 마커 상세 카드, 마지막 가격선/버블은 그리지 않고 히트 테스트도 하지 않습니다(`overlay_hit_at`와 `overlay_handle_rects`는 빈 값을 반환하고, 활성 Overlay 도구도 지표 패널에서 그리기를 시작할 수 없습니다). 메인 패널을 복원하거나 최대화를 취소하면 해당 레이어가 재구성됩니다.
 
 `ChartConfig.responsive_price_axis`(기본값 `false`)는 뷰포트 너비가 1280 논리 px 미만일 때 가격축을 컴팩트 스타일로 전환합니다. 56 px 축 너비와 더 작은 눈금 및 버블 텍스트를 포함합니다. 설정된 `layout.y_axis_width`는 와이드 스크린 기준값으로 남습니다. 정확한 임계값과 크기는 [설정과 레이아웃](api-config.md)을 참조하세요.
 

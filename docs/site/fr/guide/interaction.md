@@ -17,6 +17,16 @@ Cette page décrit comment le graphique réagit une fois qu’il a le focus : en
 - Le placement, la sélection, le glissement global, l’édition des poignées d’ancrage et le comportement de verrouillage/masquage des Overlays sont couverts dans [Dessin et Overlays](overlays.md) ; le survol et l’épinglage au clic des marqueurs dans [Marqueurs d’événements](markers.md).
 - Un clic à l’extérieur du menu groupé déroulé le replie ; le panneau de style, le dialogue de paramètres et le menu groupé déroulé prennent le pas sur les clics dans le graphique.
 
+## Interrupteurs de zoom et de défilement à l’exécution
+
+`ChartConfig.zoom_enabled` et `ChartConfig.scroll_enabled` valent tous deux `true` par défaut et ne conditionnent que les gestes et actions de raccourci de l’utilisateur :
+
+- `zoom_enabled` : la molette de la souris et les actions `HotkeyAction::ZoomIn` / `ZoomOut`, y compris les liaisons personnalisées.
+- `scroll_enabled` : le défilement par glissement gauche, la navigation clavier avec flèches / `PageUp` / `PageDown` / `Home` / `End` et les actions `HotkeyAction::Scroll*`, y compris `ScrollToRealTime`.
+- Quand un interrupteur est désactivé, l’entrée correspondante ne change ni la fenêtre d’affichage ni le suivi automatique, et sans session Overlay active elle est renvoyée non consommée. Les appels programmatiques `zoom_at_*`, `scroll_*` et `set_viewport` fonctionnent toujours.
+- La priorité de la boîte de paramètres, de la barre d’outils, du dessin et du glissement des Overlays, des marqueurs et du glissement des séparateurs reste inchangée.
+- Lisez les valeurs courantes avec `zoom_enabled()` / `scroll_enabled()` et modifiez-les avec `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. Les setters n’écrivent que la configuration : ils ne redessinent pas, n’invalident pas le cache de scène et n’effacent ni le réticule, ni la sélection, ni l’outil actif ; pour une valeur égale, ils renvoient `false`.
+
 ## Raccourcis clavier
 
 Les raccourcis utilisent des touches normalisées et un ensemble fixe d’actions. L’énumération des touches sépare les touches nommées des caractères imprimables afin que les noms physiques de touches n’entrent jamais dans la configuration.

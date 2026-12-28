@@ -57,9 +57,10 @@ KLineGP 内置 18 种用于在图表上绘制的 Overlay 工具。每个 Overlay
 | `selected_overlay() -> Option<OverlayId>` | 当前选中的 Overlay id。 |
 | `select_overlay(id, cx) -> bool` | 选中指定可见 Overlay。 |
 | `delete_selected_overlay(cx) -> bool` | 删除当前选中的 Overlay；已锁定时返回 `false`。 |
+| `remove_overlay(id, cx) -> bool` | 删除指定 id 的未锁定 Overlay；未知 id 或锁定对象返回 `false` 且无副作用。删除选中项会清空选择；活动画线工具保留，正在绘制的草稿会被丢弃，指针暂态与十字光标重置，打开的工具栏分组菜单关闭。其余清理与 `delete_selected_overlay` 相同。 |
 | `set_overlay_locked(id, locked, cx) -> bool` | 设置或取消锁定；锁定对象不可拖动、改样式或删除。 |
 | `set_overlay_visible(id, visible, cx) -> bool` | 设置显隐；隐藏对象不绘制也不参与命中。隐藏选中对象会同时清空选择。 |
-| `clear_overlays(cx) -> bool` | 清除全部 Overlay（含锁定对象），并清空选择与活动工具。 |
+| `clear_overlays(cx) -> bool` | 强制清除全部 Overlay（含锁定对象），并清空选择与活动工具。 |
 | `replace_overlays(overlays, cx) -> Result<(), OverlayError>` | 原子替换整个列表（导入路径）；校验失败时保持当前状态不变。 |
 | `set_overlay_tool(Option<OverlayKind>, cx) -> bool` | 激活一次性画线工具，`None` 表示回到选择模式。 |
 | `active_overlay_tool() -> Option<OverlayKind>` | 当前活动的画线工具（若有）。 |

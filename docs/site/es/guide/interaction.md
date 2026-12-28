@@ -17,6 +17,16 @@ Esta página describe cómo responde el gráfico una vez que tiene el foco: entr
 - La colocación, selección, arrastre del objeto completo, edición de manejadores de anclaje y comportamiento de bloqueo/ocultación de Overlays se cubren en [Dibujo y Overlays](overlays.md); el hover y el fijado por clic de marcadores, en [Marcadores de eventos](markers.md).
 - Hacer clic fuera del menú agrupado expandido lo pliega; el panel de estilo, el diálogo de parámetros y el menú agrupado expandido tienen prioridad sobre los clics en el gráfico.
 
+## Interruptores de zoom y desplazamiento en tiempo de ejecución
+
+`ChartConfig.zoom_enabled` y `ChartConfig.scroll_enabled` tienen ambos el valor predeterminado `true` y solo condicionan gestos y acciones de atajo del usuario:
+
+- `zoom_enabled`: la rueda del ratón y las acciones `HotkeyAction::ZoomIn` / `ZoomOut`, incluidas las vinculaciones personalizadas.
+- `scroll_enabled`: el desplazamiento por arrastre izquierdo, la navegación de teclado con flechas / `PageUp` / `PageDown` / `Home` / `End` y las acciones `HotkeyAction::Scroll*`, incluida `ScrollToRealTime`.
+- Cuando un interruptor está desactivado, la entrada correspondiente no cambia la ventana de visualización ni el seguimiento automático y, sin una sesión Overlay activa, se devuelve sin consumir. Las llamadas programáticas `zoom_at_*`, `scroll_*` y `set_viewport` siempre funcionan.
+- La prioridad del diálogo de parámetros, la barra de herramientas, el dibujo y arrastre de Overlays, los marcadores y el arrastre de separadores no cambia.
+- Lea los valores actuales con `zoom_enabled()` / `scroll_enabled()` y cámbielos con `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. Los setters solo escriben configuración: no repintan, no invalidan la caché de escena y no borran la retícula, la selección ni la herramienta activa; devuelven `false` para un valor igual.
+
 ## Atajos de teclado
 
 Los atajos usan teclas normalizadas y un conjunto fijo de acciones. La enumeración de teclas separa las teclas con nombre de los caracteres imprimibles para que los nombres físicos de teclas nunca entren en la configuración.

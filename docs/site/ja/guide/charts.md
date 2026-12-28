@@ -38,11 +38,15 @@ description: チャートスタイル、マルチペインレイアウト、最�
 | `DIVIDER_HIT_TOLERANCE` | 4.0 | 仕切りバーのヒット帯の半高さ（論理 px）。 |
 
 - `Pane { id: PaneId, kind: PaneKind, height_ratio, y_axes, indicators }` は、ペイン ID、意味的な種別、正規化前の高さの重み、価格軸、表示するインジケーターインスタンス ID（凡例順）を保持します。
-- `PaneKind` には 3 つのバリアントがあります：`Main`（ローソク足とメインチャートのインジケーター）、`Volume`（出来高サブペイン）、`Indicator(IndicatorId)`（そのインスタンスに紐づくインジケーターサブペイン）。`PaneId` はレイアウト順に割り当てられる 0 始まりの不透明な識別子です。
+- `PaneKind` には 3 つのバリアントがあります：`Main`（ローソク足とメインチャートのインジケーター）、`Volume`（出来高サブペイン）、`Indicator(IndicatorId)`（そのインスタンスに紐づくインジケーターサブペイン）。`PaneId` は 0 始まりの不透明な識別子です。初期レイアウトは順に割り当て、実行時に作成されたペインは現在の最大 id の checked +1 を取り、ペインを削除しても残りは振り直されません。
 - `ChartLayout::analysis_default()` は高さ比率 `[0.52, 0.16, 0.16, 0.16]` の 4 ペイン分析レイアウトを構築します：`PaneId(0)` は MA20/MA60 にバインドされた `Main`、`PaneId(1)` は VOL にバインドされた `Volume`、`PaneId(2)` は MACD ペイン、`PaneId(3)` は RSI ペインです。各ペインは単一の `YAxis::right_linear()` 軸を使用します。
 - `ChartLayout::single_main()` は比率 1.0 でインジケーターなしの単一 `Main` ペインを構築します。`ChartConfig::single_pane()` はこれと空のインジケーターリストを組み合わせて使用します。
 - 仕切りバーのドラッグ：2 つのペインの境界から `DIVIDER_HIT_TOLERANCE`（4.0 論理 px）以内で押下するとドラッグが始まり、その隣接する 2 ペインの高さ比率だけを調整します。各ペインは少なくとも `MIN_PANE_HEIGHT`（60 論理 px）を保ち、2 ペインの合計高さが小さすぎる場合は均等に分割します。
 - ビューは `layout()`、`solved_layout()`（最新フレームで解決されたレイアウト。初回描画前は `None`）、`resizing_divider()`（現在ドラッグ中の仕切りバーのインデックス）を公開します。
+- 実行時のペイン：`create_indicator_pane(key, PaneInsert, cx)` と `create_registered_indicator_pane(key, PaneInsert, cx)` はインジケーターペインとそのインスタンスをアトミックに追加します。`PaneInsert::After(PaneId)` は既存のペインの後ろに挿入し、ターゲットが未知の場合は何も変更せずに失敗します。`PaneInsert::End` は完全なレイアウトの末尾に追加します。新しいペインは既定で高さ比率 0.16 と単一の右側線形軸を持ち、既存の比率は変更されません。検証が失敗した場合は空のペインも、インジケーター集合・レイアウト・キャッシュの変更も残りません。
+- ペイン id は安定しています。初期レイアウトは順に割り当て、実行時に作成されたペインは現在の最大 id の checked +1 を取り、ペインを削除しても残りは振り直されません。`remove_pane(pane, cx)` はメイン以外のペインとそのインジケーターを削除します（メインは拒否されます）。`remove_indicator` は非メインペインの最後のインジケーターが消えたとき引き続きそのペインを自動削除します。最大化中のペインを削除する場合（この自動削除を含む）は先に完全なレイアウトへ戻します。
+- `set_pane_height_ratio(pane, ratio, cx)` は設定の高さ比率だけを変更します（有限かつ `> 0`）。ジオメトリの再解決やインタラクションのリセットは行いません。`set_pane_maximized(pane, cx)` / `maximized_pane()` は 1 ペインを最大化するか `None` で完全なレイアウトに戻します。一時的な単一ペインのレイアウトだけを解決するため、`layout()` は完全な構成を保持します。隠れているペインの `visible_range`、ピクセル変換、`y_axis_layouts`、`axis_scales`、`price_scale` は `None` を返し、`x_axis` は最大化ペインの下端に従います。
+- 別のペインを最大化してメインペインが隠れているとき、Overlay、イベントマーカー、マーカー詳細カード、最新価格ライン/バブルは描画されずヒットテストもされません（`overlay_hit_at` と `overlay_handle_rects` は空を返し、アクティブな Overlay ツールもインジケーターペイン上で描画を開始できません）。メインペインを復元するか最大化を解除すると、それらのレイヤーが再構築されます。
 
 `ChartConfig.responsive_price_axis`（既定値 `false`）は、ビューポート幅が 1280 論理 px 未満のときに価格軸をコンパクトスタイルへ切り替えます。56 px の軸幅と、より小さな目盛りおよびバブルテキストを含みます。設定された `layout.y_axis_width` はワイドスクリーンの基準値のままです。正確な閾値とサイズは[設定とレイアウト](api-config.md)を参照してください。
 

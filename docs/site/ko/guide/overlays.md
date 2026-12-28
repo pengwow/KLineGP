@@ -57,9 +57,10 @@ KLineGP는 차트에 그리기 위한 18개의 내장 Overlay 도구를 제공�
 | `selected_overlay() -> Option<OverlayId>` | 현재 선택된 Overlay id. |
 | `select_overlay(id, cx) -> bool` | 표시 중인 Overlay 선택. |
 | `delete_selected_overlay(cx) -> bool` | 잠겨 있지 않으면 선택된 Overlay 삭제. |
+| `remove_overlay(id, cx) -> bool` | 지정한 id의 잠금 해제된 Overlay를 삭제합니다. 알 수 없는 id나 잠긴 객체는 부작용 없이 `false`를 반환합니다. 선택된 Overlay를 삭제하면 선택이 해제됩니다. 활성 그리기 도구는 유지되고, 그리는 중인 초안은 버려지며, 포인터 임시 상태와 십자선이 초기화되고, 열린 그룹형 메뉴는 닫힙니다. 이후 정리는 `delete_selected_overlay`와 같습니다. |
 | `set_overlay_locked(id, locked, cx) -> bool` | 잠금/해제. 잠긴 객체는 드래그, 스타일 변경, 삭제 불가. |
 | `set_overlay_visible(id, visible, cx) -> bool` | 표시/숨김. 숨긴 객체는 그리지 않고 히트 테스트하지 않음. 선택된 객체를 숨기면 선택 해제. |
-| `clear_overlays(cx) -> bool` | 모든 Overlay(잠긴 것 포함) 제거, 선택과 활성 도구 초기화. |
+| `clear_overlays(cx) -> bool` | 모든 Overlay(잠긴 것 포함)를 강제로 제거하고 선택과 활성 도구를 초기화합니다. |
 | `replace_overlays(overlays, cx) -> Result<(), OverlayError>` | 목록 전체를 원자적으로 교체(가져오기 경로). 검증 실패 시 현재 상태 유지. |
 | `set_overlay_tool(Option<OverlayKind>, cx) -> bool` | 일회성 그리기 도구 활성화, `None`은 선택 모드로 복귀. |
 | `active_overlay_tool() -> Option<OverlayKind>` | 활성 그리기 도구(있으면). |

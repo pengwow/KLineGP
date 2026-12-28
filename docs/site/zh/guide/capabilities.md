@@ -12,9 +12,9 @@ description: KLineGP 0.2.0 的能力地图，覆盖数据、图表、指标、�
 | 领域 | 可以做什么 | 指南 |
 | --- | --- | --- |
 | 数据与加载 | 用 `Series` 承载已收盘与正在形成的 bar，覆盖固定、秒/年与自定义 `Period` 变体，通过 `push_tick` 与 `Tick` 合并实时更新，用 `push_bar` 应用完整 bar，或通过 `DataLoader::subscribe` 自动订阅实时 `Tick`/`Bar` 更新，并用 `DataLoader`、请求 generation 与重试状态异步分页加载历史数据。 | [数据接入](data-integration.md)、[核心数据类型](api-types.md) |
-| 图表与窗格 | 使用四窗格分析布局或单窗格，通过 `ChartStyle` 切换 6 种主图形态，显示最新价虚线，悬停查看十字光标 tooltip，并借助 `LOD` 与 `64-bar` 块摘要保持流畅。 | [配置与布局](api-config.md)、[View API 速查](api-view.md)、[性能](performance.md) |
+| 图表与窗格 | 使用四窗格分析布局或单窗格，通过 `ChartStyle` 切换 6 种主图形态，在运行时创建/删除指标窗格、设置窗格高度比例并最大化或恢复窗格，显示最新价虚线，悬停查看十字光标 tooltip，用 `zoom_enabled` / `scroll_enabled` 控制用户缩放与平移，并借助 `LOD` 与 `64-bar` 块摘要保持流畅。 | [配置与布局](api-config.md)、[View API 速查](api-view.md)、[性能](performance.md) |
 | 指标 | 使用 27 个内置指标或编写编译期 Rust 自定义指标，从图例切换输出，在参数弹窗中编辑参数，并把指标绑定到 Y 轴。 | [指标](indicators.md)、[自定义指标](custom-indicators.md) |
-| 画线与覆盖物 | 用 18 个内置工具画线，支持锚点编辑与吸附、锁定与显隐、在样式面板中修改选中对象样式、把工具栏折叠为分组，并以 `overlay_store` v1 JSON 保存覆盖物。 | [画线与覆盖物](overlays.md)、[View API 速查](api-view.md) |
+| 画线与覆盖物 | 用 18 个内置工具画线，支持锚点编辑与吸附、锁定与显隐、用 `remove_overlay` 按 id 删除未锁定的 Overlay、在样式面板中修改选中对象样式、把工具栏折叠为分组，并以 `overlay_store` v1 JSON 保存覆盖物。 | [画线与覆盖物](overlays.md)、[View API 速查](api-view.md) |
 | 坐标轴与显示 | 在同一窗格放置多条 Y 轴（Linear、Log、Percent），调整 `AxisLayoutOptions` 与 `DisplayOptions`，并用 `AxisTickFormatters` 和 `TooltipFormatter` 定制标签。 | [坐标轴与显示](axes-and-formatting.md) |
 | 事件与标记 | 通过 `ChartEventListener` 订阅 8 类 `ChartEvent`，并展示宿主拥有的只读 `ChartMarker` 气泡，支持悬停摘要与固定详情卡片。 | [事件](events.md)、[事件标记](markers.md) |
 | 主题与语言 | 在深/浅 `Theme` 预设间切换，用 `ThemeOverrides` 覆盖单个 token，选择 `Locale`，并把 `ChartStyle` 与字体族搭配使用。 | [主题与外观](theming.md) |

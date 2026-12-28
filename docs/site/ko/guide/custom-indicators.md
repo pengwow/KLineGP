@@ -244,6 +244,7 @@ impl IndicatorDefinition for HighLowChannelDef {
 | `register_indicator(Arc<dyn IndicatorDefinition>)` | 이 뷰의 레지스트리에 정의를 등록합니다. 중복 ID, 잘못된 메타데이터, 거부된 기본 매개변수, 기본 빌드 실패는 `IndicatorDefinitionError`를 반환하고 아무것도 기록하지 않습니다. 등록은 나중에 생성을 가능하게 할 뿐 기존 지표, 레이아웃, 씬을 건드리지 않습니다. |
 | `create_registered_indicator(pane, key, cx)` | 패널의 주축에 인스턴스를 생성하고 `Result<IndicatorId, IndicatorBuildError>`를 반환합니다. 알 수 없는 정의, 잘못된 매개변수, 알 수 없는 패널, 소진된 ID는 부분 인스턴스를 남기지 않고 오류를 반환합니다. |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id: Option<YAxisId>, cx)` | 위와 같지만 특정 Y축에 바인딩합니다(`Some` ID는 해당 축에 바인딩하고, `None` 또는 알 수 없는 축 ID는 내장 지표 생성과 동일하게 주축으로 정규화됩니다). |
+| `create_registered_indicator_pane(key, insert: PaneInsert, cx)` | 새 지표 패널과 등록된 인스턴스를 원자적으로 생성하고 `Result<(PaneId, IndicatorId), IndicatorBuildError>`를 반환합니다. 알 수 없는 정의나 잘못된 매개변수는 원래의 `IndicatorBuildError`(`UnknownDefinition` 또는 `Invalid`)를 유지하고, 알 수 없는 `PaneInsert::After` 대상이나 패널/지표 id 소진은 `Invalid`를 반환합니다. 실패 시 부분 패널이나 인스턴스를 남기지 않으며, 성공 시 지표는 현재 시리즈와 즉시 동기화됩니다. |
 | `set_registered_indicator_params(id, key, cx)` | 기존 사용자 정의 인스턴스의 매개변수를 교체하고 `Result<bool, IndicatorBuildError>`를 반환합니다. 같은 정의만 허용하며 동일한 매개변수는 `Ok(false)`를 반환합니다. |
 | `indicator_registry()` | 뷰의 `IndicatorRegistry`에 대한 참조를 반환해 호스트가 `len`, `is_empty`, 등록된 정의를 확인할 수 있게 합니다. |
 

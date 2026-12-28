@@ -34,6 +34,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `new(series, config, theme, cx)` | 초기 시리즈, `ChartConfig`, 기본 테마로 뷰 엔티티를 만듭니다. 창이나 루트는 만들지 않습니다. |
 | `layout()` | 현재 패널 구성(구분선 드래그는 패널 높이 비율을 즉시 갱신). |
 | `solved_layout()` | 마지막 프레임에서 해석된 레이아웃. 첫 페인트 전에는 `None`. |
+| `maximized_pane()` | 현재 최대화된 패널. 전체 레이아웃 표시 중에는 `None`. |
 | `axis_layout_options()` | 현재 시간축 높이, 외부 축 너비, 패널 간격(논리 px). |
 | `set_axis_layout_options(options, cx)` | 해당 축 레이아웃 옵션을 원자적으로 교체합니다. 변경 여부를 반환합니다. |
 | `state()` | 현재 코어 차트 상태: 뷰포트, 자동 추적, 십자선, 리비전. |
@@ -43,6 +44,18 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `frame_stats()` | 마지막으로 완료된 페인트의 통계(프레임 타이밍, 더티 플래그 소비, 실시간 업데이트). |
 | `text_cache_stats()` | 누적 텍스트 캐시 통계. |
 | `accessibility_summary()` | 현지화된 접근성 요약: 심볼, 주기, 바 수, 오버레이 수, 선택, 활성 도구, 테마. |
+
+## 패널
+
+| 메서드 | 동작 |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | 새 지표 패널과 그 내장 인스턴스를 원자적으로 생성합니다. `insert: PaneInsert`는 `After(PaneId)` 또는 `End`. 잘못된 key, 알 수 없는 `After` 대상, 패널/지표 id 소진 시 `None`을 반환하며 레이아웃과 상태는 변하지 않습니다. |
+| `create_registered_indicator_pane(key, insert, cx)` | 등록된 사용자 정의 정의로 같은 원자적 생성을 수행합니다. `Result<(PaneId, IndicatorId), IndicatorBuildError>`를 반환하며, 알 수 없는 대상이나 id 소진 시 `Invalid`. |
+| `remove_pane(pane, cx)` | 메인이 아닌 패널과 그 지표를 제거합니다. 메인 패널 또는 알 수 없는 id는 `false`. 나머지 패널 id는 다시 번호가 매겨지지 않으며, 최대화된 패널을 제거하면 먼저 전체 레이아웃을 복원합니다. |
+| `set_pane_height_ratio(pane, ratio, cx)` | 구성된 높이 가중치만 기록합니다. 유한하고 `> 0`인 ratio가 필요하며, 변경 여부를 반환하고 지오메트리를 다시 풀거나 상호작용을 초기화하지 않습니다. |
+| `set_pane_maximized(pane, cx)` | 한 패널을 최대화(`Some`)하거나 전체 레이아웃을 복원(`None`)합니다. 임시 단일 패널 레이아웃만 풀기 때문에 `layout()`은 전체 구성을 유지합니다. 변경이 없거나 알 수 없는 패널이면 `false`. |
+
+`maximized_pane()`은 현재 최대화된 패널 또는 `None`을 반환합니다.
 
 ## 데이터와 로드
 
@@ -93,6 +106,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 특정 Y축에서 타임스탬프로 하는 같은 변환. |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | 특정 Y축에서의 역변환. |
 | `visible_range(pane)` | 패널의 가시 데이터 인덱스 범위. 양쪽에 그려지는 한 바 오버스캔 포함. |
+| `zoom_enabled()` | 사용자 제스처와 단축키로 확대/축소가 가능한지. 기본값 `true`. |
+| `scroll_enabled()` | 사용자 제스처와 단축키로 팬이 가능한지. 기본값 `true`. |
+| `set_zoom_enabled(enabled)` | 사용자 휠/키보드 확대/축소와 `ZoomIn`/`ZoomOut` 동작을 활성/비활성화합니다. 같은 값이면 `false`를 반환하고, 다시 그리지 않으며 십자선이나 선택을 지우지 않습니다. 프로그래밍 방식 `zoom_at_*`는 항상 사용 가능합니다. |
+| `set_scroll_enabled(enabled)` | 사용자 드래그/키보드 팬과 `Scroll*` 동작을 활성/비활성화합니다. 같은 값이면 `false`를 반환하고, 다시 그리지 않으며 십자선이나 선택을 지우지 않습니다. 프로그래밍 방식 `scroll_*`와 `set_viewport`는 항상 사용 가능합니다. |
 
 ## 지표
 
@@ -139,6 +156,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_overlay_tool(tool, cx)` | 그리기 도구를 활성화하거나 선택 모드로 되돌립니다. 상호작용 임시 상태를 재설정하고 십자선을 지웁니다. |
 | `select_overlay(id, cx)` | 표시 중인 Overlay를 선택합니다. |
 | `delete_selected_overlay(cx)` | 잠겨 있지 않으면 선택된 Overlay를 삭제합니다. |
+| `remove_overlay(id, cx)` | 지정한 id의 잠금 해제된 Overlay를 삭제합니다. 알 수 없는 id나 잠긴 객체는 부작용 없이 `false`를 반환합니다. 선택된 Overlay를 삭제하면 선택이 해제됩니다. 활성 그리기 도구는 유지되지만 그리는 중인 초안은 버려지고 포인터 임시 상태와 십자선이 초기화됩니다. `clear_overlays`와 달리 잠긴 객체는 삭제할 수 없으며, `clear_overlays`는 잠긴 객체도 삭제하고 활성 도구를 초기화합니다. |
 | `set_overlay_locked(id, locked, cx)` | 잠금 상태를 설정합니다. |
 | `set_overlay_visible(id, visible, cx)` | 표시 여부를 설정합니다. 선택된 객체를 숨기면 선택도 해제됩니다. |
 | `clear_overlays(cx)` | 모든 Overlay(잠긴 것 포함)를 제거하고 선택과 활성 도구를 초기화합니다. |

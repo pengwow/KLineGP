@@ -17,6 +17,16 @@ description: 포인터, 휠, 키보드 상호작용, 기본 단축키 바인딩,
 - Overlay 배치, 선택, 객체 전체 드래그, 앵커 핸들 편집, 잠금/숨김 동작은 [드로잉과 오버레이](overlays.md)에서, 마커 호버와 클릭 고정은 [이벤트 마커](markers.md)에서 다룹니다.
 - 펼쳐진 그룹화 도구 모음 메뉴 바깥을 클릭하면 접힙니다. 스타일 패널, 매개변수 대화상자, 펼쳐진 그룹화 메뉴는 차트 클릭보다 우선합니다.
 
+## 런타임 확대/축소 및 스크롤 스위치
+
+`ChartConfig.zoom_enabled`와 `ChartConfig.scroll_enabled`는 둘 다 기본값 `true`이며 사용자 제스처와 단축키 동작만 제어합니다:
+
+- `zoom_enabled`: 마우스 휠과 `HotkeyAction::ZoomIn` / `ZoomOut` 동작(사용자 정의 바인딩 포함).
+- `scroll_enabled`: 왼쪽 드래그 팬, 키보드 방향키 / `PageUp` / `PageDown` / `Home` / `End` 탐색, `HotkeyAction::Scroll*` 동작(`ScrollToRealTime` 포함).
+- 스위치가 꺼져 있으면 해당 입력은 뷰포트나 자동 추적을 변경하지 않고, 활성 Overlay 세션이 없을 때 소비되지 않음으로 반환됩니다. 프로그래밍 방식 `zoom_at_*`, `scroll_*`, `set_viewport`는 항상 작동합니다.
+- 매개변수 대화상자, 도구 모음, Overlay 그리기와 드래그, 마커, 구분선 드래그의 우선순위는 그대로입니다.
+- 현재 값은 `zoom_enabled()` / `scroll_enabled()`로 읽고 `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`로 변경합니다. setter는 구성만 기록하며, 다시 그리거나 씬 캐시를 무효화하지 않고 십자선, 선택, 활성 도구를 지우지 않습니다. 같은 값이면 `false`를 반환합니다.
+
 ## 키보드 단축키
 
 단축키는 정규화된 키와 고정된 동작 집합을 사용합니다. 키 열거형은 이름 있는 키와 인쇄 가능 문자를 분리해 물리 키 이름이 설정에 들어가지 않습니다.

@@ -34,6 +34,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `new(series, config, theme, cx)` | 用初始序列、`ChartConfig` 与基主题创建视图实体；不创建窗口或 Root。 |
 | `layout()` | 当前窗格配置（拖动分隔条后窗格高度比例立即更新）。 |
 | `solved_layout()` | 最近一帧求解出的布局；首次绘制前为 `None`。 |
+| `maximized_pane()` | 当前最大化的窗格；显示完整布局时为 `None`。 |
 | `axis_layout_options()` | 当前时间轴高度、外置价格轴宽度与窗格间距（逻辑 px）。 |
 | `set_axis_layout_options(options, cx)` | 原子替换这些轴布局选项；返回是否真的发生变化。 |
 | `state()` | 当前核心图表状态：视口、自动跟随、十字光标与 revision。 |
@@ -43,6 +44,18 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `frame_stats()` | 最近一次完成绘制的统计快照（帧耗时、脏标记消费与实时更新次数）。 |
 | `text_cache_stats()` | 文本缓存累计统计。 |
 | `accessibility_summary()` | 随界面语言变化的无障碍摘要：标的、周期、bar 数、画线数、选中项、活动工具与主题。 |
+
+## 窗格
+
+| 方法 | 行为 |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | 原子创建新的指标窗格及其内置指标实例；`insert: PaneInsert` 为 `After(PaneId)` 或 `End`。key 非法、`After` 目标未知或 pane/indicator id 耗尽时返回 `None`，布局与状态保持不变。 |
+| `create_registered_indicator_pane(key, insert, cx)` | 用已注册的自定义定义执行同样的原子创建；返回 `Result<(PaneId, IndicatorId), IndicatorBuildError>`，目标未知或 id 耗尽时为 `Invalid`。 |
+| `remove_pane(pane, cx)` | 移除一个非主图窗格及其指标；主图或未知 id 返回 `false`。其余窗格 id 不重排；删除最大化窗格时先恢复完整布局。 |
+| `set_pane_height_ratio(pane, ratio, cx)` | 只写入配置高度权重；要求有限且 `> 0` 的 ratio，返回是否发生变化，不重算几何也不重置交互。 |
+| `set_pane_maximized(pane, cx)` | 最大化指定窗格（`Some`）或恢复完整布局（`None`）；只求解单 pane 临时布局，`layout()` 仍保留完整配置。值未变化或窗格未知时返回 `false`。 |
+
+`maximized_pane()` 返回当前最大化的窗格，或 `None`。
 
 ## 数据与加载
 
@@ -93,6 +106,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 按指定 Y 轴、从时间戳出发的换算。 |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | 按指定 Y 轴的逆换算。 |
 | `visible_range(pane)` | 窗格当前可见的数据下标范围（含每侧 1 根 overscan）。 |
+| `zoom_enabled()` | 是否允许用户手势与快捷键缩放；默认 `true`。 |
+| `scroll_enabled()` | 是否允许用户手势与快捷键平移；默认 `true`。 |
+| `set_zoom_enabled(enabled)` | 启用或禁用用户滚轮/键盘缩放与 `ZoomIn`/`ZoomOut` 动作；等值返回 `false`，且不重绘、不清十字光标或选择。程序化 `zoom_at_*` 始终可用。 |
+| `set_scroll_enabled(enabled)` | 启用或禁用用户拖动/键盘平移与 `Scroll*` 动作；等值返回 `false`，且不重绘、不清十字光标或选择。程序化 `scroll_*` 与 `set_viewport` 始终可用。 |
 
 ## 指标
 
@@ -139,6 +156,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_overlay_tool(tool, cx)` | 激活画线工具或回到选择模式；重置交互暂态并清除十字光标。 |
 | `select_overlay(id, cx)` | 选中指定可见 Overlay。 |
 | `delete_selected_overlay(cx)` | 删除当前选中的 Overlay；已锁定时不删除。 |
+| `remove_overlay(id, cx)` | 删除指定 id 的未锁定 Overlay；未知 id 或锁定对象返回 `false` 且无副作用。删除选中项会清空选择；活动画线工具保留，但会丢弃绘制中的草稿并重置指针暂态与十字光标。与 `clear_overlays` 不同，本方法不能删除锁定对象，而 `clear_overlays` 仍会删除锁定对象并清空活动工具。 |
 | `set_overlay_locked(id, locked, cx)` | 设置锁定状态。 |
 | `set_overlay_visible(id, visible, cx)` | 设置可见性；隐藏选中对象会同时清空选择。 |
 | `clear_overlays(cx)` | 清除全部 Overlay（含锁定对象），并清空选择与活动工具。 |

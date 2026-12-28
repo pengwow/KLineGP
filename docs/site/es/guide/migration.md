@@ -22,6 +22,7 @@ La siguiente versión menor (0.3, sin publicar) introduce los siguientes cambios
 - `Period` añade `Second1`, `Second5`, `Second15`, `Second30`, `Year1` y `Custom(PeriodSpec)`, junto con los nuevos tipos públicos `PeriodSpec { unit: PeriodUnit, span: u32 }` y `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Los valores JSON de período existentes como `"Min1"` siguen siendo legibles; los períodos personalizados usan la forma etiquetada externa `{"Custom":{"unit":"Minute","span":2}}`. Como `Custom(PeriodSpec)` transporta datos, `Period` ya no es un enum sin campos: las conversiones enteras como `period as u8` dejan de compilar. Sustitúyelas por un `match` explícito (como el mapeo `tag` de abajo), `label()` o serde.
 - `DisplayOptions` añade `volume_precision: Option<u8>` entre `price_precision` y `group_thousands`. Cualquier literal de estructura completo debe añadir el campo o usar `..Default::default()`. Lo mismo se aplica a los patrones de desestructuración exhaustivos: añade el campo o usa `..`.
 - `SymbolMeta` se exporta desde el crate core y la fachada, y la vista añade `set_symbol_meta(meta, cx)` y `symbol_meta()`. `set_symbol_meta` limita ambos campos de precisión a `0..=12`; un valor normalizado igual devuelve `false` sin invalidar la caché de escena, incrementar `ui_revision` ni notificar. Un cambio invalida la caché, incrementa `ui_revision` y notifica. `set_data` y un `switch_symbol` exitoso borran los metadatos, `switch_period` los conserva y un cambio de símbolo fallido por falta de cargador los deja intactos. `SymbolMeta::display_name` solo afecta al resumen de accesibilidad. `DisplayOptions::with_symbol_meta` es el único punto de fusión: la precisión del símbolo tiene prioridad y las opciones globales sirven de respaldo.
+- `ChartConfig` añade dos campos `bool` al final: `zoom_enabled` y `scroll_enabled`, ambos con valor predeterminado `true`. Los literales de estructura completos deben añadir ambos campos o usar `..Default::default()` (u otra base como `ChartConfig::single_pane()`); los patrones de desestructuración exhaustivos deben añadirlos o usar `..`. Ambos pueden alternarse en tiempo de ejecución mediante los getters y setters de la vista sin repintar. `PaneInsert` y los nuevos métodos de panel, Overlay y ventana de visualización son API aditivas; la versión JSON de `overlay_store` no cambia.
 
 Ejemplo de migración:
 
@@ -48,6 +49,11 @@ let tag = match period {
     Period::Min1 => 0,
     Period::Day1 => 6,
     _ => 255,
+};
+let config = ChartConfig {
+    zoom_enabled: false,
+    scroll_enabled: false,
+    ..ChartConfig::single_pane()
 };
 ```
 

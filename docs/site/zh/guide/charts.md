@@ -38,11 +38,15 @@ description: 主图六种形态、多窗格布局、最新价虚线、十字光�
 | `DIVIDER_HIT_TOLERANCE` | 4.0 | 分隔条命中半宽，逻辑 px。 |
 
 - `Pane { id: PaneId, kind: PaneKind, height_ratio, y_axes, indicators }` 保存窗格标识、语义类型、归一化前的高度权重、价格轴列表，以及该窗格展示的指标实例 id（顺序即图例顺序）。
-- `PaneKind` 有三个变体：`Main`（蜡烛与主图指标）、`Volume`（成交量副图）与 `Indicator(IndicatorId)`（绑定到该实例的指标副图）。`PaneId` 是按布局顺序分配的不透明 0 基标识。
+- `PaneKind` 有三个变体：`Main`（蜡烛与主图指标）、`Volume`（成交量副图）与 `Indicator(IndicatorId)`（绑定到该实例的指标副图）。`PaneId` 是 0 基不透明标识：初始布局按顺序分配，运行时新建窗格取当前最大 id 的 checked +1，删除窗格不重排其余 id。
 - `ChartLayout::analysis_default()` 构造四窗格分析布局，高度比例 `[0.52, 0.16, 0.16, 0.16]`：`PaneId(0)` 为绑定 MA20/MA60 的 `Main`，`PaneId(1)` 为绑定 VOL 的 `Volume`，`PaneId(2)` 为 MACD 窗格，`PaneId(3)` 为 RSI 窗格。每个窗格都使用单个 `YAxis::right_linear()` 轴。
 - `ChartLayout::single_main()` 构造单个 `Main` 窗格，比例 1.0 且无指标；`ChartConfig::single_pane()` 使用它并配合空指标列表。
 - 拖动分隔条：在相邻两窗格边界 `DIVIDER_HIT_TOLERANCE`（4.0 逻辑 px）范围内按下开始拖动，只调整这两个相邻窗格的高度比例。每个窗格至少保持 `MIN_PANE_HEIGHT`（60 逻辑 px）；两窗格合计高度过小时等分处理。
 - 视图提供 `layout()`、`solved_layout()`（最近一帧求解出的布局，首帧绘制前为 `None`）与 `resizing_divider()`（当前正在拖动的分隔条下标）。
+- 运行时窗格：`create_indicator_pane(key, PaneInsert, cx)` 与 `create_registered_indicator_pane(key, PaneInsert, cx)` 原子创建一个指标窗格及其指标实例。`PaneInsert::After(PaneId)` 插入到已有窗格之后，目标未知时失败且不产生变化；`PaneInsert::End` 追加到完整布局末尾。新窗格默认高度比例 0.16、单个右侧线性轴，且不改动已有比例；任何校验失败都不会留下空窗格、改动指标集合、布局或缓存。
+- 窗格 id 保持稳定：初始布局按顺序分配，运行时新建窗格取当前最大 id 的 checked +1，删除窗格从不重排其余 id。`remove_pane(pane, cx)` 移除非主图窗格及其指标（主图会被拒绝）；`remove_indicator` 仍会在非主图窗格最后一个指标被删后自动移除该窗格。删除最大化窗格（包括由该自动移除触发）时先恢复完整布局。
+- `set_pane_height_ratio(pane, ratio, cx)` 只修改配置高度权重（有限且 `> 0`）；不重算几何也不重置交互。`set_pane_maximized(pane, cx)` / `maximized_pane()` 最大化单个窗格或用 `None` 恢复完整布局：只求解单 pane 临时布局，`layout()` 仍保留完整配置。隐藏窗格的 `visible_range`、像素换算、`y_axis_layouts`、`axis_scales` 与 `price_scale` 返回 `None`，`x_axis` 跟随最大化窗格底部。
+- 最大化非主图从而隐藏主图时，Overlay、事件标记、标记详情卡与最新价线/气泡不绘制也不参与命中（`overlay_hit_at` 与 `overlay_handle_rects` 返回空，活动 Overlay 工具也不能在指标窗格上开始绘制）；恢复主图或取消最大化后重建这些图层。
 
 `ChartConfig.responsive_price_axis`（默认 `false`）在视口宽度小于 1280 逻辑 px 时把价格轴切换为紧凑样式，包括 56px 轴宽与更小的刻度、气泡文字；配置的 `layout.y_axis_width` 仍是宽屏基准值。精确阈值与尺寸见[配置与布局](api-config.md)。
 

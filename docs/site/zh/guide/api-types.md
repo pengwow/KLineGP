@@ -85,7 +85,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | 类型 | 字段与语义 |
 |---|---|
 | `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`。`right` 是绘图区右边界处的连续索引。 |
-| `PaneId` | `pub struct PaneId(pub u32)`，0 基并按布局顺序分配。 |
+| `PaneId` | `pub struct PaneId(pub u32)`，0 基。初始布局按顺序分配 id；运行时新建窗格取当前最大 id 的 checked +1，删除窗格不重排其余 id。 |
+| `PaneInsert` | `{ After(PaneId), End }`；运行时新建指标窗格的插入位置：插入到指定窗格之后，或追加到完整布局末尾。 |
 | `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`。 |
 | `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`；`analysis_default()` 与 `single_main()` 构建标准布局。 |
 | `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`。 |

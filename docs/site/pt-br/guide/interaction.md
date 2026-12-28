@@ -17,6 +17,16 @@ Esta página descreve como o gráfico responde depois que recebe foco: entrada d
 - Posicionamento, seleção, arraste do objeto inteiro, edição de alças de âncora e comportamento de bloqueio/ocultação de Overlays são tratados em [Desenho e Overlays](overlays.md); hover e fixação por clique de marcadores, em [Marcadores de eventos](markers.md).
 - Clicar fora do menu agrupado expandido o recolhe; o painel de estilo, o diálogo de parâmetros e o menu agrupado expandido têm precedência sobre cliques no gráfico.
 
+## Interruptores de zoom e rolagem em tempo de execução
+
+`ChartConfig.zoom_enabled` e `ChartConfig.scroll_enabled` têm ambos o padrão `true` e controlam apenas gestos e ações de atalho do usuário:
+
+- `zoom_enabled`: a roda do mouse e as ações `HotkeyAction::ZoomIn` / `ZoomOut`, incluindo vinculações personalizadas.
+- `scroll_enabled`: a rolagem por arraste esquerdo, a navegação por teclado com setas / `PageUp` / `PageDown` / `Home` / `End` e as ações `HotkeyAction::Scroll*`, incluindo `ScrollToRealTime`.
+- Quando um interruptor está desligado, a entrada correspondente não altera o viewport nem o acompanhamento automático e, sem sessão Overlay ativa, é retornada sem consumir. As chamadas programáticas `zoom_at_*`, `scroll_*` e `set_viewport` sempre funcionam.
+- A prioridade do diálogo de parâmetros, da barra de ferramentas, do desenho e arraste de Overlays, dos marcadores e do arraste de divisórias permanece inalterada.
+- Leia os valores atuais com `zoom_enabled()` / `scroll_enabled()` e altere-os com `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. Os setters apenas gravam configuração: não repintam, não invalidam o cache de cena e não limpam o cursor em cruz, a seleção nem a ferramenta ativa; retornam `false` para um valor igual.
+
 ## Atalhos de teclado
 
 Atalhos usam teclas normalizadas e um conjunto fixo de ações. A enumeração de teclas separa teclas nomeadas de caracteres imprimíveis para que nomes físicos de teclas nunca entrem na configuração.

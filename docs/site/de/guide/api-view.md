@@ -34,6 +34,7 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `new(series, config, theme, cx)` | Erstellt die Ansichts-Entity aus initialer Serie, `ChartConfig` und Basisdesign; erstellt kein Fenster und keine Wurzel. |
 | `layout()` | Aktuelle Bereichskonfiguration (Trennlinien-Ziehen aktualisiert Bereichshöhenverhältnisse sofort). |
 | `solved_layout()` | Aus dem jüngsten Frame aufgelöstes Layout; `None` vor dem ersten Paint. |
+| `maximized_pane()` | Aktuell maximierter Bereich oder `None`, wenn das vollständige Layout angezeigt wird. |
 | `axis_layout_options()` | Aktuelle Höhe der Zeitachse, Breiten externer Achsen und Bereichsabstände in logischen px. |
 | `set_axis_layout_options(options, cx)` | Ersetzt diese Achslayout-Optionen atomar; liefert, ob sich etwas geändert hat. |
 | `state()` | Aktueller Kern-Chartzustand: Viewport, Auto-Follow, Fadenkreuz und Revision. |
@@ -43,6 +44,18 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `frame_stats()` | Statistik des zuletzt abgeschlossenen Paints (Frame-Zeiten, Verbrauch des Dirty-Flags, Echtzeit-Aktualisierungen). |
 | `text_cache_stats()` | Kumulierte Text-Cache-Statistik. |
 | `accessibility_summary()` | Lokalisierte Barrierefreiheits-Zusammenfassung: Symbol, Periode, Balkenanzahl, Overlay-Anzahl, Auswahl, aktives Werkzeug und Design. |
+
+## Bereiche
+
+| Methode | Verhalten |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | Erstellt atomar einen neuen Indikatorbereich und seine integrierte Instanz; `insert: PaneInsert` ist `After(PaneId)` oder `End`. Liefert `None` für einen ungültigen Schlüssel, ein unbekanntes `After`-Ziel oder erschöpfte Bereichs-/Indikator-IDs und lässt Layout und Zustand unverändert. |
+| `create_registered_indicator_pane(key, insert, cx)` | Dieselbe atomare Erstellung aus einer registrierten benutzerdefinierten Definition; liefert `Result<(PaneId, IndicatorId), IndicatorBuildError>`, mit `Invalid` für unbekanntes Ziel oder erschöpfte IDs. |
+| `remove_pane(pane, cx)` | Entfernt einen Nicht-Hauptbereich samt seiner Indikatoren; `false` für den Hauptbereich oder eine unbekannte ID. Verbleibende Bereichs-IDs werden nicht neu nummeriert; das Entfernen des maximierten Bereichs stellt zuerst das vollständige Layout wieder her. |
+| `set_pane_height_ratio(pane, ratio, cx)` | Schreibt nur das konfigurierte Höhengewicht; erfordert ein finites Verhältnis `> 0`, liefert, ob es sich geändert hat, und löst weder Geometrie neu auf noch setzt es Interaktionen zurück. |
+| `set_pane_maximized(pane, cx)` | Maximiert einen Bereich (`Some`) oder stellt das vollständige Layout wieder her (`None`); nur ein temporäres Ein-Bereich-Layout wird aufgelöst, sodass `layout()` die vollständige Konfiguration behält. Liefert `false` bei unverändertem Wert oder unbekanntem Bereich. |
+
+`maximized_pane()` meldet den aktiv maximierten Bereich oder `None`.
 
 ## Daten und Laden
 
@@ -93,6 +106,10 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Dieselbe Umwandlung per Zeitstempel auf einer bestimmten Y-Achse. |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | Umkehrung auf einer bestimmten Y-Achse. |
 | `visible_range(pane)` | Sichtbarer Datenindexbereich des Bereichs, einschließlich eines Balkens Overscan auf jeder Seite. |
+| `zoom_enabled()` | Ob Benutzergesten und Tastenkürzel zoomen dürfen; Standard `true`. |
+| `scroll_enabled()` | Ob Benutzergesten und Tastenkürzel schwenken dürfen; Standard `true`. |
+| `set_zoom_enabled(enabled)` | Aktiviert oder deaktiviert Mausrad-/Tastatur-Zoom des Benutzers und die Aktionen `ZoomIn`/`ZoomOut`; bei gleichem Wert `false`, und es wird nicht neu gezeichnet oder Fadenkreuz bzw. Auswahl gelöscht. Programmgesteuertes `zoom_at_*` bleibt verfügbar. |
+| `set_scroll_enabled(enabled)` | Aktiviert oder deaktiviert Benutzer-Ziehen/Tastatur-Schwenken und `Scroll*`-Aktionen; bei gleichem Wert `false`, und es wird nicht neu gezeichnet oder Fadenkreuz bzw. Auswahl gelöscht. Programmgesteuertes `scroll_*` und `set_viewport` bleiben verfügbar. |
 
 ## Indikatoren
 
@@ -139,6 +156,7 @@ Methoden, die `bool` liefern, melden, ob sich der Zustand tatsächlich geändert
 | `set_overlay_tool(tool, cx)` | Aktiviert ein Zeichenwerkzeug oder kehrt in den Auswahlmodus zurück; setzt transienten Interaktionszustand zurück und leert das Fadenkreuz. |
 | `select_overlay(id, cx)` | Wählt ein sichtbares Overlay aus. |
 | `delete_selected_overlay(cx)` | Löscht das ausgewählte Overlay, sofern es nicht gesperrt ist. |
+| `remove_overlay(id, cx)` | Löscht das Overlay mit dieser ID, sofern es nicht gesperrt ist; eine unbekannte ID oder ein gesperrtes Objekt liefert `false` ohne Nebenwirkungen. Das Löschen des ausgewählten Overlays hebt die Auswahl auf; das aktive Zeichenwerkzeug bleibt erhalten, ein Zeichenentwurf wird verworfen und Zeiger-Transienten sowie das Fadenkreuz werden zurückgesetzt. Anders als diese Methode löscht `clear_overlays` weiterhin gesperrte Objekte und setzt das aktive Werkzeug zurück. |
 | `set_overlay_locked(id, locked, cx)` | Setzt den Sperrzustand. |
 | `set_overlay_visible(id, visible, cx)` | Setzt die Sichtbarkeit; das Ausblenden des ausgewählten Objekts hebt auch die Auswahl auf. |
 | `clear_overlays(cx)` | Entfernt jedes Overlay (einschließlich gesperrter) und setzt Auswahl und aktives Werkzeug zurück. |

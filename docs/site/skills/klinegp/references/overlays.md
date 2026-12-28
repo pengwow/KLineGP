@@ -52,9 +52,10 @@ All toolbar and panel UI is opt-in through `ChartConfig`:
 | `selected_overlay() -> Option<OverlayId>` | Currently selected Overlay id. |
 | `select_overlay(id, cx) -> bool` | Selects a visible Overlay. |
 | `delete_selected_overlay(cx) -> bool` | Deletes the selected Overlay unless it is locked. |
+| `remove_overlay(id, cx) -> bool` | Deletes the Overlay with the given id unless it is locked. An unknown id or a locked object returns `false` without side effects. Deleting the selected Overlay clears the selection; the active drawing tool is kept, any in-progress drawing draft is discarded, pointer transients and the crosshair are reset, and an open grouped menu is closed. The rest of the cleanup matches `delete_selected_overlay`. |
 | `set_overlay_locked(id, locked, cx) -> bool` | Locks or unlocks; locked objects cannot be dragged, restyled or deleted. |
 | `set_overlay_visible(id, visible, cx) -> bool` | Shows or hides; hidden objects are not drawn and not hit-tested. Hiding the selected object clears the selection. |
-| `clear_overlays(cx) -> bool` | Removes every Overlay (including locked ones) and clears selection and the active tool. |
+| `clear_overlays(cx) -> bool` | Force-removes every Overlay (including locked ones) and clears selection and the active tool. |
 | `replace_overlays(overlays, cx) -> Result<(), OverlayError>` | Atomically replaces the whole list (the import path); validation failure leaves the current state unchanged. |
 | `set_overlay_tool(Option<OverlayKind>, cx) -> bool` | Activates a one-shot drawing tool, or `None` to return to selection mode. |
 | `active_overlay_tool() -> Option<OverlayKind>` | The active drawing tool, if any. |

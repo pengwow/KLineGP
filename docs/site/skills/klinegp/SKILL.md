@@ -94,7 +94,7 @@ impl Render for ChartHost {
 }
 ```
 
-`ChartConfig::default()` builds the four-pane analysis layout; `ChartConfig::single_pane()` keeps defaults but uses one main pane with no indicators. All 21 fields are listed in `references/api-config.md`.
+`ChartConfig::default()` builds the four-pane analysis layout; `ChartConfig::single_pane()` keeps defaults but uses one main pane with no indicators. All 23 fields are listed in `references/api-config.md`.
 
 ### Series, `set_data` and `push_tick` — see `references/data-integration.md`, `references/examples.md`
 
@@ -147,7 +147,7 @@ Do not call `DataLoader::load` yourself and push bars into `Series`; let the vie
 |---|---|
 | "I remember how another charting library names this method." | Different API surface. Open `references/api-view.md` and copy the verified signature. |
 | "This snippet will probably compile." | Compare it line by line with `references/embedding.md`; do not guess imports or lifetimes. |
-| "I'll fill the missing `ChartConfig` field from memory." | `references/api-config.md` lists all 21 fields and defaults. Read it. |
+| "I'll fill the missing `ChartConfig` field from memory." | `references/api-config.md` lists all 23 fields and defaults. Read it. |
 | "Quick fix now, read the references later." | Quick fixes with unverified symbols turn into build errors and wrong data. Read first. |
 | "The compiler error is obvious, I'll add a method to silence it." | Look the error up in `references/errors.md`; never invent APIs to make the build pass. |
 | "The user is in a hurry, so skip the reference." | Urgency does not make unverified symbols compile. Read the matching reference. |

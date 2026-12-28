@@ -85,7 +85,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | Tipo | Campos e semântica |
 |---|---|
 | `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`. `right` é o índice contínuo na borda direita da área de plotagem. |
-| `PaneId` | `pub struct PaneId(pub u32)`, baseado em zero e atribuído na ordem do layout. |
+| `PaneId` | `pub struct PaneId(pub u32)`, baseado em zero. Layouts iniciais atribuem IDs em ordem; um painel criado em tempo de execução assume o ID máximo atual mais um (verificado para overflow), e excluir um painel não renumera os restantes. |
+| `PaneInsert` | `{ After(PaneId), End }`; posição de inserção de um novo painel de indicador em tempo de execução: após o painel informado ou no fim do layout completo. |
 | `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`. |
 | `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`; `analysis_default()` e `single_main()` constroem os layouts padrão. |
 | `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`. |

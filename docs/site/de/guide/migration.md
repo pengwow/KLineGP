@@ -22,6 +22,7 @@ Die nächste Minor-Version (0.3, unveröffentlicht) führt die folgenden Änderu
 - `Period` ergänzt `Second1`, `Second5`, `Second15`, `Second30`, `Year1` und `Custom(PeriodSpec)` sowie die neuen öffentlichen Typen `PeriodSpec { unit: PeriodUnit, span: u32 }` und `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Bestehende Perioden-JSON-Werte wie `"Min1"` bleiben lesbar; benutzerdefinierte Perioden verwenden die extern getaggte Form `{"Custom":{"unit":"Minute","span":2}}`. Da `Custom(PeriodSpec)` Daten trägt, ist `Period` kein feldloses Enum mehr: Ganzzahl-Casts wie `period as u8` kompilieren nicht mehr. Ersetzen Sie sie durch ein explizites `match` (wie die `tag`-Zuordnung unten), `label()` oder serde.
 - `DisplayOptions` erhält `volume_precision: Option<u8>` zwischen `price_precision` und `group_thousands`. Jedes vollständige Struktur-Literal muss das Feld ergänzen oder `..Default::default()` verwenden. Dasselbe gilt für vollständige Destrukturierungsmuster: Feld ergänzen oder `..` verwenden.
 - `SymbolMeta` wird aus dem Core-Crate und der Fassade exportiert; die Ansicht ergänzt `set_symbol_meta(meta, cx)` und `symbol_meta()`. `set_symbol_meta` begrenzt beide Genauigkeitsfelder auf `0..=12`; ein gleicher normalisierter Wert liefert `false`, ohne den Szenen-Cache zu invalidieren, `ui_revision` zu erhöhen oder zu benachrichtigen. Eine Änderung invalidiert den Cache, erhöht `ui_revision` und benachrichtigt. `set_data` und ein erfolgreicher `switch_symbol` löschen die Metadaten, `switch_period` behält sie bei, und ein wegen fehlendem Loader fehlgeschlagener Symbolwechsel lässt sie unverändert. `SymbolMeta::display_name` beeinflusst nur die Barrierefreiheits-Zusammenfassung. `DisplayOptions::with_symbol_meta` ist der einzige Zusammenführungspunkt; Symbolgenauigkeit hat Vorrang, globale Optionen dienen als Rückfall.
+- `ChartConfig` erhält am Ende zwei `bool`-Felder: `zoom_enabled` und `scroll_enabled`, beide standardmäßig `true`. Vollständige Struktur-Literale müssen beide Felder ergänzen oder `..Default::default()` (oder eine andere Basis wie `ChartConfig::single_pane()`) verwenden; vollständige Destrukturierungsmuster müssen sie ergänzen oder `..` verwenden. Beide lassen sich zur Laufzeit über die Getter und Setter der Ansicht ohne Neuzeichnen umschalten. `PaneInsert` und die neuen Methoden für Bereiche, Overlays und Viewport sind ergänzende APIs; die JSON-Version von `overlay_store` bleibt unverändert.
 
 Migrationsbeispiel:
 
@@ -48,6 +49,11 @@ let tag = match period {
     Period::Min1 => 0,
     Period::Day1 => 6,
     _ => 255,
+};
+let config = ChartConfig {
+    zoom_enabled: false,
+    scroll_enabled: false,
+    ..ChartConfig::single_pane()
 };
 ```
 

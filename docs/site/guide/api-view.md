@@ -34,6 +34,7 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `new(series, config, theme, cx)` | Creates the view entity from an initial series, `ChartConfig` and base theme; it creates no window or root. |
 | `layout()` | Current pane configuration (divider drags update pane height ratios immediately). |
 | `solved_layout()` | Layout solved from the most recent frame; `None` before the first paint. |
+| `maximized_pane()` | Currently maximized pane, or `None` when the full layout is shown. |
 | `axis_layout_options()` | Current time-axis height, external axis widths and pane spacing in logical px. |
 | `set_axis_layout_options(options, cx)` | Replaces those axis layout options atomically; returns whether anything changed. |
 | `state()` | Current core chart state: viewport, auto-follow, crosshair and revision. |
@@ -43,6 +44,18 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `frame_stats()` | Statistics of the most recently completed paint (frame timings, dirty flag consumption, realtime updates). |
 | `text_cache_stats()` | Cumulative text cache statistics. |
 | `accessibility_summary()` | Localized accessible summary: symbol, period, bar count, overlay count, selection, active tool and theme. |
+
+## Panes
+
+| Method | Behavior |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | Atomically creates a new indicator pane and its built-in instance; `insert: PaneInsert` is `After(PaneId)` or `End`. Returns `None` for an invalid key, an unknown `After` target or exhausted pane/indicator ids, leaving layout and state unchanged. |
+| `create_registered_indicator_pane(key, insert, cx)` | Same atomic creation from a registered custom definition; returns `Result<(PaneId, IndicatorId), IndicatorBuildError>`, with `Invalid` for an unknown target or exhausted ids. |
+| `remove_pane(pane, cx)` | Removes a non-main pane and its indicators; `false` for the main pane or an unknown id. Remaining pane ids are not renumbered, and removing the maximized pane restores the full layout first. |
+| `set_pane_height_ratio(pane, ratio, cx)` | Writes the configured height weight only; requires a finite ratio `> 0`, returns whether it changed, and does not resolve geometry or reset interaction. |
+| `set_pane_maximized(pane, cx)` | Maximizes one pane (`Some`) or restores the full layout (`None`); only a temporary single-pane layout is solved, so `layout()` keeps the full configuration. Returns `false` when unchanged or for an unknown pane. |
+
+`maximized_pane()` reports the active maximized pane, or `None`.
 
 ## Data and loading
 
@@ -93,6 +106,10 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Same conversion by timestamp on a specific Y axis. |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | Inverse conversion on a specific Y axis. |
 | `visible_range(pane)` | Visible data index range for the pane, including the one-bar overscan drawn on each side. |
+| `zoom_enabled()` | Whether user gestures and shortcuts may zoom; defaults to `true`. |
+| `scroll_enabled()` | Whether user gestures and shortcuts may pan; defaults to `true`. |
+| `set_zoom_enabled(enabled)` | Enables or disables user wheel/keyboard zoom and the `ZoomIn`/`ZoomOut` actions; an equal value returns `false`, and it does not repaint or clear the crosshair or selection. Programmatic `zoom_at_*` stays available. |
+| `set_scroll_enabled(enabled)` | Enables or disables user drag/keyboard pan and `Scroll*` actions; an equal value returns `false`, and it does not repaint or clear the crosshair or selection. Programmatic `scroll_*` and `set_viewport` stay available. |
 
 ## Indicators
 
@@ -139,6 +156,7 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `set_overlay_tool(tool, cx)` | Activates a drawing tool or returns to selection mode; resets interaction transient state and clears the crosshair. |
 | `select_overlay(id, cx)` | Selects a visible Overlay. |
 | `delete_selected_overlay(cx)` | Deletes the selected Overlay unless it is locked. |
+| `remove_overlay(id, cx)` | Deletes the Overlay with that id unless it is locked; an unknown id or a locked object returns `false` without side effects. Deleting the selected Overlay clears the selection; the active drawing tool is kept, any drawing draft is discarded, and pointer transients and the crosshair are reset. Unlike this method, `clear_overlays` still deletes locked objects and clears the active tool. |
 | `set_overlay_locked(id, locked, cx)` | Sets the lock state. |
 | `set_overlay_visible(id, visible, cx)` | Sets visibility; hiding the selected object also clears the selection. |
 | `clear_overlays(cx)` | Removes every Overlay (including locked ones) and clears selection and active tool. |

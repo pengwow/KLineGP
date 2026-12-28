@@ -34,6 +34,7 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `new(series, config, theme, cx)` | Crée l’entité de vue à partir d’une série initiale, d’une `ChartConfig` et d’un thème de base ; elle ne crée ni fenêtre ni racine. |
 | `layout()` | Configuration courante des panneaux (le glissement des séparateurs met immédiatement à jour les ratios de hauteur des panneaux). |
 | `solved_layout()` | Disposition résolue à partir de la dernière trame ; `None` avant le premier rendu. |
+| `maximized_pane()` | Panneau actuellement maximisé, ou `None` lorsque la disposition complète est affichée. |
 | `axis_layout_options()` | Hauteur actuelle de l’axe du temps, largeurs des axes externes et espacement des panneaux en px logiques. |
 | `set_axis_layout_options(options, cx)` | Remplace ces options de disposition des axes atomiquement ; renvoie si quelque chose a changé. |
 | `state()` | État courant du noyau du graphique : fenêtre d’affichage, suivi automatique, réticule et révision. |
@@ -43,6 +44,18 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `frame_stats()` | Statistiques du dernier rendu terminé (durées de trame, consommation de l’indicateur de saleté, mises à jour temps réel). |
 | `text_cache_stats()` | Statistiques cumulées du cache de texte. |
 | `accessibility_summary()` | Résumé d’accessibilité localisé : symbole, période, nombre de barres, nombre d’Overlays, sélection, outil actif et thème. |
+
+## Panneaux
+
+| Méthode | Comportement |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | Crée atomiquement un nouveau panneau d’indicateur et son instance intégrée ; `insert: PaneInsert` vaut `After(PaneId)` ou `End`. Renvoie `None` pour une clé invalide, une cible `After` inconnue ou des identifiants de panneau/indicateur épuisés, sans modifier la disposition ni l’état. |
+| `create_registered_indicator_pane(key, insert, cx)` | Même création atomique depuis une définition personnalisée enregistrée ; renvoie `Result<(PaneId, IndicatorId), IndicatorBuildError>`, avec `Invalid` pour une cible inconnue ou des identifiants épuisés. |
+| `remove_pane(pane, cx)` | Supprime un panneau non principal et ses indicateurs ; `false` pour le panneau principal ou un identifiant inconnu. Les identifiants restants ne sont pas renumérotés ; supprimer le panneau maximisé restaure d’abord la disposition complète. |
+| `set_pane_height_ratio(pane, ratio, cx)` | N’écrit que le poids de hauteur configuré ; exige un ratio fini `> 0`, renvoie s’il a changé, et ne recalcule ni la géométrie ni ne réinitialise l’interaction. |
+| `set_pane_maximized(pane, cx)` | Maximise un panneau (`Some`) ou restaure la disposition complète (`None`) ; seule une disposition temporaire à un seul panneau est résolue, donc `layout()` conserve la configuration complète. Renvoie `false` si inchangé ou pour un panneau inconnu. |
+
+`maximized_pane()` indique le panneau maximisé actif, ou `None`.
 
 ## Données et chargement
 
@@ -93,6 +106,10 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | Même conversion par horodatage sur un axe Y précis. |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | Conversion inverse sur un axe Y précis. |
 | `visible_range(pane)` | Plage d’indices de données visibles du panneau, y compris une barre de dépassement dessinée de chaque côté. |
+| `zoom_enabled()` | Indique si les gestes et raccourcis de l’utilisateur peuvent zoomer ; par défaut `true`. |
+| `scroll_enabled()` | Indique si les gestes et raccourcis de l’utilisateur peuvent défiler ; par défaut `true`. |
+| `set_zoom_enabled(enabled)` | Active ou désactive le zoom molette/clavier de l’utilisateur et les actions `ZoomIn`/`ZoomOut` ; une valeur égale renvoie `false`, et il ne redessine pas et ne vide ni le réticule ni la sélection. Le `zoom_at_*` programmatique reste disponible. |
+| `set_scroll_enabled(enabled)` | Active ou désactive le défilement par glissement/clavier de l’utilisateur et les actions `Scroll*` ; une valeur égale renvoie `false`, et il ne redessine pas et ne vide ni le réticule ni la sélection. Le `scroll_*` programmatique et `set_viewport` restent disponibles. |
 
 ## Indicateurs
 
@@ -139,6 +156,7 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `set_overlay_tool(tool, cx)` | Active un outil de dessin ou revient au mode sélection ; réinitialise l’état transitoire d’interaction et efface le réticule. |
 | `select_overlay(id, cx)` | Sélectionne un Overlay visible. |
 | `delete_selected_overlay(cx)` | Supprime l’Overlay sélectionné à moins qu’il ne soit verrouillé. |
+| `remove_overlay(id, cx)` | Supprime l’Overlay ayant cet identifiant s’il n’est pas verrouillé ; un identifiant inconnu ou un objet verrouillé renvoie `false` sans effet de bord. Supprimer l’Overlay sélectionné efface la sélection ; l’outil de dessin actif est conservé, tout brouillon de dessin est abandonné et les états transitoires du pointeur ainsi que le réticule sont réinitialisés. Contrairement à cette méthode, `clear_overlays` supprime toujours les objets verrouillés et efface l’outil actif. |
 | `set_overlay_locked(id, locked, cx)` | Définit l’état de verrouillage. |
 | `set_overlay_visible(id, visible, cx)` | Définit la visibilité ; masquer l’objet sélectionné efface aussi la sélection. |
 | `clear_overlays(cx)` | Supprime tous les Overlays (y compris verrouillés) et efface la sélection et l’outil actif. |

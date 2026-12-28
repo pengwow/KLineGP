@@ -17,6 +17,16 @@ description: 鼠标、滚轮与键盘交互、默认快捷键、弹窗与工具�
 - Overlay 的放置、选择、整体拖动、锚点手柄编辑与锁定/隐藏行为见[画线与覆盖物](overlays.md)；标记悬停与点击固定见[事件标记](markers.md)。
 - 点击展开的分组工具栏菜单之外区域会将其收起；样式面板、参数弹窗与展开的分组菜单优先消费图表点击。
 
+## 运行时缩放与平移开关
+
+`ChartConfig.zoom_enabled` 与 `ChartConfig.scroll_enabled` 均默认 `true`，只门控用户手势与快捷键动作：
+
+- `zoom_enabled`：鼠标滚轮与 `HotkeyAction::ZoomIn` / `ZoomOut` 动作（含自定义绑定）。
+- `scroll_enabled`：左键拖动平移、键盘方向键 / `PageUp` / `PageDown` / `Home` / `End` 导航与 `HotkeyAction::Scroll*` 动作（含 `ScrollToRealTime`）。
+- 开关关闭时，对应输入不改变视口或自动跟随，且在没有活动 Overlay 会话时返回未消费。程序化 `zoom_at_*`、`scroll_*` 与 `set_viewport` 始终生效。
+- 参数弹窗、工具栏、Overlay 绘制与拖动、标记以及分隔条拖动的优先级保持不变。
+- 用 `zoom_enabled()` / `scroll_enabled()` 读取当前值，用 `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)` 修改。setter 只写配置：不重绘、不失效场景缓存，也不清空十字光标、选择或活动工具；等值返回 `false`。
+
 ## 键盘快捷键
 
 快捷键使用规范化按键与固定动作集合。按键枚举把具名按键与可打印字符分开，物理键位字符串不会进入配置。

@@ -12,9 +12,9 @@ description: KLineGP 0.2.0 の機能マップ。データ、チャート、イ�
 | 領域 | できること | ガイド |
 | --- | --- | --- |
 | データと読み込み | `Series` に確定済みバーと形成中のバーを保持し、固定・秒/年・カスタムの `Period` バリアントに対応します。`push_tick` と `Tick` でリアルタイム更新を統合し、`push_bar` で完全なバーを適用し、`DataLoader::subscribe` を通じてリアルタイムの `Tick`/`Bar` 更新を自動購読します。`DataLoader` のリクエスト世代番号と再試行状態で履歴を非同期にページングします。 | [データ連携](data-integration.md)、[コアデータ型](api-types.md) |
-| チャートとペイン | 4 ペインの分析レイアウトまたは単一ペインを使用し、`ChartStyle` で 6 種類のメインチャート形状を切り替え、最新価格の破線を表示し、クロスヘアのツールチップをホバー表示します。`LOD` と `64-bar` ブロック要約で滑らかさを保ちます。 | [設定とレイアウト](api-config.md)、[View API リファレンス](api-view.md)、[パフォーマンス](performance.md) |
+| チャートとペイン | 4 ペインの分析レイアウトまたは単一ペインを使用し、`ChartStyle` で 6 種類のメインチャート形状を切り替え、実行時にインジケーターペインを作成・削除し、ペインの高さ比率を設定して最大化/復元し、最新価格の破線を表示し、クロスヘアのツールチップをホバー表示し、`zoom_enabled` / `scroll_enabled` でユーザーのズームとパンを制御します。`LOD` と `64-bar` ブロック要約で滑らかさを保ちます。 | [設定とレイアウト](api-config.md)、[View API リファレンス](api-view.md)、[パフォーマンス](performance.md) |
 | インジケーター | 27 種類の組み込みインジケーターを使うか、コンパイル時の Rust カスタムインジケーターを実装します。凡例から出力を切り替え、ダイアログでパラメーターを編集し、インジケーターを Y 軸に割り当てます。 | [インジケーター](indicators.md)、[カスタムインジケーター](custom-indicators.md) |
-| 描画とオーバーレイ | 18 種類の組み込みツールで描画し、アンカーの編集とスナップ、ロックと表示切り替え、スタイルパネルでの選択オブジェクトの変更、ツールバーのグループ化、`overlay_store` v1 JSON での保存に対応します。 | [描画とオーバーレイ](overlays.md)、[View API リファレンス](api-view.md) |
+| 描画とオーバーレイ | 18 種類の組み込みツールで描画し、アンカーの編集とスナップ、ロックと表示切り替え、`remove_overlay` によるロックされていない Overlay の id 削除、スタイルパネルでの選択オブジェクトの変更、ツールバーのグループ化、`overlay_store` v1 JSON での保存に対応します。 | [描画とオーバーレイ](overlays.md)、[View API リファレンス](api-view.md) |
 | 軸と表示 | 1 つのペインに複数の Y 軸を Linear、Log、Percent モードで配置し、`AxisLayoutOptions` と `DisplayOptions` を調整し、`AxisTickFormatters` と `TooltipFormatter` でラベルを整形します。 | [軸とフォーマット](axes-and-formatting.md) |
 | イベントとマーカー | `ChartEventListener` で 8 種類の `ChartEvent` を購読し、ホストが所有する読み取り専用の `ChartMarker` 吹き出しをホバー要約と固定詳細カード付きで表示します。 | [イベント](events.md)、[イベントマーカー](markers.md) |
 | テーマとロケール | ダーク/ライトの `Theme` プリセットを切り替え、`ThemeOverrides` で個別のトークンを上書きし、`Locale` を選び、`ChartStyle` にフォントファミリーを組み合わせます。 | [テーマと外観](theming.md) |

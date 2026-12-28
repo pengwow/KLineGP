@@ -53,7 +53,8 @@ const PAGES = {
       'toggle_indicator_output', 'set_indicator_key', 'open_param_dialog',
       'confirm_param_dialog', 'cancel_param_dialog', 'set_indicator_axis',
       'IndicatorDefinition', 'register_indicator', 'create_registered_indicator',
-      'IndicatorParamSpec', 'IndicatorState', 'OutputSpec'
+      'IndicatorParamSpec', 'IndicatorState', 'OutputSpec',
+      'create_indicator_pane', 'remove_pane'
     ]
   },
   overlays: {
@@ -78,7 +79,7 @@ const PAGES = {
       'replace_overlays', 'set_overlay_style', 'set_overlay_text', 'set_overlay_tool',
       'overlay_store', 'serialize_overlays', 'deserialize_overlays',
       'OVERLAY_FORMAT_VERSION', 'color_index', 'line_width', 'line_style',
-      'show_labels', 'fill'
+      'show_labels', 'fill', 'remove_overlay'
     ]
   },
   'api-view': {
@@ -108,7 +109,11 @@ const PAGES = {
       'set_tooltip_formatter', 'set_hotkeys', 'event_listener',
       'subscribe_chart_events', 'unsubscribe_chart_events', 'export_svg',
       'frame_stats', 'accessibility_summary', 'handle_input_event',
-      'push_bar', 'realtime_status', 'restart_realtime', 'stop_realtime'
+      'push_bar', 'realtime_status', 'restart_realtime', 'stop_realtime',
+      'create_indicator_pane', 'create_registered_indicator_pane', 'remove_pane',
+      'set_pane_height_ratio', 'set_pane_maximized', 'maximized_pane',
+      'remove_overlay', 'zoom_enabled', 'scroll_enabled', 'set_zoom_enabled',
+      'set_scroll_enabled'
     ]
   },
   'custom-indicators': {
@@ -129,7 +134,8 @@ const PAGES = {
       'OutputColor', 'OutputId', 'step_with_turnover', 'snapshot', 'recompute_all',
       'IndicatorParams', 'register_indicator', 'create_registered_indicator',
       'create_registered_indicator_on_axis', 'set_registered_indicator_params',
-      'indicator_registry', 'warmup', 'example.high-low-channel'
+      'indicator_registry', 'warmup', 'example.high-low-channel',
+      'create_registered_indicator_pane'
     ]
   },
   'axes-and-formatting': {
@@ -238,7 +244,8 @@ const PAGES = {
       'default_analysis_indicators', 'AxisLayoutOptions', 'DEFAULT_BAR_WIDTH',
       'DEFAULT_RIGHT_PADDING_RATIO', 'DEFAULT_LOAD_LIMIT', 'DEFAULT_PRICE_AXIS_WIDTH',
       'DEFAULT_TIME_AXIS_HEIGHT', 'DEFAULT_PANE_GAP', 'MIN_PANE_HEIGHT',
-      'COMPACT_PRICE_AXIS_BREAKPOINT', 'COMPACT_PRICE_AXIS_WIDTH', 'volume_precision'
+      'COMPACT_PRICE_AXIS_BREAKPOINT', 'COMPACT_PRICE_AXIS_WIDTH', 'volume_precision',
+      'zoom_enabled', 'scroll_enabled'
     ]
   },
   'api-types': {
@@ -260,7 +267,7 @@ const PAGES = {
       'IndicatorDefinition', 'IndicatorState', 'IndicatorParamSpec', 'OutputSpec', 'Overlay',
       'OverlayId', 'OverlayKind', 'OverlayStyle', 'OverlayLineStyle', 'DataPoint', 'SnapOptions',
       'OverlayEnvelope', 'ChartMarker', 'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle',
-      'MarkerDetail', 'MarkerError', 'Viewport', 'PaneId', 'PaneKind', 'ChartLayout', 'Pane',
+      'MarkerDetail', 'MarkerError', 'Viewport', 'PaneId', 'PaneInsert', 'PaneKind', 'ChartLayout', 'Pane',
       'YAxis', 'YAxisId', 'YAxisSide', 'AxisRange', 'AxisLayoutOptions', 'PriceScaleMode',
       'PriceScale', 'Theme', 'ThemeOverrides', 'Color', 'DisplayOptions', 'TimeZoneOffset',
       'Locale', 'AxisTickFormatters', 'TimeLabelContext', 'TooltipFormatter', 'TooltipContext',
@@ -307,7 +314,8 @@ const PAGES = {
       'validate_markers', 'markers', 'replace_markers', 'clear_markers', 'hovered_marker',
       'active_marker', 'dismiss_marker_detail', 'overlay_store', 'gpui = "=0.3.0"',
       '1.100', 'edition 2024', 'Apache-2.0', 'macOS arm64', 'non_exhaustive',
-      'volume_precision', 'PeriodSpec', 'PeriodUnit', 'set_symbol_meta'
+      'volume_precision', 'PeriodSpec', 'PeriodUnit', 'set_symbol_meta',
+      'ChartConfig', 'zoom_enabled', 'scroll_enabled'
     ]
   },
   charts: {
@@ -329,7 +337,9 @@ const PAGES = {
       'analysis_default', 'single_pane', 'solved_layout', 'resizing_divider',
       'show_last_price_line', 'push_tick', 'set_data', 'TooltipFormatter',
       'MAX_TOOLTIP_LINES', 'CrosshairChanged', 'LodLevel', 'Full', 'Thin', 'Line',
-      'Column', 'decide_lod', '64-bar', 'bar_width'
+      'Column', 'decide_lod', '64-bar', 'bar_width',
+      'PaneInsert', 'create_indicator_pane', 'remove_pane', 'set_pane_height_ratio',
+      'set_pane_maximized', 'maximized_pane'
     ]
   },
   interaction: {
@@ -352,7 +362,8 @@ const PAGES = {
       'ToggleTheme', 'Suppress', 'with_builtin_enabled', 'with_binding', 'action_for',
       'set_hotkeys', 'hotkeys', 'DRAG_START_THRESHOLD_PX', 'WHEEL_ZOOM_SENSITIVITY',
       'KEYBOARD_PAN_FRACTION', 'KEYBOARD_ZOOM_FACTOR', 'FocusLost',
-      'accessibility_summary', 'resizing_divider', 'CrosshairChanged'
+      'accessibility_summary', 'resizing_divider', 'CrosshairChanged',
+      'zoom_enabled', 'scroll_enabled', 'set_zoom_enabled', 'set_scroll_enabled'
     ]
   },
   examples: {

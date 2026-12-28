@@ -32,6 +32,8 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 | `tooltip_formatter` | `TooltipFormatter` | 비어 있음 | 선택적 OHLC 툴팁 줄 콜백. |
 | `theme_overrides` | `ThemeOverrides` | 비어 있음 | 기본 테마 위에 적용되는 부분 토큰 오버라이드. |
 | `hotkeys` | `HotkeyBindings` | 기본 | 내장 탐색 키 활성화, 사용자 정의 바인딩 없음. |
+| `zoom_enabled` | `bool` | `true` | 사용자 제스처와 단축키로 확대/축소(휠, 키보드 확대/축소, `ZoomIn`/`ZoomOut`)를 허용합니다. 프로그래밍 방식 `zoom_at_*`는 항상 사용 가능합니다. |
+| `scroll_enabled` | `bool` | `true` | 사용자 제스처와 단축키로 팬(왼쪽 드래그, 키보드 탐색, `Scroll*`)을 허용합니다. 프로그래밍 방식 `scroll_*`와 `set_viewport`는 항상 사용 가능합니다. |
 
 `display`는 `price_precision`과 `volume_precision`을 포함한 전역 폴백입니다. `SymbolMeta`는 `ChartConfig`의 일부가 아니므로 런타임에 `set_symbol_meta(meta, cx)`로 설정합니다. 심볼 정밀도는 해당 전역 정밀도를 덮어쓰고, 설정하지 않은 심볼 필드는 `display`로 폴백합니다.
 
@@ -88,6 +90,7 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 - `load_page_size`는 생성 시 로드 컨트롤러가 소비합니다.
 - `layout`은 런타임에 `add_y_axis`, `update_y_axis`, `remove_y_axis`와 지표 생성/제거 메서드로 조정할 수 있습니다.
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides`, `hotkeys`에는 런타임 setter가 있습니다. [View API 빠른 참조](api-view.md)의 그룹별 메서드 표를 참조하세요.
+- `zoom_enabled`와 `scroll_enabled`는 런타임에 View getter/setter(`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`)로 전환할 수 있습니다. 변경은 다시 그리지 않으며 사용자 제스처와 단축키만 제어하고 프로그래밍 API, 십자선, 선택 및 씬 캐시는 그대로 둡니다.
 
 ## 제한
 

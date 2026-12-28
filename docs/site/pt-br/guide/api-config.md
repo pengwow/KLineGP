@@ -32,6 +32,8 @@ description: Cada campo de ChartConfig e seu padrão, além do layout de anális
 | `tooltip_formatter` | `TooltipFormatter` | vazio | Callback opcional de linhas do tooltip OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vazio | Sobrescritas parciais de tokens aplicadas sobre o tema base. |
 | `hotkeys` | `HotkeyBindings` | padrão | Teclas de navegação integradas habilitadas e sem vinculações personalizadas. |
+| `zoom_enabled` | `bool` | `true` | Permite que gestos e atalhos do usuário apliquem zoom (roda, zoom de teclado e `ZoomIn`/`ZoomOut`); o `zoom_at_*` programático permanece disponível. |
+| `scroll_enabled` | `bool` | `true` | Permite que gestos e atalhos do usuário rolem (arraste esquerdo, navegação por teclado e `Scroll*`); o `scroll_*` programático e `set_viewport` permanecem disponíveis. |
 
 `display` continua sendo o fallback global, inclusive para `price_precision` e `volume_precision`. `SymbolMeta` não faz parte de `ChartConfig`; instale-o em tempo de execução com `set_symbol_meta(meta, cx)`. A precisão do símbolo substitui a precisão global correspondente, enquanto campos não definidos do símbolo usam `display` como fallback.
 
@@ -88,6 +90,7 @@ Alguns campos só entram em vigor na construção ou devem ser alterados por um 
 - `load_page_size` é consumido na construção pelo controlador de carregamento.
 - `layout` pode ser ajustado em tempo de execução com `add_y_axis`, `update_y_axis`, `remove_y_axis` e os métodos de criação/remoção de indicadores.
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` e `hotkeys` têm setters em tempo de execução; veja as tabelas de métodos agrupadas na [Referência da API View](api-view.md).
+- `zoom_enabled` e `scroll_enabled` podem ser alternados em tempo de execução pelos getters e setters da View (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`); uma alteração não repinta e apenas controla gestos e atalhos do usuário, mantendo intactos as APIs programáticas, o cursor em cruz, a seleção e o cache de cena.
 
 ## Limites
 

@@ -13,6 +13,9 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 - `Series::apply_bar` and the view's `push_bar` for complete real-time bars, with `BarOutcome` and `BarDropReason`.
 - `KLineChartView::realtime_status`, `restart_realtime` and `stop_realtime`, the `RealtimeStatus` enum, and the automatic subscription lifecycle across Latest loads, symbol and period switches, `set_data`, `set_loader` and drop.
 - `ChartEvent::RealtimeStatusChanged`, dispatched after the existing seven event kinds only when the real-time status actually changes.
+- Runtime pane controls: `PaneInsert` (`After(PaneId)` / `End`) and the view methods `create_indicator_pane`, `create_registered_indicator_pane`, `remove_pane`, `set_pane_height_ratio`, `set_pane_maximized` and `maximized_pane`. Indicator pane creation is atomic, so a failed call leaves layout, indicator set, selection, viewport, parameter dialog and cache unchanged; pane ids stay stable and deletion never renumbers them. Maximizing solves only a temporary single-pane layout while `layout()` keeps the full configuration, hidden panes return `None` from queries, and while the main pane is hidden Overlays, markers and the last-price layer are not drawn or hit-tested. Removing a maximized pane, including through `remove_indicator` auto-removal, restores the full layout first.
+- `remove_overlay(id, cx)` deletes an Overlay by id, returning `false` for an unknown id or a locked object; deleting the selected Overlay clears the selection. Unlike `clear_overlays`, which still force-removes locked Overlays and clears the active tool, this method cannot delete locked objects.
+- `ChartConfig.zoom_enabled` and `ChartConfig.scroll_enabled` (both default `true`) with the view getters and setters `zoom_enabled()`, `set_zoom_enabled()`, `scroll_enabled()` and `set_scroll_enabled()`. Disabling gates only user gestures and shortcuts (wheel and keyboard zoom, drag/keyboard pan and `Scroll*` actions); programmatic `zoom_at_*`, `scroll_*` and `set_viewport` remain available, and the setters do not repaint.
 
 ### Compatibility
 
@@ -23,6 +26,8 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 - `DataLoader::subscribe` has a default implementation returning `None`, so existing loaders need no changes. `RealtimeStatus` is `#[non_exhaustive]`.
 - `ChartEvent` is `#[non_exhaustive]`; the new `RealtimeStatusChanged` variant only affects exhaustive matches without a wildcard arm.
 - `klinegp-gpui` now directly depends on `async-channel = "2"` (previously pulled in transitively by gpui).
+- `ChartConfig` gains two `bool` fields at the end, `zoom_enabled` and `scroll_enabled`, both defaulting to `true`. Full struct literals must add both fields or use `..Default::default()`; exhaustive destructuring patterns must add them or `..`. Both can be toggled at runtime through the view setters without a repaint.
+- `PaneInsert` and the new pane, overlay and viewport methods are additive APIs; the `overlay_store` JSON version is unchanged.
 
 ```rust
 match event {
@@ -42,6 +47,11 @@ let tag = match period {
     Period::Min1 => 0,
     Period::Day1 => 6,
     _ => 255,
+};
+let config = ChartConfig {
+    zoom_enabled: false,
+    scroll_enabled: false,
+    ..ChartConfig::single_pane()
 };
 ```
 

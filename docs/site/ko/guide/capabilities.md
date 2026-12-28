@@ -12,9 +12,9 @@ description: KLineGP 0.2.0 기능 지도. 데이터, 차트, 지표, 그리기, 
 | 영역 | 할 수 있는 일 | 가이드 |
 | --- | --- | --- |
 | 데이터 및 로드 | `Series`에 마감된 바와 형성 중인 바를 저장하고 고정·초/년·사용자 정의 `Period` 변형을 지원하며, `push_tick`과 `Tick`으로 실시간 업데이트를 병합하고 `push_bar`로 완전한 바를 적용하며 `DataLoader::subscribe`를 통해 실시간 `Tick`/`Bar` 업데이트를 자동으로 구독하고 `DataLoader`의 요청 세대와 재시도 상태로 기록을 비동기 페이지징합니다. | [데이터 연동](data-integration.md), [핵심 데이터 타입](api-types.md) |
-| 차트 및 패널 | 4패널 분석 레이아웃 또는 단일 패널을 사용하고 `ChartStyle`로 6가지 메인 차트 형태를 전환하며 최신 가격 점선을 표시하고 십자선 툴팁을 호버로 보여 주며 `LOD`와 `64-bar` 블록 요약으로 부드러움을 유지합니다. | [설정과 레이아웃](api-config.md), [View API 빠른 참조](api-view.md), [성능](performance.md) |
+| 차트 및 패널 | 4패널 분석 레이아웃 또는 단일 패널을 사용하고 `ChartStyle`로 6가지 메인 차트 형태를 전환하며 런타임에 지표 패널을 생성/제거하고 패널 높이 비율을 설정하며 패널을 최대화/복원하고 최신 가격 점선을 표시하고 십자선 툴팁을 호버로 보여 주며 `zoom_enabled` / `scroll_enabled`로 사용자 확대/축소와 팬을 제어하고 `LOD`와 `64-bar` 블록 요약으로 부드러움을 유지합니다. | [설정과 레이아웃](api-config.md), [View API 빠른 참조](api-view.md), [성능](performance.md) |
 | 지표 | 27개 내장 지표를 사용하거나 컴파일 타임 Rust 사용자 정의 지표를 작성하고, 범례에서 출력을 전환하며 대화상자에서 매개변수를 편집하고 지표를 Y축에 바인딩합니다. | [지표](indicators.md), [사용자 정의 지표](custom-indicators.md) |
-| 드로잉과 오버레이 | 18개 내장 도구로 그리고 앵커 편집과 스냅, 잠금과 표시 여부, 스타일 패널에서 선택 객체 스타일 변경, 도구 모음 그룹화, `overlay_store` v1 JSON 저장을 지원합니다. | [드로잉과 오버레이](overlays.md), [View API 빠른 참조](api-view.md) |
+| 드로잉과 오버레이 | 18개 내장 도구로 그리고 앵커 편집과 스냅, 잠금과 표시 여부, `remove_overlay`로 잠금 해제된 Overlay를 id로 삭제, 스타일 패널에서 선택 객체 스타일 변경, 도구 모음 그룹화, `overlay_store` v1 JSON 저장을 지원합니다. | [드로잉과 오버레이](overlays.md), [View API 빠른 참조](api-view.md) |
 | 축과 표시 | 한 패널에 여러 Y축을 Linear, Log, Percent 모드로 배치하고 `AxisLayoutOptions`와 `DisplayOptions`를 조정하며 `AxisTickFormatters`와 `TooltipFormatter`로 레이블을 서식화합니다. | [축과 서식](axes-and-formatting.md) |
 | 이벤트와 마커 | `ChartEventListener`로 8가지 `ChartEvent`를 구독하고 호스트가 소유한 읽기 전용 `ChartMarker` 버블을 호버 요약과 고정 상세 카드와 함께 표시합니다. | [이벤트](events.md), [이벤트 마커](markers.md) |
 | 테마와 로케일 | 다크/라이트 `Theme` 프리셋을 전환하고 `ThemeOverrides`로 개별 토큰을 재정의하며 `Locale`을 선택하고 `ChartStyle`에 글꼴 패밀리를 조합합니다. | [테마와 화면 표시](theming.md) |

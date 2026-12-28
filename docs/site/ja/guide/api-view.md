@@ -34,6 +34,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `new(series, config, theme, cx)` | 初期シリーズ、`ChartConfig`、ベーステーマからビューエンティティを作成します。ウィンドウやルートは作成しません。 |
 | `layout()` | 現在のペイン構成（仕切りドラッグはペインの高さ比率を即座に更新します）。 |
 | `solved_layout()` | 最新フレームから解決されたレイアウト。初回描画前は `None`。 |
+| `maximized_pane()` | 現在最大化されているペイン。完全なレイアウト表示時は `None`。 |
 | `axis_layout_options()` | 現在の時間軸の高さ、外部軸の幅、ペイン間隔（論理 px）。 |
 | `set_axis_layout_options(options, cx)` | それらの軸レイアウトオプションをアトミックに置き換えます。何かが変わったかどうかを返します。 |
 | `state()` | 現在のコアチャート状態：ビューポート、自動追従、クロスヘア、リビジョン。 |
@@ -43,6 +44,18 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `frame_stats()` | 最後に完了した描画の統計（フレームタイミング、ダーティフラグの消費、リアルタイム更新）。 |
 | `text_cache_stats()` | 累積のテキストキャッシュ統計。 |
 | `accessibility_summary()` | ローカライズされたアクセシブル要約：銘柄、期間、バー数、オーバーレイ数、選択、アクティブなツール、テーマ。 |
+
+## ペイン
+
+| メソッド | 動作 |
+|---|---|
+| `create_indicator_pane(key, insert, cx)` | 新しいインジケーターペインとその組み込みインスタンスをアトミックに作成します。`insert: PaneInsert` は `After(PaneId)` または `End`。無効な key、未知の `After` ターゲット、ペイン/インジケーター id の枯渇では `None` を返し、レイアウトと状態は変わりません。 |
+| `create_registered_indicator_pane(key, insert, cx)` | 登録済みのカスタム定義から同じアトミック作成を行います。`Result<(PaneId, IndicatorId), IndicatorBuildError>` を返し、未知のターゲットや id 枯渇では `Invalid`。 |
+| `remove_pane(pane, cx)` | メイン以外のペインとそのインジケーターを削除します。メインまたは未知の id では `false`。残りのペイン id は振り直されず、最大化中のペインを削除すると先に完全なレイアウトへ戻します。 |
+| `set_pane_height_ratio(pane, ratio, cx)` | 設定の高さ比率だけを書き込みます。有限かつ `> 0` の ratio が必要で、変化したかを返し、ジオメトリの再解決やインタラクションのリセットは行いません。 |
+| `set_pane_maximized(pane, cx)` | 1 ペインを最大化（`Some`）するか完全なレイアウトに戻します（`None`）。一時的な単一ペインのレイアウトだけを解決するため、`layout()` は完全な構成を保持します。変化がない場合や未知のペインでは `false`。 |
+
+`maximized_pane()` は現在最大化中のペイン、または `None` を返します。
 
 ## データとロード
 
@@ -93,6 +106,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `convert_timestamp_to_pixel_on_axis(pane, axis_id, timestamp_ms, price)` | 特定の Y 軸でタイムスタンプによる同じ変換。 |
 | `convert_from_pixel_on_axis(pane, axis_id, position)` | 特定の Y 軸での逆変換。 |
 | `visible_range(pane)` | ペインの可視データインデックス範囲。両側に描画される 1 本分のオーバースキャンを含みます。 |
+| `zoom_enabled()` | ユーザーのジェスチャーとショートカットでズームできるか。既定は `true`。 |
+| `scroll_enabled()` | ユーザーのジェスチャーとショートカットでパンできるか。既定は `true`。 |
+| `set_zoom_enabled(enabled)` | ユーザーのホイール/キーボードズームと `ZoomIn`/`ZoomOut` アクションを有効/無効にします。同じ値なら `false` を返し、再描画やクロスヘア・選択のクリアは行いません。プログラムによる `zoom_at_*` は常に利用できます。 |
+| `set_scroll_enabled(enabled)` | ユーザーのドラッグ/キーボードパンと `Scroll*` アクションを有効/無効にします。同じ値なら `false` を返し、再描画やクロスヘア・選択のクリアは行いません。プログラムによる `scroll_*` と `set_viewport` は常に利用できます。 |
 
 ## インジケーター
 
@@ -139,6 +156,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_overlay_tool(tool, cx)` | 描画ツールを有効にするか選択モードに戻します。インタラクションの一時状態をリセットし、クロスヘアをクリアします。 |
 | `select_overlay(id, cx)` | 表示中の Overlay を選択します。 |
 | `delete_selected_overlay(cx)` | 選択中の Overlay を削除します。ロックされている場合は削除しません。 |
+| `remove_overlay(id, cx)` | 指定 id のロックされていない Overlay を削除します。未知の id やロックされたオブジェクトでは副作用なく `false` を返します。選択中の Overlay を削除すると選択をクリアします。アクティブな描画ツールは維持されますが、描画中の草稿は破棄され、ポインターの一時状態とクロスヘアはリセットされます。`clear_overlays` と異なりロックされたオブジェクトは削除できず、`clear_overlays` はロックされたオブジェクトも削除してアクティブなツールをクリアします。 |
 | `set_overlay_locked(id, locked, cx)` | ロック状態を設定します。 |
 | `set_overlay_visible(id, visible, cx)` | 可視性を設定します。選択中のオブジェクトを隠すと選択も解除されます。 |
 | `clear_overlays(cx)` | すべての Overlay（ロックされたものも含む）を削除し、選択とアクティブなツールをクリアします。 |

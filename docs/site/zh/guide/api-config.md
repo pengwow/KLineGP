@@ -32,6 +32,8 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 | `tooltip_formatter` | `TooltipFormatter` | 空 | 可选的 OHLC tooltip 行回调。 |
 | `theme_overrides` | `ThemeOverrides` | 空 | 叠加在基主题之上的局部 token 覆盖。 |
 | `hotkeys` | `HotkeyBindings` | 默认 | 启用内置导航键且没有自定义绑定。 |
+| `zoom_enabled` | `bool` | `true` | 允许用户手势与快捷键缩放（滚轮、键盘缩放与 `ZoomIn`/`ZoomOut`）；程序化 `zoom_at_*` 始终可用。 |
+| `scroll_enabled` | `bool` | `true` | 允许用户手势与快捷键平移（左键拖动、键盘导航与 `Scroll*`）；程序化 `scroll_*` 与 `set_viewport` 始终可用。 |
 
 `display` 仍是全局兜底，包括 `price_precision` 与 `volume_precision`。`SymbolMeta` 不属于 `ChartConfig`，请在运行时用 `set_symbol_meta(meta, cx)` 设置。标的精度覆盖对应的全局精度，未设置的标的字段回退到 `display`。
 
@@ -88,6 +90,7 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 - `load_page_size` 在构造时交给加载控制器使用。
 - `layout` 可以在运行时通过 `add_y_axis`、`update_y_axis`、`remove_y_axis` 以及指标增删方法调整。
 - `chart_style`、`display`、`locale`、`tick_formatters`、`tooltip_formatter`、`theme_overrides` 与 `hotkeys` 都有运行时 setter，见 [View API 速查](api-view.md) 中的分组方法表。
+- `zoom_enabled` 与 `scroll_enabled` 可在运行时通过 View 的 getter/setter（`zoom_enabled()`、`set_zoom_enabled(enabled)`、`scroll_enabled()`、`set_scroll_enabled(enabled)`）切换；修改不重绘，只门控用户手势与快捷键，程序化 API、十字光标、选择与场景缓存保持不变。
 
 ## 限制
 

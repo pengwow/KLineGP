@@ -22,6 +22,7 @@ KLineGP はセマンティックバージョニングに従います。現在の
 - `Period` に `Second1`、`Second5`、`Second15`、`Second30`、`Year1`、`Custom(PeriodSpec)` が追加され、新しい公開型 `PeriodSpec { unit: PeriodUnit, span: u32 }` と `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }` が導入されます。`"Min1"` などの既存の期間 JSON は読み込めます。カスタム期間は外部タグ形式 `{"Custom":{"unit":"Minute","span":2}}` を使用します。`Custom(PeriodSpec)` がデータを持つため、`Period` はフィールドなしの列挙型ではなくなりました。`period as u8` のような整数キャストはコンパイルできなくなります。下の `tag` マッピングのような明示的な `match`、`label()`、または serde に置き換えてください。
 - `DisplayOptions` の `price_precision` と `group_thousands` の間に `volume_precision: Option<u8>` が追加されます。完全な構造体リテラルにはフィールドを追加するか、`..Default::default()` を使用してください。網羅的な分解パターンも同様に、フィールドを追加するか `..` を使用してください。
 - `SymbolMeta` は core クレートとファサードから公開され、ビューに `set_symbol_meta(meta, cx)` と `symbol_meta()` が追加されます。`set_symbol_meta` はどちらの精度フィールドも `0..=12` にクランプします。正規化後の値が同じ場合は `false` を返し、シーンキャッシュの無効化、`ui_revision` の加算、通知は行いません。変更時はキャッシュを無効化し、`ui_revision` を加算して通知します。`set_data` と成功した `switch_symbol` はメタデータをクリアし、`switch_period` は保持し、ローダーがないために失敗した銘柄切り替えでは変更しません。`SymbolMeta::display_name` はアクセシビリティ要約にのみ影響します。`DisplayOptions::with_symbol_meta` が唯一の結合入口で、銘柄の精度を優先し、グローバルオプションをフォールバックにします。
+- `ChartConfig` の末尾に 2 つの `bool` フィールド `zoom_enabled` と `scroll_enabled` が追加され、どちらも既定で `true` です。完全な構造体リテラルには両方のフィールドを追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの別の基点）を使用してください。網羅的な分解パターンも同様に追加するか `..` を使用してください。どちらも実行時にビューの getter/setter で再描画なしに切り替えられます。`PaneInsert` と新しいペイン、オーバーレイ、ビューポートのメソッドは追加 API です。`overlay_store` JSON のバージョンは変わりません。
 
 移行例：
 
@@ -48,6 +49,11 @@ let tag = match period {
     Period::Min1 => 0,
     Period::Day1 => 6,
     _ => 255,
+};
+let config = ChartConfig {
+    zoom_enabled: false,
+    scroll_enabled: false,
+    ..ChartConfig::single_pane()
 };
 ```
 

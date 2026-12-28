@@ -17,6 +17,16 @@ This page describes how the chart responds once it has focus: mouse, wheel and k
 - Overlay placement, selection, whole-object dragging, anchor-handle editing and lock/hide behaviour are covered in [Overlays & Drawing](overlays.md); marker hover and click-to-pin are covered in [Event Markers](markers.md).
 - Clicking outside the expanded grouped toolbar menu collapses it; the style panel, the parameter dialog and the expanded grouped menu take precedence over chart clicks.
 
+## Runtime zoom and scroll switches
+
+`ChartConfig.zoom_enabled` and `ChartConfig.scroll_enabled` both default to `true` and gate only user gestures and shortcut actions:
+
+- `zoom_enabled`: the mouse wheel and the `HotkeyAction::ZoomIn` / `ZoomOut` actions, including custom bindings.
+- `scroll_enabled`: left-drag panning, keyboard arrow / `PageUp` / `PageDown` / `Home` / `End` navigation and the `HotkeyAction::Scroll*` actions, including `ScrollToRealTime`.
+- When a switch is off, the corresponding input does not change the viewport or auto-follow, and with no active Overlay session returns unconsumed. Programmatic `zoom_at_*`, `scroll_*` and `set_viewport` always work.
+- The priority of the parameter dialog, toolbar, Overlay drawing and dragging, markers and divider dragging is unchanged.
+- Read the current values with `zoom_enabled()` / `scroll_enabled()` and change them with `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. The setters only write configuration: they do not repaint, invalidate the scene cache or clear the crosshair, selection or active tool, and they return `false` for an equal value.
+
 ## Keyboard shortcuts
 
 Shortcuts use normalized keys and a fixed action set. The key enum keeps named keys separate from printable characters so physical key names never enter the configuration.
