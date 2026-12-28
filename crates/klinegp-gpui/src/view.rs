@@ -2289,6 +2289,24 @@ impl KLineChartView {
         changed
     }
 
+    /// 按 id 删除指定未锁定的 Overlay；成功时返回 true 并请求重绘。
+    ///
+    /// 与 `delete_selected_overlay` 一致：未知 id 或锁定对象返回 false，且不调用
+    /// `after_overlay_change`，Overlay 列表、选择、状态 revision、场景缓存与事件均不改变。
+    /// 成功时通过 `Action::DeleteOverlay` 删除对象；若它为当前选择则清空选择，随后经
+    /// `after_overlay_change` 关闭工具栏分组菜单、重置输入状态机、清理正在绘制的草稿与
+    /// 十字光标、递增 ui revision 并派发 `OverlaysChanged` 与必要的 `SelectionChanged`
+    /// （顺序沿用现有事件顺序）。活动画线工具本身不被该路径改变。
+    /// 与强制清空全部（含锁定对象）并清空选择/活动工具的 `clear_overlays` 不同，
+    /// 本方法不能删除锁定对象。
+    pub fn remove_overlay(&mut self, id: OverlayId, cx: &mut Context<Self>) -> bool {
+        let changed = self.state.apply(Action::DeleteOverlay(id));
+        if changed {
+            self.after_overlay_change(cx);
+        }
+        changed
+    }
+
     /// 设置指定 Overlay 的锁定状态；成功时返回 true 并请求重绘。
     pub fn set_overlay_locked(
         &mut self,
