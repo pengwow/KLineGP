@@ -30,7 +30,8 @@ Hosts, die nur Daten, Indikatoren und Szenenkonstruktion brauchen, können von `
 ## Plattformen und Desktop-Sitzungen
 
 - Die Release-Verifizierung bleibt auf `macOS arm64` beschränkt; andere Plattformen sind nicht release-verifiziert.
-- CI enthält zusätzlich eine plattformübergreifende Matrix für Linux x86_64 (`ubuntu-latest`) und Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` und Headless-Tests mit `cargo test -p klinegp-gpui --features gpui-test-support` (dieselbe Testzielmenge wie der macOS-CI-Job).
+- Das primäre CI-Gate (`fmt-clippy-tests-deps`) läuft auf Linux x86_64 (`ubuntu-latest`): `cargo fmt --all -- --check`, Clippy für den Workspace und für `klinegp-gpui` mit `gpui-test-support`, `cargo test --workspace --all-targets`, die GPUI-Headless-Testziele mit `gpui-test-support`, die Abhängigkeitsprüfungen und die Unit-Tests des Release-Skripts.
+- CI enthält zusätzlich eine plattformübergreifende Matrix für Linux x86_64 (`ubuntu-latest`) und Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` und Headless-Tests mit `cargo test -p klinegp-gpui --features gpui-test-support` (dieselbe GPUI-Headless-Testzielmenge wie das primäre Gate).
 - Der Linux-Runner installiert die GPUI-Build-Abhängigkeiten `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` und `mesa-vulkan-drivers`; der Windows-Runner nutzt die vorinstallierten MSVC-C++-Tools und das Windows SDK.
 - Echte Fenster und Performance-Gates laufen nicht auf Linux/Windows.
 - Echtfenster-Beispiele und die P8/P10-Performance-Gates erfordern eine angemeldete, entsperrte Desktop-Sitzung.

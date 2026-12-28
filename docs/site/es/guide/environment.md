@@ -30,7 +30,8 @@ Los anfitriones que solo necesitan datos, indicadores y construcción de escenas
 ## Plataformas y sesiones de escritorio
 
 - La verificación de la versión sigue limitada a `macOS arm64`; las demás plataformas no están verificadas para la versión.
-- La CI incluye además una matriz multiplataforma para Linux x86_64 (`ubuntu-latest`) y Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` y pruebas headless con `cargo test -p klinegp-gpui --features gpui-test-support` (el mismo conjunto de objetivos de prueba que el job de CI de macOS).
+- La compuerta principal de CI (`fmt-clippy-tests-deps`) se ejecuta en Linux x86_64 (`ubuntu-latest`): `cargo fmt --all -- --check`, clippy para el workspace y para `klinegp-gpui` con `gpui-test-support`, `cargo test --workspace --all-targets`, los objetivos de prueba headless de GPUI con `gpui-test-support`, las guardas de dependencias y las pruebas unitarias del script de release.
+- La CI incluye además una matriz multiplataforma para Linux x86_64 (`ubuntu-latest`) y Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` y pruebas headless con `cargo test -p klinegp-gpui --features gpui-test-support` (el mismo conjunto de objetivos headless de GPUI que la compuerta principal).
 - El ejecutor de Linux instala las dependencias de compilación de GPUI `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` y `mesa-vulkan-drivers`; el ejecutor de Windows usa las herramientas MSVC C++ y el SDK de Windows preinstalados.
 - Las ventanas reales y las puertas de rendimiento no se ejecutan en Linux/Windows.
 - Los ejemplos de ventana real y las puertas de rendimiento P8/P10 requieren una sesión de escritorio iniciada y desbloqueada.
