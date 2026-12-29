@@ -25,17 +25,17 @@ workspace 内的所有 crate 共用同一个版本；当前 crates.io 发布清�
 | `bump` | `patch` | `0.1.0` → `0.1.1` |
 |  | `minor` | `0.1.0` → `0.2.0` |
 |  | `major` | `0.1.0` → `1.0.0` |
-|  | `keep` | 沿用 `Cargo.toml` 当前版本；不递增、不提交，只用于恢复同一版本的失败发布 |
+|  | `keep` | 沿用 `Cargo.toml` 当前版本；不递增、不提交。已存在 tag 时恢复该版本的失败发布；缺少 tag 时为当前 `main` HEAD 补打 tag 后发布 |
 | `dry_run` | `true` | 只跑检查、递增、提交与打包（提交只存在于临时 runner 上），不推送、不发布 |
 | `extra_notes` | Markdown 字符串（可选） | 追加到自动生成的 `### Changes` 之后的附加说明（例如 `### Compatibility` 兼容性清单），同时写入 `CHANGELOG.md` 新版本段与 GitHub Release 说明 |
 
 ## 一次成功运行会做什么
 
 1. 运行与 `ci.yml` 对应的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试（使用 `--tests` 跑全部测试目标）、依赖守卫、发布脚本单测与文档站单元测试（`npm ci && npm run test:unit`）。
-2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`、可选 `extra_notes`，并追加 release link），以及文档站的当前版本槽位（8 语种 `getting-started` / `environment` / `faq` / `migration` 的 `klinegp` / `klinegp-core` 安装 pin、`migration` 前 25 行当前版本 `` `x.y.z` ``、`skills/klinegp/SKILL.md` 的版本行与安装 pin，并通过 `node --input-type=module -e` 直接导入 `docs/site/scripts/ai-assets.mjs` 调用 `syncSkillReferences({ siteDir })` 重新生成提交的 `references/`）。若写盘或同步步骤失败，脚本会回滚所有已修改的版本、文档与 `skills/klinegp` 文件，不留下半递增状态。
+2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` / `klinegp-tui` / `klinegp-cli` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`、可选 `extra_notes`，并追加 release link），以及文档站的当前版本槽位（8 语种 `getting-started` / `environment` / `faq` / `migration` 的 `klinegp` / `klinegp-core` 安装 pin、`migration` 前 25 行当前版本 `` `x.y.z` ``、`skills/klinegp/SKILL.md` 的版本行与安装 pin，并通过 `node --input-type=module -e` 直接导入 `docs/site/scripts/ai-assets.mjs` 调用 `syncSkillReferences({ siteDir })` 重新生成提交的 `references/`）。若写盘或同步步骤失败，脚本会回滚所有已修改的版本、文档与 `skills/klinegp` 文件，不留下半递增状态。
 3. `cargo metadata --locked` 校验锁文件，并在**版本递增之后**再次运行文档站 `npm run test:unit` 校验新 pin 与 `references/` 一致性（因为推送使用 `GITHUB_TOKEN` 不会触发后续 CI）。
-4. 提交 `chore(release): vX.Y.Z`，打 annotated tag `vX.Y.Z`。
-5. `cargo package --workspace --no-verify` 检查三个包都能打包。
+4. `patch` / `minor` / `major` 提交 `chore(release): vX.Y.Z` 并打 annotated tag `vX.Y.Z`；`keep` 不递增、不提交，缺少 tag 时为当前 HEAD 补打 tag。
+5. `cargo package --workspace --no-verify` 检查 workspace 各包都能打包。
 6. 用 Trusted Publishing 认证后推送 `main` 与 tag。
 7. 依次发布 `klinegp-core` → `klinegp-gpui` → `klinegp`（[`scripts/publish_crates.sh`](../scripts/publish_crates.sh)；crates.io 上已存在的版本会跳过）。
 8. 创建 GitHub Release：说明取上一个 tag 到 `vX.Y.Z^` 之间的提交标题、可选 `extra_notes` 与 compare 链接。
@@ -48,7 +48,7 @@ crates.io 的已发布版本不能覆盖（只能 yank），所以发布流程�
 
 - 在认证之前失败（检查、打包等）：远端没有变化，直接重跑即可。
 - 认证失败：提交 / tag 只留在临时 runner 上，远端没有变化；确认 Trusted Publishing 配置后重跑。
-- 已推送提交与 tag、但某个 crate 发布失败（例如网络或限流）：选 `bump=keep` 重跑。此时 `HEAD` 必须就是已有 tag `vX.Y.Z` 的提交；脚本会跳过已存在的 crate 版本，继续剩余 crate。
+- 已推送提交与 tag、但某个 crate 发布失败（例如网络或限流）：选 `bump=keep` 重跑。已有 tag 时 `HEAD` 必须就是该 tag 的提交；如果版本已提交到 `main` 但还没有 tag，`bump=keep` 会在当前 `HEAD` 补打 tag 并继续。脚本会跳过已存在的 crate 版本，继续剩余 crate。
 - GitHub Release 创建失败：同样用 `bump=keep` 重跑；已经存在的 Release 会跳过。
 
 `keep` 不递增也不改文件，所以恢复发布时不要手动改版本号或移动 tag。

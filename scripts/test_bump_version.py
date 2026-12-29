@@ -439,6 +439,44 @@ export function syncSkillReferences({ siteDir }) {
         release_step = text[text.index("- name: Create GitHub Release") :]
         self.assertIn("EXTRA_NOTES", release_step)
 
+    def test_release_workflow_stages_every_bump_target(self) -> None:
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        commit_step = text[
+            text.index("- name: Commit and tag") : text.index("- name: Package crates")
+        ]
+        add_command = commit_step[commit_step.index("git add ") : commit_step.index("git commit")]
+        staged = {token for token in add_command.split() if token not in {"git", "add", "\\"}}
+        targets = {
+            "Cargo.toml",
+            "Cargo.lock",
+            "CHANGELOG.md",
+            "docs/site",
+            *bump_version.README_FILES,
+            *bump_version.DEPENDENCY_PINS,
+        }
+        self.assertFalse(targets - staged, "release workflow must stage every bump target")
+
+    def test_release_workflow_keep_can_tag_and_publish_an_untagged_version(self) -> None:
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        check_step = text[
+            text.index("- name: Check release tag") : text.index(
+                "- name: Validate bumped workspace"
+            )
+        ]
+        self.assertNotIn("requires the existing tag", check_step)
+        tag_step = text[
+            text.index("- name: Tag current version") : text.index("- name: Package crates")
+        ]
+        self.assertIn("if: inputs.bump == 'keep'", tag_step)
+        self.assertIn("git tag -a", tag_step)
+        push_step = text[
+            text.index("- name: Push release commit and tag") : text.index(
+                "- name: Publish crates"
+            )
+        ]
+        self.assertIn("if: inputs.dry_run == false", push_step)
+        self.assertNotIn("inputs.bump != 'keep'", push_step)
+
 
 if __name__ == "__main__":
     unittest.main()
