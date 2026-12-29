@@ -31,7 +31,13 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 
 ## Install
 
-Install from [crates.io](https://crates.io/crates/klinegp) (`0.5.0`):
+Install the library from [crates.io](https://crates.io/crates/klinegp) (`0.5.0`):
+
+```sh
+cargo add klinegp
+```
+
+Or add it to `Cargo.toml` directly. A host that renders with GPUI must use the same `gpui` version as `klinegp-gpui`:
 
 ```toml
 [dependencies]
@@ -39,7 +45,29 @@ klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 
-For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.5.0"` alone. API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). A host that directly depends on the chart library must use the same `gpui` version as `klinegp-gpui`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
+For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.5.0"` alone:
+
+```sh
+cargo add klinegp-core
+```
+
+API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
+
+### Terminal CLI
+
+`klinegp-cli` is not published to crates.io (`publish = false`). Install the `klinegp` binary from the repository:
+
+```sh
+cargo install --git https://github.com/pengwow/KLineGP.git --locked klinegp-cli
+```
+
+Or install it from a local checkout:
+
+```sh
+cargo install --path crates/klinegp-cli --locked
+```
+
+Cargo installs the `klinegp` binary into its bin directory (`$CARGO_HOME/bin`, `~/.cargo/bin` by default).
 
 ## Terminal charts
 

@@ -31,7 +31,13 @@ Web 预览是基于 GPUI Web/WebAssembly 的静态构建，面向支持 WebGPU �
 
 ## 安装
 
-从 [crates.io](https://crates.io/crates/klinegp) 安装（`0.5.0`）：
+从 [crates.io](https://crates.io/crates/klinegp) 安装库（`0.5.0`）：
+
+```sh
+cargo add klinegp
+```
+
+也可以直接写入 `Cargo.toml`；使用 GPUI 渲染的宿主需使用与 `klinegp-gpui` 一致的 `gpui` 版本：
 
 ```toml
 [dependencies]
@@ -39,7 +45,29 @@ klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 
-只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.5.0"`。API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。宿主直接依赖图表库时，需使用与 `klinegp-gpui` 一致的 `gpui` 版本。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
+只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.5.0"`：
+
+```sh
+cargo add klinegp-core
+```
+
+API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
+
+### 终端命令行（CLI）
+
+`klinegp-cli` 尚未发布到 crates.io（`publish = false`）。可从仓库安装 `klinegp` 二进制：
+
+```sh
+cargo install --git https://github.com/pengwow/KLineGP.git --locked klinegp-cli
+```
+
+或在本地检出中从源码安装：
+
+```sh
+cargo install --path crates/klinegp-cli --locked
+```
+
+Cargo 会把 `klinegp` 二进制安装到其 bin 目录（`$CARGO_HOME/bin`，默认 `~/.cargo/bin`）。
 
 ## 终端图表
 
