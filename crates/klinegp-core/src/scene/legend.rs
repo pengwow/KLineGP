@@ -169,7 +169,10 @@ pub fn build_legends_with_locale_and_crosshair(
 
             if outputs.len() == 1 {
                 let color = if entry.is_visible(0) {
-                    legend_color(outputs[0].color, theme)
+                    entry
+                        .output_style(0)
+                        .color
+                        .unwrap_or_else(|| legend_color(outputs[0].color, theme))
                 } else {
                     theme.axis_text
                 };
@@ -200,7 +203,10 @@ pub fn build_legends_with_locale_and_crosshair(
                 });
                 for (output, spec) in outputs.iter().enumerate() {
                     let color = if entry.is_visible(output) {
-                        legend_color(spec.color, theme)
+                        entry
+                            .output_style(output)
+                            .color
+                            .unwrap_or_else(|| legend_color(spec.color, theme))
                     } else {
                         theme.axis_text
                     };

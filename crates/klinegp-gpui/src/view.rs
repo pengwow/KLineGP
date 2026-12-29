@@ -19,8 +19,9 @@ use gpui::{
     TouchDragEvent, TouchPhase, Window, div, px,
 };
 use klinegp_core::indicator::{
-    CustomIndicatorKey, IndicatorBuildError, IndicatorDefinition, IndicatorDefinitionError,
-    IndicatorId, IndicatorKey, IndicatorRegistry, IndicatorRuntime, IndicatorSpec,
+    CustomIndicatorKey, IndicatorBuildError, IndicatorCatalog, IndicatorDefId, IndicatorDefinition,
+    IndicatorDefinitionError, IndicatorEntry, IndicatorId, IndicatorKey, IndicatorOutputStyle,
+    IndicatorRegistry, IndicatorRuntime, IndicatorSnapshot, IndicatorSpec,
 };
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::marker::{
@@ -40,24 +41,27 @@ use klinegp_core::{
     Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
     LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO,
     MAX_PRICE_PRECISION, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers,
-    MouseButton as CoreMouseButton, OutputDraw, OverlayRenderContext, Pane, PaneAxisScales, PaneId,
-    PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
-    PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick, Prim, RealtimeSink,
-    RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect, RequestTicket, Scene,
-    SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest, SvgExportError,
-    SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick, TickOutcome,
-    TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId, auto_follow_right,
-    build_candles_with_style, build_indicator_circles, build_indicator_circles_with_blocks,
-    build_indicator_histogram, build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks, build_last_price_line_with_style,
-    build_legends_with_locale_and_crosshair, build_load_banner_with_locale,
-    build_overlays_with_context, build_pane_axes_with_y_axis_ticks_with_style,
-    build_pane_background, build_pane_crosshair_with_options_and_tooltip_formatter_and_style,
-    build_pane_grid, build_param_dialog, clamp_viewport, compute_axis_scales,
-    default_analysis_indicators, divider_at, export_scene_svg, index_to_x, is_auto_follow,
-    last_price_tag_geometry_with_style, legend_hit, price_tick_text_overlaps_bubble_with_font_size,
-    price_ticks_with_options, price_to_y, resolve_indicator_axis_id, solve_layout, solve_y_axes,
-    time_ticks_with_options, visible_range, x_to_index, y_to_price, zoom_at,
+    MouseButton as CoreMouseButton, OutputDraw, OutputSpec, OverlayRenderContext, Pane,
+    PaneAxisScales, PaneId, PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period,
+    Point as CorePoint, PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick,
+    Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect,
+    RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest,
+    SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick,
+    TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
+    auto_follow_right, build_candles_with_style, build_indicator_band,
+    build_indicator_band_with_blocks, build_indicator_circles_with_blocks_and_style,
+    build_indicator_circles_with_style, build_indicator_histogram_with_blocks_and_style,
+    build_indicator_histogram_with_style, build_indicator_lines_with_blocks_and_style,
+    build_indicator_lines_with_style, build_indicator_step, build_indicator_step_with_blocks,
+    build_last_price_line_with_style, build_legends_with_locale_and_crosshair,
+    build_load_banner_with_locale, build_overlays_with_context,
+    build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
+    build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
+    build_param_dialog, clamp_viewport, compute_axis_scales, default_analysis_indicators,
+    divider_at, export_scene_svg, index_to_x, is_auto_follow, last_price_tag_geometry_with_style,
+    legend_hit, price_tick_text_overlaps_bubble_with_font_size, price_ticks_with_options,
+    price_to_y, resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options,
+    visible_range, x_to_index, y_to_price, zoom_at,
 };
 
 use crate::chart_events::{
@@ -510,6 +514,8 @@ pub struct KLineChartView {
     indicators: IndicatorSet,
     /// 宿主注册的 Rust 自定义指标定义；内置指标仍按 IndicatorKey 直接构建，不在此表。
     indicator_registry: IndicatorRegistry,
+    /// 跨 View 共享的只读指标目录；与本地注册表分离，解析时本地定义优先、目录兜底。
+    indicator_catalog: Option<Arc<IndicatorCatalog>>,
     divider: DividerMachine,
     param_dialog: Option<ParamDialog>,
     ui_revision: u64,
@@ -644,6 +650,7 @@ impl KLineChartView {
             price_axis_compact: false,
             indicators,
             indicator_registry,
+            indicator_catalog: None,
             divider: DividerMachine::new(),
             param_dialog: None,
             ui_revision: 0,
@@ -1944,7 +1951,7 @@ impl KLineChartView {
         insert: PaneInsert,
         cx: &mut Context<Self>,
     ) -> Result<(PaneId, IndicatorId), IndicatorBuildError> {
-        let runtime = self.indicator_registry.build(&key)?;
+        let runtime = self.build_registered_runtime(&key)?;
         self.insert_indicator_pane(runtime, insert, cx)
     }
 
@@ -3027,6 +3034,55 @@ impl KLineChartView {
         true
     }
 
+    /// 设置指标单输出的样式覆盖；未知 id、输出越界、线宽非法或与当前样式相同时返回 false 且不请求重绘。
+    ///
+    /// 成功写入时清理场景缓存、递增 `ui_revision` 并 `cx.notify()`；未重绘前 `export_svg` 返回 `NotRendered`。
+    pub fn set_indicator_output_style(
+        &mut self,
+        id: IndicatorId,
+        output: usize,
+        style: IndicatorOutputStyle,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.indicators.set_output_style(id, output, style) {
+            return false;
+        }
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        true
+    }
+
+    /// 清除指标单输出的样式覆盖（恢复默认颜色与线宽）；语义同 [`Self::set_indicator_output_style`]。
+    pub fn clear_indicator_output_style(
+        &mut self,
+        id: IndicatorId,
+        output: usize,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.set_indicator_output_style(id, output, IndicatorOutputStyle::default(), cx)
+    }
+
+    /// 查询指标单输出当前的样式覆盖；未知 id 或 `output` 越界返回 `None`。
+    ///
+    /// 输出存在但未设置覆盖时返回 `Some(IndicatorOutputStyle::default())`。
+    pub fn indicator_output_style(
+        &self,
+        id: IndicatorId,
+        output: usize,
+    ) -> Option<IndicatorOutputStyle> {
+        self.indicators
+            .entry(id)
+            .and_then(|entry| (output < entry.outputs().len()).then(|| entry.output_style(output)))
+    }
+
+    /// 按当前 `IndicatorSet` 顺序导出全部指标实例的配置快照（含内置与自定义、可见性与样式覆盖）。
+    ///
+    /// 只读方法：不 bump `ui_revision` / 指标 revision、不失效场景缓存，也不触发 `cx.notify()`。
+    pub fn indicator_snapshots(&self) -> Vec<IndicatorSnapshot> {
+        self.indicators.snapshots()
+    }
+
     /// 运行时向 pane 追加一个 Y 轴实例；重复 id 或未知 pane 返回 false 且不修改状态。
     ///
     /// 成功时清理场景缓存、递增 ui revision、按最近可用矩形刷新布局并请求重绘；
@@ -3288,6 +3344,52 @@ impl KLineChartView {
         &self.indicator_registry
     }
 
+    /// 设置或清除跨实例共享的只读指标目录；不重建也不立即修改已有实例。
+    ///
+    /// 本地注册表中的同名定义始终优先于目录。后续新建实例、参数修改及参数弹窗元数据
+    /// 按当前注册表/目录解析。仅目录指针实际变化时返回 `true`；
+    /// 不修改布局、不失效场景缓存，也不触发重绘通知。
+    pub fn set_indicator_catalog(&mut self, catalog: Option<Arc<IndicatorCatalog>>) -> bool {
+        match (&self.indicator_catalog, &catalog) {
+            (None, None) => return false,
+            (Some(old), Some(new)) if Arc::ptr_eq(old, new) => return false,
+            _ => {}
+        }
+        self.indicator_catalog = catalog;
+        true
+    }
+
+    /// 当前共享指标目录。
+    pub fn indicator_catalog(&self) -> Option<&Arc<IndicatorCatalog>> {
+        self.indicator_catalog.as_ref()
+    }
+
+    /// 按本地优先、共享目录兜底解析自定义指标定义（供参数弹窗读取元数据）。
+    fn registered_definition(&self, id: &IndicatorDefId) -> Option<Arc<dyn IndicatorDefinition>> {
+        if let Some(definition) = self.indicator_registry.definition(id) {
+            return Some(Arc::clone(definition));
+        }
+        self.indicator_catalog.as_ref()?.get(id)
+    }
+
+    /// 按本地优先、共享目录兜底构建自定义指标运行时；都未命中时保持本地 `UnknownDefinition` 错误。
+    fn build_registered_runtime(
+        &self,
+        key: &CustomIndicatorKey,
+    ) -> Result<IndicatorRuntime, IndicatorBuildError> {
+        if self
+            .indicator_registry
+            .definition(&key.definition)
+            .is_some()
+        {
+            return self.indicator_registry.build(key);
+        }
+        if let Some(catalog) = &self.indicator_catalog {
+            return catalog.build(key);
+        }
+        self.indicator_registry.build(key)
+    }
+
     /// 在既有 pane 上用已注册的 Rust 自定义指标创建一个绑定主轴的实例。
     ///
     /// 参数由定义校验；未知定义或参数非法返回错误，未知 pane 或实例 id 耗尽也返回错误，
@@ -3324,7 +3426,7 @@ impl KLineChartView {
                 "cannot create indicator: no available indicator id",
             ));
         };
-        let runtime = self.indicator_registry.build(&key)?;
+        let runtime = self.build_registered_runtime(&key)?;
         if !self
             .indicators
             .add_runtime_with_axis(id, pane, runtime, normalized)
@@ -3378,7 +3480,7 @@ impl KLineChartView {
         if current == &key {
             return Ok(false);
         }
-        let runtime = self.indicator_registry.build(&key)?;
+        let runtime = self.build_registered_runtime(&key)?;
         if !self.indicators.replace_runtime(id, runtime) {
             return Ok(false);
         }
@@ -3482,7 +3584,7 @@ impl KLineChartView {
         let dialog = match spec {
             IndicatorSpec::Builtin(key) => ParamDialog::try_new_with_locale(id, key, locale),
             IndicatorSpec::Custom(key) => {
-                let Some(definition) = self.indicator_registry.definition(&key.definition) else {
+                let Some(definition) = self.registered_definition(&key.definition) else {
                     return false;
                 };
                 ParamDialog::try_new_custom_with_locale(
@@ -5796,6 +5898,77 @@ struct BuiltSceneData {
     marker_layout: MarkerFrameLayout,
 }
 
+/// 构建单个 `Band` 输出的场景图元：始终画自身边界线，仅在 `other` 非自引用、未越界、
+/// 可见且有数值时叠加填充；否则降级只画自身线（`other` 边界线由它自己的输出项按可见性绘制）。
+/// 降级路径同样传入 `self` 的样式覆盖，避免隐藏 `other` 时自身线丢失覆盖色/线宽。
+#[allow(clippy::too_many_arguments)]
+fn build_band_output_prims(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    entry: &IndicatorEntry,
+    output_index: usize,
+    self_spec: &OutputSpec,
+    theme: &Theme,
+) -> usize {
+    let Some(output) = entry.values(output_index) else {
+        return 0;
+    };
+    let OutputDraw::Band { other } = self_spec.draw else {
+        return 0;
+    };
+    let outputs = entry.outputs();
+    let self_blocks = entry.output_blocks(output_index);
+    let style = entry.output_style(output_index);
+    let other_pair =
+        if other.0 != output_index && other.0 < outputs.len() && entry.is_visible(other.0) {
+            entry
+                .values(other.0)
+                .map(|other_values| (other_values, &outputs[other.0]))
+        } else {
+            None
+        };
+
+    match other_pair {
+        Some((other_values, other_spec)) => match self_blocks {
+            Some(self_blocks) => build_indicator_band_with_blocks(
+                builder,
+                viewport,
+                plot,
+                scale,
+                output,
+                other_values,
+                self_blocks,
+                self_spec,
+                other_spec,
+                style,
+                theme,
+            ),
+            None => build_indicator_band(
+                builder,
+                viewport,
+                plot,
+                scale,
+                output,
+                other_values,
+                self_spec,
+                other_spec,
+                style,
+                theme,
+            ),
+        },
+        None => match self_blocks {
+            Some(blocks) => build_indicator_lines_with_blocks_and_style(
+                builder, viewport, plot, scale, output, blocks, self_spec, style, theme,
+            ),
+            None => build_indicator_lines_with_style(
+                builder, viewport, plot, scale, output, self_spec, style, theme,
+            ),
+        },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_scene_data(
     series: &Series,
@@ -5989,7 +6162,8 @@ fn build_scene_data(
         };
         let scale = &axis_scale.scale;
         let plot = solved.panes[index].plot;
-        for (output_index, spec) in entry.outputs().iter().enumerate() {
+        let outputs = entry.outputs();
+        for (output_index, spec) in outputs.iter().enumerate() {
             if !entry.is_visible(output_index) {
                 continue;
             }
@@ -5997,9 +6171,10 @@ fn build_scene_data(
                 continue;
             };
             let blocks = entry.output_blocks(output_index);
+            let style = entry.output_style(output_index);
             indicator_prims += match spec.draw {
                 OutputDraw::Line => match blocks {
-                    Some(blocks) => build_indicator_lines_with_blocks(
+                    Some(blocks) => build_indicator_lines_with_blocks_and_style(
                         &mut builder,
                         viewport,
                         plot,
@@ -6007,20 +6182,22 @@ fn build_scene_data(
                         output,
                         blocks,
                         spec,
+                        style,
                         theme,
                     ),
-                    None => build_indicator_lines(
+                    None => build_indicator_lines_with_style(
                         &mut builder,
                         viewport,
                         plot,
                         scale,
                         output,
                         spec,
+                        style,
                         theme,
                     ),
                 },
                 OutputDraw::Histogram => match blocks {
-                    Some(blocks) => build_indicator_histogram_with_blocks(
+                    Some(blocks) => build_indicator_histogram_with_blocks_and_style(
                         &mut builder,
                         series,
                         viewport,
@@ -6029,9 +6206,10 @@ fn build_scene_data(
                         output,
                         blocks,
                         spec,
+                        style,
                         theme,
                     ),
-                    None => build_indicator_histogram(
+                    None => build_indicator_histogram_with_style(
                         &mut builder,
                         series,
                         viewport,
@@ -6039,11 +6217,12 @@ fn build_scene_data(
                         scale,
                         output,
                         spec,
+                        style,
                         theme,
                     ),
                 },
                 OutputDraw::Circle => match blocks {
-                    Some(blocks) => build_indicator_circles_with_blocks(
+                    Some(blocks) => build_indicator_circles_with_blocks_and_style(
                         &mut builder,
                         series,
                         viewport,
@@ -6052,9 +6231,10 @@ fn build_scene_data(
                         output,
                         blocks,
                         spec,
+                        style,
                         theme,
                     ),
-                    None => build_indicator_circles(
+                    None => build_indicator_circles_with_style(
                         &mut builder,
                         series,
                         viewport,
@@ -6062,9 +6242,43 @@ fn build_scene_data(
                         scale,
                         output,
                         spec,
+                        style,
                         theme,
                     ),
                 },
+                OutputDraw::Step => match blocks {
+                    Some(blocks) => build_indicator_step_with_blocks(
+                        &mut builder,
+                        viewport,
+                        plot,
+                        scale,
+                        output,
+                        blocks,
+                        spec,
+                        style,
+                        theme,
+                    ),
+                    None => build_indicator_step(
+                        &mut builder,
+                        viewport,
+                        plot,
+                        scale,
+                        output,
+                        spec,
+                        style,
+                        theme,
+                    ),
+                },
+                OutputDraw::Band { .. } => build_band_output_prims(
+                    &mut builder,
+                    viewport,
+                    plot,
+                    scale,
+                    entry,
+                    output_index,
+                    spec,
+                    theme,
+                ),
                 // 未知的未来绘制语义跳过，不构造无效图元。
                 _ => 0,
             };

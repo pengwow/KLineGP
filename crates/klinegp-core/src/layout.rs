@@ -1,5 +1,7 @@
 //! 图表布局：P2 单主图兼容布局与 P4 多 pane 布局求解、比例归一与分隔条拖动。
 
+use serde::{Deserialize, Serialize};
+
 use crate::geometry::{Point, Rect};
 use crate::indicator::IndicatorId;
 use crate::scale::PriceScaleMode;
@@ -150,7 +152,8 @@ impl MainChartLayout {
 }
 
 /// pane 的不透明标识（0 基；由布局配置按顺序分配）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct PaneId(pub u32);
 
 /// pane 的语义类型。
@@ -165,7 +168,7 @@ pub enum PaneKind {
 }
 
 /// 价格轴所在侧。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum YAxisSide {
     /// 绘图区左侧。
     Left,
@@ -174,7 +177,8 @@ pub enum YAxisSide {
 }
 
 /// pane 内唯一的价格轴标识；`PRIMARY` 为默认主轴。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct YAxisId(pub u32);
 
 impl YAxisId {
@@ -193,7 +197,7 @@ impl Default for YAxisId {
 /// `Auto` 按绑定可见数据自动缩放；`Fixed` 使用给定的原始价格域并关闭自动计算。
 /// 固定范围仅在 `min/max` 有限且 `min < max` 时生效；与 Log 组合还要求 `min > 0`。
 /// Percent 仍使用自动缩放得到正基期参考价，再套用固定上下界；非法固定范围回退自动。
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum AxisRange {
     /// 自动范围（默认）。
     #[default]
@@ -225,7 +229,7 @@ impl AxisRange {
 /// 都回退到它。`inside = true` 的轴只占用绘图区内的标签带，不缩减 plot 宽度；
 /// 外置轴按左右侧分别占用宽度。`reverse` 反转价格上下方向，`range` 可选固定范围。
 /// 轴模式、数目与绑定变化后需重新求解布局和范围。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct YAxis {
     /// pane 内唯一标识。
     pub id: YAxisId,
