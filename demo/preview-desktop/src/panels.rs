@@ -200,9 +200,81 @@ impl DesktopApp {
             )
             .child(v_flex().gap(px(2.)).children(sub_rows))
             .child(div().h(px(1.)).w_full().bg(border))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(muted)
+                    .child(self.both("0.4 DEMO CONTROLS", "0.4 演示控制")),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap(px(6.))
+                    .flex_wrap()
+                    .child(
+                        Button::new("demo-stepband-upper-style")
+                            .secondary()
+                            .xsmall()
+                            .label(self.both("UPPER style", "UPPER 样式"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cycle_step_band_style(0, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("demo-stepband-band-style")
+                            .secondary()
+                            .xsmall()
+                            .label(self.both("BAND style", "BAND 样式"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cycle_step_band_style(1, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("demo-apply-hex")
+                            .secondary()
+                            .xsmall()
+                            .label(self.both("Apply #7C4DFF", "应用 #7C4DFF"))
+                            .on_click(cx.listener(|this, _, _, cx| this.apply_demo_hex_color(cx))),
+                    )
+                    .child(
+                        Button::new("demo-clear-unlocked")
+                            .secondary()
+                            .xsmall()
+                            .label(self.both("Clear unlocked", "清除未锁定"))
+                            .on_click(cx.listener(|this, _, _, cx| this.clear_unlocked_overlays(cx))),
+                    )
+                    .child(
+                        Button::new("demo-save-overlays")
+                            .secondary()
+                            .xsmall()
+                            .label(self.both("Save overlays", "保存画线"))
+                            .on_click(cx.listener(|this, _, _, cx| this.save_overlays(cx))),
+                    )
+                    .child(
+                        Button::new("demo-load-overlays")
+                            .secondary()
+                            .xsmall()
+                            .label(self.both("Load overlays", "加载画线"))
+                            .on_click(cx.listener(|this, _, _, cx| this.load_overlays(cx))),
+                    )
+                    .child(
+                        Button::new("demo-load-v1-overlays")
+                            .secondary()
+                            .xsmall()
+                            .label(self.both("v1 sample", "v1 示例"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.load_legacy_v1_overlays(cx)
+                            })),
+                    ),
+            )
+            .child(div().text_size(px(10.)).text_color(muted).child(self.both(
+                "Hotkeys: b cycles STEPBAND UPPER style; Ctrl+L clears unlocked overlays. Style presets cycle Default → Accent → Alternate.",
+                "热键：b 切换 STEPBAND 上轨样式；Ctrl+L 清除未锁定画线。样式预设按 默认 → 强调 → 粗线 循环。",
+            )))
             .child(div().text_size(px(11.)).text_color(muted).child(self.both(
-                "Indicator changes apply instantly at runtime and preserve tick playback, drawings and zoom. CHANNEL is a compile-time Rust custom indicator.",
-                "指标变更在运行时即时生效，保留 Tick 回放、绘图与缩放。CHANNEL 是编译期 Rust 自定义指标。",
+                "Indicator changes apply instantly at runtime and preserve tick playback, drawings and zoom. CHANNEL and STEPBAND are custom indicators provided by the shared catalog.",
+                "指标变更在运行时即时生效，保留 Tick 回放、绘图与缩放。CHANNEL 与 STEPBAND 是共享目录提供的自定义指标。",
             )))
             .child(
                 h_flex().justify_end().child(

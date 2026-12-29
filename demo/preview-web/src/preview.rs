@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -11,12 +11,15 @@ use gpui::{
     ParentElement, Render, Role, SharedString, Stateful, Styled, Task, Window, div, img, px, rgb,
 };
 use klinegp::{
-    ChartConfig, ChartLayout, ChartMarker, ChartStyle, DisplayOptions, IndicatorBinding,
-    IndicatorId, IndicatorKey, IndicatorKind, KLineChartView, Locale, MarkerAnchor, MarkerDetail,
-    MarkerId, MarkerSide, MarkerStyle, Pane, PaneId, PaneInsert, PaneKind, Period, PriceScaleMode,
-    Series, SymbolMeta, Theme, TickOutcome, TimeZoneOffset, YAxis,
+    ChartConfig, ChartEvent, ChartLayout, ChartMarker, ChartStyle, Color, CustomHotkeyBinding,
+    DataPoint, DisplayOptions, HotkeyBindings, HotkeyKey, IndicatorBinding, IndicatorCatalog,
+    IndicatorId, IndicatorKey, IndicatorKind, IndicatorOutputStyle, IndicatorSpec, KLineChartView,
+    Locale, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle, Modifiers, OverlayColor,
+    OverlayFilter, OverlayKind, OverlayLineStyle, OverlayRemoval, OverlayStyle, Pane, PaneId,
+    PaneInsert, PaneKind, Period, PriceScaleMode, Series, SymbolMeta, Theme, TickOutcome,
+    TimeZoneOffset, YAxis, deserialize_overlays, serialize_overlays,
 };
-use wasm_bindgen::JsCast;
+use wasm_bindgen::{JsCast, JsValue};
 
 use crate::embed::{BridgeState, EmbedBridge, EmbedMode, HostCommand, PeriodId, SpeedId, ThemeId};
 use crate::matrix::MatrixView;
@@ -51,6 +54,18 @@ const MARKET_BID: u32 = 0x3fb950;
 const MARKET_ASK: u32 = 0xf85149;
 /// 顶栏 GitHub 入口打开的仓库地址。
 const GITHUB_URL: &str = "https://github.com/pengwow/KLineGP";
+/// 预置演示画线的自定义颜色（琥珀色）：让 0.4 样式面板的 hex 输入框一选中就能看到非调色板值。
+const DEMO_OVERLAY_COLOR: Color = Color {
+    r: 240,
+    g: 180,
+    b: 40,
+    a: 255,
+};
+/// 宿主 hex 颜色 API 演示用预设值。
+const DEMO_HEX_PRESET: &str = "#7C4DFF";
+/// 0.4 自定义热键动作 id（`ChartEvent::CustomHotkey { id }` 携带）。
+const TOGGLE_BAND_STYLE_ACTION: &str = "demo.toggle-band-style";
+const CLEAR_UNLOCKED_ACTION: &str = "demo.clear-unlocked-overlays";
 /// 顶栏品牌位内嵌的 30×30 品牌标记，由 GPUI 的 SVG 解码器栅格化后绘制。
 static BRAND_MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
@@ -84,10 +99,17 @@ enum IndicatorChoice {
     Kdj,
     Wr,
     Channel,
+    StepBand,
 }
 
 impl IndicatorChoice {
-    const MAIN: [Self; 4] = [Self::Ma, Self::Ema, Self::Boll, Self::Channel];
+    const MAIN: [Self; 5] = [
+        Self::Ma,
+        Self::Ema,
+        Self::Boll,
+        Self::Channel,
+        Self::StepBand,
+    ];
     const SUB: [Self; 5] = [Self::Vol, Self::Macd, Self::Rsi, Self::Kdj, Self::Wr];
 
     fn label(self, locale: Locale) -> &'static str {
@@ -150,10 +172,17 @@ impl IndicatorChoice {
                     "最高最低通道 · Rust 自定义 (20)"
                 }
             }
+            Self::StepBand => {
+                if en {
+                    "Step + Band · catalog custom (20)"
+                } else {
+                    "阶梯 + 带状 · 目录自定义 (20)"
+                }
+            }
         }
     }
 
-    /// 内置指标种类；`CHANNEL` 是 Rust 自定义指标，没有内置种类。
+    /// 内置指标种类；`CHANNEL` / `STEPBAND` 是自定义指标，没有内置种类。
     fn builtin_kind(self) -> Option<IndicatorKind> {
         match self {
             Self::Ma => Some(IndicatorKind::Ma),
@@ -164,7 +193,26 @@ impl IndicatorChoice {
             Self::Rsi => Some(IndicatorKind::Rsi),
             Self::Kdj => Some(IndicatorKind::Kdj),
             Self::Wr => Some(IndicatorKind::Wr),
-            Self::Channel => None,
+            Self::Channel | Self::StepBand => None,
+        }
+    }
+
+    /// 自定义指标的定义 id；内置指标返回 `None`。用于按 `IndicatorSpec::Custom` 精确匹配实例，
+    /// 避免同一主图有多个自定义指标时按 `builtin_key().is_none()` 误删其它实例。
+    fn custom_definition_id(self) -> Option<&'static str> {
+        match self {
+            Self::Channel => Some(data::custom_indicator::CHANNEL_DEFINITION_ID),
+            Self::StepBand => Some(data::step_band::STEP_BAND_DEFINITION_ID),
+            _ => None,
+        }
+    }
+
+    /// 勾选自定义指标时用于 `create_registered_indicator` 的键。
+    fn custom_key(self) -> Option<klinegp::CustomIndicatorKey> {
+        match self {
+            Self::Channel => Some(data::custom_indicator::channel_key()),
+            Self::StepBand => Some(data::step_band::step_band_key()),
+            _ => None,
         }
     }
 
@@ -184,7 +232,7 @@ impl IndicatorChoice {
             Self::Rsi => vec![IndicatorKey::rsi(&[6, 12, 24])],
             Self::Kdj => vec![IndicatorKey::kdj(9, 3, 3)],
             Self::Wr => vec![IndicatorKey::wr(&[6, 10, 14])],
-            Self::Channel => Vec::new(),
+            Self::Channel | Self::StepBand => Vec::new(),
         }
     }
 
@@ -198,7 +246,7 @@ impl IndicatorChoice {
     }
 
     fn is_custom(self) -> bool {
-        matches!(self, Self::Channel)
+        matches!(self, Self::Channel | Self::StepBand)
     }
 
     fn checked(self, selection: &IndicatorSelection) -> bool {
@@ -212,6 +260,7 @@ impl IndicatorChoice {
             Self::Kdj => selection.kdj,
             Self::Wr => selection.wr,
             Self::Channel => selection.channel,
+            Self::StepBand => selection.step_band,
         }
     }
 
@@ -226,6 +275,7 @@ impl IndicatorChoice {
             Self::Kdj => &mut selection.kdj,
             Self::Wr => &mut selection.wr,
             Self::Channel => &mut selection.channel,
+            Self::StepBand => &mut selection.step_band,
         };
         *slot = !*slot;
     }
@@ -241,8 +291,10 @@ pub(crate) struct IndicatorSelection {
     pub(crate) rsi: bool,
     pub(crate) kdj: bool,
     pub(crate) wr: bool,
-    /// 编译期 Rust 自定义指标；构建 ChartConfig 后由 View 注册并创建。
+    /// 编译期 Rust 自定义指标；通过共享目录创建。
     pub(crate) channel: bool,
+    /// 0.4 新输出类型演示指标（Step + Band），同样由共享目录提供定义。
+    pub(crate) step_band: bool,
 }
 
 impl Default for IndicatorSelection {
@@ -257,6 +309,7 @@ impl Default for IndicatorSelection {
             kdj: false,
             wr: false,
             channel: true,
+            step_band: true,
         }
     }
 }
@@ -323,6 +376,13 @@ pub struct PreviewApp {
     playback_task: Option<Task<()>>,
     /// 紧凑视口下盘口浮层是否展开；宽屏与嵌入模式始终忽略该状态。
     narrow_market_open: bool,
+    /// 0.4 共享只读指标目录：工作台每次建图/重建都挂载同一 `Arc`，矩阵不接入。
+    catalog: Arc<IndicatorCatalog>,
+    /// 自定义热键回调只入队动作 id，由 `hotkey_task` 定时消费并更新 View。
+    pending_hotkeys: Arc<Mutex<Vec<String>>>,
+    hotkey_task: Option<Task<()>>,
+    /// 宿主操作/自定义热键的轻量反馈（显示为底部浮层提示）。
+    notice: Option<SharedString>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -734,19 +794,29 @@ fn toggle_indicator_runtime(
     let label = choice.label(Locale::EnUs);
     if choice.is_custom() {
         if checked {
-            if let Err(error) = chart.create_registered_indicator(
-                PaneId(0),
-                data::custom_indicator::channel_key(),
-                cx,
-            ) {
+            let key = choice
+                .custom_key()
+                .ok_or_else(|| format!("{label} has no custom key"))?;
+            if let Err(error) = chart.create_registered_indicator(PaneId(0), key, cx) {
                 return Err(error.to_string());
             }
         } else {
+            // 同一主图可能有 CHANNEL 与 STEPBAND 两个自定义指标，必须按定义 id 精确匹配，
+            // 不能只看 `builtin_key().is_none()` 否则会误删另一个自定义实例。
+            let definition = choice
+                .custom_definition_id()
+                .ok_or_else(|| format!("{label} has no custom definition id"))?;
             let id = chart
                 .indicators()
                 .entries()
                 .iter()
-                .find(|entry| entry.builtin_key().is_none() && entry.pane() == PaneId(0))
+                .find(|entry| {
+                    entry.pane() == PaneId(0)
+                        && matches!(
+                            entry.spec(),
+                            IndicatorSpec::Custom(key) if key.definition.as_str() == definition
+                        )
+                })
                 .map(|entry| entry.id())
                 .ok_or_else(|| format!("{label} indicator is not present"))?;
             if !chart.remove_indicator(id, cx) {
@@ -1125,14 +1195,146 @@ fn demo_markers(series: &Series, locale: Locale) -> Vec<ChartMarker> {
     markers
 }
 
-/// 创建单图工作台用的 `KLineChartView`；可选地在创建后向该 View 注册并创建
-/// 编译期 Rust 自定义 CHANNEL。矩阵格子不调用此入口，保持固定负载不变。
+/// 0.4 自定义热键：保留 `HotkeyBindings::new()` 的内置导航，只叠加应用动作绑定。
+/// 优先级为「显式内置绑定 > 自定义绑定 > builtin_enabled 内置导航」，`b` 不占用方向键/缩放键。
+fn build_demo_hotkeys() -> HotkeyBindings {
+    HotkeyBindings::new()
+        .with_custom_binding(
+            CustomHotkeyBinding::new(
+                TOGGLE_BAND_STYLE_ACTION,
+                HotkeyKey::Character('b'),
+                Modifiers::default(),
+            )
+            .expect("valid custom hotkey binding"),
+        )
+        .with_custom_binding(
+            CustomHotkeyBinding::new(
+                CLEAR_UNLOCKED_ACTION,
+                HotkeyKey::Character('l'),
+                Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            )
+            .expect("valid custom hotkey binding"),
+        )
+}
+
+/// 单输出样式覆盖的预设：默认 → 强调色 → 粗线 → 默认。
+fn style_accent() -> IndicatorOutputStyle {
+    IndicatorOutputStyle {
+        color: Some(Color {
+            r: 240,
+            g: 180,
+            b: 40,
+            a: 255,
+        }),
+        line_width: Some(2.5),
+    }
+}
+
+fn style_alternate() -> IndicatorOutputStyle {
+    IndicatorOutputStyle {
+        color: Some(Color {
+            r: 56,
+            g: 200,
+            b: 210,
+            a: 255,
+        }),
+        line_width: Some(4.0),
+    }
+}
+
+/// 返回下一档样式；`None` 表示回到默认（调用 `clear_indicator_output_style`）。
+fn next_output_style(current: IndicatorOutputStyle) -> Option<IndicatorOutputStyle> {
+    if current == style_accent() {
+        Some(style_alternate())
+    } else if current == style_alternate() {
+        None
+    } else {
+        Some(style_accent())
+    }
+}
+
+/// 按自定义定义 id 在当前指标集合中查找实例；用户可能通过图例/参数弹窗删除实例，不保存死 id。
+fn find_custom_indicator(chart: &KLineChartView, definition_id: &str) -> Option<IndicatorId> {
+    chart
+        .indicators()
+        .entries()
+        .iter()
+        .find_map(|entry| match entry.spec() {
+            IndicatorSpec::Custom(key) if key.definition.as_str() == definition_id => {
+                Some(entry.id())
+            }
+            _ => None,
+        })
+}
+
+/// 生成 0.3 格式（v1）的示例画线文档：使用当前序列末尾时间/价格，保证加载后落在视口内。
+fn legacy_v1_overlays_json(series: &Series) -> String {
+    let (last_ts, last_close) = series
+        .last()
+        .map(|bar| (bar.ts as f64, bar.close))
+        .unwrap_or((1_704_067_200_000.0, 100.0));
+    let prev_ts = last_ts - 5.0 * 60_000.0;
+    format!(
+        r#"{{"version":1,"overlays":[
+  {{"id":1,"kind":"TrendLine","anchors":[{{"time_ms":{prev_ts},"price":{p0}}},{{"time_ms":{last_ts},"price":{p1}}}],"style":{{"color_index":0,"line_width":1.5,"line_style":"Solid","fill":true,"show_labels":true}},"locked":false,"visible":true}},
+  {{"id":2,"kind":"HorizontalLine","anchors":[{{"time_ms":{last_ts},"price":{p2}}}],"style":{{"color_index":3,"line_width":2.0,"line_style":"Dashed","fill":false,"show_labels":true}},"locked":true,"visible":true}}
+]}}"#,
+        p0 = last_close * 0.985,
+        p1 = last_close * 1.005,
+        p2 = last_close * 1.025,
+    )
+}
+
+/// 预置演示画线：一条 `OverlayColor::Custom` + `Dotted` 的未锁定线（选中后打开样式面板即可看到
+/// v2 线型按钮与 hex 输入框），一条锁定线（批量清理时跳过，演示 `skipped_locked`）。
+fn seed_demo_overlays(view: &mut KLineChartView, cx: &mut Context<KLineChartView>) {
+    let Some(last) = view.series().last() else {
+        return;
+    };
+    let last_ts = last.ts as f64;
+    let last_close = last.close;
+    let point_at = |price: f64| DataPoint {
+        time_ms: last_ts,
+        price,
+    };
+    if let Ok(id) = view.create_overlay(
+        OverlayKind::HorizontalLine,
+        [point_at(last_close * 1.02)],
+        cx,
+    ) {
+        let style = OverlayStyle {
+            color: OverlayColor::Custom(DEMO_OVERLAY_COLOR),
+            line_style: OverlayLineStyle::Dotted,
+            line_width: 1.5,
+            ..OverlayStyle::default()
+        };
+        let _ = view.set_overlay_style(id, style, cx);
+        // 先设样式再选中：样式面板会显示 hex 输入框与 Dotted 激活态。
+        let _ = view.select_overlay(id, cx);
+    }
+    if let Ok(id) = view.create_overlay(
+        OverlayKind::HorizontalLine,
+        [point_at(last_close * 0.98)],
+        cx,
+    ) {
+        let _ = view.set_overlay_locked(id, true, cx);
+    }
+}
+
+/// 创建单图工作台用的 `KLineChartView`：挂载共享目录、按选择创建自定义指标、配置自定义热键与
+/// 事件订阅，并预置 0.4 演示画线。矩阵格子不调用此入口，保持固定负载不变。
 fn new_workbench_chart(
     series: Series,
     config: ChartConfig,
     theme: Theme,
     locale: Locale,
-    show_channel: bool,
+    selection: &IndicatorSelection,
+    catalog: &Arc<IndicatorCatalog>,
+    pending_hotkeys: &Arc<Mutex<Vec<String>>>,
+    seed_demo: bool,
     cx: &mut Context<PreviewApp>,
 ) -> Entity<KLineChartView> {
     let markers = demo_markers(&series, locale);
@@ -1140,12 +1342,30 @@ fn new_workbench_chart(
     chart.update(cx, |view, cx| {
         view.replace_markers(markers, cx)
             .expect("bundled demo markers must be valid");
-        // 始终注册定义，运行时勾选 CHANNEL 才能创建实例；只有初始已选中时才创建。
-        view.register_indicator(data::custom_indicator::channel_definition())
-            .expect("bundled demo custom indicator definition must be valid");
-        if show_channel {
+        // 共享只读目录只影响后续新建/改参与参数弹窗解析；必须在创建实例之前挂载（不触发 notify）。
+        view.set_indicator_catalog(Some(Arc::clone(catalog)));
+        if selection.channel {
             view.create_registered_indicator(PaneId(0), data::custom_indicator::channel_key(), cx)
-                .expect("bundled demo custom indicator must build");
+                .expect("bundled CHANNEL must build from the shared catalog");
+        }
+        if selection.step_band {
+            view.create_registered_indicator(PaneId(0), data::step_band::step_band_key(), cx)
+                .expect("bundled STEPBAND must build from the shared catalog");
+        }
+        let _ = view.set_hotkeys(build_demo_hotkeys());
+        // 事件回调是 Fn(&ChartEvent) 且不得重入修改 View：只把动作 id 入队，由宿主定时任务消费。
+        let queue = Arc::clone(pending_hotkeys);
+        view.subscribe_chart_events(move |event| {
+            if let ChartEvent::CustomHotkey { id } = event {
+                let mut pending = queue
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                pending.push(id.to_string());
+            }
+        });
+        // 嵌入预览（文档中心首页终端）保持精简，不预置演示画线，避免样式面板默认弹出遮挡小图。
+        if seed_demo {
+            seed_demo_overlays(view, cx);
         }
     });
     chart
@@ -1260,6 +1480,32 @@ fn toggle_fullscreen() {
     }
 }
 
+/// 把文本作为 JSON 文件通过浏览器 Blob 下载（画线导出演示）。
+fn download_text(text: &str, filename: &str) -> Result<(), String> {
+    let window = web_sys::window().ok_or_else(|| "window unavailable".to_string())?;
+    let document = window
+        .document()
+        .ok_or_else(|| "document unavailable".to_string())?;
+    let parts = js_sys::Array::new();
+    parts.push(&JsValue::from_str(text));
+    let options = web_sys::BlobPropertyBag::new();
+    options.set_type("application/json;charset=utf-8");
+    let blob = web_sys::Blob::new_with_str_sequence_and_options(parts.as_ref(), &options)
+        .map_err(|error| format!("blob: {error:?}"))?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob)
+        .map_err(|error| format!("object URL: {error:?}"))?;
+    let anchor = document
+        .create_element("a")
+        .ok()
+        .and_then(|element| element.dyn_into::<web_sys::HtmlAnchorElement>().ok())
+        .ok_or_else(|| "download anchor unavailable".to_string())?;
+    anchor.set_href(&url);
+    anchor.set_download(filename);
+    anchor.click();
+    let _ = web_sys::Url::revoke_object_url(&url);
+    Ok(())
+}
+
 impl DemoState {
     fn theme(&self) -> Theme {
         if self.light_theme {
@@ -1322,12 +1568,17 @@ impl PreviewApp {
         config.responsive_price_axis = embed_mode.is_none();
         let theme = state.theme();
         let playback = PlaybackState::new(&state, &series);
+        let catalog = data::build_demo_catalog();
+        let pending_hotkeys = Arc::new(Mutex::new(Vec::new()));
         let chart = new_workbench_chart(
             series,
             config,
             theme,
             state.locale,
-            state.indicators.channel,
+            &state.indicators,
+            &catalog,
+            &pending_hotkeys,
+            embed_mode.is_none(),
             cx,
         );
         // 嵌入模式强制单图 Chart：不初始化矩阵，也不受 matrix 查询参数影响。
@@ -1354,9 +1605,244 @@ impl PreviewApp {
             playback,
             playback_task: None,
             narrow_market_open: false,
+            catalog,
+            pending_hotkeys,
+            hotkey_task: None,
+            notice: None,
         };
         app.sync_symbol_meta(cx);
+        app.spawn_hotkey_loop(cx);
         app
+    }
+
+    /// 周期 50 ms 消费自定义热键动作队列；回调本身只入队，这里在安全时机修改 View。
+    fn spawn_hotkey_loop(&mut self, cx: &mut Context<Self>) {
+        let pending = Arc::clone(&self.pending_hotkeys);
+        let task = cx.spawn(async move |weak, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                let actions: Vec<String> = {
+                    let mut queue = pending
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    std::mem::take(&mut *queue)
+                };
+                if actions.is_empty() {
+                    continue;
+                }
+                let alive = weak
+                    .update(cx, |app, cx| {
+                        for action in actions {
+                            app.handle_custom_hotkey_action(&action, cx);
+                        }
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        });
+        self.hotkey_task = Some(task);
+    }
+
+    fn handle_custom_hotkey_action(&mut self, action: &str, cx: &mut Context<Self>) {
+        match action {
+            TOGGLE_BAND_STYLE_ACTION => self.cycle_step_band_style(0, cx),
+            CLEAR_UNLOCKED_ACTION => self.clear_unlocked_overlays(cx),
+            other => self.set_notice(
+                SharedString::from(format!("Unhandled custom hotkey: {other}")),
+                cx,
+            ),
+        }
+    }
+
+    fn set_notice(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.notice = Some(text.into());
+        cx.notify();
+    }
+
+    /// 循环 STEPBAND 指定输出的样式覆盖：默认 → 强调 → 粗线 → 默认（清除覆盖）。
+    fn cycle_step_band_style(&mut self, output: usize, cx: &mut Context<Self>) {
+        let Some(id) = find_custom_indicator(
+            self.chart.read(cx),
+            data::step_band::STEP_BAND_DEFINITION_ID,
+        ) else {
+            self.set_notice(self.both("Enable STEPBAND first", "请先勾选 STEPBAND"), cx);
+            return;
+        };
+        let current = self
+            .chart
+            .read(cx)
+            .indicator_output_style(id, output)
+            .unwrap_or_default();
+        let changed = match next_output_style(current) {
+            Some(next) => self.chart.update(cx, |chart, cx| {
+                chart.set_indicator_output_style(id, output, next, cx)
+            }),
+            None => self.chart.update(cx, |chart, cx| {
+                chart.clear_indicator_output_style(id, output, cx)
+            }),
+        };
+        let readback = self
+            .chart
+            .read(cx)
+            .indicator_output_style(id, output)
+            .unwrap_or_default();
+        let label = if output == 0 { "UPPER" } else { "BAND" };
+        self.set_notice(
+            SharedString::from(format!(
+                "STEPBAND {label} style changed={changed} color={:?} width={:?}",
+                readback.color, readback.line_width
+            )),
+            cx,
+        );
+    }
+
+    /// 批量删除未锁定画线（`OverlayFilter { locked: Some(false) }`），锁定画线保留并计入 `skipped_locked`。
+    fn clear_unlocked_overlays(&mut self, cx: &mut Context<Self>) {
+        let filter = OverlayFilter {
+            locked: Some(false),
+            ..OverlayFilter::default()
+        };
+        let report = self
+            .chart
+            .update(cx, |chart, cx| chart.remove_overlays_matching(&filter, cx));
+        self.notify_overlay_removal(&report, cx);
+    }
+
+    fn notify_overlay_removal(&mut self, report: &OverlayRemoval, cx: &mut Context<Self>) {
+        let text = format!(
+            "{}: removed={} skipped_locked={} skipped_unknown={}",
+            self.both("Overlay cleanup", "画线清理"),
+            report.removed.len(),
+            report.skipped_locked.len(),
+            report.skipped_unknown.len()
+        );
+        self.set_notice(SharedString::from(text), cx);
+    }
+
+    /// 用 0.4 宿主 API 给当前选中的未锁定画线应用固定 hex 颜色。
+    fn apply_demo_hex_color(&mut self, cx: &mut Context<Self>) {
+        let result = self.chart.update(cx, |chart, cx| {
+            chart.set_selected_overlay_hex_color(DEMO_HEX_PRESET, cx)
+        });
+        let text = match result {
+            Ok(true) => format!(
+                "{} {DEMO_HEX_PRESET}",
+                self.both("Overlay color applied:", "已应用画线颜色：")
+            ),
+            Ok(false) => self
+                .both(
+                    "Select an unlocked overlay first",
+                    "请先选中一条未锁定的画线",
+                )
+                .to_string(),
+            Err(error) => format!(
+                "{}: {error}",
+                self.both("Invalid hex color", "Hex 颜色格式错误")
+            ),
+        };
+        self.set_notice(SharedString::from(text), cx);
+    }
+
+    /// 用 `overlay_store` v2 导出当前画线 JSON（浏览器 Blob 下载）。
+    fn export_overlays_json(&mut self, cx: &mut Context<Self>) {
+        let overlays = self.chart.read(cx).overlays().to_vec();
+        let count = overlays.len();
+        match serialize_overlays(&overlays) {
+            Ok(json) => {
+                let symbol = SYMBOLS
+                    .get(self.state.symbol_index)
+                    .map(|symbol| symbol.code)
+                    .unwrap_or("demo")
+                    .to_ascii_lowercase();
+                let period = data::period_label(self.state.period).to_ascii_lowercase();
+                let filename = format!("klinegp-overlays-{symbol}-{period}.json");
+                match download_text(&json, &filename) {
+                    Ok(()) => self.set_notice(
+                        SharedString::from(format!(
+                            "{} {filename} ({} {}, v2)",
+                            self.both("Overlays exported:", "画线已导出："),
+                            count,
+                            self.both("items", "条")
+                        )),
+                        cx,
+                    ),
+                    Err(error) => self.set_notice(SharedString::from(error), cx),
+                }
+            }
+            Err(error) => self.set_notice(
+                SharedString::from(format!(
+                    "{}: {error}",
+                    self.both("Overlay export failed", "导出画线失败")
+                )),
+                cx,
+            ),
+        }
+    }
+
+    /// 加载内置 0.3（v1）示例画线：`color_index` 映射为 `Palette`；再次导出即为 v2。
+    fn load_legacy_v1_overlays(&mut self, cx: &mut Context<Self>) {
+        let json = legacy_v1_overlays_json(self.chart.read(cx).series());
+        self.apply_overlays_json(&json, cx);
+    }
+
+    /// 加载内置 v2 示例画线（由 v1 示例经 `serialize_overlays` 升级得到，验证 v2 读取路径）。
+    fn load_v2_sample_overlays(&mut self, cx: &mut Context<Self>) {
+        let v1 = legacy_v1_overlays_json(self.chart.read(cx).series());
+        let json =
+            match deserialize_overlays(&v1).and_then(|overlays| serialize_overlays(&overlays)) {
+                Ok(json) => json,
+                Err(error) => {
+                    self.set_notice(
+                        SharedString::from(format!(
+                            "{}: {error}",
+                            self.both("Overlay load failed", "加载画线失败")
+                        )),
+                        cx,
+                    );
+                    return;
+                }
+            };
+        self.apply_overlays_json(&json, cx);
+    }
+
+    fn apply_overlays_json(&mut self, text: &str, cx: &mut Context<Self>) {
+        match deserialize_overlays(text) {
+            Ok(overlays) => {
+                let count = overlays.len();
+                let result = self
+                    .chart
+                    .update(cx, |chart, cx| chart.replace_overlays(overlays, cx));
+                match result {
+                    Ok(()) => self.set_notice(
+                        SharedString::from(format!(
+                            "{} {} {}",
+                            self.both("Overlays loaded:", "已加载画线："),
+                            count,
+                            self.both("items", "条")
+                        )),
+                        cx,
+                    ),
+                    Err(error) => self.set_notice(
+                        SharedString::from(format!(
+                            "{}: {error}",
+                            self.both("Overlay apply failed", "应用画线失败")
+                        )),
+                        cx,
+                    ),
+                }
+            }
+            Err(error) => self.set_notice(
+                SharedString::from(format!(
+                    "{}: {error}",
+                    self.both("Overlay load failed", "加载画线失败")
+                )),
+                cx,
+            ),
+        }
     }
 
     fn both(&self, en: &'static str, zh: &'static str) -> &'static str {
@@ -1602,7 +2088,10 @@ impl PreviewApp {
             config,
             theme,
             self.state.locale,
-            self.state.indicators.channel,
+            &self.state.indicators,
+            &self.catalog,
+            &self.pending_hotkeys,
+            self.embed_mode.is_none(),
             cx,
         );
         self.playback_task = None;
@@ -3140,6 +3629,66 @@ impl PreviewApp {
     fn render_indicators_body(&self, cx: &mut Context<Self>) -> AnyElement {
         let main_rows = self.indicator_rows(&IndicatorChoice::MAIN, cx);
         let sub_rows = self.indicator_rows(&IndicatorChoice::SUB, cx);
+        let demo_controls = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(6.))
+            .child(
+                action_button(
+                    "preview-stepband-upper-style",
+                    self.both("UPPER style", "UPPER 样式"),
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.cycle_step_band_style(0, cx))),
+            )
+            .child(
+                action_button(
+                    "preview-stepband-band-style",
+                    self.both("BAND style", "BAND 样式"),
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.cycle_step_band_style(1, cx))),
+            )
+            .child(
+                action_button(
+                    "preview-apply-hex",
+                    self.both("Apply #7C4DFF", "应用 #7C4DFF"),
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.apply_demo_hex_color(cx))),
+            )
+            .child(
+                action_button(
+                    "preview-clear-unlocked",
+                    self.both("Clear unlocked", "清除未锁定"),
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.clear_unlocked_overlays(cx))),
+            )
+            .child(
+                action_button(
+                    "preview-export-overlays",
+                    self.both("Export overlays JSON", "导出画线 JSON"),
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.export_overlays_json(cx))),
+            )
+            .child(
+                action_button(
+                    "preview-load-v1-overlays",
+                    self.both("Load v1 sample", "加载 v1 示例"),
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.load_legacy_v1_overlays(cx))),
+            )
+            .child(
+                action_button(
+                    "preview-load-v2-overlays",
+                    self.both("Load v2 sample", "加载 v2 示例"),
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.load_v2_sample_overlays(cx))),
+            );
         div()
             .flex()
             .flex_col()
@@ -3148,13 +3697,24 @@ impl PreviewApp {
             .child(div().flex().flex_col().gap(px(4.)).children(main_rows))
             .child(section_label(self.both("Lower panes", "副图")))
             .child(div().flex().flex_col().gap(px(4.)).children(sub_rows))
+            .child(section_label(self.both("0.4 DEMO CONTROLS", "0.4 演示控制")))
+            .child(demo_controls)
             .child(
                 div()
                     .text_size(px(11.))
                     .text_color(rgb(MUTED))
                     .child(self.both(
-                        "Indicator changes apply instantly at runtime and preserve tick playback, drawings and zoom. CHANNEL is a compile-time Rust custom indicator.",
-                        "指标变更在运行时即时生效，保留 Tick 回放、绘图与缩放。CHANNEL 是编译期 Rust 自定义指标。",
+                        "Hotkeys: b cycles STEPBAND UPPER style; Ctrl+L clears unlocked overlays. Style presets cycle Default → Accent → Alternate.",
+                        "热键：b 切换 STEPBAND 上轨样式；Ctrl+L 清除未锁定画线。样式预设按 默认 → 强调 → 粗线 循环。",
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(MUTED))
+                    .child(self.both(
+                        "Indicator changes apply instantly at runtime and preserve tick playback, drawings and zoom. CHANNEL and STEPBAND are custom indicators provided by the shared catalog.",
+                        "指标变更在运行时即时生效，保留 Tick 回放、绘图与缩放。CHANNEL 与 STEPBAND 是共享目录提供的自定义指标。",
                     )),
             )
             .into_any_element()
@@ -3621,6 +4181,27 @@ impl Render for PreviewApp {
                     })),
             )
             .children(panel)
+            .children(self.notice.clone().map(|text| {
+                div()
+                    .absolute()
+                    .bottom(px(16.))
+                    .left(px(0.))
+                    .right(px(0.))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .px(px(12.))
+                            .py(px(6.))
+                            .rounded(px(8.))
+                            .bg(rgb(0x111823))
+                            .border_1()
+                            .border_color(rgb(0x3b65a0))
+                            .text_size(px(12.))
+                            .text_color(rgb(TEXT))
+                            .child(text),
+                    )
+            }))
             .into_any_element()
     }
 }
@@ -3685,11 +4266,27 @@ mod tests {
 
     #[test]
     fn indicator_key_mapping_matches_the_layout() {
-        assert_eq!(IndicatorChoice::MAIN.len(), 4);
+        assert_eq!(IndicatorChoice::MAIN.len(), 5);
         assert_eq!(IndicatorChoice::SUB.len(), 5);
         assert!(IndicatorChoice::Channel.is_custom());
         assert!(IndicatorChoice::Channel.builtin_kind().is_none());
         assert!(IndicatorChoice::Channel.builtin_keys().is_empty());
+        assert!(IndicatorChoice::StepBand.is_custom());
+        assert!(IndicatorChoice::StepBand.builtin_kind().is_none());
+        assert!(IndicatorChoice::StepBand.builtin_keys().is_empty());
+        assert_eq!(
+            IndicatorChoice::Channel.custom_definition_id(),
+            Some(data::custom_indicator::CHANNEL_DEFINITION_ID)
+        );
+        assert_eq!(
+            IndicatorChoice::StepBand.custom_definition_id(),
+            Some(data::step_band::STEP_BAND_DEFINITION_ID)
+        );
+        assert!(IndicatorChoice::Ma.custom_definition_id().is_none());
+        assert_eq!(
+            IndicatorChoice::StepBand.custom_key(),
+            Some(data::step_band::step_band_key())
+        );
 
         for choice in IndicatorChoice::MAIN {
             assert!(!choice.is_sub());
@@ -3725,5 +4322,73 @@ mod tests {
         let state = DemoState::default();
         assert!(state.zoom_enabled);
         assert!(state.scroll_enabled);
+    }
+
+    #[test]
+    fn step_band_default_selection_is_enabled() {
+        let selection = IndicatorSelection::default();
+        assert!(selection.channel);
+        assert!(selection.step_band);
+    }
+
+    #[test]
+    fn next_output_style_cycles_default_accent_alternate() {
+        assert_eq!(
+            next_output_style(IndicatorOutputStyle::default()),
+            Some(style_accent())
+        );
+        assert_eq!(next_output_style(style_accent()), Some(style_alternate()));
+        assert_eq!(next_output_style(style_alternate()), None);
+        assert!(style_accent().validate());
+        assert!(style_alternate().validate());
+    }
+
+    #[test]
+    fn demo_hotkeys_route_custom_actions() {
+        let hotkeys = build_demo_hotkeys();
+        let plain = Modifiers::default();
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            hotkeys
+                .custom_action_for(HotkeyKey::Character('b'), plain)
+                .map(|id| id.as_str()),
+            Some(TOGGLE_BAND_STYLE_ACTION)
+        );
+        assert_eq!(
+            hotkeys
+                .custom_action_for(HotkeyKey::Character('l'), ctrl)
+                .map(|id| id.as_str()),
+            Some(CLEAR_UNLOCKED_ACTION)
+        );
+        assert!(
+            hotkeys
+                .custom_action_for(HotkeyKey::Character('l'), plain)
+                .is_none()
+        );
+        assert!(CustomHotkeyBinding::new("  ", HotkeyKey::Character('b'), plain).is_err());
+    }
+
+    #[test]
+    fn legacy_v1_overlays_fixture_upgrades_to_v2() {
+        let series =
+            data::build_demo_series(data::DEFAULT_SYMBOL_INDEX, Period::Min1).expect("demo series");
+        let v1 = legacy_v1_overlays_json(&series);
+        let overlays = deserialize_overlays(&v1).expect("v1 fixture must deserialize");
+        assert_eq!(overlays.len(), 2);
+        assert_eq!(overlays[0].style.color, OverlayColor::Palette(0));
+        assert_eq!(overlays[0].style.line_style, OverlayLineStyle::Solid);
+        assert!(overlays[1].locked);
+        assert_eq!(overlays[1].style.color, OverlayColor::Palette(3));
+        assert_eq!(overlays[1].style.line_style, OverlayLineStyle::Dashed);
+
+        let v2 = serialize_overlays(&overlays).expect("rewrite as v2");
+        assert!(v2.contains("\"version\":2"));
+        assert!(!v2.contains("color_index"));
+        assert!(v2.contains("\"line_style\":\"solid\""));
+        let round_trip = deserialize_overlays(&v2).expect("v2 must deserialize");
+        assert_eq!(round_trip, overlays);
     }
 }
