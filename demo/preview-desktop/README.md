@@ -4,7 +4,7 @@
 
 全部行情（K 线、Tick、盘口、最近成交）均为离线合成数据，不是实时行情或真实撮合；不联网、不需要 API Key、不写远程状态。
 
-单图工作台在创建 `KLineChartView` 后挂载共享的只读指标目录（`preview-data::build_demo_catalog`，含 `CHANNEL` 最高最低通道与 0.4 的 `STEPBAND` 阶梯+带状通道，默认窗口均为 20），初始勾选时创建实例；指标面板可在运行时开关它们和全部内置指标，不再重建图表。0.4 的演示控制（逐输出样式、hex 颜色、清除未锁定画线、画线保存/加载与 v1 升级）与自定义热键（`b` / `Ctrl+L`）集中在指标浮层底部。
+单图工作台在创建 `KLineChartView` 后挂载共享的只读指标目录（`preview-data::build_demo_catalog`，含 `CHANNEL` 最高最低通道与 0.4 的 `STEPBAND` 阶梯+带状通道，默认窗口均为 20），初始勾选时创建实例；指标面板可在运行时开关它们和全部内置指标，不再重建图表。0.4 的演示控制（逐输出样式、hex 颜色、清除未锁定画线、画线保存/加载与 v1 升级、指标快照导出）与自定义热键（`b` / `Ctrl+L`）集中在指标浮层底部。
 
 标题栏右上角还有第二个视图「**性能矩阵**」：一屏放入 N 张相互独立的 `KLineChartView`（默认 4×4 × 20,000 根 × 轻量剖面 × 同步脉冲），由同一个帧时钟一起推进，并用顶部 HUD 显示真实帧统计；详见下文「性能矩阵」。
 
@@ -46,10 +46,12 @@ cd demo/preview-desktop && cargo run
   - `应用 #7C4DFF`：调用 `set_selected_overlay_hex_color` 给当前选中未锁定画线应用自定义颜色（未选中/锁定提示 `Ok(false)`，格式错误提示 `HexColorError`）。
   - `清除未锁定`：`remove_overlays_matching(&OverlayFilter { locked: Some(false), .. })`，状态栏显示 `removed` / `skipped_locked` / `skipped_unknown` 计数，预置锁定画线保留。
   - `保存画线` / `加载画线`：用 `overlay_store` v2（`serialize_overlays` / `deserialize_overlays`）读写 `KLINE_OVERLAY_PATH` 或当前目录 `klinegp-overlays-demo.json`（写出 `"version": 2`、`"color"`、snake_case 线型；读取兼容 v1）；`v1 示例` 加载内置 0.3 格式示例（`color_index` + `"Solid"/"Dashed"`），加载后自动映射为 `OverlayColor::Palette`，再次保存即为 v2。
+  - `导出指标快照`：调用 `indicator_snapshots()` 只读捕获当前指标实例（内置/自定义定义、参数、pane、`y_axis_id`、输出可见性与样式覆盖）并格式化为 pretty JSON，写到 `KLINE_SNAPSHOT_EXPORT_PATH` 或当前目录 `klinegp-indicator-snapshots-demo.json`；状态栏显示路径与指标数。只捕获、不恢复、不改图表状态；快照恢复依赖 `workspace_store`（0.5），本 Demo 不提供。
   - 自定义热键（`HotkeyBindings::with_custom_binding` + `ChartEvent::CustomHotkey`）：`b` 切换 STEPBAND UPPER 样式（同 `UPPER 样式` 按钮），`Ctrl+L` 清除未锁定画线；参数弹窗 / hex 输入 / 分组菜单等模态优先，内置方向键与缩放不受影响。矩阵不接入 CHANNEL / STEPBAND 与演示画线。
-- **设置浮层**：主题（深色/浅色，壳与图表同步）、语言（中文/English，宿主与 `set_locale` 同步）、6 种蜡烛形态（全实心/全空心/涨空心/跌空心/OHLC/面积图）、价格轴（线性/百分比/对数）、时区（UTC、UTC−8、UTC−5、UTC+1、UTC+8、UTC+9）、交互（`Zoom gestures` / 缩放手势与 `Pan gestures` / 平移手势，默认开启）、盘口面板开关、5/8 档、最近成交开关。
-- 主题、语言、蜡烛形态、交互手势开关与盘口显示项即时生效且不重建图表（手势开关经 `set_zoom_enabled` / `set_scroll_enabled` 写入当前图表，仅门控用户手势/快捷键，程序化缩放/平移不受影响）；**价格轴切换、恢复默认**会重建图表并停止/重置回放。重置回放也会重置盘口与最近成交。
-- **恢复默认**：深色、全实心、线性轴、UTC、手势开关恢复开启、默认盘口（显示、8 档、最近成交开）、中文；保留当前标的、周期与指标选择，浮层不关闭。清空或重置会丢掉当前画线/缩放。
+- **大数格式（宿主展示）**：设置浮层提供 `K/M/B/T` 与 `万/亿/万亿` 两档，默认随界面语言（English → `K/M/B/T`，中文 → `万/亿/万亿`）；未手动改过时切换语言会跟随新语言默认，手动选择后保持不变。仅影响宿主文本（状态栏 Tick/K 线计数、盘口累计量/数量与最近成交量），不改变图表价格轴、图例与 tooltip 的格式化；切换即时重渲染，不重建图表。
+- **设置浮层**：主题（深色/浅色，壳与图表同步）、语言（中文/English，宿主与 `set_locale` 同步）、6 种蜡烛形态（全实心/全空心/涨空心/跌空心/OHLC/面积图）、价格轴（线性/百分比/对数）、时区（UTC、UTC−8、UTC−5、UTC+1、UTC+8、UTC+9）、交互（`Zoom gestures` / 缩放手势与 `Pan gestures` / 平移手势，默认开启）、盘口面板开关、5/8 档、最近成交开关、大数格式（宿主展示，见下）。
+- 主题、语言、蜡烛形态、交互手势开关、大数格式与盘口显示项即时生效且不重建图表（手势开关经 `set_zoom_enabled` / `set_scroll_enabled` 写入当前图表，仅门控用户手势/快捷键，程序化缩放/平移不受影响）；**价格轴切换、恢复默认**会重建图表并停止/重置回放。重置回放也会重置盘口与最近成交。
+- **恢复默认**：深色、全实心、线性轴、UTC、手势开关恢复开启、默认盘口（显示、8 档、最近成交开）、中文、大数格式 `万/亿/万亿`（跟随中文默认）；保留当前标的、周期与指标选择，浮层不关闭。清空或重置会丢掉当前画线/缩放。
 - 指标与设置的 `完成`、`×` 或点击遮罩关闭浮层。
 
 ### 数据与回放
@@ -208,7 +210,7 @@ demo/preview-web/               # 既有 GPUI Web 预览，改为依赖 klinegp-
 ## 验证
 
 ```sh
-# 单测（共享数据 16 项：含 CHANNEL 2 项、STEPBAND 2 项、共享目录 1 项、矩阵统计 5 项与 36 标的序列/tick feed；桌面 16 项：含 CHANNEL/STEPBAND 选择与映射、矩阵配置 4 项、pane_ratios 与 4→5 副图比例更新、0.4 样式循环/热键路由/v1→v2 升级 3 项）
+# 单测（共享数据 16 项：含 CHANNEL 2 项、STEPBAND 2 项、共享目录 1 项、矩阵统计 5 项与 36 标的序列/tick feed；桌面 17 项：含 CHANNEL/STEPBAND 选择与映射、矩阵配置 4 项、pane_ratios 与 4→5 副图比例更新、0.4 样式循环/热键路由/v1→v2 升级/指标快照导出形状 4 项与大数格式断言）
 cargo test --manifest-path demo/preview-data/Cargo.toml
 cargo test --manifest-path demo/preview-desktop/Cargo.toml --locked
 
@@ -227,6 +229,8 @@ cargo check --manifest-path demo/preview-web/Cargo.toml --target wasm32-unknown-
 
 **2026-12-29 本地验证（0.4 Demo 适配：共享目录 / STEPBAND / 逐输出样式 / 样式面板 v2 / 热键 / 批量删除 / overlay_store v2）**：`cargo test --manifest-path demo/preview-data/Cargo.toml` 16 项通过（新增 `step_band` 2 项与 `catalog` 1 项）；`cargo test --locked --manifest-path demo/preview-desktop/Cargo.toml` 16 项通过（新增 `next_output_style_cycles_default_accent_alternate`、`demo_hotkeys_route_custom_actions`、`legacy_v1_overlays_fixture_upgrades_to_v2`，并更新指标选择/映射断言）；`cargo check --locked` 与 `cargo fmt --all -- --check` 通过；`cargo clippy --locked --all-targets` 零警告。未做真实窗口目检/点击验证：目录创建与参数弹窗、STEPBAND 渲染与隐藏 `other` 降级、逐输出样式与图例联动、预置画线与样式面板 v2、hex 应用、批量清理、保存/加载与 v1 升级、自定义热键均只通过编译与单测覆盖，待后续 driver 会话补充截图验证。
 
+**2026-12-29 本地验证（0.4 Demo 适配收尾：P1-1 大数格式宿主展示 / P1-2 指标快照导出）**：`cargo test --locked --manifest-path demo/preview-desktop/Cargo.toml` 17 项通过（新增 `indicator_snapshot_export_json_shape`；`formats_counts_prices_and_timezones` 补 `format_big_number` 断言：`123_456_789 → 123.46M / 1.23亿`、`999_999.6 → 1.00M`、`999 → 999.00` 与两种语言默认风格）。`cargo fmt --all -- --check` 通过。driver 真实窗口实测（窗口参数 1440×900，截图为 2880×1702，即 1440×851 逻辑像素）：大数格式默认中文 `万/亿/万亿`（状态栏 `K 线 2.00万 根`、盘口累计 `1873.00`），设置面板切到 `K/M/B/T` 后状态栏 `20.00K`、盘口累计 `1.87K`，再切回中文恢复，只改宿主文本；指标浮层 `导出指标快照` 写出 9 个指标（含 `demo.step-band` 自定义定义与 style 覆盖），隐藏 UPPER 后导出 outputs 为 `visible:false/true`。同轮真实窗口还验证了 0.4 交互（见下）。证据：`docs/superpowers/evidence/2026-12-29-0.4-demo-adaptation/`（`snapshots.json`、`snapshots-hidden.json`、`overlays.json`、`overlays-after-clear.json`、`shots/` 与 `driver-*.txt/.out`；gitignored）。
+
 ### gpui-kit 官方 driver（本地自动化验证）
 
 `driver` feature 只用于本地调试（默认关闭，不进入正式构建）：
@@ -243,12 +247,14 @@ driver 从 stdin 读 JSONL 命令、向 stdout 写 JSONL 结果；支持 `window
 
 已验证场景：默认界面、最小窗口、15m/ALPHA 切换、指标 EMA/BOLL 与取消 MACD、浅色主题、English、UTC+8、Percent 轴、全空心、5 档、隐藏/恢复盘口、重置设置、1×/16× 播放、暂停、重置、侧栏折叠、盘口拖拽、About、导出成功/失败，以及“播放中导出不打断回放”；CHANNEL 默认显示、指标浮层取消/重新勾选，以及参数 20→30 后图例变为 `CHANNEL(30)`。
 
+0.4（2026-12-29 driver 补充）：hex 输入 `#00E676` 后画线变绿、样式面板 v2 的 Solid/Dashed/Dotted 与 1.5/3/6 px 切换、预置自定义/虚线画线与锁定线、`保存画线` 写 v2 与 `加载 v1 示例` 后再保存升级 v2（`palette 0/3`、`solid/dashed`）、图例隐藏 STEPBAND `UPPER` 后带状填充降级为只剩 `BAND` 下轨并恢复、`b` 热键在 STEPBAND UPPER 上循环强调黄 2.5px/粗青 4px（notice 输出 `color`/`width`）、`Ctrl+L` 清除未锁定画线（未锁定琥珀色像素 7478→0，保存 JSON 仅剩 `locked:true` 的 `HorizontalLine`）、指标快照导出与大数格式切换均已在真实窗口截图验证。注意：`Ctrl+L` 走 `OverlayFilter { locked: Some(false) }`，锁定对象不匹配因此 notice 的 `skipped_locked=0`（锁定线保留由保存 JSON 证明）；图表与样式面板是自定义 Element，driver `find` 不可见，本轮用源码常量换算坐标点击。会话脚本与截图同在 `docs/superpowers/evidence/2026-12-29-0.4-demo-adaptation/`。
+
 性能矩阵同样用 driver 验证（debug、离屏真实窗口；**其 FPS/耗时不作性能证据**）：切到矩阵；2×2/3×3/4×4/5×5/6×6；行/列 `−`/`+` 自定义（5×4、5×3）；数据/格 2,000 与 100,000（2×2×100k=400,000 根）；多周期与标的×周期；轻量/标准/分析；自动平移/同步脉冲；开始→暂停→继续；重置；浅/深主题；导出 JSON 成功（`KLINE_MATRIX_EXPORT_PATH`）；切回单图。关键按钮/页签的 `id:` 或 `label:`：`view-matrix`、`view-workbench`、`matrix-run`、`matrix-reset`、`matrix-export`、`matrix-rows-inc/dec`、`matrix-cols-inc/dec`，tab label 如 `5×5`、`100,000`、`多周期`、`分析`、`自动平移`。截图与 driver 会话记录位于 gitignored 的 `docs/superpowers/evidence/2026-12-21-matrix-implementation/`（`shots/`、`driver-session*.txt|out`）。
 
 ## 已知边界
 
 - 本轮只在 **macOS arm64 + Rust 1.100.0** 上编译和运行；Linux/Windows、打包签名与应用分发不在范围。窗口标题与布局未持久化，重启回到默认。
-- 行情、设置、指标、回放等状态只保存在内存；只有 `保存画线` / `加载画线` 会读写本地 JSON 文件（`KLINE_OVERLAY_PATH` 或当前目录 `klinegp-overlays-demo.json`），用于演示 `overlay_store` v2。不接真实行情、账户、交易、新闻、搜索或服务器。订单簿与最近成交是确定性合成结果，不是撮合输出；最近成交方向不是主动买卖统计。时区是固定 UTC 偏移，不含夏令时/IANA 时区。
+- 行情、设置、指标、回放等状态只保存在内存；只有 `保存画线` / `加载画线` 与 `导出指标快照` 会读写本地 JSON 文件（画线走 `KLINE_OVERLAY_PATH` 或当前目录 `klinegp-overlays-demo.json`，快照走 `KLINE_SNAPSHOT_EXPORT_PATH` 或当前目录 `klinegp-indicator-snapshots-demo.json`），分别用于演示 `overlay_store` v2 与只读 `indicator_snapshots()` 捕获。不接真实行情、账户、交易、新闻、搜索或服务器。订单簿与最近成交是确定性合成结果，不是撮合输出；最近成交方向不是主动买卖统计。时区是固定 UTC 偏移，不含夏令时/IANA 时区。
 - 导出只有图表 Scene 的 SVG（库当前能力），没有 PNG/JPEG；不追求与屏幕逐像素一致；不包含壳/盘口。保存对话框的“取消”路径没有自动化断言，只验证了默认走 `prompt_for_new_path` 的代码路径及环境变量覆盖路径。
 - 侧栏折叠后只余图标；图标按钮是否有可见 tooltip/键盘焦点未做系统化的键盘遍历验证。图表内部交互沿用库的既有行为与快捷键。
 - 最小窗口 1120×720 下已验证无溢出；更小窗口被系统约束拒绝。driver 会话窗口高 849（受桌面高度限制），不据此声称 900 高度下做了验证；同一布局下 849 与 720 都通过。

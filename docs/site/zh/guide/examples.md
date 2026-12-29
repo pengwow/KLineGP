@@ -23,6 +23,7 @@ description: 可运行示例索引，以及数据加载、画线、自定义指�
 | `p17b_workloads` | 补充真实窗口负载：zoom、realtime 与 wide。 | `--workload` 配合 `zoom`、`realtime` 或 `wide`。 |
 | `realtime_subscription` | 真实窗口演示 `set_loader` + `load_latest` 后通过 `DataLoader::subscribe` 自动订阅、推送 `RealtimeUpdate::Bar`、调用 `stop_realtime`，并用 `subscribe_chart_events` 打印 `RealtimeStatusChanged` 状态变化。 | `--run-secs`、`--interval-ms`；数秒后自动退出。 |
 | `showcase_0_3` | 真实窗口综合演示 0.3 宿主能力：自定义 `Period`（`PeriodSpec`/`PeriodUnit`）、tick 订阅与 `restart_realtime`/`stop_realtime`、`SymbolMeta` 与 `set_symbol_meta`、`create_overlay`/`remove_overlay`、`create_indicator_pane` 及窗格高度/最大化/删除、zoom/scroll 开关、`push_bar`，并统计 `RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked` 与 `PaneDividerDragged` 事件。 | 约五秒后自动退出并打印 `[showcase-0.3]` 日志；不连接网络。 |
+| `custom_extensions_0_4` | 两个共享同一个 `IndicatorCatalog` 的 `KLineChartView`：逐输出样式、`Step`/`Band` 绘制、指标快照、自定义热键事件、Overlay 批量过滤与大数格式化。 | `cargo run -p klinegp-gpui --example custom_extensions_0_4`；使用内置合成数据；先点击图表获得焦点再按 `b` / `Ctrl+C`。 |
 
 注意：P8 回归门禁运行真实窗口的 `basic_candles --frame-bench` 负载；`p8_scale_bench` 是独立的 1M bar headless 场景压力探针，未接入 CI 门禁。
 

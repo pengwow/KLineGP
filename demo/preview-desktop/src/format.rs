@@ -1,6 +1,6 @@
 //! Small, allocation-light formatters shared by the desktop shell and panels.
 
-use klinegp::{ChartStyle, Locale, PriceScaleMode};
+use klinegp::{BigNumberStyle, ChartStyle, Locale, PriceScaleMode, format_big_number};
 
 pub(crate) const TIMEZONE_OFFSETS: [i32; 6] = [0, -480, -300, 60, 480, 540];
 
@@ -19,6 +19,20 @@ pub(crate) fn format_count(value: u64) -> String {
         out.push(digit);
     }
     out
+}
+
+/// 宿主大数格式默认跟随界面语言：英文用 K/M/B/T，中文用 万/亿/万亿。
+pub(crate) fn default_big_number_style(locale: Locale) -> BigNumberStyle {
+    if locale == Locale::EnUs {
+        BigNumberStyle::International
+    } else {
+        BigNumberStyle::Chinese
+    }
+}
+
+/// 以 2 位小数缩写宿主计数（Tick 数、K 线数等），仅用于宿主文本展示。
+pub(crate) fn format_big_count(value: u64, style: BigNumberStyle) -> String {
+    format_big_number(value as f64, 2, style)
 }
 
 pub(crate) fn format_price(price: f64, decimals: usize) -> String {
@@ -45,8 +59,8 @@ pub(crate) fn format_signed_percent(change_percent: f64) -> String {
     }
 }
 
-pub(crate) fn format_quantity(quantity: f64) -> String {
-    format_count(quantity.max(0.0).round() as u64)
+pub(crate) fn format_quantity(quantity: f64, style: BigNumberStyle) -> String {
+    format_big_number(quantity.max(0.0), 2, style)
 }
 
 pub(crate) fn timezone_label(minutes: i32) -> String {
@@ -92,6 +106,30 @@ mod tests {
     fn formats_counts_prices_and_timezones() {
         assert_eq!(format_count(20_000), "20,000");
         assert_eq!(format_count(0), "0");
+        assert_eq!(
+            format_big_number(123_456_789.0, 2, BigNumberStyle::International),
+            "123.46M"
+        );
+        assert_eq!(
+            format_big_number(123_456_789.0, 2, BigNumberStyle::Chinese),
+            "1.23亿"
+        );
+        assert_eq!(
+            format_big_number(999_999.6, 2, BigNumberStyle::International),
+            "1.00M"
+        );
+        assert_eq!(
+            format_big_number(999.0, 2, BigNumberStyle::International),
+            "999.00"
+        );
+        assert_eq!(
+            default_big_number_style(Locale::EnUs),
+            BigNumberStyle::International
+        );
+        assert_eq!(
+            default_big_number_style(Locale::ZhCn),
+            BigNumberStyle::Chinese
+        );
         assert_eq!(format_signed_price(1.25, 2), "+1.25");
         assert_eq!(format_signed_price(-1.25, 2), "-1.25");
         assert_eq!(format_signed_percent(0.0), "0.00%");

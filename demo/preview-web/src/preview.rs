@@ -11,13 +11,14 @@ use gpui::{
     ParentElement, Render, Role, SharedString, Stateful, Styled, Task, Window, div, img, px, rgb,
 };
 use klinegp::{
-    ChartConfig, ChartEvent, ChartLayout, ChartMarker, ChartStyle, Color, CustomHotkeyBinding,
-    DataPoint, DisplayOptions, HotkeyBindings, HotkeyKey, IndicatorBinding, IndicatorCatalog,
-    IndicatorId, IndicatorKey, IndicatorKind, IndicatorOutputStyle, IndicatorSpec, KLineChartView,
-    Locale, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle, Modifiers, OverlayColor,
-    OverlayFilter, OverlayKind, OverlayLineStyle, OverlayRemoval, OverlayStyle, Pane, PaneId,
-    PaneInsert, PaneKind, Period, PriceScaleMode, Series, SymbolMeta, Theme, TickOutcome,
-    TimeZoneOffset, YAxis, deserialize_overlays, serialize_overlays,
+    BigNumberStyle, ChartConfig, ChartEvent, ChartLayout, ChartMarker, ChartStyle, Color,
+    CustomHotkeyBinding, DataPoint, DisplayOptions, HotkeyBindings, HotkeyKey, IndicatorBinding,
+    IndicatorCatalog, IndicatorId, IndicatorKey, IndicatorKind, IndicatorOutputStyle,
+    IndicatorSnapshot, IndicatorSpec, KLineChartView, Locale, MarkerAnchor, MarkerDetail, MarkerId,
+    MarkerSide, MarkerStyle, Modifiers, OverlayColor, OverlayFilter, OverlayKind, OverlayLineStyle,
+    OverlayRemoval, OverlayStyle, Pane, PaneId, PaneInsert, PaneKind, Period, PriceScaleMode,
+    Series, SymbolMeta, Theme, TickOutcome, TimeZoneOffset, YAxis, deserialize_overlays,
+    format_big_number, serialize_overlays,
 };
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -343,6 +344,8 @@ struct DemoState {
     scroll_enabled: bool,
     indicators: IndicatorSelection,
     market: MarketDataSettings,
+    /// 宿主大数显示风格（仅宿主文本；不影响图表轴/图例格式化）。默认跟随界面语言。
+    big_number_style: BigNumberStyle,
 }
 
 impl Default for DemoState {
@@ -359,6 +362,7 @@ impl Default for DemoState {
             scroll_enabled: true,
             indicators: IndicatorSelection::default(),
             market: MarketDataSettings::default(),
+            big_number_style: BigNumberStyle::International,
         }
     }
 }
@@ -468,6 +472,20 @@ pub(crate) fn format_count(value: u64) -> String {
     out
 }
 
+/// 宿主大数格式默认跟随界面语言：英文用 K/M/B/T，中文用 万/亿/万亿。
+pub(crate) fn default_big_number_style(locale: Locale) -> BigNumberStyle {
+    if locale == Locale::EnUs {
+        BigNumberStyle::International
+    } else {
+        BigNumberStyle::Chinese
+    }
+}
+
+/// 以 2 位小数缩写宿主计数（Tick 数、K 线数等），仅用于宿主文本展示。
+pub(crate) fn format_big_count(value: u64, style: BigNumberStyle) -> String {
+    format_big_number(value as f64, 2, style)
+}
+
 pub(crate) fn format_price(price: f64) -> String {
     format!("{:.*}", data::price_decimals(price), price)
 }
@@ -492,8 +510,8 @@ pub(crate) fn format_signed_percent(change_percent: f64) -> String {
     }
 }
 
-fn format_quantity(quantity: f64) -> String {
-    format_count(quantity.max(0.0).round() as u64)
+fn format_quantity(quantity: f64, style: BigNumberStyle) -> String {
+    format_big_number(quantity.max(0.0), 2, style)
 }
 
 /// 盘口面板的明暗两套色板。亮色主题下必须脱离硬编码深色，保证面板背景、文字、
@@ -609,6 +627,7 @@ fn market_book_row(
     color: u32,
     bar_color: u32,
     palette: &MarketPalette,
+    big_number_style: BigNumberStyle,
 ) -> AnyElement {
     let bar_width: f32 = if max_cumulative > 0.0 {
         (((cumulative / max_cumulative) as f32) * 42.0).clamp(2.0, 42.0)
@@ -633,7 +652,7 @@ fn market_book_row(
                 .text_size(px(10.))
                 .text_color(rgb(palette.body))
                 .text_right()
-                .child(format_quantity(quantity)),
+                .child(format_quantity(quantity, big_number_style)),
         )
         .child(
             div()
@@ -641,7 +660,7 @@ fn market_book_row(
                 .text_size(px(10.))
                 .text_color(rgb(palette.subtle))
                 .text_right()
-                .child(format_quantity(cumulative)),
+                .child(format_quantity(cumulative, big_number_style)),
         )
         .child(
             div().flex_1().flex().justify_end().child(
@@ -1480,6 +1499,11 @@ fn toggle_fullscreen() {
     }
 }
 
+/// 指标快照 JSON（只读捕获；Demo 不提供恢复，`workspace_store` 在 0.5）。
+fn snapshots_json(snapshots: &[IndicatorSnapshot]) -> Result<String, serde_json::Error> {
+    serde_json::to_string_pretty(snapshots)
+}
+
 /// 把文本作为 JSON 文件通过浏览器 Blob 下载（画线导出演示）。
 fn download_text(text: &str, filename: &str) -> Result<(), String> {
     let window = web_sys::window().ok_or_else(|| "window unavailable".to_string())?;
@@ -1747,6 +1771,33 @@ impl PreviewApp {
         self.set_notice(SharedString::from(text), cx);
     }
 
+    /// 导出当前指标实例配置快照（只读捕获，不恢复、不改状态）。
+    fn export_indicator_snapshots(&mut self, cx: &mut Context<Self>) {
+        let snapshots = self.chart.read(cx).indicator_snapshots();
+        let count = snapshots.len();
+        match snapshots_json(&snapshots) {
+            Ok(json) => match download_text(&json, "klinegp-indicator-snapshots.json") {
+                Ok(()) => self.set_notice(
+                    SharedString::from(format!(
+                        "{} klinegp-indicator-snapshots.json ({} {})",
+                        self.both("Snapshots exported:", "指标快照已导出："),
+                        count,
+                        self.both("indicators", "个指标")
+                    )),
+                    cx,
+                ),
+                Err(error) => self.set_notice(SharedString::from(error), cx),
+            },
+            Err(error) => self.set_notice(
+                SharedString::from(format!(
+                    "{}: {error}",
+                    self.both("Snapshot export failed", "指标快照导出失败")
+                )),
+                cx,
+            ),
+        }
+    }
+
     /// 用 `overlay_store` v2 导出当前画线 JSON（浏览器 Blob 下载）。
     fn export_overlays_json(&mut self, cx: &mut Context<Self>) {
         let overlays = self.chart.read(cx).overlays().to_vec();
@@ -1990,6 +2041,10 @@ impl PreviewApp {
         if self.state.locale == locale {
             return;
         }
+        let previous_default = default_big_number_style(self.state.locale);
+        if self.state.big_number_style == previous_default {
+            self.state.big_number_style = default_big_number_style(locale);
+        }
         self.state.locale = locale;
         self.chart.update(cx, |chart, cx| {
             let _ = chart.set_locale(locale, cx);
@@ -2209,8 +2264,8 @@ impl PreviewApp {
     }
 
     fn playback_status(&self) -> SharedString {
-        let ticks = format_count(self.playback.ticks);
-        let bars = format_count(self.playback.total_bars());
+        let ticks = format_big_count(self.playback.ticks, self.state.big_number_style);
+        let bars = format_big_count(self.playback.total_bars(), self.state.big_number_style);
         let speed = self.playback.speed.label();
         let mut status = match (
             self.state.locale,
@@ -2446,6 +2501,14 @@ impl PreviewApp {
         cx.notify();
     }
 
+    fn set_big_number_style(&mut self, style: BigNumberStyle, cx: &mut Context<Self>) {
+        if self.state.big_number_style == style {
+            return;
+        }
+        self.state.big_number_style = style;
+        cx.notify();
+    }
+
     fn reset_settings(&mut self, cx: &mut Context<Self>) {
         self.state.light_theme = false;
         self.state.chart_style = ChartStyle::CandleSolid;
@@ -2454,6 +2517,7 @@ impl PreviewApp {
         self.state.zoom_enabled = true;
         self.state.scroll_enabled = true;
         self.state.market = MarketDataSettings::default();
+        self.state.big_number_style = default_big_number_style(self.state.locale);
         self.narrow_market_open = false;
         self.rebuild_chart(cx);
         if let Some(matrix) = self.matrix.as_ref() {
@@ -2810,6 +2874,7 @@ impl PreviewApp {
                 palette.ask_text,
                 palette.ask_bar,
                 &palette,
+                self.state.big_number_style,
             ));
         }
         ask_rows.reverse();
@@ -2826,6 +2891,7 @@ impl PreviewApp {
                 palette.bid_text,
                 palette.bid_bar,
                 &palette,
+                self.state.big_number_style,
             ));
         }
 
@@ -2894,7 +2960,10 @@ impl PreviewApp {
                                 .text_size(px(10.))
                                 .text_color(rgb(palette.body))
                                 .text_right()
-                                .child(format_quantity(trade.quantity)),
+                                .child(format_quantity(
+                                    trade.quantity,
+                                    self.state.big_number_style,
+                                )),
                         )
                         .child(
                             div()
@@ -3688,6 +3757,14 @@ impl PreviewApp {
                     false,
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.load_v2_sample_overlays(cx))),
+            )
+            .child(
+                action_button(
+                    "preview-export-snapshots",
+                    self.both("Export snapshots JSON", "导出指标快照"),
+                    false,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.export_indicator_snapshots(cx))),
             );
         div()
             .flex()
@@ -3860,6 +3937,23 @@ impl PreviewApp {
                 .on_click(cx.listener(move |view, _, _, cx| view.set_scroll_enabled(enabled, cx)))
             })
             .collect::<Vec<_>>();
+        let big_number_buttons = [BigNumberStyle::International, BigNumberStyle::Chinese]
+            .into_iter()
+            .enumerate()
+            .map(|(index, style)| {
+                let label = match style {
+                    BigNumberStyle::International => "K/M/B/T",
+                    BigNumberStyle::Chinese => "万/亿/万亿",
+                };
+                tab_button(
+                    ("preview-big-number-option", index),
+                    label,
+                    self.state.big_number_style == style,
+                    7.0,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.set_big_number_style(style, cx)))
+            })
+            .collect::<Vec<_>>();
         let reset = action_button(
             "preview-settings-reset",
             self.both("Restore defaults", "恢复默认"),
@@ -4011,6 +4105,29 @@ impl PreviewApp {
                                     .gap(px(4.))
                                     .children(recent_trade_buttons),
                             ),
+                    )
+                    .into_any_element(),
+            ))
+            .child(section_block(
+                self.both("Big-number format (host UI)", "大数格式（宿主展示）"),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .children(big_number_buttons),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(rgb(MUTED))
+                            .child(self.both(
+                                "Host-only display for volumes, recent trades and counters; chart axes and tooltips keep their existing formatting.",
+                                "仅用于宿主成交量、最近成交与计数文本；不改变图表价格轴与 tooltip 的格式化。",
+                            )),
                     )
                     .into_any_element(),
             ))
@@ -4390,5 +4507,77 @@ mod tests {
         assert!(v2.contains("\"line_style\":\"solid\""));
         let round_trip = deserialize_overlays(&v2).expect("v2 must deserialize");
         assert_eq!(round_trip, overlays);
+    }
+
+    #[test]
+    fn host_big_number_formatting_matches_style() {
+        assert_eq!(
+            format_quantity(123_456_789.0, BigNumberStyle::International),
+            "123.46M"
+        );
+        assert_eq!(
+            format_quantity(123_456_789.0, BigNumberStyle::Chinese),
+            "1.23亿"
+        );
+        assert_eq!(
+            format_quantity(999_999.6, BigNumberStyle::International),
+            "1.00M"
+        );
+        assert_eq!(
+            format_quantity(999.0, BigNumberStyle::International),
+            "999.00"
+        );
+        assert_eq!(
+            default_big_number_style(Locale::EnUs),
+            BigNumberStyle::International
+        );
+        assert_eq!(
+            default_big_number_style(Locale::ZhCn),
+            BigNumberStyle::Chinese
+        );
+    }
+
+    #[test]
+    fn indicator_snapshot_export_json_shape() {
+        use klinegp::{IndicatorDefId, IndicatorOutputSnapshot, IndicatorSnapshotSpec};
+        let builtin = IndicatorSnapshot {
+            spec: IndicatorSnapshotSpec::Builtin {
+                kind: IndicatorKind::Ma,
+                params: vec![5.0, 10.0],
+            },
+            pane: PaneId(0),
+            y_axis_id: None,
+            outputs: vec![IndicatorOutputSnapshot::default()],
+        };
+        let custom = IndicatorSnapshot {
+            spec: IndicatorSnapshotSpec::Custom {
+                definition: IndicatorDefId::new("demo.high-low-channel"),
+                params: vec![20.0],
+            },
+            pane: PaneId(0),
+            y_axis_id: None,
+            outputs: vec![
+                IndicatorOutputSnapshot {
+                    visible: true,
+                    style: Some(style_accent()),
+                },
+                IndicatorOutputSnapshot {
+                    visible: false,
+                    style: None,
+                },
+            ],
+        };
+        let json = snapshots_json(&[builtin, custom]).expect("snapshots must serialize");
+        assert!(json.contains("\"type\": \"builtin\""));
+        assert!(json.contains("\"kind\": \"ma\""));
+        assert!(json.contains("\"type\": \"custom\""));
+        assert!(json.contains("\"definition\": \"demo.high-low-channel\""));
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        let outputs = value[0]["outputs"].as_array().expect("outputs array");
+        assert!(outputs[0].get("style").is_none());
+        assert_eq!(outputs[0]["visible"], serde_json::json!(true));
+        let custom_outputs = value[1]["outputs"].as_array().expect("outputs array");
+        assert!(custom_outputs[0].get("style").is_some());
+        assert_eq!(custom_outputs[1]["visible"], serde_json::json!(false));
     }
 }

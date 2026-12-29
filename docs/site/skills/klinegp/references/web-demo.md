@@ -10,6 +10,7 @@ The full Demo is at `/KLineGP/preview-web/`: a static, browser-based preview bui
 - **Tick playback and the latest-price line** — play synthetic ticks at 1×, 4×, or 16× and watch the latest-price line follow the latest close.
 - **Synthetic order book and recent trades** — follow the simulated order book and recent trades beside the chart.
 - **Synthetic example event markers** — the single-chart workbench displays host-owned example markers labelled "Example markers · not strategy signals". Hover a bubble for a summary card or click it to pin the detail card; they are synthetic illustrations, not strategy signals.
+- **0.4 extension and style demos** — mount the shared indicator catalog (`CHANNEL` plus the STEPBAND step/band channel), restyle STEPBAND outputs, try the style panel v2 with custom hex colours, save and reload overlays (including the v1 upgrade path), use custom hotkeys (`b` / `Ctrl+L`) to cycle styles or clear unlocked drawings, and preview host-side big-number formatting and indicator snapshot export.
 - **Controls and views** — switch the theme, export the current canvas as PNG, enter fullscreen, change the language, and open the separate Matrix view for browser-side performance observation.
 
 ## Requirements and data

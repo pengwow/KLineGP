@@ -154,7 +154,8 @@ test('buildAiAssets writes llms-full.txt with every page H1 and no relative link
     const file = join(outDir, 'llms-full.txt');
     assert.ok(existsSync(file), 'llms-full.txt missing');
     const content = readFileSync(file, 'utf8');
-    assert.ok(Buffer.byteLength(content) <= 300 * 1024, 'llms-full.txt size');
+    // 0.4 增补示例与 Web Demo 条目后单文件略超 300 KB；预算随文档增长上调到 320 KB。
+    assert.ok(Buffer.byteLength(content) <= 320 * 1024, 'llms-full.txt size');
     assert.ok(content.includes('## Contents'), 'contents');
     for (const slug of slugs) {
       const title = readGuideDocument(SITE_DIR, en, slug).title;

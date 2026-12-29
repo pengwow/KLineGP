@@ -23,6 +23,7 @@ description: 실행 가능한 예제 색인과 데이터 로딩, Overlay, 사용
 | `p17b_workloads` | 보조 실제 창 작업 부하: 확대, 실시간, 와이드. | `--workload`에 `zoom`, `realtime`, `wide` 지정. |
 | `realtime_subscription` | 실제 창에서 `set_loader` + `load_latest` 후 `DataLoader::subscribe` 자동 구독, `RealtimeUpdate::Bar` 푸시, `stop_realtime` 호출, `subscribe_chart_events`로 `RealtimeStatusChanged` 전환 출력을 보여 줍니다. | `--run-secs`, `--interval-ms`. 몇 초 후 자동 종료됩니다. |
 | `showcase_0_3` | 0.3 호스트 기능을 실제 창에서 둘러봅니다: 사용자 정의 `Period`(`PeriodSpec`/`PeriodUnit`), tick 구독과 `restart_realtime`/`stop_realtime`, `SymbolMeta`와 `set_symbol_meta`, `create_overlay`/`remove_overlay`, `create_indicator_pane` 및 패널 높이/최대화/제거, zoom/scroll 스위치, `push_bar`, 그리고 `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged` 이벤트 집계. | 약 5초 후 자동 종료되며 `[showcase-0.3]` 로그를 출력합니다. 네트워크에 연결하지 않습니다. |
+| `custom_extensions_0_4` | 하나의 `IndicatorCatalog`를 공유하는 두 `KLineChartView`: 출력별 스타일, `Step`/`Band` 그리기, 지표 스냅샷, 사용자 지정 단축키 이벤트, 오버레이 일괄 필터링, 큰 숫자 형식화. | `cargo run -p klinegp-gpui --example custom_extensions_0_4`; 내장 합성 데이터 사용; `b` / `Ctrl+C`를 누르기 전에 차트를 클릭해 포커스를 맞춥니다. |
 
 P8 회귀 게이트는 실제 창 `basic_candles --frame-bench` 작업 부하를 실행합니다. `p8_scale_bench`는 별도의 1M bar 헤드리스 씬 스트레스 프로브이며 CI 게이트에 연결되지 않았습니다.
 

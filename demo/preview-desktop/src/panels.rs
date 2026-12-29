@@ -12,7 +12,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, FontWeight, Hsla, SharedString, div, px, rgba};
-use klinegp::{ChartStyle, Locale, PriceScaleMode};
+use klinegp::{BigNumberStyle, ChartStyle, Locale, PriceScaleMode};
 use klinegp_preview_data as data;
 
 use crate::app::{DesktopApp, Panel};
@@ -268,6 +268,17 @@ impl DesktopApp {
                             })),
                     ),
             )
+            .child(
+                h_flex().w_full().gap(px(6.)).flex_wrap().child(
+                    Button::new("demo-export-snapshots")
+                        .secondary()
+                        .xsmall()
+                        .label(self.both("Export snapshots JSON", "导出指标快照"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.export_indicator_snapshots(cx)
+                        })),
+                ),
+            )
             .child(div().text_size(px(10.)).text_color(muted).child(self.both(
                 "Hotkeys: b cycles STEPBAND UPPER style; Ctrl+L clears unlocked overlays. Style presets cycle Default → Accent → Alternate.",
                 "热键：b 切换 STEPBAND 上轨样式；Ctrl+L 清除未锁定画线。样式预设按 默认 → 强调 → 粗线 循环。",
@@ -374,6 +385,29 @@ impl DesktopApp {
                     .iter()
                     .map(|minutes| Tab::new().label(timezone_label(*minutes))),
             );
+
+        let big_number_tabs = TabBar::new("settings-big-number-tabs")
+            .segmented()
+            .xsmall()
+            .selected_index(
+                if self.state.big_number_style == BigNumberStyle::International {
+                    0
+                } else {
+                    1
+                },
+            )
+            .on_click(cx.listener(|this, index, _, cx| {
+                this.set_big_number_style(
+                    if *index == 0 {
+                        BigNumberStyle::International
+                    } else {
+                        BigNumberStyle::Chinese
+                    },
+                    cx,
+                );
+            }))
+            .child(Tab::new().label("K/M/B/T"))
+            .child(Tab::new().label("万/亿/万亿"));
 
         let depth_index = data::ORDER_BOOK_DEPTH_OPTIONS
             .iter()
@@ -560,6 +594,19 @@ impl DesktopApp {
                     .gap(px(5.))
                     .child(caption(self.both("DISPLAY TIMEZONE", "显示时区"), muted))
                     .child(timezone_tabs),
+            )
+            .child(
+                v_flex()
+                    .gap(px(5.))
+                    .child(caption(
+                        self.both("BIG-NUMBER FORMAT (HOST UI)", "大数格式（宿主展示）"),
+                        muted,
+                    ))
+                    .child(big_number_tabs)
+                    .child(div().text_size(px(10.)).text_color(muted).child(self.both(
+                        "Host-only display for volumes and counters; chart axes and tooltips keep their existing formatting.",
+                        "仅用于宿主成交量与计数文本；不改变图表价格轴与 tooltip 的格式化。",
+                    ))),
             )
             .child(interaction_section)
             .child(market_section)
@@ -952,6 +999,7 @@ impl DesktopApp {
                 fg,
                 muted,
                 decimals,
+                self.state.big_number_style,
             ));
         }
         ask_rows.reverse();
@@ -970,6 +1018,7 @@ impl DesktopApp {
                 fg,
                 muted,
                 decimals,
+                self.state.big_number_style,
             ));
         }
 
@@ -1038,7 +1087,10 @@ impl DesktopApp {
                                 .text_right()
                                 .text_size(px(10.))
                                 .text_color(fg)
-                                .child(format_quantity(trade.quantity)),
+                                .child(format_quantity(
+                                    trade.quantity,
+                                    self.state.big_number_style,
+                                )),
                         )
                         .child(
                             div()
@@ -1156,6 +1208,7 @@ fn book_row(
     foreground: Hsla,
     muted: Hsla,
     decimals: usize,
+    big_number_style: BigNumberStyle,
 ) -> AnyElement {
     let bar_width = if max_cumulative > 0.0 {
         (((cumulative / max_cumulative) as f32) * 44.0).clamp(2.0, 44.0)
@@ -1179,7 +1232,7 @@ fn book_row(
                 .text_right()
                 .text_size(px(9.))
                 .text_color(foreground)
-                .child(format_quantity(quantity)),
+                .child(format_quantity(quantity, big_number_style)),
         )
         .child(
             div()
@@ -1187,7 +1240,7 @@ fn book_row(
                 .text_right()
                 .text_size(px(9.))
                 .text_color(muted)
-                .child(format_quantity(cumulative)),
+                .child(format_quantity(cumulative, big_number_style)),
         )
         .child(
             div().flex_1().flex().justify_end().child(

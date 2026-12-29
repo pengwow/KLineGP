@@ -15,6 +15,7 @@ La démo complète se trouve à l’adresse `/KLineGP/preview-web/` : c’est un
 - **Lecture de ticks et ligne du dernier cours** — jouez des ticks synthétiques à 1×, 4× ou 16× et observez la ligne du dernier cours suivre la dernière clôture.
 - **Carnet d’ordres synthétique et transactions récentes** — suivez le carnet d’ordres simulé et les transactions récentes à côté du graphique.
 - **Marqueurs d’événements synthétiques d’exemple** — l’espace de travail à graphique unique affiche des marqueurs d’exemple fournis par l’hôte, libellés « Marqueurs d’exemple · pas des signaux de stratégie ». Survolez une bulle pour obtenir une carte récapitulative ou cliquez dessus pour épingler la carte de détail ; ce sont des illustrations synthétiques, pas des signaux de stratégie.
+- **Démos 0.4 d’extension et de style** — montez le catalogue partagé d’indicateurs (`CHANNEL` et le canal en escalier/bande STEPBAND), restylez les sorties STEPBAND, essayez le panneau de style v2 avec des couleurs hex personnalisées, enregistrez et rechargez les tracés (y compris la migration v1), utilisez les raccourcis personnalisés (`b` / `Ctrl+L`) pour changer de style ou effacer les tracés non verrouillés, et explorez le formatage des grands nombres côté hôte ainsi que l’export d’instantanés d’indicateurs.
 - **Commandes et vues** — changez de thème, exportez le canevas courant en PNG, passez en plein écran, changez la langue et ouvrez la vue Matrix distincte pour observer les performances côté navigateur.
 
 ## Prérequis et données

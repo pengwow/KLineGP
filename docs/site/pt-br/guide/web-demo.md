@@ -15,6 +15,7 @@ A Demo completa está em `/KLineGP/preview-web/`: uma prévia estática, baseada
 - **Reprodução de ticks e linha do último preço** — reproduza ticks sintéticos a 1×, 4× ou 16× e veja a linha do último preço acompanhar o último fechamento.
 - **Livro de ofertas sintético e negociações recentes** — acompanhe o livro de ofertas simulado e as negociações recentes ao lado do gráfico.
 - **Marcadores de eventos sintéticos de exemplo** — a área de trabalho de gráfico único exibe marcadores de exemplo de propriedade do host, rotulados como "Marcadores de exemplo · não são sinais de estratégia". Passe o mouse sobre um balão para ver um cartão de resumo ou clique nele para fixar o cartão de detalhes; são ilustrações sintéticas, não sinais de estratégia.
+- **Demos 0.4 de extensão e estilo** — monte o catálogo compartilhado de indicadores (`CHANNEL` e o canal em degraus/faixa STEPBAND), reestilize as saídas do STEPBAND, experimente o painel de estilo v2 com cores hex personalizadas, salve e recarregue desenhos (incluindo o caminho de atualização v1), use atalhos personalizados (`b` / `Ctrl+L`) para alternar estilos ou limpar desenhos desbloqueados, e veja a formatação de números grandes do host e a exportação de instantâneos de indicadores.
 - **Controles e visualizações** — alterne o tema, exporte o canvas atual como PNG, entre em tela cheia, altere o idioma e abra a visualização Matrix separada para observar o desempenho no navegador.
 
 ## Requisitos e dados
