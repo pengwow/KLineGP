@@ -1,0 +1,30 @@
+[package]
+name = "klinegp-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Command-line terminal chart entry point for KLineGP."
+readme = "README.md"
+repository.workspace = true
+homepage.workspace = true
+keywords = ["finance", "chart", "terminal", "candlestick", "cli"]
+categories = ["finance", "command-line-utilities"]
+publish = false
+
+[lib]
+name = "klinegp_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "klinegp"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+klinegp-core = { version = "0.4.0", path = "../klinegp-core" }
+klinegp-tui = { version = "0.4.0", path = "../klinegp-tui" }
+klinegp-tui-app = { version = "0.4.0", path = "../klinegp-tui-app" }
+ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }

@@ -1,0 +1,21 @@
+[package]
+name = "klinegp-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Terminal (ratatui) rasterizer for KLineGP renderer-independent scenes."
+documentation = "https://docs.rs/klinegp-tui"
+readme = "README.md"
+repository.workspace = true
+homepage.workspace = true
+keywords = ["finance", "chart", "terminal", "tui", "candlestick"]
+categories = ["finance", "command-line-utilities", "visualization"]
+
+[lints]
+workspace = true
+
+[dependencies]
+klinegp-core = { version = "0.4.0", path = "../klinegp-core" }
+ratatui-core = { version = "=0.1.2", default-features = false, features = ["std"] }
+unicode-width = "0.2"

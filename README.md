@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-KLineGP is a Rust-native financial candlestick charting library for desktop applications built with GPUI. `klinegp-core` handles data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` provides offscreen preparation, painting, text caching, and input adaptation for GPUI 0.3; `klinegp` is the unified facade with versioned Overlay JSON persistence.
+KLineGP is a Rust-native financial candlestick charting library for desktop applications built with GPUI. `klinegp-core` handles data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` provides offscreen preparation, painting, text caching, and input adaptation for GPUI 0.3; `klinegp` is the unified facade with versioned Overlay JSON persistence. `klinegp-tui` rasterizes the same core scenes for terminals; `klinegp-tui-app` holds the platform-neutral terminal state and input shared by the native `klinegp-cli` binary and the browser demo.
 
 The library is embedded in a host application that owns the window and supplies market data through `Series`, `DataLoader`, and `Tick`. The in-repo Web and desktop previews render the same Rust/GPUI chart code with deterministic synthetic data; neither connects to a market feed or includes a full trading terminal.
 
@@ -26,6 +26,7 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 - **Event markers:** a read-only, host-owned marker layer on the main price pane — `ChartMarker` bubbles with bar or point anchors, hover and pinned detail cards, and separate `MarkersChanged` / `MarkerInteractionChanged` chart events. Not part of `Overlay` or `overlay_store`; see the Capabilities guide for behavior and limits.
 - **Host integration:** multiple independent Y axes, English/Chinese UI, dark/light themes, injectable tick and tooltip formatters, chart events, hotkeys, and SVG export of the solved scene.
 - **Data and scale:** closed and forming bars, asynchronous history loading through `DataLoader`, tick merging through `push_tick`, four LOD levels, and 64-bar block summaries for large series.
+- **Terminal charts (first stage):** `klinegp-tui` maps shared core scenes to `ratatui-core` buffers with truecolor/256/16/mono palettes, CJK-aware text and mono shape redundancy; `klinegp-cli` adds a two-pane chart, synthetic/CSV input, keyboard pan/zoom/follow/reset, and `--once`/`--ansi` snapshots. The browser demo additionally exposes synthetic tick playback (play/pause, 1×/4×/16×), theme, and period controls. Mouse input, overlays, markers, dialogs, and live data are not yet included.
 - **Persistence:** versioned `overlay_store` JSON for Overlays, rejecting unknown versions and duplicate ids.
 
 ## Install
@@ -39,6 +40,18 @@ gpui = "=0.3.0"
 ```
 
 For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.4.0"` alone. API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). A host that directly depends on the chart library must use the same `gpui` version as `klinegp-gpui`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
+
+## Terminal charts
+
+`klinegp-tui` is a `ratatui-core` rasterizer for shared core scenes; `klinegp-tui-app` owns the platform-neutral terminal application state and input, and `klinegp-cli` adds the native crossterm loop installed as `klinegp`. The first stage covers CSV and deterministic synthetic data, main + volume panes, MA(20)/MA(60)/VOL, keyboard pan/zoom/follow/reset, and `--once` / `--ansi` single-frame output. The same state and renderer also run in a browser through WASM in the [browser TUI demo](demo/preview-tui-web/README.md), which adds synthetic tick playback (play/pause, 1×/4×/16×), dark/light theme, and nine-period switching. Mouse input, overlays, markers, dialogs, runtime symbol changes, and real-time data are not included yet.
+
+```sh
+cargo run -p klinegp-cli --release -- --once --stats --cols 110 --rows 34
+cargo run -p klinegp-cli --release -- --csv demo/preview-tui/examples/sample.csv --once
+cargo run -p klinegp-cli --release --
+```
+
+See [klinegp-cli/README.md](crates/klinegp-cli/README.md), [klinegp-tui-app/README.md](crates/klinegp-tui-app/README.md), and [klinegp-tui/README.md](crates/klinegp-tui/README.md). The isolated [demo/preview-tui](demo/preview-tui/README.md) is the historical feasibility spike, not the production entry point. The interactive [browser TUI demo](demo/preview-tui-web/README.md) runs the same application in WebAssembly; it is demo-gated in the docs site for now.
 
 ## Documentation
 

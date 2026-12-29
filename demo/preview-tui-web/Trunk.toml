@@ -1,0 +1,17 @@
+[build]
+dist = "dist"
+filehash = true
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8081
+open = false
+
+[watch]
+watch = [
+  "src",
+  "index.html",
+  "../../crates/klinegp-cli/src",
+  "../../crates/klinegp-core/src",
+  "../../crates/klinegp-tui/src",
+]

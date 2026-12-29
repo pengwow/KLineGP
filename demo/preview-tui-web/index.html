@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0d1117" />
+    <meta name="description" content="KLineGP terminal chart in the browser: the supported TUI renderer compiled to WebAssembly. Synthetic data only." />
+    <title>KLineGP TUI — WebAssembly</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link data-trunk rel="copy-file" href="assets/favicon.svg" />
+    <link data-trunk rel="rust" data-bin="klinegp-preview-tui-web" data-bindgen-target="web" data-wasm-opt="0" />
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('embed') === '1' && window.parent !== window) {
+          document.documentElement.classList.add('embed');
+        }
+      })();
+    </script>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #070b0f; }
+      body {
+        color: #d4e3e1;
+        font-family: 'Avenir Next', 'Helvetica Neue', Inter, ui-sans-serif, system-ui, sans-serif;
+      }
+      #app { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 0 18px; }
+      .site-head {
+        display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+        gap: 8px 20px; padding: 18px 4px 12px;
+        border-bottom: 1px solid rgba(143, 183, 189, 0.16);
+      }
+      .site-title { margin: 0; font-size: 22px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; color: #eef8f6; }
+      .site-title span { color: #78f4d2; }
+      .site-subtitle { margin: 6px 0 0; color: #91a5a9; font-size: 12px; line-height: 1.5; }
+      .site-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 14px; color: #67c7ff; font: 10px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.1em; text-transform: uppercase; }
+      .site-badges span:last-child { color: #ffc866; }
+      #stage { flex: 1 1 auto; min-height: 0; padding: 12px 0; }
+      #screen-wrap {
+        position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden;
+        border: 1px solid rgba(128, 166, 170, 0.25); border-radius: 10px; background: #0d1117;
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5), 0 0 45px rgba(78, 239, 205, 0.05);
+      }
+      #screen { display: block; width: 100%; height: 100%; outline: none; cursor: text; touch-action: manipulation; }
+      #screen:focus-visible { box-shadow: inset 0 0 0 2px #78f4d2; }
+      .site-foot {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px;
+        padding: 10px 4px 14px; border-top: 1px solid rgba(143, 183, 189, 0.16);
+        color: #91a5a9; font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      .keys { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+      kbd {
+        display: inline-block; min-width: 18px; padding: 1px 5px; border: 1px solid rgba(143, 183, 189, 0.34);
+        border-radius: 4px; color: #e4efec; background: rgba(21, 36, 44, 0.9); font: inherit; text-align: center;
+      }
+      .foot-note { color: #5f7379; }
+      #boot, #error {
+        position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 24px;
+        text-align: center; background: #0d1117;
+      }
+      #boot p, #error p { margin: 6px 0 0; color: #91a5a9; font-size: 12px; line-height: 1.6; }
+      .overlay-title { margin: 0; color: #eef8f6; font-size: 15px; font-weight: 600; }
+      #retry {
+        margin-top: 14px; padding: 7px 13px; border: 1px solid rgba(120, 244, 210, 0.4); border-radius: 6px;
+        color: #e4efec; background: #15242c; font: inherit; font-size: 12px; cursor: pointer;
+      }
+      #retry:hover { background: #1c3039; }
+      [hidden] { display: none !important; }
+      html.embed #app { padding: 0; }
+      html.embed .site-head, html.embed .site-foot { display: none; }
+      html.embed #stage { padding: 0; }
+      html.embed #screen-wrap { border: 0; border-radius: 0; box-shadow: none; }
+      @media (max-width: 640px) {
+        #app { padding: 0 10px; }
+        .site-head { padding: 12px 2px 10px; }
+        .site-title { font-size: 18px; }
+        .site-badges { justify-content: flex-start; }
+        .site-foot { font-size: 10px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header class="site-head">
+        <div>
+          <h1 class="site-title">KLineGP <span>/ TUI</span></h1>
+          <p class="site-subtitle">The terminal renderer, compiled to WebAssembly. Synthetic data · keyboard driven.</p>
+        </div>
+        <div class="site-badges" aria-hidden="true">
+          <span>RUST → WASM</span>
+          <span id="grid-size">— cells</span>
+          <span id="hud-state">KLINE-DEMO · 1h · 1× · DARK</span>
+        </div>
+      </header>
+      <main id="stage">
+        <div id="screen-wrap">
+          <canvas id="screen" tabindex="0" role="img" aria-label="KLineGP terminal candlestick chart. Click the terminal and use space to play or pause, s to cycle speed, p to cycle the period, t to toggle theme, h or l to pan, plus or minus to zoom, f to follow the latest bar, r to reset, and q to quit."></canvas>
+          <div id="boot" role="status">
+            <div>
+              <p class="overlay-title">Starting TUI WASM…</p>
+              <p>Loading the terminal renderer. Synthetic data only.</p>
+            </div>
+          </div>
+          <div id="error" hidden role="alert">
+            <div>
+              <p class="overlay-title" id="error-title">TUI unavailable</p>
+              <p id="error-message">The browser could not start the TUI demo.</p>
+              <button id="retry" type="button">Reload</button>
+            </div>
+          </div>
+        </div>
+      </main>
+      <footer class="site-foot">
+        <div class="keys" aria-label="Keyboard controls">
+          <span><kbd>h</kbd> <kbd>l</kbd> or <kbd>←</kbd> <kbd>→</kbd> pan</span>
+          <span><kbd>+</kbd> <kbd>-</kbd> zoom</span>
+          <span><kbd>space</kbd> play / pause</span>
+          <span><kbd>s</kbd> speed</span>
+          <span><kbd>p</kbd> period</span>
+          <span><kbd>t</kbd> theme</span>
+          <span><kbd>f</kbd> follow</span>
+          <span><kbd>r</kbd> reset</span>
+          <span><kbd>q</kbd> quit</span>
+        </div>
+        <span class="foot-note">Click the terminal to use the keyboard.</span>
+      </footer>
+    </div>
+    <noscript>KLineGP TUI requires JavaScript and WebAssembly.</noscript>
+    <script>
+      (function () {
+        'use strict';
+        var params = new URLSearchParams(window.location.search);
+        var embedded = params.get('embed') === '1' && window.parent !== window;
+        var CELL_RATIO = 0.6;
+        var DEFAULT_FG = '#c9d1d9';
+        var DEFAULT_BG = '#0d1117';
+        var HOST_PERIODS = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w', '1M'];
+        var HOST_SPEEDS = ['1x', '4x', '16x'];
+        var ANSI16 = [
+          '#1e1e1e', '#cd3131', '#0dbc79', '#e5e510', '#2472c8', '#bc3fbc', '#11a8cd', '#e5e5e5',
+          '#666666', '#f14c4c', '#23d18b', '#f5f543', '#3b8eea', '#d670d6', '#29b8db', '#ffffff'
+        ];
+        var screen = document.getElementById('screen');
+        var ctx = screen.getContext('2d');
+        var bootEl = document.getElementById('boot');
+        var errorEl = document.getElementById('error');
+        var errorTitle = document.getElementById('error-title');
+        var errorMessage = document.getElementById('error-message');
+        var gridSizeEl = document.getElementById('grid-size');
+        var hudState = document.getElementById('hud-state');
+        var demo = null;
+        var cols = 96;
+        var rows = 28;
+        var lastFrame = '';
+        var ready = false;
+        var reported = false;
+        var resizeRaf = 0;
+        var startupTimer = 0;
+        var tickTimer = 0;
+        var currentState = null;
+
+        document.getElementById('retry').addEventListener('click', function () { window.location.reload(); });
+
+        function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+        function sameState(a, b) {
+          return !!a && !!b && a.playing === b.playing && a.theme === b.theme &&
+            a.period === b.period && a.speed === b.speed;
+        }
+        function speedDelay(speed) {
+          if (speed === '16x') return 31;
+          if (speed === '4x') return 125;
+          return 500;
+        }
+        function dimension(name, fallback, min, max) {
+          var raw = params.get(name);
+          if (!raw) return fallback;
+          var value = parseInt(raw, 10);
+          return Number.isFinite(value) ? clamp(value, min, max) : fallback;
+        }
+        function computeGrid() {
+          if (embedded) {
+            cols = dimension('cols', 96, 40, 180);
+            rows = dimension('rows', 28, 14, 70);
+            return;
+          }
+          var head = document.querySelector('.site-head');
+          var foot = document.querySelector('.site-foot');
+          var availableH = window.innerHeight - (head ? head.offsetHeight : 0) - (foot ? foot.offsetHeight : 0) - 24;
+          var availableW = window.innerWidth - 36;
+          var targetCellH = 18;
+          cols = clamp(Math.floor(availableW / (targetCellH * CELL_RATIO)), 60, 160);
+          rows = clamp(Math.floor(Math.max(availableH, 200) / targetCellH), 18, 50);
+          cols = dimension('cols', cols, 40, 200);
+          rows = dimension('rows', rows, 14, 70);
+        }
+
+        function indexColor(index) {
+          if (index < 16) return ANSI16[index] || DEFAULT_FG;
+          if (index >= 232) {
+            var gray = 8 + (index - 232) * 10;
+            return 'rgb(' + gray + ',' + gray + ',' + gray + ')';
+          }
+          var n = index - 16;
+          var r = Math.floor(n / 36);
+          var g = Math.floor((n % 36) / 6);
+          var b = n % 6;
+          function level(v) { return v === 0 ? 0 : 55 + v * 40; }
+          return 'rgb(' + level(r) + ',' + level(g) + ',' + level(b) + ')';
+        }
+        function applySgr(codes, state) {
+          var i = 0;
+          while (i < codes.length) {
+            var code = codes[i];
+            if (code === 0) { state.fg = DEFAULT_FG; state.bg = DEFAULT_BG; }
+            else if (code === 38 || code === 48) {
+              var mode = codes[i + 1];
+              var color = null;
+              if (mode === 2 && i + 4 < codes.length) {
+                color = 'rgb(' + codes[i + 2] + ',' + codes[i + 3] + ',' + codes[i + 4] + ')';
+                i += 4;
+              } else if (mode === 5 && i + 2 < codes.length) {
+                color = indexColor(codes[i + 2]);
+                i += 2;
+              }
+              if (color) { if (code === 38) state.fg = color; else state.bg = color; }
+            }
+            else if (code === 39) state.fg = DEFAULT_FG;
+            else if (code === 49) state.bg = DEFAULT_BG;
+            else if (code >= 30 && code <= 37) state.fg = ANSI16[code - 30];
+            else if (code >= 40 && code <= 47) state.bg = ANSI16[code - 40];
+            else if (code >= 90 && code <= 97) state.fg = ANSI16[code - 90 + 8];
+            else if (code >= 100 && code <= 107) state.bg = ANSI16[code - 100 + 8];
+            i += 1;
+          }
+        }
+        function parseAnsi(text) {
+          var lines = text.split('\n');
+          if (lines.length && lines[lines.length - 1] === '') lines.pop();
+          return lines.map(function (line) {
+            var state = { fg: DEFAULT_FG, bg: DEFAULT_BG };
+            var cells = [];
+            var textBuf = '';
+            function flush() {
+              if (!textBuf) return;
+              for (var ch of textBuf) cells.push({ ch: ch, fg: state.fg, bg: state.bg });
+              textBuf = '';
+            }
+            var i = 0;
+            while (i < line.length) {
+              if (line.charCodeAt(i) === 27 && line.charAt(i + 1) === '[') {
+                var end = line.indexOf('m', i + 2);
+                if (end !== -1) {
+                  flush();
+                  var raw = line.slice(i + 2, end);
+                  var codes = raw === '' ? [0] : raw.split(';').map(Number);
+                  applySgr(codes, state);
+                  i = end + 1;
+                  continue;
+                }
+              }
+              textBuf += line.charAt(i);
+              i += 1;
+            }
+            flush();
+            while (cells.length < cols) cells.push({ ch: ' ', fg: DEFAULT_FG, bg: DEFAULT_BG });
+            if (cells.length > cols) cells.length = cols;
+            return cells;
+          });
+        }
+
+        function drawBraille(g, bits, left, top, w, h, color) {
+          if (!bits) return;
+          var radius = Math.max(0.65, Math.min(w, h) * 0.075);
+          var xs = [left + w * 0.3, left + w * 0.7];
+          var ys = [top + h * 0.14, top + h * 0.38, top + h * 0.62, top + h * 0.86];
+          var positions = [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [0, 3], [1, 3]];
+          g.fillStyle = color;
+          for (var bit = 0; bit < 8; bit += 1) {
+            if ((bits & (1 << bit)) === 0) continue;
+            var pos = positions[bit];
+            g.beginPath();
+            g.arc(xs[pos[0]], ys[pos[1]], radius, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+
+        function draw() {
+          if (!demo) return;
+          var frame = demo.render(cols, rows);
+          if (!frame) return;
+          lastFrame = frame;
+          var parsed = parseAnsi(frame);
+          var rect = screen.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          var dpr = Math.min(window.devicePixelRatio || 1, 3);
+          var backingW = Math.max(1, Math.round(rect.width * dpr));
+          var backingH = Math.max(1, Math.round(rect.height * dpr));
+          if (screen.width !== backingW || screen.height !== backingH) {
+            screen.width = backingW;
+            screen.height = backingH;
+          }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          var cellH = Math.min(rect.height / rows, rect.width / (cols * CELL_RATIO));
+          var cellW = cellH * CELL_RATIO;
+          var gridW = cellW * cols;
+          var gridH = cellH * rows;
+          var offsetX = (rect.width - gridW) / 2;
+          var offsetY = (rect.height - gridH) / 2;
+          ctx.fillStyle = DEFAULT_BG;
+          ctx.fillRect(0, 0, rect.width, rect.height);
+          var row, col, cell;
+          for (row = 0; row < rows; row += 1) {
+            var cells = parsed[row] || [];
+            for (col = 0; col < cols; col += 1) {
+              cell = cells[col];
+              if (!cell || cell.bg === DEFAULT_BG) continue;
+              ctx.fillStyle = cell.bg;
+              ctx.fillRect(offsetX + col * cellW, offsetY + row * cellH, cellW + 0.25, cellH + 0.25);
+            }
+          }
+          var fontSize = Math.max(7, Math.floor(cellH * 0.9));
+          ctx.font = fontSize + 'px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          for (row = 0; row < rows; row += 1) {
+            var rowCells = parsed[row] || [];
+            for (col = 0; col < cols; col += 1) {
+              cell = rowCells[col];
+              if (!cell || cell.ch === ' ' || !cell.ch) continue;
+              var cp = cell.ch.codePointAt(0);
+              var left = offsetX + col * cellW;
+              var top = offsetY + row * cellH;
+              if (cp >= 0x2800 && cp <= 0x28ff) {
+                drawBraille(ctx, cp - 0x2800, left, top, cellW, cellH, cell.fg);
+              } else {
+                ctx.fillStyle = cell.fg;
+                ctx.fillText(cell.ch, left + cellW / 2, top + cellH * 0.53);
+              }
+            }
+          }
+          if (gridSizeEl) gridSizeEl.textContent = cols + ' × ' + rows + ' cells';
+        }
+
+        function readState() {
+          if (!demo) return null;
+          var parsed = JSON.parse(demo.snapshot());
+          if (!parsed || typeof parsed.playing !== 'boolean') return null;
+          if (HOST_PERIODS.indexOf(parsed.period) === -1) return null;
+          if (HOST_SPEEDS.indexOf(parsed.speed) === -1) return null;
+          if (parsed.theme !== 'dark' && parsed.theme !== 'light') return null;
+          return {
+            playing: parsed.playing, theme: parsed.theme,
+            period: parsed.period, speed: parsed.speed
+          };
+        }
+        function updateHud() {
+          if (!hudState || !currentState) return;
+          hudState.textContent = 'KLINE-DEMO · ' + currentState.period + ' · ' +
+            currentState.speed.replace('x', '×') + ' · ' + currentState.theme.toUpperCase();
+        }
+        function postState(requestId) {
+          if (!embedded || !currentState) return;
+          var message = { protocol: 'klinegp-tui', version: 1, type: 'state', state: currentState };
+          if (requestId !== undefined) message.requestId = requestId;
+          try {
+            window.parent.postMessage(message, window.location.origin);
+          } catch (_) {}
+        }
+        function clearTicker() {
+          if (tickTimer) {
+            window.clearTimeout(tickTimer);
+            tickTimer = 0;
+          }
+        }
+        function scheduleTicker() {
+          clearTicker();
+          if (!demo || !currentState || !currentState.playing) return;
+          tickTimer = window.setTimeout(function () {
+            tickTimer = 0;
+            if (!demo || !currentState || !currentState.playing) return;
+            if (demo.advance_tick()) draw();
+            scheduleTicker();
+          }, speedDelay(currentState.speed));
+        }
+        function hasExactKeys(object, expected) {
+          var keys = Object.keys(object);
+          if (keys.length !== expected.length) return false;
+          for (var index = 0; index < expected.length; index += 1) {
+            if (!Object.prototype.hasOwnProperty.call(object, expected[index])) return false;
+          }
+          return true;
+        }
+        function parseHostCommand(message) {
+          if (!message || typeof message !== 'object' || Array.isArray(message)) return null;
+          if (message.protocol !== 'klinegp-tui' || message.version !== 1) return null;
+          var requestId = message.requestId;
+          if (!Number.isInteger(requestId) || requestId < 1 || requestId > 4294967295) return null;
+          var type = message.type;
+          if (type === 'setPlaying') {
+            if (!hasExactKeys(message, ['protocol', 'version', 'type', 'requestId', 'playing'])) return null;
+            if (typeof message.playing !== 'boolean') return null;
+            return { type: type, requestId: requestId, payload: { playing: message.playing } };
+          }
+          if (type === 'setTheme') {
+            if (!hasExactKeys(message, ['protocol', 'version', 'type', 'requestId', 'theme'])) return null;
+            if (message.theme !== 'dark' && message.theme !== 'light') return null;
+            return { type: type, requestId: requestId, payload: { theme: message.theme } };
+          }
+          if (type === 'setPeriod') {
+            if (!hasExactKeys(message, ['protocol', 'version', 'type', 'requestId', 'period'])) return null;
+            if (HOST_PERIODS.indexOf(message.period) === -1) return null;
+            return { type: type, requestId: requestId, payload: { period: message.period } };
+          }
+          if (type === 'setSpeed') {
+            if (!hasExactKeys(message, ['protocol', 'version', 'type', 'requestId', 'speed'])) return null;
+            if (HOST_SPEEDS.indexOf(message.speed) === -1) return null;
+            return { type: type, requestId: requestId, payload: { speed: message.speed } };
+          }
+          if (type === 'reset') {
+            if (!hasExactKeys(message, ['protocol', 'version', 'type', 'requestId'])) return null;
+            return { type: type, requestId: requestId, payload: {} };
+          }
+          return null;
+        }
+        function applyHostCommand(command) {
+          if (!demo) return;
+          var payload = command.payload;
+          if (command.type === 'setPlaying') demo.set_playing(payload.playing);
+          else if (command.type === 'setTheme') demo.set_theme(payload.theme);
+          else if (command.type === 'setPeriod') demo.set_period(payload.period);
+          else if (command.type === 'setSpeed') demo.set_speed(payload.speed);
+          else if (command.type === 'reset') demo.reset_data();
+          currentState = readState();
+          updateHud();
+          scheduleTicker();
+          draw();
+          postState(command.requestId);
+          screen.focus({ preventScroll: true });
+        }
+
+        function showError(message) {
+          bootEl.hidden = true;
+          errorEl.hidden = false;
+          errorMessage.textContent = message;
+        }
+        function reportError(code, message) {
+          if (reported || ready) return;
+          reported = true;
+          window.clearTimeout(startupTimer);
+          clearTicker();
+          showError(message || 'The browser could not start the TUI demo.');
+          if (embedded) {
+            try {
+              window.parent.postMessage({
+                protocol: 'klinegp-tui', version: 1, type: 'error', code: code,
+                message: String(message || code).slice(0, 500)
+              }, window.location.origin);
+            } catch (_) {}
+          }
+        }
+        function quit() {
+          clearTicker();
+          if (embedded) {
+            try {
+              window.parent.postMessage({ protocol: 'klinegp-tui', version: 1, type: 'quit' }, window.location.origin);
+            } catch (_) {}
+          } else {
+            bootEl.hidden = false;
+            errorEl.hidden = true;
+            bootEl.innerHTML = '<div><p class="overlay-title">Session ended</p><p>Reload the page to start a new TUI session.</p></div>';
+          }
+          demo = null;
+        }
+        function handleKey(key, ctrl) {
+          if (!demo) return 0;
+          var previous = currentState;
+          var result = demo.handle_key(key, !!ctrl);
+          if (result === 2) quit();
+          else if (result === 1) {
+            currentState = readState();
+            updateHud();
+            if (!previous || !currentState || previous.playing !== currentState.playing ||
+                previous.speed !== currentState.speed || previous.period !== currentState.period) {
+              scheduleTicker();
+            }
+            if (!sameState(previous, currentState)) postState();
+            draw();
+          }
+          return result;
+        }
+        function start() {
+          var bindings = window.wasmBindings;
+          if (!bindings || !bindings.TuiDemo) return;
+          try {
+            demo = new bindings.TuiDemo();
+            computeGrid();
+            currentState = readState();
+            updateHud();
+            draw();
+            ready = true;
+            scheduleTicker();
+            reported = false;
+            window.clearTimeout(startupTimer);
+            bootEl.hidden = true;
+            errorEl.hidden = true;
+            screen.focus({ preventScroll: true });
+            if (embedded) {
+              window.parent.postMessage({
+                protocol: 'klinegp-tui', version: 1, type: 'ready', state: currentState
+              }, window.location.origin);
+            }
+          } catch (error) {
+            reportError('boot', error && (error.message || String(error)));
+          }
+        }
+
+        window.addEventListener('keydown', function (event) {
+          if (!demo || event.altKey || event.metaKey) return;
+          var key = event.key;
+          var lowered = key.toLowerCase();
+          var handled = ['h', 'l', 'a', 'd', 'arrowleft', 'arrowright', '+', '=', '-', '_', 'f', 'r', 'q', 'escape', 'c', ' ', 's', 'p', 't'];
+          if (handled.indexOf(lowered) === -1) return;
+          if (lowered === 'c' && !event.ctrlKey) return;
+          if (event.ctrlKey && lowered !== 'c') return;
+          event.preventDefault();
+          handleKey(lowered === 'c' ? 'c' : key, event.ctrlKey);
+        });
+
+        window.addEventListener('message', function (event) {
+          if (event.origin !== window.location.origin) return;
+          if (event.source !== window.parent) return;
+          if (!demo) return;
+          var command = parseHostCommand(event.data);
+          if (!command) return;
+          applyHostCommand(command);
+        });
+
+        window.addEventListener('resize', function () {
+          if (!demo) return;
+          window.cancelAnimationFrame(resizeRaf);
+          resizeRaf = window.requestAnimationFrame(function () {
+            computeGrid();
+            draw();
+          });
+        });
+        screen.addEventListener('click', function () { screen.focus({ preventScroll: true }); });
+        window.addEventListener('focus', function () {
+          if (demo) screen.focus({ preventScroll: true });
+        });
+
+        window.addEventListener('error', function (event) {
+          if (ready) return;
+          reportError('network', (event && event.message) || 'A TUI resource failed to load.');
+        }, true);
+        window.addEventListener('unhandledrejection', function (event) {
+          if (ready) return;
+          var reason = event && event.reason;
+          reportError('boot', (reason && (reason.message || String(reason))) || 'TUI startup failed.');
+        });
+        startupTimer = window.setTimeout(function () {
+          if (!ready) reportError('timeout', 'The TUI WASM bundle did not finish loading. Check your connection and reload.');
+        }, 60000);
+
+        if (window.wasmBindings && window.wasmBindings.TuiDemo) start();
+        else window.addEventListener('TrunkApplicationStarted', start);
+
+        window.__klinegpTui = {
+          get ready() { return ready; },
+          get frame() { return lastFrame; },
+          get dimensions() { return { cols: cols, rows: rows }; },
+          get state() { return currentState ? Object.assign({}, currentState) : null; },
+          key: function (key, ctrl) { return handleKey(key, !!ctrl); }
+        };
+      })();
+    </script>
+  </body>
+</html>

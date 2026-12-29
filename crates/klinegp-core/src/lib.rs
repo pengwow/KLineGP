@@ -100,14 +100,14 @@ pub use scale::{
 };
 pub use scene::{
     AREA_FILL_ALPHA, AREA_LINE_WIDTH, AREA_POINT_RADIUS, AXIS_BUBBLE_CORNER_RADIUS,
-    AXIS_BUBBLE_HEIGHT, BuildStats, CROSSHAIR_TEXT_WIDTH_FACTOR, ChartStyle, ClipId, DIALOG_WIDTH,
-    Dash, DialogLayout, INDICATOR_BAND_DENSE_BAR_WIDTH, INDICATOR_BAND_FILL_ALPHA,
-    INDICATOR_CIRCLE_RADIUS, INDICATOR_LINE_WIDTH, LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT,
-    LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT, LEGEND_PAD_LEFT, LEGEND_PAD_RIGHT,
-    LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LOAD_BANNER_FONT_SIZE, LOAD_BANNER_HEIGHT,
-    LOAD_BANNER_MARGIN, Layer, LegendAction, LegendHit, LoadBannerLayout, LodLevel,
-    OverlayRenderContext, PriceAxisStyle, Prim, Scene, SceneBuilder, ScenePrim,
-    TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP,
+    AXIS_BUBBLE_HEIGHT, BuildStats, BuiltScene, CROSSHAIR_TEXT_WIDTH_FACTOR, ChartSceneInput,
+    ChartStyle, ClipId, DIALOG_WIDTH, Dash, DialogLayout, INDICATOR_BAND_DENSE_BAR_WIDTH,
+    INDICATOR_BAND_FILL_ALPHA, INDICATOR_CIRCLE_RADIUS, INDICATOR_LINE_WIDTH, LEGEND_FONT_SIZE,
+    LEGEND_HIT_HEIGHT, LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT, LEGEND_PAD_LEFT,
+    LEGEND_PAD_RIGHT, LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LOAD_BANNER_FONT_SIZE,
+    LOAD_BANNER_HEIGHT, LOAD_BANNER_MARGIN, Layer, LegendAction, LegendHit, LoadBannerLayout,
+    LodLevel, OverlayRenderContext, PriceAxisStyle, Prim, Scene, SceneBuilder, SceneMetrics,
+    ScenePrim, TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP,
     TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, TextAlign, TextBaseline, build_background,
     build_candles, build_candles_with_style, build_crosshair, build_crosshair_with_options,
     build_crosshair_with_options_and_tooltip_formatter, build_grid, build_indicator_band,
@@ -125,10 +125,10 @@ pub use scene::{
     build_pane_background, build_pane_crosshair, build_pane_crosshair_with_options,
     build_pane_crosshair_with_options_and_tooltip_formatter,
     build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
-    build_param_dialog, build_price_axis, build_time_axis, decide_lod, last_price_tag_geometry,
-    last_price_tag_geometry_with_style, layout_param_dialog, legend_hit,
-    price_tick_text_overlaps_bubble, price_tick_text_overlaps_bubble_with_font_size,
-    resolved_indicator_color,
+    build_param_dialog, build_price_axis, build_time_axis, compose_chart_scene, decide_lod,
+    hide_ticks_under_price_bubble, last_price_tag_geometry, last_price_tag_geometry_with_style,
+    layout_param_dialog, legend_hit, price_tick_text_overlaps_bubble,
+    price_tick_text_overlaps_bubble_with_font_size, resolved_indicator_color,
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme, ThemeOverrides};

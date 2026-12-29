@@ -1,0 +1,1206 @@
+//! Interactive terminal application model.
+//!
+//! All viewport changes go through `klinegp_core::ChartState::apply`; the
+//! scene is produced by core's shared composer, not by a terminal-specific copy.
+
+#[cfg(not(target_family = "wasm"))]
+use std::time::Instant;
+#[cfg(target_family = "wasm")]
+use web_time::Instant;
+
+use klinegp_core::{
+    Action, AxisTickFormatters, ChartLayout, ChartSceneInput, ChartState, ChartStyle,
+    DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions, IndicatorBinding, IndicatorId, IndicatorSet,
+    LoadStatus, Locale, MAX_BAR_WIDTH, Pane, PaneId, PaneKind, Period, PriceAxisStyle,
+    PriceScaleMode, Prim, Rect as SceneRect, Scene, SceneMetrics, Series, Theme, TickOutcome,
+    TooltipFormatter, Viewport, YAxis, auto_follow_right, clamp_viewport, compose_chart_scene,
+    compute_axis_scales, default_analysis_indicators, format_price_with_options, solve_layout,
+    visible_range, zoom_at,
+};
+use klinegp_tui::{
+    ColorMode, RenderOptions, RenderStats, composite, fill_buffer, quantize_color, render_scene,
+};
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Style},
+};
+use unicode_width::UnicodeWidthStr;
+
+use crate::data::{SYMBOLS, TickFeed, build_synthetic_series, period_label};
+
+/// Virtual logical pixels per terminal cell.
+pub const CELL_WIDTH: f64 = klinegp_tui::DEFAULT_CELL_WIDTH;
+/// Virtual logical pixels per terminal cell.
+pub const CELL_HEIGHT: f64 = klinegp_tui::DEFAULT_CELL_HEIGHT;
+/// Minimum bar pitch in terminal cells. Two cells leave a one-cell gap between
+/// neighbours so candle bodies and volume bars stay visually separate.
+pub const MIN_BAR_CELLS: f64 = 2.0;
+/// Default bar pitch in terminal cells.
+pub const DEFAULT_BAR_CELLS: f64 = 2.0;
+const TITLE_ROW: u16 = 1;
+const FOOTER_ROW: u16 = 1;
+
+/// Playback speed exposed by the TUI controls and host bridge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaybackSpeed {
+    One,
+    Four,
+    Sixteen,
+}
+
+impl PlaybackSpeed {
+    /// All supported speeds in cycle order.
+    pub const ALL: [Self; 3] = [Self::One, Self::Four, Self::Sixteen];
+
+    /// Protocol id (`1x`, `4x`, `16x`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::One => "1x",
+            Self::Four => "4x",
+            Self::Sixteen => "16x",
+        }
+    }
+
+    /// Delay between ticks at this speed, matching the GPUI preview.
+    pub fn interval_ms(self) -> u32 {
+        match self {
+            Self::One => 500,
+            Self::Four => 125,
+            Self::Sixteen => 31,
+        }
+    }
+
+    /// Parse a protocol speed id.
+    pub fn parse(id: &str) -> Option<Self> {
+        match id {
+            "1x" => Some(Self::One),
+            "4x" => Some(Self::Four),
+            "16x" => Some(Self::Sixteen),
+            _ => None,
+        }
+    }
+
+    /// Next speed in the 1x → 4x → 16x → 1x cycle.
+    pub fn next(self) -> Self {
+        match self {
+            Self::One => Self::Four,
+            Self::Four => Self::Sixteen,
+            Self::Sixteen => Self::One,
+        }
+    }
+}
+
+/// Chart colour theme exposed by the TUI controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeMode {
+    Dark,
+    Light,
+}
+
+impl ThemeMode {
+    /// Protocol id (`dark` or `light`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    /// Parse a protocol theme id.
+    pub fn parse(id: &str) -> Option<Self> {
+        match id {
+            "dark" => Some(Self::Dark),
+            "light" => Some(Self::Light),
+            _ => None,
+        }
+    }
+
+    /// The other theme.
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Dark,
+        }
+    }
+
+    fn theme(self) -> Theme {
+        match self {
+            Self::Dark => Theme::dark(),
+            Self::Light => Theme::light(),
+        }
+    }
+}
+
+/// Authoritative playback state published to the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlaybackSnapshot {
+    /// Whether ticks are currently advancing.
+    pub playing: bool,
+    /// Current theme id.
+    pub theme: ThemeMode,
+    /// Current chart period.
+    pub period: Period,
+    /// Current playback speed.
+    pub speed: PlaybackSpeed,
+}
+
+struct PlaybackState {
+    playing: bool,
+    speed: PlaybackSpeed,
+    feed: Option<TickFeed>,
+    ticks: u64,
+    rolled: u64,
+}
+
+/// Semantic input actions, independent of the terminal event backend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    PanLeft,
+    PanRight,
+    ZoomIn,
+    ZoomOut,
+    Follow,
+    Reset,
+    Quit,
+}
+
+/// Indicator bindings shown by the terminal app: MA(20), MA(60), VOL.
+pub fn terminal_bindings() -> Vec<IndicatorBinding> {
+    default_analysis_indicators()
+        .into_iter()
+        .filter(|binding| matches!(binding.pane, PaneId(0) | PaneId(1)))
+        .take(3)
+        .collect()
+}
+
+/// Terminal-adapted two-pane layout: a main pane plus a volume pane.
+///
+/// Widths and heights are virtual logical pixels; the caller chooses the virtual
+/// size of one terminal cell. Core's layout solver keeps using its existing px model.
+pub fn terminal_layout(cell_width: f64, cell_height: f64) -> ChartLayout {
+    let bindings = terminal_bindings();
+    let main_indicators: Vec<IndicatorId> = bindings
+        .iter()
+        .filter(|binding| binding.pane == PaneId(0))
+        .map(|binding| binding.id)
+        .collect();
+    let volume_indicators: Vec<IndicatorId> = bindings
+        .iter()
+        .filter(|binding| binding.pane == PaneId(1))
+        .map(|binding| binding.id)
+        .collect();
+
+    let mut layout = ChartLayout::single_main();
+    layout.y_axis_width = 12.0 * cell_width;
+    layout.x_axis_height = 2.0 * cell_height;
+    layout.gap = 0.0;
+    layout.panes[0].height_ratio = 0.72;
+    layout.panes[0].indicators = main_indicators;
+    layout.panes.push(Pane {
+        id: PaneId(1),
+        kind: PaneKind::Volume,
+        height_ratio: 0.28,
+        y_axes: vec![YAxis::right_linear()],
+        indicators: volume_indicators,
+    });
+    layout
+}
+
+/// State for one terminal chart session.
+pub struct TuiApp {
+    series: Series,
+    indicators: IndicatorSet,
+    layout: ChartLayout,
+    theme: Theme,
+    display: DisplayOptions,
+    state: ChartState,
+    color_mode: ColorMode,
+    title: String,
+    last_plot: Option<SceneRect>,
+    last_stats: Option<RenderStats>,
+    last_scene_prims: usize,
+    last_scene_build_us: f64,
+    last_render_us: f64,
+    symbol_index: Option<usize>,
+    title_override: bool,
+    theme_mode: ThemeMode,
+    playback: PlaybackState,
+}
+
+impl TuiApp {
+    /// Build the app from deterministic synthetic data.
+    pub fn synthetic(
+        symbol_index: usize,
+        period: Period,
+        color_mode: ColorMode,
+    ) -> Result<Self, String> {
+        let series = build_synthetic_series(symbol_index, period)?;
+        let symbol = SYMBOLS
+            .get(symbol_index)
+            .map(|symbol| symbol.code)
+            .unwrap_or("KLINE-DEMO");
+        let title = format!("KLineGP | {symbol} {} | synthetic", period_label(period));
+        let mut app = Self::new(series, title, color_mode);
+        app.symbol_index = Some(symbol_index);
+        app.install_feed();
+        Ok(app)
+    }
+
+    /// Build an app from an arbitrary closed-bar series.
+    pub fn new(series: Series, title: impl Into<String>, color_mode: ColorMode) -> Self {
+        let bindings = terminal_bindings();
+        let mut indicators = IndicatorSet::from_bindings(&bindings);
+        let _ = indicators.sync_all(&series);
+        Self {
+            series,
+            indicators,
+            layout: terminal_layout(CELL_WIDTH, CELL_HEIGHT),
+            theme: Theme::dark(),
+            display: DisplayOptions::default(),
+            state: ChartState::new(
+                Viewport {
+                    right: 0.0,
+                    bar_width: DEFAULT_BAR_CELLS * CELL_WIDTH,
+                    right_padding_ratio: DEFAULT_RIGHT_PADDING_RATIO,
+                },
+                true,
+            ),
+            color_mode,
+            title: title.into(),
+            last_plot: None,
+            last_stats: None,
+            last_scene_prims: 0,
+            last_scene_build_us: 0.0,
+            last_render_us: 0.0,
+            symbol_index: None,
+            title_override: false,
+            theme_mode: ThemeMode::Dark,
+            playback: PlaybackState {
+                playing: false,
+                speed: PlaybackSpeed::One,
+                feed: None,
+                ticks: 0,
+                rolled: 0,
+            },
+        }
+    }
+
+    /// Current series.
+    pub fn series(&self) -> &Series {
+        &self.series
+    }
+
+    /// Current viewport from the core chart state.
+    pub fn viewport(&self) -> Viewport {
+        self.state.viewport()
+    }
+
+    /// Whether the viewport follows the latest bar.
+    pub fn auto_follow(&self) -> bool {
+        self.state.auto_follow()
+    }
+
+    /// Active colour mode.
+    pub fn color_mode(&self) -> ColorMode {
+        self.color_mode
+    }
+
+    /// Header title.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// Override the header title.
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self.title_override = true;
+        self
+    }
+
+    /// Current chart period.
+    pub fn period(&self) -> Period {
+        self.series.period()
+    }
+
+    /// Current theme choice.
+    pub fn theme_mode(&self) -> ThemeMode {
+        self.theme_mode
+    }
+
+    /// Whether synthetic ticks are currently advancing.
+    pub fn is_playing(&self) -> bool {
+        self.playback.playing
+    }
+
+    /// Current playback speed.
+    pub fn speed(&self) -> PlaybackSpeed {
+        self.playback.speed
+    }
+
+    /// Whether a synthetic tick feed is available for playback.
+    pub fn can_play(&self) -> bool {
+        self.playback.feed.is_some()
+    }
+
+    /// Number of applied synthetic ticks since the last data reload.
+    pub fn ticks(&self) -> u64 {
+        self.playback.ticks
+    }
+
+    /// Number of forming bars rolled into closed bars since the last reload.
+    pub fn rolled_bars(&self) -> u64 {
+        self.playback.rolled
+    }
+
+    /// Authoritative playback state for the host bridge.
+    pub fn playback_snapshot(&self) -> PlaybackSnapshot {
+        PlaybackSnapshot {
+            playing: self.playback.playing,
+            theme: self.theme_mode,
+            period: self.period(),
+            speed: self.playback.speed,
+        }
+    }
+
+    /// Start or pause playback. Starting requires an available tick feed.
+    pub fn set_playing(&mut self, playing: bool) -> bool {
+        if self.playback.playing == playing {
+            return false;
+        }
+        if playing && self.playback.feed.is_none() {
+            return false;
+        }
+        self.playback.playing = playing;
+        true
+    }
+
+    /// Toggle play/pause while preserving the current speed and data.
+    pub fn toggle_playing(&mut self) -> bool {
+        self.set_playing(!self.playback.playing)
+    }
+
+    /// Select a playback speed without changing the play/pause intent.
+    pub fn set_speed(&mut self, speed: PlaybackSpeed) -> bool {
+        if self.playback.speed == speed {
+            return false;
+        }
+        self.playback.speed = speed;
+        true
+    }
+
+    /// Cycle 1x → 4x → 16x → 1x without changing play state.
+    pub fn cycle_speed(&mut self) -> bool {
+        self.set_speed(self.playback.speed.next())
+    }
+
+    /// Switch between the dark and light chart themes.
+    pub fn set_theme_mode(&mut self, theme: ThemeMode) -> bool {
+        if self.theme_mode == theme {
+            return false;
+        }
+        self.theme_mode = theme;
+        self.theme = theme.theme();
+        true
+    }
+
+    /// Toggle dark/light without touching playback or the data feed.
+    pub fn toggle_theme(&mut self) -> bool {
+        self.set_theme_mode(self.theme_mode.toggled())
+    }
+
+    /// Rebuild the synthetic series for a new period, preserving play state,
+    /// speed and theme and restarting the tick feed and viewport.
+    pub fn set_period(&mut self, period: Period) -> bool {
+        let Some(symbol_index) = self.symbol_index else {
+            return false;
+        };
+        if self.period() == period {
+            return false;
+        }
+        let Ok(series) = build_synthetic_series(symbol_index, period) else {
+            return false;
+        };
+        self.replace_series(series);
+        true
+    }
+
+    /// Cycle the nine browser periods in display order.
+    pub fn cycle_period(&mut self) -> bool {
+        const PERIODS: [Period; 9] = [
+            Period::Min1,
+            Period::Min5,
+            Period::Min15,
+            Period::Min30,
+            Period::Hour1,
+            Period::Hour4,
+            Period::Day1,
+            Period::Week1,
+            Period::Month1,
+        ];
+        let current = self.period();
+        let next = PERIODS
+            .iter()
+            .position(|period| *period == current)
+            .map(|index| PERIODS[(index + 1) % PERIODS.len()])
+            .unwrap_or(PERIODS[0]);
+        self.set_period(next)
+    }
+
+    /// Restart the current data and viewport while retaining period, speed,
+    /// theme and the play/pause intent. For a synthetic session the tick feed
+    /// starts again from the last closed bar.
+    pub fn reset_session(&mut self) -> bool {
+        if let Some(symbol_index) = self.symbol_index {
+            let Ok(series) = build_synthetic_series(symbol_index, self.period()) else {
+                return false;
+            };
+            self.replace_series(series);
+            return true;
+        }
+        self.reset_view()
+    }
+
+    /// Advance one synthetic tick while playing. Returns true when the series
+    /// changed and the caller should redraw.
+    pub fn advance_tick(&mut self) -> bool {
+        if !self.playback.playing {
+            return false;
+        }
+        let Some(feed) = self.playback.feed.as_mut() else {
+            self.playback.playing = false;
+            return false;
+        };
+        let tick = feed.next_tick();
+        let outcome = match self.series.apply_tick(tick) {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                self.playback.playing = false;
+                return false;
+            }
+        };
+        if matches!(outcome, TickOutcome::Dropped(_)) {
+            return false;
+        }
+        if matches!(outcome, TickOutcome::RolledForming) {
+            self.playback.rolled = self.playback.rolled.saturating_add(1);
+        }
+        self.playback.ticks = self.playback.ticks.saturating_add(1);
+        let _ = self.indicators.sync_all(&self.series);
+        true
+    }
+
+    fn replace_series(&mut self, series: Series) {
+        self.series = series;
+        self.indicators.rebuild_all(&self.series);
+        self.update_title_for_period();
+        self.reset_view();
+        self.install_feed();
+    }
+
+    fn install_feed(&mut self) {
+        let feed = self.symbol_index.and_then(|symbol_index| {
+            self.series
+                .closed()
+                .last()
+                .copied()
+                .and_then(|last| TickFeed::new(symbol_index, self.series.period(), last).ok())
+        });
+        self.playback.feed = feed;
+        self.playback.ticks = 0;
+        self.playback.rolled = 0;
+        if self.playback.feed.is_none() {
+            self.playback.playing = false;
+        }
+    }
+
+    fn update_title_for_period(&mut self) {
+        if self.title_override {
+            return;
+        }
+        let Some(symbol_index) = self.symbol_index else {
+            return;
+        };
+        let symbol = SYMBOLS
+            .get(symbol_index)
+            .map(|symbol| symbol.code)
+            .unwrap_or("KLINE-DEMO");
+        self.title = format!(
+            "KLineGP | {symbol} {} | synthetic",
+            period_label(self.period())
+        );
+    }
+
+    fn reset_view(&mut self) -> bool {
+        let changed = self.state.apply(Action::SetViewport(Viewport {
+            right: 0.0,
+            bar_width: DEFAULT_BAR_CELLS * CELL_WIDTH,
+            right_padding_ratio: DEFAULT_RIGHT_PADDING_RATIO,
+        }));
+        let follow_changed = self.state.apply(Action::SetAutoFollow(true));
+        changed || follow_changed
+    }
+
+    /// Rasterizer stats from the last frame.
+    pub fn last_stats(&self) -> Option<RenderStats> {
+        self.last_stats
+    }
+
+    /// Number of scene primitives built for the last frame.
+    pub fn last_scene_prims(&self) -> usize {
+        self.last_scene_prims
+    }
+
+    /// Scene build duration in microseconds for the last frame.
+    pub fn last_scene_build_us(&self) -> f64 {
+        self.last_scene_build_us
+    }
+
+    /// Rasterization duration in microseconds for the last frame.
+    pub fn last_render_us(&self) -> f64 {
+        self.last_render_us
+    }
+
+    /// Apply one semantic input. Returns `true` when the caller should quit.
+    pub fn handle_input(&mut self, input: Input) -> bool {
+        match input {
+            Input::Quit => return true,
+            Input::Reset => {
+                let _ = self.reset_session();
+            }
+            Input::Follow => {
+                let _ = self.state.apply(Action::SetAutoFollow(true));
+            }
+            Input::PanLeft | Input::PanRight | Input::ZoomIn | Input::ZoomOut => {
+                let Some(plot) = self.last_plot else {
+                    return false;
+                };
+                let current = self.state.viewport();
+                let length = self.series.len();
+                let next = match input {
+                    Input::PanLeft | Input::PanRight => {
+                        let visible = plot.width / current.bar_width.max(1e-9);
+                        let step = (visible * 0.12).ceil().max(1.0);
+                        let delta = if matches!(input, Input::PanLeft) {
+                            -step
+                        } else {
+                            step
+                        };
+                        let mut viewport = current;
+                        viewport.right += delta;
+                        clamp_viewport(viewport, length, plot.width)
+                    }
+                    Input::ZoomIn | Input::ZoomOut => {
+                        // Terminal zoom steps by whole cells so candle bodies stay
+                        // aligned to the character grid at every zoom level.
+                        let cells = (current.bar_width / CELL_WIDTH).round().max(1.0);
+                        let max_cells = (MAX_BAR_WIDTH / CELL_WIDTH).floor().max(1.0);
+                        let next_cells = if matches!(input, Input::ZoomIn) {
+                            (cells + 1.0).min(max_cells)
+                        } else {
+                            (cells - 1.0).max(MIN_BAR_CELLS)
+                        };
+                        if (next_cells - cells).abs() < f64::EPSILON {
+                            current
+                        } else {
+                            let factor = next_cells / cells;
+                            let anchor = plot.x + plot.width * 0.5;
+                            clamp_viewport(
+                                zoom_at(&current, anchor, factor, plot),
+                                length,
+                                plot.width,
+                            )
+                        }
+                    }
+                    _ => current,
+                };
+                let viewport_changed = self.state.apply(Action::SetViewport(next));
+                let follow_changed = self.state.apply(Action::SetAutoFollow(false));
+                let _ = viewport_changed || follow_changed;
+            }
+        }
+        false
+    }
+
+    /// Render the full terminal frame into `buffer`. Returns rasterizer stats.
+    pub fn render(&mut self, area: Rect, buffer: &mut Buffer) -> RenderStats {
+        if area.width == 0 || area.height == 0 {
+            return RenderStats::default();
+        }
+        fill_buffer(
+            buffer,
+            area,
+            self.theme.axis_text,
+            self.theme.bg,
+            self.color_mode,
+        );
+
+        if area.height <= TITLE_ROW + FOOTER_ROW || area.width < 30 || area.height < 12 {
+            if area.height > 1 {
+                let style = self.text_style(self.theme.tooltip_text);
+                buffer.set_stringn(
+                    area.x + 1,
+                    area.y + 1,
+                    "terminal too small (need at least 30x12)",
+                    usize::from(area.width.saturating_sub(2)),
+                    style,
+                );
+            }
+            return RenderStats::default();
+        }
+
+        let inner = Rect::new(
+            area.x,
+            area.y + TITLE_ROW,
+            area.width,
+            area.height - TITLE_ROW - FOOTER_ROW,
+        );
+        let logical = SceneRect::new(
+            0.0,
+            0.0,
+            f64::from(inner.width) * CELL_WIDTH,
+            f64::from(inner.height) * CELL_HEIGHT,
+        );
+        let solved = solve_layout(&self.layout, logical);
+        let Some(main) = solved.panes.first() else {
+            return RenderStats::default();
+        };
+        if !main.plot.is_valid() {
+            return RenderStats::default();
+        }
+        let plot = main.plot;
+        self.last_plot = Some(plot);
+
+        let mut viewport = self.state.viewport();
+        if self.state.auto_follow() {
+            viewport.right = auto_follow_right(
+                self.series.len(),
+                viewport.bar_width,
+                plot.width,
+                viewport.right_padding_ratio,
+            );
+        }
+        let viewport = align_to_cell_centres(viewport, self.series.len(), plot);
+        if viewport != self.state.viewport() {
+            let _ = self.state.apply(Action::SetViewport(viewport));
+        }
+        let viewport = self.state.viewport();
+
+        let axis_scales = compute_axis_scales(
+            &self.series,
+            &viewport,
+            &self.layout,
+            &solved,
+            &self.indicators,
+            Some(PriceScaleMode::Linear),
+        );
+        let tick_formatters = AxisTickFormatters::new();
+        let tooltip_formatter = TooltipFormatter::new();
+        let load_status = LoadStatus::Idle;
+        let metrics = SceneMetrics {
+            min_price_label_spacing: 2.0 * CELL_HEIGHT,
+            min_time_label_spacing: 12.0 * CELL_WIDTH,
+            axis_label_font_size: CELL_HEIGHT,
+        };
+        let build_started = Instant::now();
+        let built = compose_chart_scene(&ChartSceneInput {
+            series: &self.series,
+            viewport: &viewport,
+            theme: &self.theme,
+            chart_style: ChartStyle::CandleSolid,
+            chart_layout: &self.layout,
+            solved: &solved,
+            axis_scales: &axis_scales,
+            indicators: &self.indicators,
+            overlays: &[],
+            selected_overlay: None,
+            crosshair: None,
+            dialog: None,
+            load_status: &load_status,
+            display_options: &self.display,
+            locale: Locale::EnUs,
+            tick_formatters: &tick_formatters,
+            tooltip_formatter: &tooltip_formatter,
+            show_last_price_line: true,
+            price_axis_style: PriceAxisStyle::standard(),
+            markers: &[],
+            hovered_marker: None,
+            active_marker: None,
+            marker_cards_allowed: false,
+            metrics,
+        });
+        let scene_build_us = build_started.elapsed().as_secs_f64() * 1_000_000.0;
+        let scene = terminal_scene(built.scene);
+        let scene_prims = scene.prims.len();
+
+        let render_started = Instant::now();
+        let options = RenderOptions::new(
+            CELL_WIDTH,
+            CELL_HEIGHT,
+            self.color_mode,
+            self.theme.bg,
+            self.theme.axis_text,
+        );
+        let stats = render_scene(&scene, inner, buffer, &options);
+        let render_us = render_started.elapsed().as_secs_f64() * 1_000_000.0;
+        self.last_scene_prims = scene_prims;
+        self.last_scene_build_us = scene_build_us;
+        self.last_render_us = render_us;
+        self.last_stats = Some(stats);
+
+        self.draw_chrome(area, buffer, plot);
+        stats
+    }
+
+    fn draw_chrome(&self, area: Rect, buffer: &mut Buffer, plot: SceneRect) {
+        let width = usize::from(area.width);
+        let title_style = self.text_style(self.theme.tooltip_text);
+        let hint_style = self.text_style(self.theme.axis_text);
+        let last = self.series.last();
+        let left = self.title.as_str();
+        let status = match last {
+            Some(bar) => {
+                let viewport = self.state.viewport();
+                let range = visible_range(&viewport, plot, self.series.len());
+                format!(
+                    "{} {} {} | last {} | bars {}..{}/{}",
+                    if self.playback.playing {
+                        "PLAY"
+                    } else {
+                        "PAUSE"
+                    },
+                    self.playback.speed.id(),
+                    self.theme_mode.id(),
+                    format_price_with_options(bar.close, &self.display),
+                    range.start,
+                    range.end,
+                    self.series.len()
+                )
+            }
+            None => format!(
+                "{} {} {} | empty series",
+                if self.playback.playing {
+                    "PLAY"
+                } else {
+                    "PAUSE"
+                },
+                self.playback.speed.id(),
+                self.theme_mode.id()
+            ),
+        };
+        let left_width = UnicodeWidthStr::width(left);
+        let status_width = UnicodeWidthStr::width(status.as_str());
+        buffer.set_stringn(area.x, area.y, left, width, title_style);
+        if left_width + status_width + 2 <= width {
+            let x = area.x + (width - status_width) as u16;
+            buffer.set_stringn(x, area.y, status.as_str(), status_width, hint_style);
+        }
+
+        let hint = "space play | s speed | p period | t theme | f follow | r reset | h/l pan | +/- zoom | q quit";
+        buffer.set_stringn(
+            area.x,
+            area.bottom().saturating_sub(1),
+            hint,
+            width,
+            hint_style,
+        );
+    }
+
+    fn text_style(&self, foreground: klinegp_core::Color) -> Style {
+        Style::default()
+            .fg(self.ratatui(foreground, self.theme.bg))
+            .bg(quantize_color(self.theme.bg, self.color_mode))
+    }
+
+    fn ratatui(&self, foreground: klinegp_core::Color, background: klinegp_core::Color) -> Color {
+        quantize_color(composite(foreground, background), self.color_mode)
+    }
+}
+
+/// Terminal adaptation of a shared scene: drop GPUI-only clickable legend
+/// action labels that have no pointer target in the terminal.
+pub fn terminal_scene(mut scene: Scene) -> Scene {
+    let params_label = Locale::EnUs.params_label();
+    scene.prims.retain(
+        |prim| !matches!(&prim.prim, Prim::Text { text, .. } if text.as_str() == params_label),
+    );
+    scene
+}
+
+/// Clamp the viewport and snap `right` so every bar centre lands at the centre
+/// of a terminal cell. With an integer number of cells per bar, this keeps the
+/// candle body and its Braille wick in the same column, so no glyph of one bar
+/// is drawn over the body colour of its neighbour.
+fn align_to_cell_centres(mut viewport: Viewport, series_len: usize, plot: SceneRect) -> Viewport {
+    if series_len == 0 || !plot.is_valid() {
+        return clamp_viewport(viewport, series_len, plot.width);
+    }
+    let cells = (viewport.bar_width / CELL_WIDTH).round().max(1.0);
+    viewport.bar_width = cells * CELL_WIDTH;
+    let mut viewport = clamp_viewport(viewport, series_len, plot.width);
+    let cells = (viewport.bar_width / CELL_WIDTH).round().max(1.0);
+    let padding = viewport.right_padding_ratio;
+    let low = clamp_viewport(
+        Viewport {
+            right: 0.0,
+            bar_width: viewport.bar_width,
+            right_padding_ratio: padding,
+        },
+        series_len,
+        plot.width,
+    )
+    .right;
+    let high = auto_follow_right(series_len, viewport.bar_width, plot.width, padding);
+    // We want the fractional part of x_i / cell_width to be 0.5:
+    //   x_i = plot.right() - (right - i) * bar_width, bar_width = cells * cell_width
+    // so `right * cells` must be congruent to `plot.right()/cell_width - 0.5`.
+    let target = (plot.right() / CELL_WIDTH - 0.5).rem_euclid(1.0);
+    let k_min = (low * cells - target).ceil();
+    let k_max = (high * cells - target).floor();
+    if k_min <= k_max {
+        let k = (viewport.right * cells - target)
+            .round()
+            .clamp(k_min, k_max);
+        viewport.right = (k + target) / cells;
+    }
+    viewport
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use klinegp_tui::to_plain_text;
+
+    fn render_text(app: &mut TuiApp, width: u16, height: u16) -> (String, RenderStats) {
+        let area = Rect::new(0, 0, width, height);
+        let mut buffer = Buffer::empty(area);
+        let stats = app.render(area, &mut buffer);
+        (to_plain_text(&buffer, area), stats)
+    }
+
+    #[test]
+    fn synthetic_chart_produces_cells_and_labels() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let (text, stats) = render_text(&mut app, 110, 34);
+        assert!(stats.quads > 0, "expected candle/background quads");
+        assert!(stats.lines > 0, "expected grid/candle/indicator lines");
+        assert!(stats.texts > 0, "expected axis/legend text");
+        assert!(stats.braille_dots > 0, "expected braille geometry");
+        assert!(text.contains("KLINE-DEMO"), "header missing: {text}");
+        assert!(text.contains("MA(20)"), "MA(20) legend missing: {text}");
+        assert!(
+            !text.contains("Params"),
+            "terminal legend kept GPUI action: {text}"
+        );
+        assert!(text.contains("VOL"), "VOL legend missing: {text}");
+        assert_eq!(text.lines().count(), 34);
+    }
+
+    #[test]
+    fn render_is_deterministic_while_following() {
+        let mut first = TuiApp::synthetic(1, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let mut second = TuiApp::synthetic(1, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let (a, _) = render_text(&mut first, 100, 30);
+        let (b, _) = render_text(&mut second, 100, 30);
+        let (a2, _) = render_text(&mut first, 100, 30);
+        assert_eq!(a, b);
+        assert_eq!(a, a2);
+    }
+
+    #[test]
+    fn pan_zoom_follow_and_reset_change_viewport() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+        let initial = app.viewport();
+        assert!(app.auto_follow());
+        assert!(!app.handle_input(Input::PanLeft));
+        let _ = render_text(&mut app, 100, 30);
+        let panned = app.viewport();
+        assert!(!app.auto_follow());
+        assert!(panned.right < initial.right);
+        assert!(!app.handle_input(Input::ZoomIn));
+        let _ = render_text(&mut app, 100, 30);
+        let zoomed = app.viewport();
+        assert!(zoomed.bar_width > panned.bar_width);
+        assert!(!app.handle_input(Input::Reset));
+        let _ = render_text(&mut app, 100, 30);
+        assert!(app.auto_follow());
+        assert!(
+            (app.viewport().bar_width - DEFAULT_BAR_CELLS * CELL_WIDTH).abs() < 1e-9,
+            "reset must restore the default bar pitch"
+        );
+        assert!(!app.handle_input(Input::PanRight));
+        let _ = render_text(&mut app, 100, 30);
+        assert!(!app.auto_follow());
+        assert!(!app.handle_input(Input::Follow));
+        let _ = render_text(&mut app, 100, 30);
+        assert!(app.auto_follow());
+        assert!(app.handle_input(Input::Quit));
+    }
+
+    #[test]
+    fn small_areas_do_not_panic() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::Ansi16).unwrap();
+        for (width, height) in [(1, 1), (20, 5), (29, 11), (30, 12), (80, 24)] {
+            let area = Rect::new(0, 0, width, height);
+            let mut buffer = Buffer::empty(area);
+            let _ = app.render(area, &mut buffer);
+        }
+    }
+
+    #[test]
+    fn playback_ticks_advance_forming_and_roll_bars() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert!(app.can_play());
+        assert_eq!(
+            app.playback_snapshot(),
+            PlaybackSnapshot {
+                playing: false,
+                theme: ThemeMode::Dark,
+                period: Period::Hour1,
+                speed: PlaybackSpeed::One,
+            }
+        );
+        assert!(!app.advance_tick(), "paused playback must not advance");
+        assert!(app.set_playing(true));
+        assert!(!app.set_playing(true));
+        let closed = app.series().len_closed();
+        let total = app.series().len();
+        assert!(app.advance_tick());
+        assert_eq!(app.ticks(), 1);
+        assert_eq!(app.series().len_closed(), closed);
+        assert_eq!(app.series().len(), total + 1);
+        for _ in 1..16 {
+            assert!(app.advance_tick());
+        }
+        assert_eq!(app.ticks(), 16);
+        assert_eq!(app.series().len_closed(), closed);
+        assert_eq!(app.series().len(), total + 1);
+        assert!(app.advance_tick());
+        assert_eq!(app.ticks(), 17);
+        assert_eq!(app.series().len_closed(), closed + 1);
+        assert_eq!(app.series().len(), total + 2);
+        assert_eq!(app.rolled_bars(), 1);
+    }
+
+    #[test]
+    fn pause_stops_ticks_and_speed_affects_cadence_metadata() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert!(app.set_speed(PlaybackSpeed::Four));
+        assert!(!app.set_speed(PlaybackSpeed::Four));
+        assert!(app.cycle_speed());
+        assert_eq!(app.speed(), PlaybackSpeed::Sixteen);
+        assert!(app.cycle_speed());
+        assert_eq!(app.speed(), PlaybackSpeed::One);
+        assert_eq!(PlaybackSpeed::One.interval_ms(), 500);
+        assert_eq!(PlaybackSpeed::Four.interval_ms(), 125);
+        assert_eq!(PlaybackSpeed::Sixteen.interval_ms(), 31);
+        assert!(app.set_playing(true));
+        assert!(app.advance_tick());
+        let total = app.series().len();
+        let ticks = app.ticks();
+        assert!(app.set_playing(false));
+        assert!(!app.advance_tick());
+        assert_eq!(app.series().len(), total);
+        assert_eq!(app.ticks(), ticks);
+        assert_eq!(app.speed(), PlaybackSpeed::One);
+        assert!(app.toggle_playing());
+        assert!(app.is_playing());
+    }
+
+    #[test]
+    fn period_change_preserves_play_state_speed_and_theme() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert!(app.set_playing(true));
+        assert!(app.set_speed(PlaybackSpeed::Sixteen));
+        assert!(app.toggle_theme());
+        assert!(app.advance_tick());
+        let _ = render_text(&mut app, 100, 30);
+        let _ = app.handle_input(Input::PanLeft);
+        assert!(!app.auto_follow());
+
+        assert!(app.set_period(Period::Min5));
+        assert!(!app.set_period(Period::Min5));
+        assert_eq!(
+            app.playback_snapshot(),
+            PlaybackSnapshot {
+                playing: true,
+                theme: ThemeMode::Light,
+                period: Period::Min5,
+                speed: PlaybackSpeed::Sixteen,
+            }
+        );
+        assert_eq!(app.series().period(), Period::Min5);
+        assert_eq!(app.series().len_closed(), 12_000);
+        assert_eq!(app.ticks(), 0);
+        assert!(app.auto_follow());
+        assert!(app.title().contains("KLINE-DEMO 5m"), "{}", app.title());
+        assert!(app.advance_tick());
+        assert!(app.cycle_period());
+        assert_eq!(app.period(), Period::Min15);
+    }
+
+    #[test]
+    fn reset_restarts_data_but_keeps_period_speed_theme_and_play_state() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert!(app.set_playing(true));
+        assert!(app.set_speed(PlaybackSpeed::Four));
+        assert!(app.toggle_theme());
+        assert!(app.set_period(Period::Min30));
+        for _ in 0..3 {
+            assert!(app.advance_tick());
+        }
+        let _ = render_text(&mut app, 100, 30);
+        let _ = app.handle_input(Input::PanLeft);
+        assert!(!app.auto_follow());
+
+        assert!(!app.handle_input(Input::Reset));
+        assert_eq!(
+            app.playback_snapshot(),
+            PlaybackSnapshot {
+                playing: true,
+                theme: ThemeMode::Light,
+                period: Period::Min30,
+                speed: PlaybackSpeed::Four,
+            }
+        );
+        assert_eq!(app.ticks(), 0);
+        assert_eq!(app.rolled_bars(), 0);
+        assert_eq!(app.series().len_closed(), 4_000);
+        assert!(app.auto_follow());
+        assert!(app.advance_tick());
+    }
+
+    #[test]
+    fn paused_reset_stays_paused_and_theme_changes_rendered_background() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert!(app.set_speed(PlaybackSpeed::Four));
+        assert!(app.toggle_theme());
+        assert!(!app.is_playing());
+        let _ = app.handle_input(Input::Reset);
+        assert!(!app.is_playing());
+        assert_eq!(app.speed(), PlaybackSpeed::Four);
+        assert_eq!(app.theme_mode(), ThemeMode::Light);
+
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buffer = Buffer::empty(area);
+        let _ = app.render(area, &mut buffer);
+        assert_eq!(buffer[(0, 0)].bg, Color::Rgb(255, 255, 255));
+        assert!(app.toggle_theme());
+        assert_eq!(app.theme_mode(), ThemeMode::Dark);
+        let mut buffer = Buffer::empty(area);
+        let _ = app.render(area, &mut buffer);
+        assert_eq!(buffer[(0, 0)].bg, Color::Rgb(0x0D, 0x11, 0x17));
+    }
+
+    #[test]
+    fn playback_ids_and_intervals_are_stable() {
+        for speed in PlaybackSpeed::ALL {
+            assert_eq!(PlaybackSpeed::parse(speed.id()), Some(speed));
+        }
+        assert_eq!(PlaybackSpeed::parse("2x"), None);
+        assert_eq!(ThemeMode::parse("dark"), Some(ThemeMode::Dark));
+        assert_eq!(ThemeMode::parse("light"), Some(ThemeMode::Light));
+        assert_eq!(ThemeMode::parse("neon"), None);
+        assert_eq!(ThemeMode::Dark.id(), "dark");
+        assert_eq!(ThemeMode::Light.id(), "light");
+    }
+
+    #[test]
+    fn external_series_has_no_synthetic_playback() {
+        let series = build_synthetic_series(0, Period::Min1).unwrap();
+        let mut app = TuiApp::new(series, "CSV", ColorMode::TrueColor);
+        assert!(!app.can_play());
+        assert!(!app.set_playing(true));
+        assert!(!app.is_playing());
+        assert!(!app.advance_tick());
+        assert!(!app.cycle_period());
+    }
+
+    fn assert_aligned_frame(app: &mut TuiApp, width: u16, height: u16, expected_cells: u32) {
+        use klinegp_core::{index_to_x, visible_range};
+
+        let area = Rect::new(0, 0, width, height);
+        let mut buffer = Buffer::empty(area);
+        let _ = app.render(area, &mut buffer);
+        let plot = app.last_plot.expect("rendered frame records the plot");
+        let viewport = app.viewport();
+        let cells = viewport.bar_width / CELL_WIDTH;
+        assert!(
+            (cells - cells.round()).abs() < 1e-9,
+            "bar width must be a whole number of cells: {}",
+            viewport.bar_width
+        );
+        assert_eq!(cells.round() as u32, expected_cells);
+        for index in visible_range(&viewport, plot, app.series.len()) {
+            let x = index_to_x(&viewport, index as f64, plot);
+            let frac = (x / CELL_WIDTH).rem_euclid(1.0);
+            assert!(
+                (frac - 0.5).abs() < 1e-6,
+                "bar {index} centre x={x} is not at a cell centre"
+            );
+        }
+        let up = Color::Rgb(app.theme.up.r, app.theme.up.g, app.theme.up.b);
+        let down = Color::Rgb(app.theme.down.r, app.theme.down.g, app.theme.down.b);
+        let mut candle_columns = std::collections::BTreeSet::new();
+        for y in 0..area.height {
+            for x in 0..area.width {
+                let cell = &buffer[(x, y)];
+                assert!(
+                    !(cell.bg == up && cell.fg == down),
+                    "down wick glyph on an up candle at ({x}, {y})"
+                );
+                assert!(
+                    !(cell.bg == down && cell.fg == up),
+                    "up wick glyph on a down candle at ({x}, {y})"
+                );
+                if cell.bg == up || cell.bg == down {
+                    candle_columns.insert(x);
+                }
+            }
+        }
+        // Every candle body must be separated from its neighbour by at least
+        // one untouched column; a run longer than the quantized body width means
+        // adjacent bars have merged visually.
+        let body_cells = ((0.7 * f64::from(expected_cells)).round() as usize).max(1);
+        let columns: Vec<u16> = candle_columns.into_iter().collect();
+        let mut run = 1usize;
+        for pair in columns.windows(2) {
+            if pair[1] == pair[0] + 1 {
+                run += 1;
+                assert!(
+                    run <= body_cells,
+                    "candle columns merged into a {run}-cell run at column {}",
+                    pair[1]
+                );
+            } else {
+                run = 1;
+            }
+        }
+    }
+
+    #[test]
+    fn candles_align_to_cell_centres_without_cross_colour_wicks() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert_aligned_frame(&mut app, 110, 34, 2);
+        assert!(!app.handle_input(Input::PanLeft));
+        assert_aligned_frame(&mut app, 110, 34, 2);
+        assert!(!app.handle_input(Input::ZoomIn));
+        assert_aligned_frame(&mut app, 110, 34, 3);
+        assert!(!app.handle_input(Input::ZoomOut));
+        assert_aligned_frame(&mut app, 110, 34, 2);
+        assert!(!app.handle_input(Input::ZoomOut));
+        assert_aligned_frame(&mut app, 110, 34, 2);
+    }
+
+    #[test]
+    fn ansi_snapshot_contains_escape_sequences() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::Ansi256).unwrap();
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buffer = Buffer::empty(area);
+        let _ = app.render(area, &mut buffer);
+        let ansi = klinegp_tui::to_ansi(&buffer, area);
+        assert!(ansi.contains("\x1b["));
+        assert!(ansi.contains("KLINE-DEMO"));
+    }
+}

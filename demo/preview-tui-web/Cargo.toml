@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "klinegp-preview-tui-web"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[[bin]]
+name = "klinegp-preview-tui-web"
+path = "src/main.rs"
+
+[dependencies]
+klinegp-core = { path = "../../crates/klinegp-core" }
+klinegp-tui = { path = "../../crates/klinegp-tui" }
+klinegp-tui-app = { path = "../../crates/klinegp-tui-app" }
+ratatui = { version = "=0.30.2", default-features = false }
+wasm-bindgen = "0.2"

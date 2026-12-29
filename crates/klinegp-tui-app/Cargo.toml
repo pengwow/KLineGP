@@ -1,0 +1,25 @@
+[package]
+name = "klinegp-tui-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Platform-neutral terminal chart application state for KLineGP."
+documentation = "https://docs.rs/klinegp-tui-app"
+readme = "README.md"
+repository.workspace = true
+homepage.workspace = true
+keywords = ["finance", "chart", "terminal", "candlestick", "tui"]
+categories = ["finance", "command-line-utilities", "visualization"]
+
+[lints]
+workspace = true
+
+[dependencies]
+klinegp-core = { version = "0.4.0", path = "../klinegp-core" }
+klinegp-tui = { version = "0.4.0", path = "../klinegp-tui" }
+ratatui = { version = "=0.30.2", default-features = false }
+unicode-width = "0.2"
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+web-time = "1"

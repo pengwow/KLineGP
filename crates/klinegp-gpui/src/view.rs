@@ -21,50 +21,37 @@ use gpui::{
 };
 use klinegp_core::indicator::{
     CustomIndicatorKey, IndicatorBuildError, IndicatorCatalog, IndicatorDefId, IndicatorDefinition,
-    IndicatorDefinitionError, IndicatorEntry, IndicatorId, IndicatorKey, IndicatorOutputStyle,
-    IndicatorRegistry, IndicatorRuntime, IndicatorSnapshot, IndicatorSpec,
+    IndicatorDefinitionError, IndicatorId, IndicatorKey, IndicatorOutputStyle, IndicatorRegistry,
+    IndicatorRuntime, IndicatorSnapshot, IndicatorSpec,
 };
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::marker::{
-    ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, layout_marker_frame, validate_markers,
+    ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, validate_markers,
 };
 use klinegp_core::overlay::{
     DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayColor, OverlayError, OverlayFilter,
     OverlayHit, OverlayId, OverlayKind, OverlayRemoval, OverlayStyle, hit_test_overlay,
     overlay_screen_points,
 };
-use klinegp_core::scene::build_markers;
 use klinegp_core::{
-    AXIS_LABEL_FONT_SIZE, Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome,
-    COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartState, ChartStyle,
-    CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO,
-    DRAG_START_THRESHOLD_PX, DataLoader, DataLoaderController, DialogKeyOutcome, DialogLayout,
-    DirtyFlag, DisplayOptions, DividerMachine, HexColorError, IndicatorBinding, IndicatorSet,
-    InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
-    LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO,
-    MAX_PRICE_PRECISION, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers,
-    MouseButton as CoreMouseButton, OutputDraw, OutputSpec, OverlayRenderContext, Pane,
-    PaneAxisScales, PaneId, PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period,
-    Point as CorePoint, PriceAxisStyle, PriceLabelContext, PriceScale, PriceScaleMode, PriceTick,
-    Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription, RealtimeUpdate, Rect,
-    RequestTicket, Scene, SceneBuilder, Series, SeriesError, SolvedLayout, SubscribeRequest,
-    SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme, ThemeOverrides, Tick,
-    TickOutcome, TimeLabelContext, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
-    auto_follow_right, build_candles_with_style, build_indicator_band,
-    build_indicator_band_with_blocks, build_indicator_circles_with_blocks_and_style,
-    build_indicator_circles_with_style, build_indicator_histogram_with_blocks_and_style,
-    build_indicator_histogram_with_style, build_indicator_lines_with_blocks_and_style,
-    build_indicator_lines_with_style, build_indicator_step, build_indicator_step_with_blocks,
-    build_last_price_line_with_style, build_legends_with_locale_and_crosshair,
-    build_load_banner_with_locale, build_overlays_with_context,
-    build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
-    build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
-    build_param_dialog, clamp_viewport, compute_axis_scales, default_analysis_indicators,
-    divider_at, export_scene_svg, format_hex_color, index_to_x, is_auto_follow,
-    last_price_tag_geometry_with_style, legend_hit, parse_hex_color,
-    price_tick_text_overlaps_bubble_with_font_size, price_ticks_with_options, price_to_y,
-    resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options, visible_range,
-    x_to_index, y_to_price, zoom_at,
+    Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome, BuiltScene,
+    COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartSceneInput,
+    ChartState, ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT,
+    DEFAULT_RIGHT_PADDING_RATIO, DRAG_START_THRESHOLD_PX, DataLoader, DataLoaderController,
+    DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions, DividerMachine, HexColorError,
+    IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
+    InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
+    LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION, Modifiers,
+    MouseButton as CoreMouseButton, Pane, PaneAxisScales, PaneId, PaneInteractionContext, PaneKind,
+    PaneYAxisLayout, ParamDialog, Period, Point as CorePoint, PriceAxisStyle, PriceScale,
+    PriceScaleMode, PriceTick, Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription,
+    RealtimeUpdate, Rect, RequestTicket, Scene, SceneMetrics, Series, SeriesError, SolvedLayout,
+    SubscribeRequest, SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme,
+    ThemeOverrides, Tick, TickOutcome, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
+    auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
+    default_analysis_indicators, divider_at, export_scene_svg, format_hex_color, index_to_x,
+    is_auto_follow, legend_hit, parse_hex_color, price_to_y, solve_layout, solve_y_axes,
+    visible_range, x_to_index, y_to_price, zoom_at,
 };
 
 use smol_str::SmolStr;
@@ -5534,7 +5521,7 @@ impl KLineChartView {
             self.scene_cache = Some(SceneCache {
                 key,
                 solved: solved.clone(),
-                scene: built.scene,
+                scene: Arc::new(built.scene),
                 main_visible,
                 axis_scales,
                 price_ticks: built.price_ticks,
@@ -6256,91 +6243,6 @@ impl KLineChartView {
     }
 }
 
-struct BuiltSceneData {
-    scene: Arc<Scene>,
-    /// 按 pane、再按轴分组的刻度（pane 内轴顺序同配置 `y_axes`）。
-    price_ticks: Vec<Vec<Vec<PriceTick>>>,
-    time_ticks: Vec<TimeTick>,
-    legend_hits: Vec<LegendHit>,
-    dialog_layout: Option<DialogLayout>,
-    axis_overlaps: usize,
-    axis_overflows: usize,
-    indicator_prims: usize,
-    load_banner: Option<LoadBannerLayout>,
-    marker_layout: MarkerFrameLayout,
-}
-
-/// 构建单个 `Band` 输出的场景图元：始终画自身边界线，仅在 `other` 非自引用、未越界、
-/// 可见且有数值时叠加填充；否则降级只画自身线（`other` 边界线由它自己的输出项按可见性绘制）。
-/// 降级路径同样传入 `self` 的样式覆盖，避免隐藏 `other` 时自身线丢失覆盖色/线宽。
-#[allow(clippy::too_many_arguments)]
-fn build_band_output_prims(
-    builder: &mut SceneBuilder,
-    viewport: &Viewport,
-    plot: Rect,
-    scale: &PriceScale,
-    entry: &IndicatorEntry,
-    output_index: usize,
-    self_spec: &OutputSpec,
-    theme: &Theme,
-) -> usize {
-    let Some(output) = entry.values(output_index) else {
-        return 0;
-    };
-    let OutputDraw::Band { other } = self_spec.draw else {
-        return 0;
-    };
-    let outputs = entry.outputs();
-    let self_blocks = entry.output_blocks(output_index);
-    let style = entry.output_style(output_index);
-    let other_pair =
-        if other.0 != output_index && other.0 < outputs.len() && entry.is_visible(other.0) {
-            entry
-                .values(other.0)
-                .map(|other_values| (other_values, &outputs[other.0]))
-        } else {
-            None
-        };
-
-    match other_pair {
-        Some((other_values, other_spec)) => match self_blocks {
-            Some(self_blocks) => build_indicator_band_with_blocks(
-                builder,
-                viewport,
-                plot,
-                scale,
-                output,
-                other_values,
-                self_blocks,
-                self_spec,
-                other_spec,
-                style,
-                theme,
-            ),
-            None => build_indicator_band(
-                builder,
-                viewport,
-                plot,
-                scale,
-                output,
-                other_values,
-                self_spec,
-                other_spec,
-                style,
-                theme,
-            ),
-        },
-        None => match self_blocks {
-            Some(blocks) => build_indicator_lines_with_blocks_and_style(
-                builder, viewport, plot, scale, output, blocks, self_spec, style, theme,
-            ),
-            None => build_indicator_lines_with_style(
-                builder, viewport, plot, scale, output, self_spec, style, theme,
-            ),
-        },
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn build_scene_data(
     series: &Series,
@@ -6366,395 +6268,33 @@ fn build_scene_data(
     hovered_marker: Option<MarkerId>,
     active_marker: Option<MarkerId>,
     marker_cards_allowed: bool,
-) -> BuiltSceneData {
-    let main_visible = chart_layout
-        .panes
-        .first()
-        .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
-    let pane_axes = solve_y_axes(chart_layout, solved);
-    let primary_plot = solved.panes.first().map(|pane| pane.plot);
-    let primary_price_scale = axis_scales
-        .first()
-        .and_then(PaneAxisScales::primary)
-        .map(|axis| &axis.scale);
-    let primary_price_axis = pane_axes
-        .first()
-        .and_then(|layout| layout.primary_axis().map(|axis| axis.rect))
-        .or_else(|| solved.panes.first().map(|pane| pane.price_axis))
-        .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
-    // 最新价标签气泡：与 `build_last_price_line` 共用同一几何。先算出矩形，供下方
-    // 在绘制价格轴时把被气泡压住的刻度文本剔除；网格线仍按完整刻度绘制。
-    let last_price_bubble = if show_last_price_line && main_visible {
-        primary_plot
-            .zip(primary_price_scale)
-            .and_then(|(plot, scale)| {
-                let last_bar = series.last()?;
-                last_price_tag_geometry_with_style(
-                    plot,
-                    primary_price_axis,
-                    last_bar.close,
-                    scale,
-                    display_options,
-                    &price_axis_style,
-                )
-                .map(|(bubble, _)| bubble)
-            })
-    } else {
-        None
-    };
-    let price_ticks_by_pane = solved
-        .panes
-        .iter()
-        .enumerate()
-        .map(|(index, pane)| {
-            axis_scales
-                .get(index)
-                .map(|scales| scales.axes.as_slice())
-                .unwrap_or(&[])
-                .iter()
-                .map(|axis_scale| {
-                    let mut ticks = price_ticks_with_options(
-                        &axis_scale.scale,
-                        pane.plot,
-                        MIN_PRICE_LABEL_SPACING,
-                        display_options,
-                    );
-                    if tick_formatters.has_price() {
-                        for tick in &mut ticks {
-                            let context = PriceLabelContext {
-                                pane: axis_scale.pane_id,
-                                axis_id: axis_scale.axis_id,
-                                mode: axis_scale.scale.mode,
-                                value: tick.value,
-                            };
-                            let label = tick_formatters.format_price_label(context, &tick.label);
-                            tick.label = label;
-                        }
-                    }
-                    ticks
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<Vec<Vec<PriceTick>>>>();
-    let primary_price_ticks = price_ticks_by_pane
-        .iter()
-        .map(|pane_ticks| pane_ticks.first().cloned().unwrap_or_default())
-        .collect::<Vec<Vec<PriceTick>>>();
-    let primary_price_scales = axis_scales
-        .iter()
-        .filter_map(|pane| pane.primary().map(|axis| axis.scale))
-        .collect::<Vec<PriceScale>>();
-    let mut time_tick_vec = solved
-        .panes
-        .first()
-        .map(|pane| {
-            time_ticks_with_options(
-                series,
-                viewport,
-                pane.plot,
-                MIN_TIME_LABEL_SPACING,
-                display_options,
-            )
-        })
-        .unwrap_or_default();
-    if tick_formatters.has_time() {
-        for tick in &mut time_tick_vec {
-            if let Some(bar) = series.get(tick.index) {
-                let context = TimeLabelContext {
-                    period: series.period(),
-                    index: tick.index,
-                    timestamp_ms: bar.ts,
-                    timezone: display_options.timezone,
-                };
-                let label = tick_formatters.format_time_label(context, &tick.label);
-                tick.label = label;
-            }
-        }
-    }
-    // 被最新价标签气泡压住的价格刻度文本不绘制：只过滤首 pane 主轴（`ticks[0]`，
-    // 与 `build_pane_axes_with_y_axis_ticks` 的绘制顺序一致）中垂直相交的刻度；
-    // 网格线仍用未过滤的 `primary_price_ticks`，被剔除的刻度也不计入标签重叠统计。
-    let mut drawn_price_ticks = price_ticks_by_pane.clone();
-    hide_ticks_under_price_bubble(
-        &mut drawn_price_ticks,
-        last_price_bubble,
-        price_axis_style.label_font_size,
-    );
-    let (axis_overlaps, axis_overflows) = axis_checks(solved, &drawn_price_ticks, &time_tick_vec);
-
-    let mut builder = SceneBuilder::new();
-    let _ = build_pane_background(&mut builder, solved, theme);
-    let _ = build_pane_grid(
-        &mut builder,
-        solved,
-        &primary_price_ticks,
-        &time_tick_vec,
-        theme,
-    );
-    for (index, pane_layout) in solved.panes.iter().enumerate() {
-        let is_main = chart_layout
-            .panes
-            .get(index)
-            .is_some_and(|pane| matches!(pane.kind, PaneKind::Main));
-        if is_main
-            && let Some(scale) = axis_scales
-                .get(index)
-                .and_then(PaneAxisScales::primary)
-                .map(|axis| &axis.scale)
-        {
-            let _ = build_candles_with_style(
-                &mut builder,
-                series,
-                viewport,
-                scale,
-                pane_layout.plot,
-                theme,
-                chart_style,
-            );
-        }
-    }
-    let mut indicator_prims = 0usize;
-    for entry in indicators.entries() {
-        let Some(index) = solved
-            .panes
-            .iter()
-            .position(|pane| pane.pane_id == entry.pane())
-        else {
-            continue;
-        };
-        let Some(pane) = chart_layout.panes.get(index) else {
-            continue;
-        };
-        let Some(pane_scales) = axis_scales.get(index) else {
-            continue;
-        };
-        let axis_id = resolve_indicator_axis_id(entry, &pane.y_axes);
-        let Some(axis_scale) = pane_scales.axis(axis_id) else {
-            continue;
-        };
-        let scale = &axis_scale.scale;
-        let plot = solved.panes[index].plot;
-        let outputs = entry.outputs();
-        for (output_index, spec) in outputs.iter().enumerate() {
-            if !entry.is_visible(output_index) {
-                continue;
-            }
-            let Some(output) = entry.values(output_index) else {
-                continue;
-            };
-            let blocks = entry.output_blocks(output_index);
-            let style = entry.output_style(output_index);
-            indicator_prims += match spec.draw {
-                OutputDraw::Line => match blocks {
-                    Some(blocks) => build_indicator_lines_with_blocks_and_style(
-                        &mut builder,
-                        viewport,
-                        plot,
-                        scale,
-                        output,
-                        blocks,
-                        spec,
-                        style,
-                        theme,
-                    ),
-                    None => build_indicator_lines_with_style(
-                        &mut builder,
-                        viewport,
-                        plot,
-                        scale,
-                        output,
-                        spec,
-                        style,
-                        theme,
-                    ),
-                },
-                OutputDraw::Histogram => match blocks {
-                    Some(blocks) => build_indicator_histogram_with_blocks_and_style(
-                        &mut builder,
-                        series,
-                        viewport,
-                        plot,
-                        scale,
-                        output,
-                        blocks,
-                        spec,
-                        style,
-                        theme,
-                    ),
-                    None => build_indicator_histogram_with_style(
-                        &mut builder,
-                        series,
-                        viewport,
-                        plot,
-                        scale,
-                        output,
-                        spec,
-                        style,
-                        theme,
-                    ),
-                },
-                OutputDraw::Circle => match blocks {
-                    Some(blocks) => build_indicator_circles_with_blocks_and_style(
-                        &mut builder,
-                        series,
-                        viewport,
-                        plot,
-                        scale,
-                        output,
-                        blocks,
-                        spec,
-                        style,
-                        theme,
-                    ),
-                    None => build_indicator_circles_with_style(
-                        &mut builder,
-                        series,
-                        viewport,
-                        plot,
-                        scale,
-                        output,
-                        spec,
-                        style,
-                        theme,
-                    ),
-                },
-                OutputDraw::Step => match blocks {
-                    Some(blocks) => build_indicator_step_with_blocks(
-                        &mut builder,
-                        viewport,
-                        plot,
-                        scale,
-                        output,
-                        blocks,
-                        spec,
-                        style,
-                        theme,
-                    ),
-                    None => build_indicator_step(
-                        &mut builder,
-                        viewport,
-                        plot,
-                        scale,
-                        output,
-                        spec,
-                        style,
-                        theme,
-                    ),
-                },
-                OutputDraw::Band { .. } => build_band_output_prims(
-                    &mut builder,
-                    viewport,
-                    plot,
-                    scale,
-                    entry,
-                    output_index,
-                    spec,
-                    theme,
-                ),
-                // 未知的未来绘制语义跳过，不构造无效图元。
-                _ => 0,
-            };
-        }
-    }
-    let _ = build_pane_axes_with_y_axis_ticks_with_style(
-        &mut builder,
-        solved,
-        &pane_axes,
-        &drawn_price_ticks,
-        &time_tick_vec,
-        theme,
-        &price_axis_style,
-    );
-    let legend_hits = build_legends_with_locale_and_crosshair(
-        &mut builder,
-        solved,
-        chart_layout,
-        indicators,
-        theme,
-        locale,
-        crosshair.map(|state| state.index),
-        display_options,
-    );
-    let mut marker_layout = MarkerFrameLayout::default();
-    if main_visible && let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
-        let overlay_context = OverlayRenderContext {
-            price_axis: primary_price_axis,
-            display: display_options,
-        };
-        let _ = build_overlays_with_context(
-            &mut builder,
-            overlays,
-            selected_overlay,
-            series,
-            viewport,
-            plot,
-            price_scale,
-            theme,
-            Some(&overlay_context),
-        );
-        if show_last_price_line && let Some(last_bar) = series.last() {
-            let _ = build_last_price_line_with_style(
-                &mut builder,
-                plot,
-                primary_price_axis,
-                last_bar.close,
-                price_scale,
-                theme,
-                display_options,
-                &price_axis_style,
-            );
-        }
-        // 浮层打开时只暂不产出详情卡（hovered 数据也隐藏），气泡照常绘制；active 状态保留在 View。
-        let card_hovered = marker_cards_allowed.then_some(hovered_marker).flatten();
-        let card_active = marker_cards_allowed.then_some(active_marker).flatten();
-        marker_layout = layout_marker_frame(
-            series,
-            viewport,
-            plot,
-            price_scale,
-            markers,
-            card_hovered,
-            card_active,
-        );
-        let _ = build_markers(&mut builder, &marker_layout, markers, plot, theme);
-    }
-    // 标记详情卡（hover/active）显示时只抑制 OHLC tooltip 文本框：复用现有 formatter
-    // 的空行回调，不改宿主配置；十字线与轴气泡照常绘制。
-    let suppressed_tooltip_formatter;
-    let active_tooltip_formatter = if marker_layout.card.is_some() {
-        suppressed_tooltip_formatter = TooltipFormatter::new().with_lines(|_, _| Vec::new());
-        &suppressed_tooltip_formatter
-    } else {
-        tooltip_formatter
-    };
-    let _ = build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
-        &mut builder,
+) -> BuiltScene {
+    compose_chart_scene(&ChartSceneInput {
         series,
         viewport,
-        solved,
-        &primary_price_scales,
         theme,
+        chart_style,
+        chart_layout,
+        solved,
+        axis_scales,
+        indicators,
+        overlays,
+        selected_overlay,
         crosshair,
+        dialog,
+        load_status,
         display_options,
-        active_tooltip_formatter,
-        &price_axis_style,
-    );
-    let dialog_layout =
-        dialog.map(|dialog| build_param_dialog(&mut builder, solved.available, dialog, theme));
-    let load_banner =
-        build_load_banner_with_locale(&mut builder, solved.available, load_status, theme, locale);
-    BuiltSceneData {
-        scene: Arc::new(builder.finish()),
-        price_ticks: drawn_price_ticks,
-        time_ticks: time_tick_vec,
-        legend_hits,
-        dialog_layout,
-        axis_overlaps,
-        axis_overflows,
-        indicator_prims,
-        load_banner,
-        marker_layout,
-    }
+        locale,
+        tick_formatters,
+        tooltip_formatter,
+        show_last_price_line,
+        price_axis_style,
+        markers,
+        hovered_marker,
+        active_marker,
+        marker_cards_allowed,
+        metrics: SceneMetrics::default(),
+    })
 }
 
 impl Drop for KLineChartView {
@@ -6762,77 +6302,6 @@ impl Drop for KLineChartView {
         self.teardown_realtime();
         self.realtime_task = None;
     }
-}
-
-/// 从各 pane 各轴的刻度列表中剔除被最新价标签气泡压住的刻度文本。
-///
-/// 只过滤首 pane 主轴（`price_ticks[0][0]`，与 `build_pane_axes_with_y_axis_ticks`
-/// 绘制 `pane_axes[0].axes[0]` 时取用的列表一致）；其它 pane/轴、网格线以及原始
-/// 未过滤列表保持不动。`bubble` 为 `None` 或无效时尚无已绘制的气泡，列表不变。
-fn hide_ticks_under_price_bubble(
-    price_ticks: &mut [Vec<Vec<PriceTick>>],
-    bubble: Option<Rect>,
-    label_font_size: f64,
-) {
-    let Some(bubble) = bubble.filter(Rect::is_valid) else {
-        return;
-    };
-    let Some(ticks) = price_ticks
-        .first_mut()
-        .and_then(|pane_ticks| pane_ticks.first_mut())
-    else {
-        return;
-    };
-    ticks.retain(|tick| {
-        !price_tick_text_overlaps_bubble_with_font_size(tick.y, bubble, label_font_size)
-    });
-}
-
-fn axis_checks(
-    solved: &SolvedLayout,
-    price_ticks_by_pane: &[Vec<Vec<PriceTick>>],
-    time_ticks: &[TimeTick],
-) -> (usize, usize) {
-    let mut overlaps = 0usize;
-    let mut overflows = 0usize;
-    for (pane, pane_ticks) in solved.panes.iter().zip(price_ticks_by_pane.iter()) {
-        for ticks in pane_ticks {
-            for pair in ticks.windows(2) {
-                if pair[1].y - pair[0].y < MIN_PRICE_LABEL_SPACING - 1e-6 {
-                    overlaps += 1;
-                }
-            }
-            for tick in ticks {
-                if !tick.y.is_finite()
-                    || tick.y < pane.plot.top() - 1e-6
-                    || tick.y > pane.plot.bottom() + 1e-6
-                {
-                    overflows += 1;
-                }
-            }
-        }
-    }
-    for pair in time_ticks.windows(2) {
-        if pair[1].x - pair[0].x < MIN_TIME_LABEL_SPACING - 1e-6 {
-            overlaps += 1;
-        }
-    }
-    let Some(first_pane) = solved.panes.first() else {
-        return (overlaps, overflows);
-    };
-    for tick in time_ticks {
-        if !tick.x.is_finite() {
-            overflows += 1;
-            continue;
-        }
-        let half_width = tick.label.chars().count() as f64 * AXIS_LABEL_FONT_SIZE * 0.62 / 2.0;
-        if tick.x - half_width < first_pane.plot.left() - 1e-6
-            || tick.x + half_width > first_pane.plot.right() + 1e-6
-        {
-            overflows += 1;
-        }
-    }
-    (overlaps, overflows)
 }
 
 fn core_point(position: Point<Pixels>) -> CorePoint {
@@ -6945,7 +6414,7 @@ fn compact_price_axis_enabled(enabled: bool, viewport_width: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use klinegp_core::auto_follow_right;
+    use klinegp_core::{AXIS_LABEL_FONT_SIZE, auto_follow_right, hide_ticks_under_price_bubble};
 
     #[test]
     fn chart_config_defaults_match_p4_contract() {

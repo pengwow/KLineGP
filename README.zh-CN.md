@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-KLineGP 是面向 GPUI 桌面应用的 Rust 原生金融 K 线图表库。`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算；`klinegp-gpui` 基于 GPUI 0.3 提供离屏准备、绘制、文本缓存与输入适配；`klinegp` 是统一门面，并提供带版本号的 Overlay JSON 持久化。
+KLineGP 是面向 GPUI 桌面应用的 Rust 原生金融 K 线图表库。`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算；`klinegp-gpui` 基于 GPUI 0.3 提供离屏准备、绘制、文本缓存与输入适配；`klinegp` 是统一门面，并提供带版本号的 Overlay JSON 持久化；`klinegp-tui` 将同一套 core 场景栅格化到终端；`klinegp-tui-app` 保存平台无关的终端状态与输入，供原生 `klinegp-cli` 命令和浏览器演示共用。
 
 这个库用于嵌入宿主应用：窗口由宿主创建，行情通过 `Series`、`DataLoader` 与 `Tick` 注入。仓库内的 Web 与桌面预览渲染同一套 Rust/GPUI 图表代码，只使用确定性合成数据；两者都不连接行情源，也不包含完整交易终端。
 
@@ -26,6 +26,7 @@ Web 预览是基于 GPUI Web/WebAssembly 的静态构建，面向支持 WebGPU �
 - **事件标记：** 主价格窗格上只读、由宿主拥有的标记层——`ChartMarker` 气泡支持 bar/point 锚点、悬停与固定详情卡片，以及独立的 `MarkersChanged` / `MarkerInteractionChanged` 图表事件。不属于 `Overlay` 或 `overlay_store`；行为与限制见能力指南。
 - **宿主集成：** 多条独立 Y 轴、中英文界面、深/浅主题、可注入的刻度与 tooltip 格式化器、图表事件、快捷键，以及已求解场景的 SVG 导出。
 - **数据与规模：** 已收盘与正在形成的 bar、经 `DataLoader` 的异步历史加载、经 `push_tick` 的 tick 合并、四档 LOD 与 64-bar 块摘要，支撑大序列。
+- **终端图表（首期）：** `klinegp-tui` 把共享的 core 场景映射到 `ratatui-core` 缓冲，支持 truecolor/256/16/mono、CJK 宽度文本与 mono 形状冗余；`klinegp-cli` 提供两窗格图表、合成/CSV 输入、键盘平移/缩放/跟随/重置与 `--once`/`--ansi` 快照。浏览器演示还提供合成 Tick 播放（播放/暂停、1×/4×/16×）、主题与周期控制。鼠标、Overlay、Marker、弹窗与实时数据尚未包含。
 - **持久化：** 带版本号的 `overlay_store` JSON，拒绝未知版本与重复 id。
 
 ## 安装
@@ -39,6 +40,18 @@ gpui = "=0.3.0"
 ```
 
 只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.4.0"`。API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。宿主直接依赖图表库时，需使用与 `klinegp-gpui` 一致的 `gpui` 版本。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
+
+## 终端图表
+
+`klinegp-tui` 是共享 core 场景的 `ratatui-core` 栅格化库；`klinegp-tui-app` 保存平台无关的终端应用状态与输入，`klinegp-cli` 再补上原生 crossterm 循环，安装的二进制名为 `klinegp`。首期范围：CSV 与确定性合成数据、主图 + 成交量两窗格、MA(20)/MA(60)/VOL、键盘平移/缩放/跟随/重置，以及 `--once`/`--ansi` 单帧输出。同一套状态与渲染器也通过 WASM 运行在[浏览器 TUI 演示](demo/preview-tui-web/README.md)中，并额外提供合成 Tick 播放（播放/暂停、1×/4×/16×）、深/浅主题与九周期切换。鼠标、Overlay、Marker、弹窗、运行时换标的与实时数据尚未包含。
+
+```sh
+cargo run -p klinegp-cli --release -- --once --stats --cols 110 --rows 34
+cargo run -p klinegp-cli --release -- --csv demo/preview-tui/examples/sample.csv --once
+cargo run -p klinegp-cli --release --
+```
+
+详见 [klinegp-cli/README.md](crates/klinegp-cli/README.md)、[klinegp-tui-app/README.md](crates/klinegp-tui-app/README.md) 与 [klinegp-tui/README.md](crates/klinegp-tui/README.md)。隔离的 [demo/preview-tui](demo/preview-tui/README.md) 是历史可行性 spike，不是生产入口。可交互的[浏览器 TUI 演示](demo/preview-tui-web/README.md) 用 WebAssembly 运行同一套应用；目前文档站中通过演示开关开启。
 
 ## 文档
 
