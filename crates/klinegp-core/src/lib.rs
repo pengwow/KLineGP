@@ -36,9 +36,9 @@ pub use data::{
     SeriesError, SymbolId, SymbolMeta, Tick, TickError, TickOutcome,
 };
 pub use format::{
-    DisplayOptions, MAX_PRICE_PRECISION, TimeZoneOffset, format_change_percent_with_options,
-    format_decimal, format_price_with_options, format_time_label_in_zone,
-    format_tooltip_time_in_zone, format_volume_with_options,
+    BigNumberStyle, DisplayOptions, MAX_PRICE_PRECISION, TimeZoneOffset, format_big_number,
+    format_change_percent_with_options, format_decimal, format_price_with_options,
+    format_time_label_in_zone, format_tooltip_time_in_zone, format_volume_with_options,
 };
 pub use geometry::{Point, Rect};
 pub use i18n::Locale;
@@ -85,9 +85,10 @@ pub use overlay::{
     OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE,
     OVERLAY_LABEL_FONT_SIZE, OVERLAY_MAX_LINE_WIDTH, OVERLAY_MIN_LINE_WIDTH,
     OVERLAY_SNAP_TOLERANCE_PX, OVERLAY_TEXT_FONT_SIZE, OVERLAY_TEXT_MAX_CHARS, Overlay,
-    OverlayColor, OverlayError, OverlayHit, OverlayId, OverlayKind, OverlayLineStyle, OverlayPart,
-    OverlayStyle, SnapOptions, fib_levels, format_hex_color, hit_test_overlay, next_overlay_id,
-    overlay_screen_points, parse_hex_color, snap_point, validate_overlays,
+    OverlayColor, OverlayError, OverlayFilter, OverlayHit, OverlayId, OverlayKind,
+    OverlayLineStyle, OverlayPart, OverlayRemoval, OverlayStyle, SnapOptions, fib_levels,
+    format_hex_color, hit_test_overlay, next_overlay_id, overlay_screen_points, parse_hex_color,
+    snap_point, validate_overlays,
 };
 pub use realtime::DirtyFlag;
 pub use scale::{

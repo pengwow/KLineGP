@@ -4,6 +4,7 @@
 //! theme, cx))` 创建 Entity，再通过 `parent.child(entity)` 挂载。所有绘制坐标来自
 //! prepaint 的窗口 bounds；事件位置在当帧回调中减去当帧 origin，绝不缓存绝对窗口 bounds。
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 #[cfg(not(target_family = "wasm"))]
@@ -28,8 +29,9 @@ use klinegp_core::marker::{
     ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, layout_marker_frame, validate_markers,
 };
 use klinegp_core::overlay::{
-    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayColor, OverlayError, OverlayHit,
-    OverlayId, OverlayKind, OverlayStyle, hit_test_overlay, overlay_screen_points,
+    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayColor, OverlayError, OverlayFilter,
+    OverlayHit, OverlayId, OverlayKind, OverlayRemoval, OverlayStyle, hit_test_overlay,
+    overlay_screen_points,
 };
 use klinegp_core::scene::build_markers;
 use klinegp_core::{
@@ -2453,6 +2455,73 @@ impl KLineChartView {
             self.after_overlay_change(cx);
         }
         changed
+    }
+
+    /// 按条件查询 Overlay id，返回顺序与 `overlays()`（绘制顺序）一致。
+    ///
+    /// `filter` 中为 `None` 的维度不限制；本方法为只读查询，不解锁锁定对象、
+    /// 不改变列表顺序，也不修改选择、状态 revision 或触发重绘与事件。
+    pub fn overlay_ids(&self, filter: &OverlayFilter) -> Vec<OverlayId> {
+        self.overlays()
+            .iter()
+            .filter(|overlay| filter.matches(overlay))
+            .map(|overlay| overlay.id)
+            .collect()
+    }
+
+    /// 按 id 批量删除未锁定的 Overlay，返回分类报告 [`OverlayRemoval`]。
+    ///
+    /// 同一 id 只按首次出现处理一次；`removed`、`skipped_locked`、`skipped_unknown`
+    /// 各自保持首次输入顺序且无重复。锁定对象不删除并记入 `skipped_locked`，不存在的 id
+    /// 记入 `skipped_unknown`；与 `clear_overlays` 不同，本方法绝不强制删除锁定对象。
+    ///
+    /// 只要实际删除了至少一个对象，所有删除合并为一次 `after_overlay_change` 收尾：
+    /// 只递增一次 `ui_revision`、请求一次重绘并发射一批事件（一次 `OverlaysChanged`，
+    /// 若被删对象包含当前选中则先清空选择并随后发射一次 `SelectionChanged`，顺序遵循
+    /// 固定快照事件顺序）。若 `removed` 为空（全部跳过或输入为空），则不修改状态、
+    /// 不递增 `state.revision()` / `ui_revision`、不请求重绘、不发任何事件，也不执行
+    /// `after_overlay_change` 的十字光标/草稿/菜单清理副作用。
+    pub fn remove_overlays(&mut self, ids: &[OverlayId], cx: &mut Context<Self>) -> OverlayRemoval {
+        let mut result = OverlayRemoval::default();
+        let mut seen = HashSet::with_capacity(ids.len());
+        for &id in ids {
+            // 去重同时保持首次输入顺序，避免重复 id 二次计入跳过列表或重复删除。
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(overlay) = self.state.overlay(id) else {
+                result.skipped_unknown.push(id);
+                continue;
+            };
+            if overlay.locked {
+                result.skipped_locked.push(id);
+                continue;
+            }
+            // 已确认存在且未锁定，正常路径必删除成功；仍按 apply 返回值记账避免误报。
+            if self.state.apply(Action::DeleteOverlay(id)) {
+                result.removed.push(id);
+            }
+        }
+        if !result.removed.is_empty() {
+            self.after_overlay_change(cx);
+        }
+        result
+    }
+
+    /// 删除所有匹配 `filter` 的 Overlay，返回与 [`Self::remove_overlays`] 相同的报告。
+    ///
+    /// 实现等价于先 `overlay_ids(filter)` 再 `remove_overlays`。注意：若过滤条件
+    /// （例如 `locked: None` 或仅指定 `kind`）匹配到了锁定对象，它们会作为候选 id
+    /// 传入批量删除并被如实记入返回值的 `skipped_locked`；未被过滤条件匹配到的锁定
+    /// 对象不会出现在 `skipped_locked` 中。事件合并发射与无删除零副作用规则同
+    /// [`Self::remove_overlays`]。
+    pub fn remove_overlays_matching(
+        &mut self,
+        filter: &OverlayFilter,
+        cx: &mut Context<Self>,
+    ) -> OverlayRemoval {
+        let ids = self.overlay_ids(filter);
+        self.remove_overlays(&ids, cx)
     }
 
     /// 设置指定 Overlay 的锁定状态；成功时返回 true 并请求重绘。

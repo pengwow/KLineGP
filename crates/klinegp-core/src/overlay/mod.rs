@@ -496,6 +496,39 @@ impl Overlay {
     }
 }
 
+/// Overlay 条件过滤：字段为 `None` 表示该维度不限制。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OverlayFilter {
+    /// 按工具种类过滤。
+    pub kind: Option<OverlayKind>,
+    /// 按锁定状态过滤。
+    pub locked: Option<bool>,
+    /// 按可见状态过滤。
+    pub visible: Option<bool>,
+}
+
+impl OverlayFilter {
+    /// 判断给定 Overlay 是否同时满足所有非 `None` 维度的条件。
+    pub fn matches(&self, overlay: &Overlay) -> bool {
+        self.kind.is_none_or(|kind| overlay.kind == kind)
+            && self.locked.is_none_or(|locked| overlay.locked == locked)
+            && self
+                .visible
+                .is_none_or(|visible| overlay.visible == visible)
+    }
+}
+
+/// `remove_overlays` 批量删除结果报告：各列表内 id 均按输入首次出现顺序且不重复。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OverlayRemoval {
+    /// 实际成功删除的 id。
+    pub removed: Vec<OverlayId>,
+    /// 因对象已锁定而跳过的 id。
+    pub skipped_locked: Vec<OverlayId>,
+    /// 因对象不存在而跳过的 id。
+    pub skipped_unknown: Vec<OverlayId>,
+}
+
 /// Overlay 创建与校验失败原因。
 #[derive(Clone, Debug, PartialEq, Error)]
 pub enum OverlayError {

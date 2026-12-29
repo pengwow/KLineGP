@@ -32,3 +32,61 @@ fn facade_exposes_runtime_pane_types_and_maximized_getter() {
     let _zoom_setter: fn(&mut KLineChartView, bool) -> bool = KLineChartView::set_zoom_enabled;
     let _scroll_setter: fn(&mut KLineChartView, bool) -> bool = KLineChartView::set_scroll_enabled;
 }
+
+#[test]
+fn facade_exposes_overlay_filter_and_removal_types_and_serialization() {
+    use klinegp::{
+        DataPoint, Overlay, OverlayFilter, OverlayId, OverlayKind, OverlayRemoval,
+        deserialize_overlays, serialize_overlays,
+    };
+
+    let anchors = [
+        DataPoint {
+            time_ms: 1_700_000_000_000.0,
+            price: 100.0,
+        },
+        DataPoint {
+            time_ms: 1_700_000_060_000.0,
+            price: 102.0,
+        },
+    ];
+    let free = Overlay::new(OverlayId(1), OverlayKind::TrendLine, anchors).expect("valid overlay");
+    let mut locked = free.clone();
+    locked.id = OverlayId(2);
+    locked.locked = true;
+    let all = [free.clone(), locked];
+
+    let filter = OverlayFilter {
+        locked: Some(false),
+        ..OverlayFilter::default()
+    };
+    let survivors: Vec<Overlay> = all
+        .iter()
+        .filter(|overlay| filter.matches(overlay))
+        .cloned()
+        .collect();
+    assert_eq!(survivors.len(), 1);
+    assert_eq!(survivors[0].id, OverlayId(1));
+
+    let report = OverlayRemoval {
+        removed: vec![OverlayId(99)],
+        ..OverlayRemoval::default()
+    };
+    assert_eq!(report.removed, vec![OverlayId(99)]);
+    assert!(report.skipped_locked.is_empty());
+
+    let json = serialize_overlays(&survivors).expect("serialize surviving overlays");
+    let restored = deserialize_overlays(&json).expect("deserialize surviving overlays");
+    assert_eq!(
+        restored, survivors,
+        "serialized survivors reflect filtered removal"
+    );
+}
+
+#[test]
+fn facade_exposes_big_number_formatting() {
+    assert_eq!(
+        klinegp::format_big_number(1234.0, 1, klinegp::BigNumberStyle::International),
+        "1.2K"
+    );
+}

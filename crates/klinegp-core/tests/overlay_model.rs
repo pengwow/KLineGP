@@ -27,6 +27,41 @@ fn raw_bar(ts: i64, close: f64) -> Bar {
 }
 
 #[test]
+fn overlay_filter_and_removal_defaults_are_unconstrained_and_empty() {
+    let filter = klinegp_core::OverlayFilter::default();
+    assert_eq!(filter.kind, None);
+    assert_eq!(filter.locked, None);
+    assert_eq!(filter.visible, None);
+
+    let mut item = Overlay::new(
+        OverlayId(7),
+        OverlayKind::Rect,
+        [
+            DataPoint {
+                time_ms: BASE_TS as f64,
+                price: 100.0,
+            },
+            DataPoint {
+                time_ms: (BASE_TS + 5 * MINUTE) as f64,
+                price: 105.0,
+            },
+        ],
+    )
+    .expect("valid rect overlay");
+    item.locked = true;
+    item.visible = false;
+    assert!(
+        filter.matches(&item),
+        "default filter must not restrict any dimension"
+    );
+
+    let removal = klinegp_core::OverlayRemoval::default();
+    assert!(removal.removed.is_empty());
+    assert!(removal.skipped_locked.is_empty());
+    assert!(removal.skipped_unknown.is_empty());
+}
+
+#[test]
 fn style_capability_flags_match_scene_semantics() {
     let fill_kinds = [
         OverlayKind::Rect,

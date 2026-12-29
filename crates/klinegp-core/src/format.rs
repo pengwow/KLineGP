@@ -206,6 +206,57 @@ fn push_grouped_integer(out: &mut String, digits: &str) {
     }
 }
 
+/// 大数缩写风格：国际千进位后缀或中文万进位后缀。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BigNumberStyle {
+    /// 千/百万/十亿/万亿：后缀 K / M / B / T。
+    International,
+    /// 万/亿/万亿：后缀 万 / 亿 / 万亿。
+    Chinese,
+}
+
+/// 按指定风格将大数缩写为带后缀的字符串，小数位夹到 `0..=MAX_PRICE_PRECISION`。
+///
+/// 低于最小档位或非有限值时不加后缀、不加千分位，固定保留 `decimals` 位小数；
+/// 是否升档按四舍五入后的显示值判断，避免出现 `"1000.00K"` 这类应升未升的结果。
+pub fn format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String {
+    let decimals = usize::from(decimals).min(MAX_PRICE_PRECISION);
+    // 档位按阈值从大到小排列，最高档固定在下标 0，升档即向 idx - 1 移动。
+    let tiers: &[(f64, &str)] = match style {
+        BigNumberStyle::International => &[(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")],
+        BigNumberStyle::Chinese => &[(1e12, "万亿"), (1e8, "亿"), (1e4, "万")],
+    };
+
+    // inf 也满足 >= 阈值比较，非有限值必须提前短路，避免拼出 "infT" 之类后缀。
+    if !value.is_finite() {
+        return format_decimal(value, decimals, false, false);
+    }
+
+    let abs = value.abs();
+    let Some(mut idx) = tiers.iter().position(|(threshold, _)| abs >= *threshold) else {
+        // 低于最小档（含 ±0.0）不加后缀，统一走无千分位固定小数位格式化。
+        return format_decimal(value, decimals, false, false);
+    };
+
+    loop {
+        let threshold = tiers[idx].0;
+        let formatted = format_decimal(value / threshold, decimals, false, false);
+        if idx == 0 {
+            // 已是最高档不再继续升档（如 1.5e15 -> "1500.00T"）。
+            return format!("{formatted}{}", tiers[idx].1);
+        }
+        // 升档基数为相邻档位阈值之比（1000 或 10000）；用显示字符串解析回数值，
+        // 保证升档判断与最终输出的四舍五入结果严格一致。
+        let promotion_base = tiers[idx - 1].0 / threshold;
+        let rounded_abs = formatted.parse::<f64>().map_or(0.0, f64::abs);
+        if rounded_abs >= promotion_base {
+            idx -= 1;
+        } else {
+            return format!("{formatted}{}", tiers[idx].1);
+        }
+    }
+}
+
 /// 价格自适应小数位：至少 2 位；绝对值小于 1 时按首位有效数字提高，最多 12 位。
 fn adaptive_price_decimals(value: f64) -> usize {
     let absolute = value.abs();
