@@ -20,7 +20,7 @@ When skipping one or more minor releases during an upgrade, read every interveni
 
 ## Breaking changes and additions in 0.4.0
 
-Upgrading from `0.3.0` to `0.4.0` introduces these source-level and serialization changes:
+0.4.0 was released on 2026-12-29; upgrading from `0.3.0` to `0.4.0` introduces these source-level and serialization changes:
 
 1. **`OverlayStyle` colour field:** `color_index: u8` is replaced by `color: OverlayColor` (`OverlayColor::Palette(i)` for palette indices `0..8` or `OverlayColor::Custom(color)` for arbitrary RGBA; old `color_index: 0` becomes `OverlayColor::Palette(0)`). Legacy JSON `color_index` still deserializes, mapping to `Palette`.
 2. **`OverlayLineStyle`:** now `#[non_exhaustive]` and adds `Dotted`, so external `match` expressions need a `_` arm. JSON output changes from `"Solid"`/`"Dashed"` to snake_case `"solid"`/`"dashed"` (plus `"dotted"`); reading accepts both spellings via aliases.
@@ -127,7 +127,7 @@ The `0.2.0` release adds the read-only event-marker layer, which introduces two 
 3. Replace integer casts on `Period` such as `period as u8` with an explicit `match`, `label()` or serde. Custom periods use `PeriodSpec` (`unit: PeriodUnit, span`) and the externally tagged JSON form `{"Custom": ...}`, while existing values such as `"Min1"` stay readable.
 4. Update full struct literals and exhaustive destructuring: add `volume_precision` on `DisplayOptions` and `zoom_enabled` plus `scroll_enabled` on `ChartConfig`, or use `..Default::default()` (or a base such as `ChartConfig::single_pane()`) and `..` in patterns. New `SymbolMeta` and view methods are optional to adopt.
 5. If upgrading from before `0.2.0` (such as `0.1.0`), also apply the `0.2.0` section above: handle `Layer::Marker` in explicit `Layer` matches and cover `MarkersChanged` and `MarkerInteractionChanged` on `ChartEvent` (explicit branches or the wildcard arm). See [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html) for `replace_markers` and the read-only marker model.
-6. Hosts that do not call the new APIs need no behavior changes, and `overlay_store` v1 JSON requires no migration. Check the CHANGELOG and docs.rs for the full list of additions, including the new `ChartEvent` variants and pane, overlay and viewport APIs.
+6. Hosts that do not call the new APIs need no behavior changes, and `overlay_store` v1 JSON still reads and upgrades to v2 on the next save. Check the CHANGELOG and docs.rs for the full list of additions, including the new `ChartEvent` variants and pane, overlay and viewport APIs.
 
 To handle the 0.2.0 marker events explicitly while tolerating additional `ChartEvent` variants, keep a wildcard arm like this:
 
@@ -144,7 +144,7 @@ match event {
 - Toolchain: Rust 1.100.0 with edition 2024. GPUI is pinned to `gpui = "=0.3.0"`.
 - Release environment verification: artifacts are verified on macOS arm64; CI runs workspace builds along with `klinegp-core` and GPUI headless tests on Linux x86_64 and Windows x86_64; performance budget baselines are measured only on macOS arm64.
 - License: Apache-2.0.
-- Persistence: `overlay_store` v1 JSON is unchanged and needs no migration.
+- Persistence: `overlay_store` v1 JSON still reads and upgrades to v2 on the next save; 0.4 writes format version `2`.
 
 ## Before 0.1.0
 

@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### 어떤 버전을 사용해야 하나요?
 
-crates.io에 게시된 최신 릴리스를 사용하세요. 위 설치 조각의 버전이 현재 릴리스이며 이 문서의 기준선입니다. `DataLoader::subscribe`와 `push_bar`를 통한 실시간 구독, 초·사용자 정의 주기와 `SymbolMeta`, 런타임 지표 패널, id로 Overlay 삭제 같은 0.3 기능이 포함됩니다. 버전 변경은 [버전과 호환성](migration.md)과 저장소 CHANGELOG에 나열되어 있습니다.
+crates.io에 게시된 최신 릴리스를 사용하세요. 위 설치 조각의 버전이 현재 릴리스이며 이 문서의 기준선입니다. 공유 지표 카탈로그와 `Step`/`Band` 출력, 출력별 스타일 재정의, `IndicatorSnapshot` 캡처, 사용자 RGBA·점선 오버레이 스타일과 hex 입력, 오버레이 일괄 삭제, 사용자 지정 핫키, `format_big_number` 같은 0.4 기능에 더해 `DataLoader::subscribe`와 `push_bar`를 통한 실시간 구독, 초·사용자 정의 주기와 `SymbolMeta`, 런타임 지표 패널, id로 Overlay 삭제 같은 0.3 기능도 포함됩니다. 버전 변경은 [버전과 호환성](migration.md)과 저장소 CHANGELOG에 나열되어 있습니다.
 
 **관련 링크:** [버전과 호환성](migration.md), [시작하기](getting-started.md).
 

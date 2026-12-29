@@ -18,7 +18,7 @@ gpui = "=0.3.0"
 
 ### Which version should I use?
 
-Use the latest release published on crates.io; the version in the install snippet above is the current release and the baseline for this documentation. It includes 0.3 capabilities such as real-time subscriptions (`DataLoader::subscribe` and `push_bar`), second and custom periods with `SymbolMeta`, runtime indicator panes, and removing an Overlay by id. Version changes are listed in [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html) and in the repository CHANGELOG.
+Use the latest release published on crates.io; the version in the install snippet above is the current release and the baseline for this documentation. It includes 0.4 capabilities such as shared indicator catalogs with `Step`/`Band` outputs, per-output style overrides, `IndicatorSnapshot` capture, custom RGBA and dotted overlay styles with hex input, batch overlay removal, custom hotkeys and `format_big_number`, plus earlier 0.3 capabilities such as real-time subscriptions (`DataLoader::subscribe` and `push_bar`), second and custom periods with `SymbolMeta`, runtime indicator panes, and removing an Overlay by id. Version changes are listed in [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html) and in the repository CHANGELOG.
 
 **Related:** [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html), [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html).
 

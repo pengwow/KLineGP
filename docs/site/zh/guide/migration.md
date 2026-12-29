@@ -1,6 +1,6 @@
 ---
 title: 版本与兼容
-description: 版本策略与宿主升级指南，涵盖 0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
+description: 版本策略与宿主升级指南，涵盖 0.4.0、0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
 ---
 
 # 版本与兼容
@@ -25,7 +25,7 @@ KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.4.0`；首个公�
 
 ## 0.4.0 的兼容性变更与新增
 
-从 `0.3.0` 升级到 `0.4.0` 包含以下源码级与序列化变更：
+0.4.0 于 2026-12-29 发布；从 `0.3.0` 升级到 `0.4.0` 包含以下源码级与序列化变更：
 
 1. **`OverlayStyle` 颜色字段：** `color_index: u8` 替换为 `color: OverlayColor`（调色板下标 `0..8` 用 `OverlayColor::Palette(i)`，任意 RGBA 用 `OverlayColor::Custom(color)`；旧 `color_index: 0` 对应 `OverlayColor::Palette(0)`）。旧 JSON 中的 `color_index` 仍可反序列化并映射为 `Palette`。
 2. **`OverlayLineStyle`：** 新增 `#[non_exhaustive]` 和 `Dotted` 变体，外部 crate 的 `match` 需要补 `_` 分支。JSON 序列化从 `"Solid"`/`"Dashed"` 改为 snake_case 的 `"solid"`/`"dashed"`（以及 `"dotted"`），反序列化通过别名兼容两种写法。
@@ -132,7 +132,7 @@ let config = ChartConfig {
 3. 把 `Period` 的整数转换（如 `period as u8`）改为显式 `match`、`label()` 或 serde。自定义周期使用 `PeriodSpec`（`unit: PeriodUnit, span`）与外部标签 JSON 形式 `{"Custom": ...}`，`"Min1"` 等既有值仍可读取。
 4. 更新完整结构体字面量与穷尽解构：为 `DisplayOptions` 补 `volume_precision`、为 `ChartConfig` 补 `zoom_enabled` 与 `scroll_enabled`，或使用 `..Default::default()`（或 `ChartConfig::single_pane()` 等基值）并在模式中使用 `..`。`SymbolMeta` 与新视图方法可按需接入。
 5. 如果从早于 `0.2.0` 的版本（如 `0.1.0`）升级，还需执行上文 `0.2.0` 小节的步骤：在显式匹配 `Layer` 时处理 `Layer::Marker`，并覆盖 `ChartEvent` 的 `MarkersChanged` 与 `MarkerInteractionChanged`（显式分支或通配分支）。`replace_markers` 与只读标记模型见[事件标记](markers.md)。
-6. 不调用新 API 的宿主无需改变行为，`overlay_store` v1 JSON 也无需迁移。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
+6. 不调用新 API 的宿主无需改变行为；`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
 
 如果需要显式处理 0.2.0 的标记事件、同时兼容后续新增的 `ChartEvent` 变体，可以保留如下通配分支：
 
@@ -149,7 +149,7 @@ match event {
 - 工具链：Rust 1.100.0 与 edition 2024；GPUI 固定为 `gpui = "=0.3.0"`。
 - 发布环境验证：发布产物在 macOS arm64 上验证；CI 在 Linux x86_64 与 Windows x86_64 上执行工作区构建以及 `klinegp-core` 与 GPUI headless 测试；性能预算基线仅在 macOS arm64 上度量。
 - 许可证：Apache-2.0。
-- 持久化：`overlay_store` v1 JSON 保持不变，无需迁移。
+- 持久化：`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2；0.4 写出格式版本 `2`。
 
 ## 0.1.0 之前
 

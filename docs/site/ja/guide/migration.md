@@ -1,6 +1,6 @@
 ---
 title: バージョンと互換性
-description: バージョン方針とホストのアップグレードガイド。0.3.0 と 0.2.0 の変更、互換性メモ、移行手順を説明します。
+description: バージョン方針とホストのアップグレードガイド。0.4.0、0.3.0、0.2.0 の変更、互換性メモ、移行手順を説明します。
 ---
 
 # バージョンと互換性
@@ -25,7 +25,7 @@ KLineGP はセマンティックバージョニングに従います。現在の
 
 ## 0.4.0 の互換性の変更と追加
 
-`0.3.0` から `0.4.0` へのアップグレードでは、次のソースレベルおよびシリアライズの変更があります：
+0.4.0 は 2026-12-29 にリリースされました。`0.3.0` から `0.4.0` へのアップグレードでは、次のソースレベルおよびシリアライズの変更があります：
 
 1. **`OverlayStyle` の色フィールド：** `color_index: u8` が `color: OverlayColor` に置き換わります（パレットインデックス `0..8` は `OverlayColor::Palette(i)`、任意の RGBA は `OverlayColor::Custom(color)`。旧 `color_index: 0` は `OverlayColor::Palette(0)` に相当）。旧 JSON の `color_index` もデシリアライズでき、`Palette` にマッピングされます。
 2. **`OverlayLineStyle`：** `#[non_exhaustive]` と `Dotted` バリアントが追加され、クレート外の `match` には `_` アームが必要です。JSON 出力が `"Solid"`/`"Dashed"` から snake_case の `"solid"`/`"dashed"`（と `"dotted"`）に変わり、読み込みはエイリアスで両方の表記を受理します。
@@ -132,7 +132,7 @@ let config = ChartConfig {
 3. `period as u8` のような `Period` の整数キャストを、明示的な `match`、`label()`、serde に置き換えます。カスタム期間は `PeriodSpec`（`unit: PeriodUnit, span`）と外部タグ形式 JSON `{"Custom": ...}` を使い、`"Min1"` などの既存値は引き続き読み込めます。
 4. 完全な構造体リテラルと網羅的な分解を更新します。`DisplayOptions` には `volume_precision`、`ChartConfig` には `zoom_enabled` と `scroll_enabled` を追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの基点）とパターンの `..` を使います。新しい `SymbolMeta` とビューメソッドの採用は任意です。
 5. `0.2.0` より前（`0.1.0` など）からアップグレードする場合は、上の `0.2.0` の節も適用してください。`Layer` を明示的にマッチさせるときは `Layer::Marker` を処理し、`ChartEvent` の `MarkersChanged` と `MarkerInteractionChanged` をカバーします（明示的なアームまたはワイルドカードアーム）。`replace_markers` と読み取り専用マーカーのモデルは[イベントマーカー](markers.md)を参照してください。
-6. 新しい API を呼び出さないホストに動作変更は必要なく、`overlay_store` v1 JSON の移行も不要です。追加の完全なリスト（新しい `ChartEvent` バリアントやペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
+6. 新しい API を呼び出さないホストに動作変更は必要ありません。`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。追加の完全なリスト（新しい `ChartEvent` バリアントやペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
 
 0.2.0 のマーカーイベントを明示的に扱いつつ、追加される `ChartEvent` バリアントにも対応させるには、次のようにワイルドカードアームを残します：
 
@@ -149,7 +149,7 @@ match event {
 - ツールチェーン：Rust 1.100.0（edition 2024）。GPUI は `gpui = "=0.3.0"` に固定されています。
 - リリース環境の検証：リリース成果物は macOS arm64 で検証されます。CI は Linux x86_64 と Windows x86_64 でワークスペースのビルドと `klinegp-core`・GPUI のヘッドレステストを実行し、パフォーマンス予算のベースラインは macOS arm64 でのみ計測されます。
 - ライセンス：Apache-2.0。
-- 永続化：`overlay_store` v1 JSON は変わらず、移行は不要です。
+- 永続化：`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。0.4 はフォーマットバージョン `2` を書き出します。
 
 ## 0.1.0 より前
 
