@@ -23,6 +23,7 @@ description: 実行可能なサンプル一覧と、データ読み込み、Over
 | `p17b_workloads` | 補助的な実ウィンドウワークロード：ズーム、リアルタイム、ワイド。 | `--workload` に `zoom`、`realtime`、`wide` を指定。 |
 | `realtime_subscription` | 実ウィンドウで `set_loader` + `load_latest` 後の `DataLoader::subscribe` 自動購読、`RealtimeUpdate::Bar` のプッシュ、`stop_realtime` 呼び出し、`subscribe_chart_events` で `RealtimeStatusChanged` 遷移を出力する様子を示します。 | `--run-secs`、`--interval-ms`。数秒後に自動終了します。 |
 | `showcase_0_3` | 0.3 のホスト機能を実ウィンドウで総覧：カスタム `Period`（`PeriodSpec`/`PeriodUnit`）、tick 購読と `restart_realtime`/`stop_realtime`、`SymbolMeta` と `set_symbol_meta`、`create_overlay`/`remove_overlay`、`create_indicator_pane` とペインの高さ・最大化・削除、zoom/scroll スイッチ、`push_bar`、そして `RealtimeStatusChanged`・`PanesChanged`・`ViewportAction`・`CandleBarClicked`・`PaneDividerDragged` のイベント集計。 | 約 5 秒後に自動終了し、`[showcase-0.3]` ログを出力します。ネットワークには接続しません。 |
+| `custom_extensions_0_4` | 1 つの `IndicatorCatalog` を共有する 2 つの `KLineChartView`：出力ごとのスタイル、`Step`/`Band` 描画、インジケータースナップショット、カスタムホットキーイベント、Overlay の一括フィルタリング、大きな数値のフォーマット。 | `cargo run -p klinegp-gpui --example custom_extensions_0_4`；組み込みの合成データを使用；`b` / `Ctrl+C` を押す前にチャートをクリックしてフォーカスします。 |
 
 P8 回帰ゲートは実ウィンドウの `basic_candles --frame-bench` ワークロードを実行します。`p8_scale_bench` は別個の 1M bar ヘッドレスシーンストレスプローブであり、CI ゲートには組み込まれていません。
 

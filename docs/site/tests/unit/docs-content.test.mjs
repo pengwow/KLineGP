@@ -399,7 +399,7 @@ const PAGES = {
       'subscribe_chart_events', 'unsubscribe_chart_events', 'ThemeOverrides',
       'set_theme_overrides', 'AxisTickFormatters', 'TooltipFormatter',
       'SvgExportOptions', 'export_svg', 'set_chart_style', 'ChartStyle', 'toggle_theme',
-      'realtime_subscription', 'showcase_0_3', 'push_bar', 'SymbolMeta',
+      'realtime_subscription', 'showcase_0_3', 'custom_extensions_0_4', 'push_bar', 'SymbolMeta',
       'set_symbol_meta', 'create_indicator_pane', 'remove_overlay', 'PanesChanged',
       'ViewportAction'
     ]

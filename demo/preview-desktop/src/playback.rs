@@ -3,10 +3,10 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use klinegp::{Locale, Series};
+use klinegp::{BigNumberStyle, Locale, Series};
 use klinegp_preview_data as data;
 
-use crate::format::{format_count, format_price};
+use crate::format::{format_big_count, format_price};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PlaybackSpeed {
@@ -107,9 +107,9 @@ impl PlaybackState {
         self.last_price.unwrap_or(self.reference_price)
     }
 
-    pub(crate) fn status_text(&self, locale: Locale) -> String {
-        let ticks = format_count(self.ticks);
-        let bars = format_count(self.total_bars());
+    pub(crate) fn status_text(&self, locale: Locale, style: BigNumberStyle) -> String {
+        let ticks = format_big_count(self.ticks, style);
+        let bars = format_big_count(self.total_bars(), style);
         let mut status = match (locale, self.playing, self.ticks == 0) {
             (Locale::EnUs, true, _) => format!("Playing · Ticks {ticks} · Bars {bars}"),
             (Locale::ZhCn, true, _) => format!("播放中 · Tick {ticks} · K 线 {bars} 根"),

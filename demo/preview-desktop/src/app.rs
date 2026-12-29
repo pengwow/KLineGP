@@ -10,16 +10,16 @@ use gpui_kit::{
     Task, Window, div, px,
 };
 use klinegp::{
-    ChartConfig, ChartEvent, ChartStyle, Color, CustomHotkeyBinding, DataPoint, DisplayOptions,
-    HotkeyBindings, HotkeyKey, IndicatorCatalog, IndicatorId, IndicatorOutputStyle, IndicatorSpec,
-    KLineChartView, Locale, Modifiers, OverlayColor, OverlayFilter, OverlayKind, OverlayLineStyle,
-    OverlayRemoval, OverlayStyle, PaneId, PaneInsert, Period, PriceScaleMode, Series,
-    SvgExportOptions, SymbolMeta, Theme as ChartTheme, TickOutcome, TimeZoneOffset,
+    BigNumberStyle, ChartConfig, ChartEvent, ChartStyle, Color, CustomHotkeyBinding, DataPoint,
+    DisplayOptions, HotkeyBindings, HotkeyKey, IndicatorCatalog, IndicatorId, IndicatorOutputStyle,
+    IndicatorSpec, KLineChartView, Locale, Modifiers, OverlayColor, OverlayFilter, OverlayKind,
+    OverlayLineStyle, OverlayRemoval, OverlayStyle, PaneId, PaneInsert, Period, PriceScaleMode,
+    Series, SvgExportOptions, SymbolMeta, Theme as ChartTheme, TickOutcome, TimeZoneOffset,
     deserialize_overlays, serialize_overlays,
 };
 use klinegp_preview_data as data;
 
-use crate::format::{localized, svg_filename};
+use crate::format::{default_big_number_style, localized, svg_filename};
 use crate::indicators::{
     IndicatorChoice, IndicatorSelection, build_layout_and_indicators, pane_ratio_updates,
     selected_sub_count,
@@ -41,6 +41,8 @@ const TOGGLE_BAND_STYLE_ACTION: &str = "demo.toggle-band-style";
 const CLEAR_UNLOCKED_ACTION: &str = "demo.clear-unlocked-overlays";
 /// 未设置 `KLINE_OVERLAY_PATH` 时画线持久化演示使用的默认文件名。
 const OVERLAY_DEMO_FILE: &str = "klinegp-overlays-demo.json";
+/// 未设置 `KLINE_SNAPSHOT_EXPORT_PATH` 时指标快照导出演示使用的默认文件名。
+const SNAPSHOT_DEMO_FILE: &str = "klinegp-indicator-snapshots-demo.json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Screen {
@@ -85,6 +87,8 @@ pub(crate) struct DemoState {
     pub(crate) scroll_enabled: bool,
     pub(crate) indicators: IndicatorSelection,
     pub(crate) market: MarketDataSettings,
+    /// 宿主大数显示风格（仅宿主文本；不影响图表轴/图例格式化）。默认跟随界面语言。
+    pub(crate) big_number_style: BigNumberStyle,
 }
 
 impl Default for DemoState {
@@ -101,6 +105,7 @@ impl Default for DemoState {
             scroll_enabled: true,
             indicators: IndicatorSelection::default(),
             market: MarketDataSettings::default(),
+            big_number_style: BigNumberStyle::Chinese,
         }
     }
 }
@@ -930,6 +935,10 @@ impl DesktopApp {
         if self.state.locale == locale {
             return;
         }
+        let previous_default = default_big_number_style(self.state.locale);
+        if self.state.big_number_style == previous_default {
+            self.state.big_number_style = default_big_number_style(locale);
+        }
         self.state.locale = locale;
         self.chart.update(cx, |chart, cx| {
             let _ = chart.set_locale(locale, cx);
@@ -1239,6 +1248,14 @@ impl DesktopApp {
         cx.notify();
     }
 
+    pub(crate) fn set_big_number_style(&mut self, style: BigNumberStyle, cx: &mut Context<Self>) {
+        if self.state.big_number_style == style {
+            return;
+        }
+        self.state.big_number_style = style;
+        cx.notify();
+    }
+
     pub(crate) fn set_market_depth(&mut self, depth: usize, cx: &mut Context<Self>) {
         if !data::ORDER_BOOK_DEPTH_OPTIONS.contains(&depth) || self.state.market.depth == depth {
             return;
@@ -1264,6 +1281,7 @@ impl DesktopApp {
         self.state.scroll_enabled = true;
         self.state.market = MarketDataSettings::default();
         self.state.locale = Locale::ZhCn;
+        self.state.big_number_style = default_big_number_style(Locale::ZhCn);
         self.rebuild_chart(cx);
     }
 
@@ -1387,7 +1405,63 @@ impl DesktopApp {
     }
 
     pub(crate) fn status_line(&self) -> SharedString {
-        SharedString::from(self.playback.status_text(self.state.locale))
+        SharedString::from(
+            self.playback
+                .status_text(self.state.locale, self.state.big_number_style),
+        )
+    }
+
+    /// 指标快照导出演示路径：`KLINE_SNAPSHOT_EXPORT_PATH` 覆盖，否则写到当前目录的演示文件。
+    fn snapshot_demo_path() -> PathBuf {
+        std::env::var_os("KLINE_SNAPSHOT_EXPORT_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(SNAPSHOT_DEMO_FILE)
+            })
+    }
+
+    /// 导出当前指标实例配置快照（只读捕获，不恢复、不改状态，`workspace_store` 在 0.5）。
+    pub(crate) fn export_indicator_snapshots(&mut self, cx: &mut Context<Self>) {
+        let snapshots = self.chart.read(cx).indicator_snapshots();
+        let count = snapshots.len();
+        let json = match serde_json::to_string_pretty(&snapshots) {
+            Ok(json) => json,
+            Err(error) => {
+                self.set_notice(
+                    NoticeKind::Error,
+                    format!(
+                        "{}: {error}",
+                        self.both("Snapshot export failed", "指标快照导出失败")
+                    ),
+                    cx,
+                );
+                return;
+            }
+        };
+        let path = Self::snapshot_demo_path();
+        match std::fs::write(&path, json) {
+            Ok(()) => self.set_notice(
+                NoticeKind::Success,
+                format!(
+                    "{} {} ({} {})",
+                    self.both("Snapshots exported:", "指标快照已导出："),
+                    path.display(),
+                    count,
+                    self.both("indicators", "个指标")
+                ),
+                cx,
+            ),
+            Err(error) => self.set_notice(
+                NoticeKind::Error,
+                format!(
+                    "{}: {error}",
+                    self.both("Snapshot export failed", "指标快照导出失败")
+                ),
+                cx,
+            ),
+        }
     }
 }
 
@@ -1419,7 +1493,10 @@ impl Render for DesktopApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use klinegp::OverlayLineStyle;
+    use klinegp::{
+        IndicatorDefId, IndicatorKind, IndicatorOutputSnapshot, IndicatorSnapshot,
+        IndicatorSnapshotSpec, OverlayLineStyle,
+    };
 
     #[test]
     fn next_output_style_cycles_default_accent_alternate() {
@@ -1486,5 +1563,49 @@ mod tests {
         assert!(v2.contains("\"line_style\":\"dashed\""));
         let round_trip = deserialize_overlays(&v2).expect("v2 must deserialize");
         assert_eq!(round_trip, overlays);
+    }
+
+    #[test]
+    fn indicator_snapshot_export_json_shape() {
+        let builtin = IndicatorSnapshot {
+            spec: IndicatorSnapshotSpec::Builtin {
+                kind: IndicatorKind::Ma,
+                params: vec![5.0, 10.0],
+            },
+            pane: PaneId(0),
+            y_axis_id: None,
+            outputs: vec![IndicatorOutputSnapshot::default()],
+        };
+        let custom = IndicatorSnapshot {
+            spec: IndicatorSnapshotSpec::Custom {
+                definition: IndicatorDefId::new("demo.high-low-channel"),
+                params: vec![20.0],
+            },
+            pane: PaneId(0),
+            y_axis_id: None,
+            outputs: vec![
+                IndicatorOutputSnapshot {
+                    visible: true,
+                    style: Some(style_accent()),
+                },
+                IndicatorOutputSnapshot {
+                    visible: false,
+                    style: None,
+                },
+            ],
+        };
+        let json =
+            serde_json::to_string_pretty(&vec![builtin, custom]).expect("snapshots must serialize");
+        assert!(json.contains("\"type\": \"builtin\""));
+        assert!(json.contains("\"kind\": \"ma\""));
+        assert!(json.contains("\"type\": \"custom\""));
+        assert!(json.contains("\"definition\": \"demo.high-low-channel\""));
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        let outputs = value[0]["outputs"].as_array().expect("outputs array");
+        assert!(outputs[0].get("style").is_none());
+        assert_eq!(outputs[0]["visible"], serde_json::json!(true));
+        let custom_outputs = value[1]["outputs"].as_array().expect("outputs array");
+        assert!(custom_outputs[0].get("style").is_some());
+        assert_eq!(custom_outputs[1]["visible"], serde_json::json!(false));
     }
 }
