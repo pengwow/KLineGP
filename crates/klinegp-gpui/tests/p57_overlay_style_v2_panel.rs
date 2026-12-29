@@ -14,7 +14,8 @@ use klinegp_core::{
 };
 use klinegp_gpui::overlay_style::overlay_style_editor_layout;
 use klinegp_gpui::{
-    ChartConfig, ChartEvent, ChartEventListener, KLineChartView, OverlayStyleEditorAction,
+    ChartConfig, ChartEvent, ChartEventListener, KLineChartView, OverlayGroupedToolbarEntry,
+    OverlayStyleEditorAction, OverlayToolGroup,
 };
 
 const SYMBOL: &str = "P57-STYLE-V2";
@@ -804,5 +805,171 @@ fn hex_input_cleared_by_small_window_and_does_not_revive_after_restore(cx: &mut 
         snapshot(cx, &view, |view| view.overlays().len()),
         0,
         "Delete after restoring panel removes selected overlay"
+    );
+}
+
+fn click_group_button(
+    cx: &mut VisualTestContext,
+    view: &Entity<KLineChartView>,
+    group: OverlayToolGroup,
+) {
+    let rect = snapshot(cx, view, |view| {
+        view.overlay_grouped_toolbar_layout()
+            .expect("grouped toolbar layout visible")
+            .button(OverlayGroupedToolbarEntry::Group(group))
+            .unwrap_or_else(|| panic!("missing group toolbar button for {group:?}"))
+            .rect
+    });
+    click_point(cx, rect_center(rect));
+}
+
+#[gpui::test]
+fn hex_input_clears_when_toolbar_group_menu_opens(cx: &mut TestAppContext) {
+    let config = ChartConfig {
+        overlay_toolbar: true,
+        overlay_toolbar_groups: true,
+        overlay_style_editor: true,
+        locale: Locale::ZhCn,
+        ..ChartConfig::single_pane()
+    };
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(make_series(180), config, Theme::dark(), cx)
+    });
+    cx.simulate_resize(size(px(900.0), px(640.0)));
+    draw(cx);
+    create_selected_rect(cx, &view);
+    draw(cx);
+
+    // 1) 真实点击顶部分组按钮：必须退出 hex 输入，Escape 一次即收起菜单而非只清 hex。
+    click_hex_input(cx, &view);
+    cx.simulate_input("12ab");
+    assert_eq!(hex_state(cx, &view), Some(("12ab".to_owned(), false)));
+    assert_eq!(
+        snapshot(cx, &view, |view| view.expanded_overlay_tool_group()),
+        None
+    );
+
+    click_group_button(cx, &view, OverlayToolGroup::Lines);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.expanded_overlay_tool_group()),
+        Some(OverlayToolGroup::Lines),
+        "clicking group button opens its menu"
+    );
+    assert_eq!(
+        hex_state(cx, &view),
+        None,
+        "opening group menu clears uncommitted hex input"
+    );
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.expanded_overlay_tool_group()),
+        None,
+        "single Escape closes the group menu instead of being swallowed by hex input"
+    );
+    assert_eq!(hex_state(cx, &view), None);
+
+    // 2) 公开 API toggle_overlay_tool_group 路径同样互斥。
+    click_hex_input(cx, &view);
+    cx.simulate_input("34cd");
+    assert_eq!(hex_state(cx, &view), Some(("34cd".to_owned(), false)));
+    assert!(cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.toggle_overlay_tool_group(OverlayToolGroup::Shapes, cx)
+        })
+    }));
+    assert_eq!(
+        snapshot(cx, &view, |view| view.expanded_overlay_tool_group()),
+        Some(OverlayToolGroup::Shapes)
+    );
+    assert_eq!(hex_state(cx, &view), None);
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.expanded_overlay_tool_group()),
+        None
+    );
+
+    // 3) 反向互斥：先打开分组菜单，再点击 hex 输入框 → 菜单关闭且进入空缓冲 hex 输入态。
+    click_group_button(cx, &view, OverlayToolGroup::Levels);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.expanded_overlay_tool_group()),
+        Some(OverlayToolGroup::Levels)
+    );
+    click_hex_input(cx, &view);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.expanded_overlay_tool_group()),
+        None,
+        "clicking hex input closes the open group menu"
+    );
+    assert_eq!(hex_state(cx, &view), Some((String::new(), false)));
+}
+
+#[gpui::test]
+fn hex_input_survives_removing_other_overlay_but_clears_when_selected_removed(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = new_style_view(cx, Locale::ZhCn);
+    let a_id = create_selected_rect(cx, &view);
+    let b_id = cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.create_overlay(
+                OverlayKind::Rect,
+                vec![point_at(20, 1250.0), point_at(35, 1262.0)],
+                cx,
+            )
+            .expect("second rect overlay")
+        })
+    });
+    assert_eq!(
+        snapshot(cx, &view, |view| view.selected_overlay()),
+        Some(a_id)
+    );
+    draw(cx);
+
+    // 输入中删除未选中的 B：A 的 hex 缓冲应保留，且可继续输入后正常提交到 A。
+    click_hex_input(cx, &view);
+    cx.simulate_input("12");
+    assert_eq!(hex_state(cx, &view), Some(("12".to_owned(), false)));
+
+    let removal = cx.update(|_, cx| view.update(cx, |view, cx| view.remove_overlays(&[b_id], cx)));
+    assert_eq!(removal.removed, vec![b_id]);
+    draw(cx);
+    assert_eq!(
+        hex_state(cx, &view),
+        Some(("12".to_owned(), false)),
+        "removing an unselected overlay must not clear the selected overlay's hex buffer"
+    );
+
+    cx.simulate_input("ff00");
+    assert_eq!(hex_state(cx, &view), Some(("12ff00".to_owned(), false)));
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    assert_eq!(hex_state(cx, &view), None);
+    assert_eq!(
+        snapshot(cx, &view, |view| view.selected_overlay()),
+        Some(a_id)
+    );
+    assert_eq!(
+        selected_style(cx, &view, a_id).color,
+        OverlayColor::Custom(Color {
+            r: 0x12,
+            g: 0xff,
+            b: 0x00,
+            a: 255,
+        })
+    );
+
+    // 输入中删除当前选中的 A：hex 输入态必须清理。
+    click_hex_input(cx, &view);
+    cx.simulate_input("12");
+    assert_eq!(hex_state(cx, &view), Some(("12".to_owned(), false)));
+    let removal = cx.update(|_, cx| view.update(cx, |view, cx| view.remove_overlays(&[a_id], cx)));
+    assert_eq!(removal.removed, vec![a_id]);
+    draw(cx);
+    assert_eq!(
+        hex_state(cx, &view),
+        None,
+        "removing the selected overlay clears hex input state"
     );
 }

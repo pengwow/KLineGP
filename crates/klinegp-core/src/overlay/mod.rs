@@ -272,6 +272,9 @@ impl OverlayColor {
 /// Overlay 外观样式；颜色由 `color` 指定（调色板下标或自定义 RGBA）。
 ///
 /// 序列化仅输出 v2 形态（含 `"color"`）；反序列化兼容 v1 的 `"color_index"` 字段。
+/// 自定义 `Deserialize` 为兼容 v1 `color_index` 面向 JSON 等自描述键值格式设计；不支持
+/// bincode/postcard 等按位置编码的非自描述格式（这些格式下 `Wire` 多出的可选字段与派生
+/// `Serialize` 字段数不同）。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct OverlayStyle {
     /// 颜色（主题调色板下标 `0..8` 或自定义 RGBA）。

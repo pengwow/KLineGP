@@ -599,8 +599,9 @@ pub struct KLineChartView {
     armed_brush_click: Option<usize>,
 }
 
-/// 样式面板 hex 输入框的临时文本缓冲与校验失败标记。
+/// 样式面板 hex 输入框的目标对象、临时文本缓冲与校验失败标记。
 struct OverlayStyleHexInput {
+    overlay_id: OverlayId,
     text: String,
     error: bool,
 }
@@ -2755,7 +2756,7 @@ impl KLineChartView {
 
     /// 切换分组菜单：同组再次调用收起，不同组直接切换到新组。仅影响 GPUI 过渡状态，
     /// 不清选择/活动工具/视口、不改变 core revision、不发出 ChartEvent。未启用分组模式
-    /// 或参数弹窗打开时返回 false。
+    /// 或参数弹窗打开时返回 false。打开分组菜单时会退出未提交的自定义颜色 hex 输入态。
     pub fn toggle_overlay_tool_group(
         &mut self,
         group: OverlayToolGroup,
@@ -2775,6 +2776,10 @@ impl KLineChartView {
         self.open_overlay_toolbar_group = next;
         self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
+        if next.is_some() {
+            // 分组菜单与 hex 输入互斥：否则方向键/Enter/Escape 会先被 hex 输入分支吞掉。
+            self.overlay_style_input = None;
+        }
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
         true
@@ -3125,8 +3130,17 @@ impl KLineChartView {
     }
 
     fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
-        // 选择、锁定或工具变化后原 hex 缓冲不再对应原编辑语境，统一丢弃避免误写到新选中对象。
-        self.overlay_style_input = None;
+        // 仅在选中对象切换/消失/转为锁定时退出 hex 输入；删除其它对象或改样式不打断输入。
+        let stale_hex_input = self.overlay_style_input.as_ref().is_some_and(|input| {
+            self.state.selected_overlay() != Some(input.overlay_id)
+                || self
+                    .state
+                    .overlay(input.overlay_id)
+                    .is_none_or(|overlay| overlay.locked)
+        });
+        if stale_hex_input {
+            self.overlay_style_input = None;
+        }
         self.open_overlay_toolbar_group = None;
         self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
@@ -6221,9 +6235,16 @@ impl KLineChartView {
             hex_box = hex_box.on_click(cx.listener(move |view, _event, window, cx| {
                 cx.stop_propagation();
                 window.focus(&view.focus_handle, cx);
+                // 与分组菜单双向互斥：进入 hex 输入时收起已展开的分组菜单，避免菜单键盘导航与 hex 输入争抢按键。
+                view.open_overlay_toolbar_group = None;
+                view.open_overlay_toolbar_group_from_hover = false;
+                view.open_overlay_toolbar_menu_index = None;
                 // 首次进入从空串开始；已在输入态时重复点击保留未提交缓冲，避免误清输入。
-                if view.overlay_style_input.is_none() {
+                if view.overlay_style_input.is_none()
+                    && let Some(overlay_id) = view.state.selected_overlay()
+                {
                     view.overlay_style_input = Some(OverlayStyleHexInput {
+                        overlay_id,
                         text: String::new(),
                         error: false,
                     });

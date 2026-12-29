@@ -17,7 +17,8 @@ use thiserror::Error;
 /// 具名变体，避免把物理键位字符串带进配置。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HotkeyKey {
-    /// 单个可打印 ASCII 字符（字母归一为小写）。
+    /// 单个可打印 ASCII 字符（字母归一为小写）；手动构造该变体时请传 ASCII 小写字母，
+    /// 运行时 [`HotkeyKey::from_keystroke`] 已归一为小写。
     Character(char),
     /// 左方向键。
     ArrowLeft,
@@ -274,14 +275,17 @@ impl HotkeyBindings {
 
     /// 查找应用自定义动作 id；同一按键/修饰键以后追加的条目为准。
     ///
-    /// 公开字段允许绕过 [`CustomHotkeyBinding::new`] 构造空 id，这里忽略空 id 条目，
-    /// 避免把不可路由的空事件发给宿主。
+    /// 公开字段允许绕过 [`CustomHotkeyBinding::new`] 构造非法 id，这里会忽略空白或超过
+    /// 128 字节的无效 id 条目，避免把不可路由的事件发给宿主。
     pub fn custom_action_for(&self, key: HotkeyKey, modifiers: Modifiers) -> Option<&SmolStr> {
         self.custom_bindings
             .iter()
             .rev()
             .find(|binding| {
-                binding.key == key && binding.modifiers == modifiers && !binding.id.is_empty()
+                binding.key == key
+                    && binding.modifiers == modifiers
+                    && !binding.id.trim().is_empty()
+                    && binding.id.len() <= 128
             })
             .map(|binding| &binding.id)
     }
@@ -388,6 +392,43 @@ mod tests {
             bypassed.custom_action_for(key, plain).map(|id| id.as_str()),
             Some("valid"),
             "empty public id appended later must be skipped"
+        );
+
+        // 结构体字面量绕过 new：全空白 id 与超过 128 字节的 id 同样不可路由，须被查询侧忽略。
+        let whitespace_bypass = HotkeyBindings::new()
+            .with_custom_binding(binding("valid"))
+            .with_custom_binding(CustomHotkeyBinding {
+                id: "   ".into(),
+                key,
+                modifiers: plain,
+            });
+        assert_eq!(
+            whitespace_bypass
+                .custom_action_for(key, plain)
+                .map(|id| id.as_str()),
+            Some("valid"),
+            "whitespace-only public id must be skipped"
+        );
+        assert_eq!(
+            HotkeyBindings::new()
+                .with_custom_binding(CustomHotkeyBinding {
+                    id: "   ".into(),
+                    key,
+                    modifiers: plain,
+                })
+                .custom_action_for(key, plain),
+            None
+        );
+        assert_eq!(
+            HotkeyBindings::new()
+                .with_custom_binding(CustomHotkeyBinding {
+                    id: "a".repeat(129).into(),
+                    key,
+                    modifiers: plain,
+                })
+                .custom_action_for(key, plain),
+            None,
+            "id longer than 128 bytes must be skipped even when constructed via struct literal"
         );
     }
 }
