@@ -2,6 +2,33 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.4.0] - 2026-12-29
+
+### Changes
+
+- feat(demo): finish 0.4 host formatting, snapshot export and docs (`78a26ae`)
+- feat(demo): showcase 0.4 extension, style and overlay APIs (`6cc21ad`)
+- feat(preview-data): add STEPBAND indicator and shared demo catalog (`47418d0`)
+- docs(site): document 0.4 extension style and interaction APIs in eight locales (`942d13c`)
+- fix(gpui): isolate hex input state and guard custom hotkey ids (`e1fc45b`)
+- ci(release): verify docs after bump and support extra release notes (`4d8300f`)
+- docs: add 0.4 extension and interaction example (`65f05f1`)
+- feat: add overlay query/batch removal and big-number formatting (`7a33fdd`)
+- feat(gpui): add custom hotkey bindings and custom hotkey events (`39dfccc`)
+- feat(overlay): add style v2 and overlay_store v2 migration (`19a8147`)
+- feat(indicator): add catalog, step/band outputs, output styles and snapshots (`b296cd7`)
+- chore(release): align 0.3 changelog docs facts and CI coverage (`66a9879`)
+- fix(gpui): keep brush armed on click and add style panel close (`d0ce3d2`)
+- feat(gpui): show indicator legend values at crosshair (`74e59f6`)
+- fix(gpui): draw overlays from touch drags (`94b4567`)
+- docs: stop repeating GPUI version in README prose (`ef7a8da`)
+- fix(release): keep pinned GPUI versions when bumping READMEs (`37c4895`)
+- ci: run primary format, lint and test gate on ubuntu-latest (`6a6b7c5`)
+- chore(demo): refresh preview lockfiles for 0.3 path crates (`5793fe9`)
+- feat(demo): adopt 0.3 runtime panes, gesture switches and symbol meta (`a683947`)
+- docs(site): index 0.3 examples across locales (`9d79f1b`)
+- feat(examples): add 0.3 showcase and realtime status events (`807d6ac`)
+
 ## [0.3.0] - 2026-12-28
 
 ### Changes
@@ -190,3 +217,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 [0.1.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.1.0
 [0.2.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.2.0
 [0.3.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.3.0
+[0.4.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.4.0

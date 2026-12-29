@@ -20,7 +20,7 @@ Für einen Host, der von der Fassade abhängt und ein natives Fenster öffnet, s
 
 ```toml
 [dependencies]
-klinegp = "0.3.0"
+klinegp = "0.4.0"
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"] }
 ```

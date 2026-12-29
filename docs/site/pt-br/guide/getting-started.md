@@ -25,7 +25,7 @@ O KLineGP está publicado no [crates.io](https://crates.io/crates/klinegp) sob a
 
 ```toml
 [dependencies]
-klinegp = "0.3.0"
+klinegp = "0.4.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +33,7 @@ Para usar dados, indicadores e construção de cena sem GPUI, dependa apenas do 
 
 ```toml
 [dependencies]
-klinegp-core = "0.3.0"
+klinegp-core = "0.4.0"
 ```
 
 Referência da API: [docs.rs/klinegp](https://docs.rs/klinegp) e [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Histórico de versões: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

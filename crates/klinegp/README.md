@@ -8,11 +8,11 @@
 
 ```toml
 [dependencies]
-klinegp = "0.3.0"
+klinegp = "0.4.0"
 gpui = "=0.3.0"
 ```
 
-The host must use the same `gpui` version as `klinegp-gpui`. For data, indicators, overlays and scene construction without GPUI, depend on `klinegp-core = "0.3.0"` instead.
+The host must use the same `gpui` version as `klinegp-gpui`. For data, indicators, overlays and scene construction without GPUI, depend on `klinegp-core = "0.4.0"` instead.
 
 - API documentation: <https://docs.rs/klinegp>
 - Guide, previews and examples: <https://github.com/pengwow/KLineGP>
