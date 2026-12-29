@@ -62,7 +62,7 @@ export function syncSkillReferences({ siteDir }) {
 """
 
 
-def write_minimal_docs_inputs(root: Path) -> Path:
+def write_minimal_docs_inputs(root: Path, version: str = "0.3.0") -> Path:
     guide_dir = root / "docs/site/zh/guide"
     guide_dir.mkdir(parents=True, exist_ok=True)
     for name in bump_version.DOCS_PIN_GUIDES:
@@ -70,9 +70,9 @@ def write_minimal_docs_inputs(root: Path) -> Path:
         if name == "migration.md":
             extra = ("\n填充行\n" * 25) + "\n## 历史\n\n- `0.3.0` 历史段不改\n"
         (guide_dir / name).write_text(
-            "# 标题\n\n`0.3.0` 当前版本\n\ngpui = \"=0.3.0\"\nklinegp = \"0.3.0\"\n"
+            f"# 标题\n\n`{version}` 当前版本\n\ngpui = \"=0.3.0\"\nklinegp = \"{version}\"\n"
             + (
-                "klinegp-core = \"0.3.0\"\n"
+                f"klinegp-core = \"{version}\"\n"
                 if name == "getting-started.md"
                 else ""
             )
@@ -82,9 +82,9 @@ def write_minimal_docs_inputs(root: Path) -> Path:
     skill_path = root / "docs/site/skills/klinegp/SKILL.md"
     skill_path.parent.mkdir(parents=True, exist_ok=True)
     skill_path.write_text(
-        "- KLineGP version: `0.3.0`\n"
-        "- Documentation and references describe version `0.3.0`; see migration.\n"
-        "klinegp = \"0.3.0\"\ngpui = \"=0.3.0\"\n",
+        f"- KLineGP version: `{version}`\n"
+        f"- Documentation and references describe version `{version}`; see migration.\n"
+        f"klinegp = \"{version}\"\ngpui = \"=0.3.0\"\n",
         encoding="utf-8",
     )
     return guide_dir
@@ -300,13 +300,16 @@ class ChangelogAndDocsGuardTests(unittest.TestCase):
             )
 
     def test_docs_pins_and_skill_update_keep_gpui_and_history(self) -> None:
-        old, new = "0.3.0", "0.4.0"
+        old = bump_version.workspace_version(
+            (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        )
+        new = bump_version.bump_semver(old, "minor")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             copy_release_inputs(root)
             notes = root / "notes.md"
             notes.write_text("### Changes\n\n- Docs sync. (`abc1234`)\n", encoding="utf-8")
-            guide_dir = write_minimal_docs_inputs(root)
+            guide_dir = write_minimal_docs_inputs(root, old)
             skill_path = root / "docs/site/skills/klinegp/SKILL.md"
 
             bump_version.apply_bump(
@@ -319,18 +322,18 @@ class ChangelogAndDocsGuardTests(unittest.TestCase):
 
             for name in bump_version.DOCS_PIN_GUIDES:
                 text = (guide_dir / name).read_text(encoding="utf-8")
-                self.assertIn('klinegp = "0.4.0"', text)
+                self.assertIn(f'klinegp = "{new}"', text)
                 self.assertIn('gpui = "=0.3.0"', text)
-            self.assertIn("klinegp-core = \"0.4.0\"", (guide_dir / "getting-started.md").read_text(encoding="utf-8"))
+            self.assertIn(f"klinegp-core = \"{new}\"", (guide_dir / "getting-started.md").read_text(encoding="utf-8"))
             migration = (guide_dir / "migration.md").read_text(encoding="utf-8")
-            self.assertIn("`0.4.0` 当前版本", migration)
+            self.assertIn(f"`{new}` 当前版本", migration)
             # 第 26 行之后的历史段保留旧版本说明。
             self.assertIn("`0.3.0` 历史段不改", migration)
             skill = skill_path.read_text(encoding="utf-8")
-            self.assertIn("- KLineGP version: `0.4.0`", skill)
-            self.assertIn("describe version `0.4.0`", skill)
-            self.assertNotIn("`0.3.0`", skill)
-            self.assertIn('klinegp = "0.4.0"', skill)
+            self.assertIn(f"- KLineGP version: `{new}`", skill)
+            self.assertIn(f"describe version `{new}`", skill)
+            self.assertNotIn(f"`{old}`", skill)
+            self.assertIn(f'klinegp = "{new}"', skill)
             self.assertIn('gpui = "=0.3.0"', skill)
 
     def test_node_sync_receives_site_dir_and_cwd(self) -> None:

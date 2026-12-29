@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Qual versão devo usar?
 
-Use a versão mais recente publicada no crates.io; a versão no trecho de instalação acima é a versão atual e a base desta documentação. Ela inclui recursos do 0.3 como assinaturas em tempo real (`DataLoader::subscribe` e `push_bar`), períodos em segundos e personalizados com `SymbolMeta`, painéis de indicadores em tempo de execução e remoção de um Overlay por id. As mudanças de versão estão listadas em [Versões e compatibilidade](migration.md) e no CHANGELOG do repositório.
+Use a versão mais recente publicada no crates.io; a versão no trecho de instalação acima é a versão atual e a base desta documentação. Ela inclui recursos do 0.4 como o catálogo compartilhado de indicadores com saídas `Step`/`Band`, sobrescritas de estilo por saída, captura de `IndicatorSnapshot`, estilos de Overlay RGBA personalizados e pontilhados com entrada hex, remoção em lote de Overlays, atalhos personalizados e `format_big_number`, além de recursos do 0.3 como assinaturas em tempo real (`DataLoader::subscribe` e `push_bar`), períodos em segundos e personalizados com `SymbolMeta`, painéis de indicadores em tempo de execução e remoção de um Overlay por id. As mudanças de versão estão listadas em [Versões e compatibilidade](migration.md) e no CHANGELOG do repositório.
 
 **Relacionado:** [Versões e compatibilidade](migration.md), [Primeiros passos](getting-started.md).
 

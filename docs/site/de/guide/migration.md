@@ -1,6 +1,6 @@
 ---
 title: Versionen & Kompatibilität
-description: Versionspolitik und Host-Upgrade-Leitfaden zu den Änderungen in 0.3.0 und 0.2.0, Kompatibilitätshinweisen und Migrationsschritten.
+description: Versionspolitik und Host-Upgrade-Leitfaden zu den Änderungen in 0.4.0, 0.3.0 und 0.2.0, Kompatibilitätshinweisen und Migrationsschritten.
 ---
 
 # Versionen & Kompatibilität
@@ -25,7 +25,7 @@ Wenn Sie beim Upgrade ein oder mehrere Minor-Releases überspringen, lesen Sie a
 
 ## Inkompatibilitäten und Neuerungen in 0.4.0
 
-Das Upgrade von `0.3.0` auf `0.4.0` bringt folgende Quellcode- und Serialisierungsänderungen:
+0.4.0 wurde am 2026-12-29 veröffentlicht; das Upgrade von `0.3.0` auf `0.4.0` bringt folgende Quellcode- und Serialisierungsänderungen:
 
 1. **`OverlayStyle`-Farbefeld:** `color_index: u8` wird durch `color: OverlayColor` ersetzt (`OverlayColor::Palette(i)` für `0..8` oder `OverlayColor::Custom(color)` für beliebiges RGBA; altes `color_index: 0` wird zu `OverlayColor::Palette(0)`). Altes JSON-`color_index` wird weiterhin gelesen und auf `Palette` abgebildet.
 2. **`OverlayLineStyle`:** jetzt `#[non_exhaustive]` und mit `Dotted`; externe `match`-Ausdrücke brauchen einen `_`-Zweig. JSON schreibt snake_case `"solid"`/`"dashed"` (und `"dotted"`) statt `"Solid"`/`"Dashed"`; das Lesen akzeptiert beide Schreibweisen über Aliase.
@@ -132,7 +132,7 @@ Das Release `0.2.0` ergänzt die schreibgeschützte Ebene der Ereignismarkierung
 3. Ersetzen Sie Ganzzahl-Casts auf `Period` wie `period as u8` durch ein explizites `match`, `label()` oder serde. Benutzerdefinierte Perioden verwenden `PeriodSpec` (`unit: PeriodUnit, span`) und die extern getaggte JSON-Form `{"Custom": ...}`, während bestehende Werte wie `"Min1"` weiter lesbar bleiben.
 4. Passen Sie vollständige Struktur-Literale und erschöpfende Destrukturierung an: ergänzen Sie `volume_precision` auf `DisplayOptions` sowie `zoom_enabled` und `scroll_enabled` auf `ChartConfig`, oder verwenden Sie `..Default::default()` (oder eine Basis wie `ChartConfig::single_pane()`) und `..` in Mustern. Das neue `SymbolMeta` und die neuen Methoden der Ansicht sind optional.
 5. Wenn Sie von einer Version vor `0.2.0` (wie `0.1.0`) aktualisieren, wenden Sie zusätzlich den Abschnitt `0.2.0` oben an: Behandeln Sie `Layer::Marker` in expliziten `Layer`-Matches und decken Sie `MarkersChanged` und `MarkerInteractionChanged` auf `ChartEvent` ab (explizite Zweige oder Wildcard-Zweig). Siehe [Ereignismarkierungen](markers.md) für `replace_markers` und das schreibgeschützte Markermodell.
-6. Hosts, die die neuen APIs nicht aufrufen, benötigen keine Verhaltensänderungen, und `overlay_store`-v1-JSON erfordert keine Migration. Die vollständige Liste der Ergänzungen einschließlich der neuen `ChartEvent`-Varianten und Bereichs-, Overlay- und Viewport-APIs steht im CHANGELOG und auf docs.rs.
+6. Hosts, die die neuen APIs nicht aufrufen, benötigen keine Verhaltensänderungen; `overlay_store`-v1-JSON wird weiterhin gelesen und beim nächsten Speichern auf v2 umgestellt. Die vollständige Liste der Ergänzungen einschließlich der neuen `ChartEvent`-Varianten und Bereichs-, Overlay- und Viewport-APIs steht im CHANGELOG und auf docs.rs.
 
 Um die 0.2.0-Markerereignisse explizit zu behandeln und gleichzeitig zusätzliche `ChartEvent`-Varianten zu tolerieren, behalten Sie einen Wildcard-Zweig bei:
 
@@ -149,7 +149,7 @@ match event {
 - Toolchain: Rust 1.100.0 mit edition 2024. GPUI ist auf `gpui = "=0.3.0"` fixiert.
 - Verifikation der Release-Umgebung: Release-Artefakte werden auf macOS arm64 verifiziert; die CI führt Workspace-Builds sowie `klinegp-core`- und GPUI-Headless-Tests auf Linux x86_64 und Windows x86_64 aus; Leistungsbudget-Baselines werden nur auf macOS arm64 gemessen.
 - Lizenz: Apache-2.0.
-- Persistenz: `overlay_store`-v1-JSON ist unverändert und erfordert keine Migration.
+- Persistenz: `overlay_store`-v1-JSON wird weiterhin gelesen und beim nächsten Speichern auf v2 umgestellt; 0.4 schreibt Formatversion `2`.
 
 ## Vor 0.1.0
 

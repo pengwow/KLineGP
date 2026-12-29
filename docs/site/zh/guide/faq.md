@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### 应该使用哪个版本？
 
-使用 crates.io 上当前最新发布的版本；上方安装片段中的版本即当前发布版本，也是本文档的基线。它包含实时订阅（`DataLoader::subscribe` 与 `push_bar`）、秒级与自定义周期及 `SymbolMeta`、运行时指标窗格、按 id 删除 Overlay 等 0.3 能力。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
+使用 crates.io 上当前最新发布的版本；上方安装片段中的版本即当前发布版本，也是本文档的基线。它包含共享指标目录与 `Step`/`Band` 输出、逐输出样式覆盖、`IndicatorSnapshot` 捕获、自定义 RGBA 与点线覆盖物样式及 hex 输入、批量删除覆盖物、自定义热键与 `format_big_number` 等 0.4 能力，以及实时订阅（`DataLoader::subscribe` 与 `push_bar`）、秒级与自定义周期及 `SymbolMeta`、运行时指标窗格、按 id 删除 Overlay 等 0.3 能力。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
 
 **相关链接：** [版本与兼容](migration.md)、[快速开始](getting-started.md)。
 

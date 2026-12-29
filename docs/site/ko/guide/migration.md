@@ -1,6 +1,6 @@
 ---
 title: 버전과 호환성
-description: 버전 정책과 호스트 업그레이드 가이드. 0.3.0 및 0.2.0 변경 사항, 호환성 참고 사항, 마이그레이션 단계를 설명합니다.
+description: 버전 정책과 호스트 업그레이드 가이드. 0.4.0, 0.3.0 및 0.2.0 변경 사항, 호환성 참고 사항, 마이그레이션 단계를 설명합니다.
 ---
 
 # 버전과 호환성
@@ -25,7 +25,7 @@ KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.4.0`이�
 
 ## 0.4.0의 호환성 변경과 추가
 
-`0.3.0`에서 `0.4.0`으로 업그레이드하면 다음 소스 및 직렬화 변경이 있습니다:
+0.4.0은 2026-12-29에 릴리스되었습니다. `0.3.0`에서 `0.4.0`으로 업그레이드하면 다음 소스 및 직렬화 변경이 있습니다:
 
 1. **`OverlayStyle` 색상 필드:** `color_index: u8`이 `color: OverlayColor`로 대체합니다(팔레트 인덱스 `0..8`은 `OverlayColor::Palette(i)`, 임의 RGBA는 `OverlayColor::Custom(color)`. 이전 `color_index: 0`은 `OverlayColor::Palette(0)`과 같음). 이전 JSON의 `color_index`도 역직렬화할 수 있고 `Palette`로 매핑됩니다.
 2. **`OverlayLineStyle`:** `#[non_exhaustive]`와 `Dotted` 변형이 추가되어 크레이트 밖 `match`에 `_` 암이 필요합니다. JSON 출력이 `"Solid"`/`"Dashed"`에서 snake_case `"solid"`/`"dashed"`(및 `"dotted"`)로 바뀌고, 읽기는 별칭으로 두 표기를 모두 허용합니다.
@@ -132,7 +132,7 @@ let config = ChartConfig {
 3. `period as u8` 같은 `Period`의 정수 캐스트를 명시적 `match`, `label()` 또는 serde로 바꿉니다. 사용자 정의 주기는 `PeriodSpec`(`unit: PeriodUnit, span`)과 외부 태그 형식 JSON `{"Custom": ...}`을 사용하며 `"Min1"` 같은 기존 값은 계속 읽을 수 있습니다.
 4. 완전한 구조체 리터럴과 완전한 구조 분해를 업데이트합니다. `DisplayOptions`에는 `volume_precision`, `ChartConfig`에는 `zoom_enabled`와 `scroll_enabled`를 추가하거나 `..Default::default()`(또는 `ChartConfig::single_pane()` 같은 기반값)와 패턴의 `..`를 사용하세요. 새 `SymbolMeta`와 뷰 메서드는 선택적으로 도입할 수 있습니다.
 5. `0.2.0` 이전 버전(예: `0.1.0`)에서 업그레이드하는 경우 위의 `0.2.0` 절도 함께 적용하세요. `Layer`를 명시적으로 매치할 때 `Layer::Marker`를 처리하고 `ChartEvent`의 `MarkersChanged`와 `MarkerInteractionChanged`를 처리합니다(명시적 분기 또는 와일드카드 암). `replace_markers`와 읽기 전용 마커 모델은 [이벤트 마커](markers.md)를 참고하세요.
-6. 새 API를 호출하지 않는 호스트는 동작을 바꿀 필요가 없으며 `overlay_store` v1 JSON 마이그레이션도 필요 없습니다. 새 `ChartEvent` 배리언트와 패널, 오버레이, 뷰포트 API를 포함한 전체 추가 목록은 CHANGELOG와 docs.rs를 확인하세요.
+6. 새 API를 호출하지 않는 호스트는 동작을 바꿀 필요가 없습니다. `overlay_store` v1 JSON은 계속 읽을 수 있으며 다음 저장 시 v2로 업그레이드됩니다. 새 `ChartEvent` 배리언트와 패널, 오버레이, 뷰포트 API를 포함한 전체 추가 목록은 CHANGELOG와 docs.rs를 확인하세요.
 
 0.2.0의 마커 이벤트를 명시적으로 처리하면서 추가 `ChartEvent` 배리언트도 허용하려면 다음과 같이 와일드카드 암을 유지하세요:
 
@@ -149,7 +149,7 @@ match event {
 - 툴체인: Rust 1.100.0(edition 2024). GPUI는 `gpui = "=0.3.0"`으로 고정됩니다.
 - 릴리스 환경 검증: 릴리스 산출물은 macOS arm64에서 검증되며, CI는 Linux x86_64와 Windows x86_64에서 워크스페이스 빌드와 `klinegp-core` 및 GPUI 헤드리스 테스트를 실행하고, 성능 예산 기준선은 macOS arm64에서만 측정합니다.
 - 라이선스: Apache-2.0.
-- 영속화: `overlay_store` v1 JSON은 변경되지 않으며 마이그레이션이 필요 없습니다.
+- 영속화: `overlay_store` v1 JSON은 계속 읽을 수 있고 다음 저장 시 v2로 업그레이드됩니다. 0.4는 형식 버전 `2`를 기록합니다.
 
 ## 0.1.0 이전
 
