@@ -5,9 +5,12 @@
 
 use klinegp_core::{Bar, Period, PeriodSpec, PeriodUnit, Series, SeriesError, Tick};
 
+pub mod catalog;
 pub mod custom_indicator;
 pub mod matrix;
 pub mod matrix_metrics;
+pub mod step_band;
+pub use catalog::build_demo_catalog;
 pub use matrix::{MATRIX_CODES, build_matrix_series, matrix_symbol_code, matrix_tick_feed};
 
 /// 一个合成演示标的及其确定性参数。
