@@ -12,6 +12,7 @@ const SKILL_REFERENCE_SLUGS = skillReferenceSlugs();
 const REQUIRED_SITE_ENTRIES = [
   ...LOCALES.map((locale) => locale.routePrefix + 'index.html'),
   'preview-web/index.html',
+  'preview-tui/index.html',
   ...LOCALES.flatMap((locale) =>
     GUIDE_SLUGS.map((slug) => locale.routePrefix + 'guide/' + slug + '.html')
   ),

@@ -212,17 +212,22 @@ test('preview README documents embed mode and the klinegp-preview bridge', () =>
   assert.match(text, /eval/i);
 });
 
-test('preview README release build example targets the derived preview base', () => {
+test('preview README release build examples target their derived preview bases', () => {
   const text = TEXT[PREVIEW_README];
   const commandLines = text
     .split(/\r?\n/)
     .filter((line) => line.includes('trunk build --release'));
 
   assert.ok(commandLines.length > 0, 'expected a trunk release build example');
+  assert.ok(
+    commandLines.some((line) => line.includes('--public-url /KLineGP/preview-web/')),
+    'expected a release build example for /KLineGP/preview-web/'
+  );
   for (const line of commandLines) {
     assert.ok(
-      line.includes('--public-url /KLineGP/preview-web/'),
-      'release build example must target /KLineGP/preview-web/: ' + line
+      line.includes('--public-url /KLineGP/preview-web/') ||
+        line.includes('--public-url /KLineGP/preview-tui/'),
+      'release build example must target a derived preview base: ' + line
     );
     assert.ok(
       !/--public-url\s+\/KLineGP\/\s*$/.test(line),

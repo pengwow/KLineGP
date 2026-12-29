@@ -51,7 +51,7 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 cargo run -p klinegp-cli --release --
 ```
 
-详见 [klinegp-cli/README.md](crates/klinegp-cli/README.md) 与 [klinegp-tui/README.md](crates/klinegp-tui/README.md)。可交互的[浏览器 TUI 演示](demo/preview-tui-web/README.md) 用 WebAssembly 运行同一套应用；目前文档站中通过演示开关开启。
+详见 [klinegp-cli/README.md](crates/klinegp-cli/README.md) 与 [klinegp-tui/README.md](crates/klinegp-tui/README.md)。可交互的[浏览器 TUI 演示](demo/preview-tui-web/README.md) 用 WebAssembly 运行同一套应用；文档首页小电视可在 GPUI 与 TUI 预览之间切换。
 
 ## 文档
 

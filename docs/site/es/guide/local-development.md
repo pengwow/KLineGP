@@ -15,6 +15,7 @@ Esta página describe cómo trabajar en el repositorio: la estructura de crates 
 | `crates/klinegp-gpui` | Adaptador de GPUI 0.3: `KLineChartView`, el elemento personalizado, pintor, caché de texto y entrada. |
 | `crates/klinegp` | Fachada unificada más `overlay_store`. |
 | `demo/preview-web` | Vista previa estática de GPUI Web en su propio workspace de Cargo. |
+| `demo/preview-tui-web` | Vista previa TUI de navegador en su propio workspace de Cargo, compilada desde `klinegp-tui` (con la característica `app`) a WebAssembly. |
 | `demo/preview-desktop` | Vista previa de escritorio en su propio workspace de Cargo. |
 | `demo/preview-data` | Datos de mercado sintéticos deterministas y el indicador `CHANNEL` compartidos por ambas vistas previas. |
 | `docs/site` | Centro de documentación VitePress; subproyecto npm independiente sin archivos npm en la raíz del repositorio. |
@@ -40,7 +41,7 @@ Los cuatro primeros comandos reflejan el trabajo de CI; la ejecución de pruebas
 
 - `klinegp-core` debe permanecer desacoplado de GPUI, impuesto por una guarda de dependencias de CI; solo se permite un `gpui 0.3.0` y se rechazan las versiones duplicadas; `gpui-test-support` es solo para pruebas.
 - Las comprobaciones del sitio de documentación consisten en pruebas unitarias (incluida la guarda de i18n y contenido en `docs-content.test.mjs`), la comprobación del sitio (`check:site`) y las pruebas de navegador (`test:browser`, Playwright, que necesita un Chrome local); son scripts npm paralelos.
-- Las pruebas de navegador usan la salida fusionada `_site`; `assemble` fusiona la compilación de la documentación con `demo/preview-web/dist`.
+- Las pruebas de navegador usan la salida fusionada `_site`; `assemble` fusiona la compilación de la documentación con `demo/preview-web/dist` y `demo/preview-tui-web/dist`.
 - Los dos comandos `cargo clippy` usan `-D warnings`; `cargo fmt --all -- --check` es una comprobación de formato y `cargo test` no deniega los avisos. Los mismos pasos se ejecutan de nuevo en el flujo de release.
 
 ## Sitio de documentación
@@ -68,7 +69,7 @@ Para agregar una página al sitio de documentación:
 ## Compilaciones de vistas previas
 
 - Vista previa de escritorio: `cargo run --manifest-path demo/preview-desktop/Cargo.toml`.
-- Desarrollo independiente de la vista previa web: `cd demo/preview-web && trunk serve`, que necesita Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, el objetivo `wasm32-unknown-unknown` y Rust `1.100.0`. La compilación de release es `trunk build --release --public-url /KLineGP/preview-web/`, y su salida va a `demo/preview-web/dist/` (no se confirma).
+- Desarrollo independiente de las vistas previas web y TUI: `cd demo/preview-web && trunk serve` o `cd demo/preview-tui-web && trunk serve`, que necesitan Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, el objetivo `wasm32-unknown-unknown` y Rust `1.100.0`. Las compilaciones de release son `trunk build --release --public-url /KLineGP/preview-web/` y `trunk build --release --public-url /KLineGP/preview-tui/`, con salidas en el `dist/` de cada demo (no se confirman).
 - Para verificar la página de inicio de la documentación y el iframe del mismo origen, use el flujo de fusión unificado `_site`; no ejecute los servidores de desarrollo de VitePress y Trunk al mismo tiempo.
 
 ## Puertas de rendimiento
@@ -112,4 +113,5 @@ La regla P7/P8/P10 es un umbral de regresión `15%` P95; consulte [Rendimiento](
 - [`docs/benchmark.md`](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md) — notas completas de benchmark.
 - [`docs/releasing.md`](https://github.com/pengwow/KLineGP/blob/main/docs/releasing.md) — flujo de release.
 - [`demo/preview-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) — guía de la vista previa web.
+ - [`demo/preview-tui-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-tui-web/README.md) — guía de la vista previa TUI del navegador.
 - [`demo/preview-desktop/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-desktop/README.md) — guía de la vista previa de escritorio.

@@ -982,45 +982,47 @@ test('every same-origin anchor from all localized guides resolves to 200, includ
   }
 });
 
-test('the preview page and every static asset it references are served', async ({ page, request }) => {
-  test.setTimeout(60_000);
+test('both preview pages and every static asset they reference are served', async ({ page, request }) => {
+  test.setTimeout(90_000);
   const probe = await page.goto(BASE + 'guide/web-demo.html', { waitUntil: 'domcontentloaded' });
   expect(probe.status(), 'preview probe page status').toBe(200);
   const origin = new URL(page.url()).origin;
-  const previewUrl = new URL(BASE + 'preview-web/', page.url());
-  const response = await request.get(previewUrl.href);
-  expect(response.status(), previewUrl.href).toBe(200);
-  const html = await response.text();
-  const rawAssetUrls = new Set();
-  for (const match of html.matchAll(/\b(?:href|src)\s*=\s*["']([^"']+)["']/gi)) {
-    rawAssetUrls.add(match[1].trim());
-  }
-  for (const match of html.matchAll(/["']([^"'\s)]+\.(?:js|wasm|css|svg|png|jpe?g|webp|ico|woff2?))["']/gi)) {
-    rawAssetUrls.add(match[1]);
-  }
-  const assets = new Set();
-  for (const raw of rawAssetUrls) {
-    if (!raw || raw.startsWith('#') || /^(?:data|mailto|javascript):/i.test(raw)) continue;
-    let url;
-    try {
-      url = new URL(raw, previewUrl);
-    } catch {
-      continue;
+  for (const dir of ['preview-web', 'preview-tui']) {
+    const previewUrl = new URL(BASE + dir + '/', page.url());
+    const response = await request.get(previewUrl.href);
+    expect(response.status(), previewUrl.href).toBe(200);
+    const html = await response.text();
+    const rawAssetUrls = new Set();
+    for (const match of html.matchAll(/\b(?:href|src)\s*=\s*["']([^"']+)["']/gi)) {
+      rawAssetUrls.add(match[1].trim());
     }
-    if (url.origin !== origin) continue;
-    if (!url.pathname.startsWith(BASE + 'preview-web/')) continue;
-    if (url.pathname === BASE + 'preview-web/' || url.pathname.endsWith('/preview-web/index.html')) continue;
-    url.hash = '';
-    assets.add(url.href);
+    for (const match of html.matchAll(/["']([^"'\s)]+\.(?:js|wasm|css|svg|png|jpe?g|webp|ico|woff2?))["']/gi)) {
+      rawAssetUrls.add(match[1]);
+    }
+    const assets = new Set();
+    for (const raw of rawAssetUrls) {
+      if (!raw || raw.startsWith('#') || /^(?:data|mailto|javascript):/i.test(raw)) continue;
+      let url;
+      try {
+        url = new URL(raw, previewUrl);
+      } catch {
+        continue;
+      }
+      if (url.origin !== origin) continue;
+      if (!url.pathname.startsWith(BASE + dir + '/')) continue;
+      if (url.pathname === BASE + dir + '/' || url.pathname.endsWith('/' + dir + '/index.html')) continue;
+      url.hash = '';
+      assets.add(url.href);
+    }
+    const paths = [...assets].map((url) => new URL(url).pathname).sort();
+    expect(paths.some((path) => path.endsWith('.js')), dir + ' JavaScript module').toBe(true);
+    expect(paths.some((path) => path.endsWith('.wasm')), dir + ' WebAssembly module').toBe(true);
+    expect(paths.some((path) => path.endsWith('.svg')), dir + ' favicon').toBe(true);
+    const failures = [];
+    for (const url of [...assets].sort()) {
+      const asset = await request.get(url);
+      if (asset.status() !== 200) failures.push(url + ' -> ' + asset.status());
+    }
+    expect(failures, dir + ' missing preview assets').toEqual([]);
   }
-  const paths = [...assets].map((url) => new URL(url).pathname).sort();
-  expect(paths.some((path) => path.endsWith('.js')), 'preview JavaScript module').toBe(true);
-  expect(paths.some((path) => path.endsWith('.wasm')), 'preview WebAssembly module').toBe(true);
-  expect(paths.some((path) => path.endsWith('.svg')), 'preview favicon').toBe(true);
-  const failures = [];
-  for (const url of [...assets].sort()) {
-    const asset = await request.get(url);
-    if (asset.status() !== 200) failures.push(url + ' -> ' + asset.status());
-  }
-  expect(failures, 'missing preview assets').toEqual([]);
 });

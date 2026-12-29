@@ -6,18 +6,24 @@ on:
     paths:
       - "docs/site/**"
       - "demo/preview-web/**"
+      - "demo/preview-tui-web/**"
       - "demo/preview-data/**"
       - "crates/klinegp-core/**"
       - "crates/klinegp-gpui/**"
+      - "crates/klinegp-tui/**"
+      - "crates/klinegp-cli/**"
       - "crates/klinegp/**"
       - ".github/workflows/pages.yml"
   pull_request:
     paths:
       - "docs/site/**"
       - "demo/preview-web/**"
+      - "demo/preview-tui-web/**"
       - "demo/preview-data/**"
       - "crates/klinegp-core/**"
       - "crates/klinegp-gpui/**"
+      - "crates/klinegp-tui/**"
+      - "crates/klinegp-cli/**"
       - "crates/klinegp/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -135,9 +141,54 @@ jobs:
           path: demo/preview-web/dist
           if-no-files-found: error
 
+  build-preview-tui:
+    name: Build preview TUI
+    needs: base
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.100.0 with wasm32 target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: demo/preview-tui-web
+
+      - name: Install pinned Trunk and wasm-bindgen-cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C "$HOME/.local/bin"
+          mkdir -p /tmp/wasm-bindgen
+          curl -fsSL --retry 3 https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C /tmp/wasm-bindgen --strip-components=1
+          install -m 755 /tmp/wasm-bindgen/wasm-bindgen "$HOME/.local/bin/wasm-bindgen"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/trunk" --version
+          "$HOME/.local/bin/wasm-bindgen" --version
+
+      - name: Build preview TUI (release)
+        working-directory: demo/preview-tui-web
+        run: trunk build --release --public-url "${{ needs.base.outputs.site }}preview-tui/"
+
+      - name: Upload preview TUI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-tui-dist
+          path: demo/preview-tui-web/dist
+          if-no-files-found: error
+
   bundle:
     name: Bundle and validate site
-    needs: [base, build-docs, build-preview-web]
+    needs: [base, build-docs, build-preview-web, build-preview-tui]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -163,8 +214,14 @@ jobs:
           name: preview-web-dist
           path: _staging/preview
 
+      - name: Download preview TUI artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: preview-tui-dist
+          path: _staging/preview-tui
+
       - name: Assemble merged site
-        run: node docs/site/scripts/assemble-site.mjs --docs _staging/docs --preview _staging/preview --out _site --base "${{ needs.base.outputs.site }}"
+        run: node docs/site/scripts/assemble-site.mjs --docs _staging/docs --preview _staging/preview --preview-tui _staging/preview-tui --out _site --base "${{ needs.base.outputs.site }}"
 
       - name: Check merged site
         run: node docs/site/scripts/check-site.mjs _site --base "${{ needs.base.outputs.site }}"

@@ -51,7 +51,7 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 cargo run -p klinegp-cli --release --
 ```
 
-See [klinegp-cli/README.md](crates/klinegp-cli/README.md) and [klinegp-tui/README.md](crates/klinegp-tui/README.md). The interactive [browser TUI demo](demo/preview-tui-web/README.md) runs the same application in WebAssembly; it is demo-gated in the docs site for now.
+See [klinegp-cli/README.md](crates/klinegp-cli/README.md) and [klinegp-tui/README.md](crates/klinegp-tui/README.md). The interactive [browser TUI demo](demo/preview-tui-web/README.md) runs the same application in WebAssembly; the docs homepage TV switches between the GPUI and TUI previews.
 
 ## Documentation
 

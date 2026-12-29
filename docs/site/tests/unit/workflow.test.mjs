@@ -16,9 +16,12 @@ const DEPLOY_CONDITION =
 const REQUIRED_PATHS = [
   'docs/site/**',
   'demo/preview-web/**',
+  'demo/preview-tui-web/**',
   'demo/preview-data/**',
   'crates/klinegp-core/**',
   'crates/klinegp-gpui/**',
+  'crates/klinegp-tui/**',
+  'crates/klinegp-cli/**',
   'crates/klinegp/**',
   '.github/workflows/pages.yml'
 ];
@@ -297,13 +300,14 @@ test('workflow-level permissions, concurrency and single SITE_BASE_PATH definiti
 
 test('jobs form base -> parallel builds -> bundle -> deploy', () => {
   const text = readPages();
-  assert.deepEqual(jobNames(text).sort(), ['base', 'build-docs', 'build-preview-web', 'bundle', 'deploy']);
+  assert.deepEqual(jobNames(text).sort(), ['base', 'build-docs', 'build-preview-tui', 'build-preview-web', 'bundle', 'deploy']);
 
   const expected = {
     base: [],
     'build-docs': ['base'],
     'build-preview-web': ['base'],
-    bundle: ['base', 'build-docs', 'build-preview-web'],
+    'build-preview-tui': ['base'],
+    bundle: ['base', 'build-docs', 'build-preview-web', 'build-preview-tui'],
     deploy: ['bundle']
   };
   for (const [name, needs] of Object.entries(expected)) {
@@ -336,7 +340,7 @@ test('base normalizes SITE_BASE_PATH once and exposes the site output', () => {
   const outputs = childMapping(childBlock(base, 'outputs', 4), 4);
   assert.equal(outputs.site, '${{ steps.' + id + '.outputs.site }}');
 
-  for (const name of ['build-docs', 'build-preview-web', 'bundle']) {
+  for (const name of ['build-docs', 'build-preview-web', 'build-preview-tui', 'bundle']) {
     const job = jobBlock(text, name);
     assert.ok(
       job.includes('${{ needs.base.outputs.site }}'),
@@ -437,7 +441,59 @@ test('build-preview-web builds the pinned Trunk bundle and uploads preview-web-d
   assert.ok(!/^\s+id-token:\s*write/m.test(job), 'build-preview-web must not request id-token: write');
 });
 
-test('bundle downloads both artifacts, validates _site and conditionally uploads Pages', () => {
+test('build-preview-tui builds the pinned Trunk TUI bundle and uploads preview-tui-dist', () => {
+  const text = readPages();
+  const job = jobBlock(text, 'build-preview-tui');
+  assert.ok(job);
+
+  assert.equal(stepsByUses(job, 'actions/checkout@v4').length, 1);
+
+  const rust = stepsByUses(job, 'dtolnay/rust-toolchain@master');
+  assert.equal(rust.length, 1, 'build-preview-tui installs the Rust toolchain');
+  assert.equal(withField(rust[0], 'toolchain'), '1.100.0');
+  assert.equal(withField(rust[0], 'targets'), 'wasm32-unknown-unknown');
+
+  const cache = stepsByUses(job, 'Swatinem/rust-cache@v2');
+  assert.equal(cache.length, 1, 'build-preview-tui caches the Rust build');
+  assert.equal(withField(cache[0], 'workspaces'), 'demo/preview-tui-web');
+
+  const install = stepBlocks(job).find((step) => stepRun(step).includes('trunk-rs/trunk/releases'));
+  assert.ok(install, 'build-preview-tui installs the pinned Trunk and wasm-bindgen-cli');
+  const installRun = stepRun(install);
+  assert.ok(
+    installRun.includes(
+      'https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz'
+    ),
+    'pinned Trunk v0.22.2 release URL'
+  );
+  assert.ok(
+    installRun.includes(
+      'https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz'
+    ),
+    'pinned wasm-bindgen 0.2.130 release URL'
+  );
+
+  const build = stepBlocks(job).filter((step) => stepRun(step).startsWith('trunk build'));
+  assert.equal(build.length, 1, 'build-preview-tui runs trunk build');
+  assert.equal(stepField(build[0], 'working-directory'), 'demo/preview-tui-web');
+  assert.equal(
+    stepRun(build[0]),
+    'trunk build --release --public-url "${{ needs.base.outputs.site }}preview-tui/"'
+  );
+
+  const uploads = stepsByUses(job, 'actions/upload-artifact@v4');
+  assert.equal(uploads.length, 1, 'build-preview-tui uploads one artifact');
+  assert.equal(withField(uploads[0], 'name'), 'preview-tui-dist');
+  assert.equal(withField(uploads[0], 'path'), 'demo/preview-tui-web/dist');
+  assert.equal(withField(uploads[0], 'if-no-files-found'), 'error');
+
+  assert.ok(!job.includes('upload-pages-artifact'), 'build-preview-tui must not upload a Pages artifact');
+  assert.ok(!job.includes('deploy-pages'), 'build-preview-tui must not deploy');
+  assert.ok(!/^\s+pages:\s*write/m.test(job), 'build-preview-tui must not request pages: write');
+  assert.ok(!/^\s+id-token:\s*write/m.test(job), 'build-preview-tui must not request id-token: write');
+});
+
+test('bundle downloads all artifacts, validates _site and conditionally uploads Pages', () => {
   const text = readPages();
   const job = jobBlock(text, 'bundle');
   assert.ok(job);
@@ -449,17 +505,21 @@ test('bundle downloads both artifacts, validates _site and conditionally uploads
   assert.equal(withField(nodeSteps[0], 'node-version'), '22');
 
   const downloads = stepsByUses(job, 'actions/download-artifact@v4');
-  assert.equal(downloads.length, 2, 'bundle downloads exactly two artifacts');
+  assert.equal(downloads.length, 3, 'bundle downloads exactly three artifacts');
   assert.deepEqual(
     Object.fromEntries(downloads.map((step) => [withField(step, 'name'), withField(step, 'path')])),
-    { 'docs-dist': '_staging/docs', 'preview-web-dist': '_staging/preview' }
+    {
+      'docs-dist': '_staging/docs',
+      'preview-web-dist': '_staging/preview',
+      'preview-tui-dist': '_staging/preview-tui'
+    }
   );
 
   const assemble = stepBlocks(job).filter((step) => stepRun(step).includes('docs/site/scripts/assemble-site.mjs'));
   assert.equal(assemble.length, 1, 'bundle calls assemble-site.mjs once');
   assert.equal(
     stepRun(assemble[0]),
-    'node docs/site/scripts/assemble-site.mjs --docs _staging/docs --preview _staging/preview --out _site --base "${{ needs.base.outputs.site }}"'
+    'node docs/site/scripts/assemble-site.mjs --docs _staging/docs --preview _staging/preview --preview-tui _staging/preview-tui --out _site --base "${{ needs.base.outputs.site }}"'
   );
 
   const check = stepBlocks(job).filter((step) => stepRun(step).includes('docs/site/scripts/check-site.mjs'));

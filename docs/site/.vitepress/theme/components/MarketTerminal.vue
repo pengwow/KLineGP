@@ -102,6 +102,12 @@ const launchLabel = computed(() =>
 const launchHint = computed(() =>
   isTui.value ? copy.value.tuiLaunchHint : copy.value.launchHint
 );
+const launchTouchLabel = computed(() =>
+  isTui.value ? copy.value.tuiLaunch : copy.value.launchTouch
+);
+const launchTouchHint = computed(() =>
+  isTui.value ? copy.value.tuiLaunchHint : copy.value.launchHintTouch
+);
 
 const isLive = computed(() => phase.value === 'live');
 const isPlaying = computed(() => snapshot.value?.playing === true);
@@ -489,8 +495,10 @@ onMounted(() => {
   window.addEventListener('message', onFrameMessage);
 
   const params = new URLSearchParams(window.location.search);
-  showModes.value = params.has('tui-demo');
-  if (showModes.value && params.get('mode') === 'tui') mode.value = 'tui';
+  if (params.get('mode') === 'tui') mode.value = 'tui';
+  // Reveal the GPUI/TUI switch after hydration so the server-rendered page
+  // without JavaScript keeps only the static poster and launch anchor.
+  showModes.value = true;
 
   mediaQuery = window.matchMedia(DESKTOP_LAYOUT_MEDIA);
   desktopLayout.value = mediaQuery.matches;
@@ -715,7 +723,7 @@ onBeforeUnmount(() => {
                 id="terminal-launch"
                 type="button"
                 class="mt-launch mt-launch--touch"
-                :aria-label="launchLabel"
+                :aria-label="launchTouchLabel"
                 @click="start"
               >
                 <span class="mt-launch__icon" aria-hidden="true">
@@ -724,8 +732,8 @@ onBeforeUnmount(() => {
                   </svg>
                 </span>
                 <span class="mt-launch__copy">
-                  <span class="mt-launch__label">{{ launchLabel }}</span>
-                  <span class="mt-launch__hint">{{ launchHint }}</span>
+                  <span class="mt-launch__label">{{ launchTouchLabel }}</span>
+                  <span class="mt-launch__hint">{{ launchTouchHint }}</span>
                 </span>
               </button>
             </template>

@@ -23,22 +23,20 @@ cd demo/preview-tui-web
 CARGO_NET_OFFLINE=true trunk build --release --offline --public-url /KLineGP/preview-tui/
 ```
 
-The output is `dist/`. The homepage TV only shows the GPUI/TUI mode switch when its URL has `?tui-demo=1`; this keeps the demo isolated from the normal site build until the pages workflow is wired up. In the demo, choose **TUI** and press **Launch TUI demo** (or open with `&mode=tui` to start in TUI mode before powering on).
+The output is `dist/`. The docs homepage TV shows the GPUI/TUI mode switch by default; the Pages workflow builds both previews and merges them into the same site. In the demo, choose **TUI** and press **Launch TUI demo** (or open the homepage with `?mode=tui` to start in TUI mode before powering on).
 
-Local merged preview (manual assembly, matching the existing `docs/site/tests/serve-merged.mjs` layout):
+Local merged preview (build both previews, then assemble into `_site`):
 
 ```sh
 npm --prefix docs/site run docs:build
-rm -rf _site
-cp -R docs/site/.vitepress/dist _site
-mkdir -p _site/preview-web _site/preview-tui
-cp -R demo/preview-web/dist/. _site/preview-web/
-cp -R demo/preview-tui-web/dist/. _site/preview-tui/
+(cd demo/preview-web && trunk build --release --public-url /KLineGP/preview-web/)
+(cd demo/preview-tui-web && trunk build --release --public-url /KLineGP/preview-tui/)
+npm --prefix docs/site run assemble
 PORT=4174 SITE_ROOT="$PWD/_site" node docs/site/tests/serve-merged.mjs
-# open http://127.0.0.1:4174/KLineGP/?tui-demo=1&mode=tui
+# open http://127.0.0.1:4174/KLineGP/?mode=tui
 ```
 
-`demo/preview-web/dist` must be rebuilt with `--public-url /KLineGP/preview-web/` for the merged path; the checked-in build does not exist because `dist` is ignored.
+The `--public-url` values must match the merged paths (`/KLineGP/preview-web/` and `/KLineGP/preview-tui/`); `dist` is ignored and not checked in.
 
 ## Host protocol
 
@@ -50,7 +48,7 @@ The embedded page speaks `klinegp-tui` v1. It posts a strict `ready` or `state` 
 - It uses the synthetic `KLINE-DEMO` series by default (1h, truecolor) with the CLI's MA(20)/MA(60)/VOL panes; all nine periods are available.
 - Playback is synthetic tick simulation, not a real-market feed. Runtime symbol changes, mouse input, overlays, and dialogs remain out of scope.
 - Touch layouts expose the same playback, theme, period, and reset controls; panning, zooming, and follow still require a physical keyboard.
-- The homepage mode switch is demo-gated by `?tui-demo=1`; production pages/CI integration is intentionally not part of this demo.
+- The docs homepage TV shows the GPUI/TUI mode switch by default after hydration; the Pages workflow builds and deploys both previews. Without JavaScript the server-rendered page keeps only the static poster and launch link.
 
 ## Debug hook
 
