@@ -23,6 +23,39 @@ Jeder Release-Abschnitt unten ist ein dauerhafter Eintrag, gruppiert nach der Ve
 
 Wenn Sie beim Upgrade ein oder mehrere Minor-Releases überspringen, lesen Sie alle dazwischenliegenden Abschnitte in Reihenfolge, damit kein Abhängigkeits-, Enum- oder Struct-Migrationsschritt fehlt.
 
+## Inkompatibilitäten und Neuerungen in 0.4.0
+
+Das Upgrade von `0.3.0` auf `0.4.0` bringt folgende Quellcode- und Serialisierungsänderungen:
+
+1. **`OverlayStyle`-Farbefeld:** `color_index: u8` wird durch `color: OverlayColor` ersetzt (`OverlayColor::Palette(i)` für `0..8` oder `OverlayColor::Custom(color)` für beliebiges RGBA; altes `color_index: 0` wird zu `OverlayColor::Palette(0)`). Altes JSON-`color_index` wird weiterhin gelesen und auf `Palette` abgebildet.
+2. **`OverlayLineStyle`:** jetzt `#[non_exhaustive]` und mit `Dotted`; externe `match`-Ausdrücke brauchen einen `_`-Zweig. JSON schreibt snake_case `"solid"`/`"dashed"` (und `"dotted"`) statt `"Solid"`/`"Dashed"`; das Lesen akzeptiert beide Schreibweisen über Aliase.
+3. **`overlay_store`-Version:** `OVERLAY_FORMAT_VERSION` und das geschriebene `"version"` sind jetzt `2` (Stile schreiben `"color"` und snake_case `line_style`). `deserialize_overlays` liest weiterhin `1` und `2` (`1..=2`); v1-Daten werden beim nächsten `serialize_overlays`-Speichern auf v2 umgestellt.
+4. **`OutputDraw`-Varianten:** das ohnehin `#[non_exhaustive]`-Enum erhält `Step` und `Band { other: OutputId }`; vorhandene `_`-Fallbacks bleiben unverändert gültig.
+5. **`ChartEvent::CustomHotkey`:** am Ende des ohnehin `#[non_exhaustive]`-`ChartEvent` nach `PaneDividerDragged` angehängt (jetzt 13 Varianten). `_`-Zweige in externen `match`es behalten. Wie unter [Ereignisse](events.md) beschrieben, wird `CustomHotkey` separat gesendet und geht nicht in den Snapshot-Batch der 12 Zustandsereignisse ein.
+6. **Stilpanel-Layoutstruktur:** `OverlayStyleEditorLayout` erhält `hex_input_rect` (volle Literale/Muster benötigen das Feld oder `..`) und feste Höhe `132`→`166` (Mindestbereich `332×148`→`332×182`). `controls` wächst von 17 auf 18 mit verschobenen Indizes: Linienstile `8..11`, Breiten `11..14`, Füllen/Labels/Reset/Schließen `14..18`. `layout.control(...)` statt fester Indizes verwenden.
+7. **Stilpanel-Aktionsenum:** `OverlayStyleEditorAction` ist nicht `#[non_exhaustive]` und erhält `SetCustomColor(Color)`; externe erschöpfende `match` benötigen einen Arm oder `_`. `SetLineWidth` akzeptiert jetzt jeden endlichen Wert `0.5..=8.0` (Presets bleiben `1.5`/`3.0`/`6.0`).
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+Neue Funktionen in `0.4.0` (siehe [Eigene Indikatoren](custom-indicators.md), [Zeichnen & Overlays](overlays.md), [Interaktion](interaction.md) und [Achsen & Formatierung](axes-and-formatting.md)):
+- Eigene Indikatoren: geteilter Nur-Lese-`IndicatorCatalog`, `Step`/`Band`-Ausgaben, `IndicatorOutputStyle`-Overrides je Ausgabe und `IndicatorSnapshot`-Erfassung über `view.indicator_snapshots()` (nur Erfassung; Stapelwiederherstellung und `workspace_store`-Persistenz folgen in 0.5).
+- Overlays und Hotkeys: `OverlayColor::Custom`-RGBA, `Dotted`-Linien, Hex-Eingabe (`parse_hex_color`, `set_selected_overlay_hex_color`), Mengenabfrage/-löschung (`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), eigene Hotkeys (`CustomHotkeyBinding`, `with_custom_binding` mit `ChartEvent::CustomHotkey`) sowie `format_big_number` mit `BigNumberStyle`.
+
 ## Brechende Änderungen und Ergänzungen in 0.3.0
 
 0.3.0 wurde am 2026-12-28 veröffentlicht; das Upgrade von 0.2.0 bringt die folgenden Änderungen auf Quellcodeebene mit sich.

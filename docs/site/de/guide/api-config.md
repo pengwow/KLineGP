@@ -24,14 +24,14 @@ description: Jedes ChartConfig-Feld mit Standardwert sowie das Standard-Analysel
 | `display` | `DisplayOptions` | `DisplayOptions::default()` | Globale Preis- und Volumengenauigkeit, Gruppierung, nachgestellte Nullen, Zeitzone und Tooltip-Suffix; symbolbezogene Genauigkeit ist eine Laufzeitüberschreibung und kein Feld von `ChartConfig`. |
 | `theme_toggle` | `bool` | `false` | Fügt eine Theme-Schaltfläche an, wenn `overlay_toolbar` ebenfalls `true` ist. |
 | `overlay_toolbar_groups` | `bool` | `false` | Faltet die 18 Zeichenwerkzeuge in vier gruppierte Menüs, wenn die Werkzeugleiste angezeigt wird. |
-| `overlay_style_editor` | `bool` | `false` | Zeigt das Stilpanel des ausgewählten Overlays oben rechts im Chart. |
+| `overlay_style_editor` | `bool` | `false` | Zeigt das `316 × 166` Stilpanel des gewählten Overlays oben rechts im Chart (8 Farbfelder, Solid / Dashed / Dotted, Breitenvorgaben, Hex-Farbeingabe, Füllung, Beschriftung, Zurücksetzen, Schließen). |
 | `show_last_price_line` | `bool` | `false` | Zeichnet eine gestrichelte horizontale Linie am letzten Schlusskurs mit passendem Preis-Label an der rechten Achse. |
 | `responsive_price_axis` | `bool` | `false` | Aktiviert reaktiven Wechsel der Preisachse nach der Fenster-Viewport-Breite. Liegt die Viewport-Breite unter `COMPACT_PRICE_AXIS_BREAKPOINT` (1280 logische px), verwendet die Preisachse den kompakten Stil: `COMPACT_PRICE_AXIS_WIDTH` (56 logische px), 11px Preis-Tick und Blasentext, 6px Beschriftungseinzug und 18px Blasenhöhe; sonst bleiben `layout.y_axis_width` und der Standardstil (12px/8px/20px) erhalten. Geändert werden nur Preis-Ticks, das Letztpreis-Label und die Fadenkreuz-Preisblase; Zeitachse, OHLC-Tooltip, Rasterlinien und andere Primitive bleiben unverändert. `layout.y_axis_width` bleibt die Breitbild-Basis, und `axis_layout_options()` liefert den konfigurierten Wert und nicht die kompakte Breite. |
 | `locale` | `Locale` | `Locale::ZhCn` | UI-Sprache. |
 | `tick_formatters` | `AxisTickFormatters` | leer | Optionale Callbacks für Preis- und Zeitachsen-Tick-Beschriftungen. |
 | `tooltip_formatter` | `TooltipFormatter` | leer | Optionaler Callback für OHLC-Tooltip-Zeilen. |
 | `theme_overrides` | `ThemeOverrides` | leer | Partielle Token-Überschreibungen, die über das Basis-Theme gelegt werden. |
-| `hotkeys` | `HotkeyBindings` | Standard | Integrierte Navigationskeys aktiviert und keine eigenen Bindungen. |
+| `hotkeys` | `HotkeyBindings` | default | Integrierte Navigationstasten aktiv, ohne `with_binding`-Überschreibungen und ohne `with_custom_binding`-Anwendungstasten. |
 | `zoom_enabled` | `bool` | `true` | Erlaubt Benutzergesten und Tastenkürzeln das Zoomen (Mausrad, Tastatur-Zoom und `ZoomIn`/`ZoomOut`); programmgesteuertes `zoom_at_*` bleibt verfügbar. |
 | `scroll_enabled` | `bool` | `true` | Erlaubt Benutzergesten und Tastenkürzeln das Schwenken (Links-Ziehen, Tastaturnavigation und `Scroll*`); programmgesteuertes `scroll_*` und `set_viewport` bleiben verfügbar. |
 

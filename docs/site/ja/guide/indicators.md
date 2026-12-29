@@ -131,10 +131,11 @@ view.remove_indicator(id, cx);
 
 - `IndicatorDefinition` は安定した `id()`（128 バイトまでの非空 ASCII。`.`、`_`、`-`、`:` を使用可能）、表示用の `name()`、`parameters() -> &'static [IndicatorParamSpec]`、および `build(&IndicatorParams) -> Result<Box<dyn Indicator>, IndicatorBuildError>` を提供します。
 - `IndicatorParamSpec::integer(label, default, min, max)` と `IndicatorParamSpec::decimal(label, default, min, max)` は数値パラメーターを記述します（境界を含む範囲、有限のメタデータ、範囲内の既定値）。
-- `Indicator` は `outputs()`（`OutputDraw::Line` / `Histogram` / `Circle` と `OutputColor` の意味論を持つ `OutputSpec`）、`warmup()`、`create_state()` を提供します。`IndicatorState` は増分の `step(bar, out)`、売買代金を考慮するインジケーター向けの省略可能な `step_with_turnover`、形成中のバー用に使う固定サイズの `snapshot()` を提供します。既定の `Indicator::recompute_all` は同じステートマシンを空の状態から再生するため、増分実装を 1 つ書けば十分です。
+- `Indicator` は `outputs()`（`OutputSpec` の `draw` は `OutputDraw::Line` / `Step` / `Histogram` / `Circle` / `Band` と `OutputColor` セマンティクス）、`warmup()`、`create_state()`（`IndicatorState` は `next(&IndicatorInput)` の増分更新と任意の `compute_batch` 並列計算に対応）を提供します。
 - `IndicatorRegistry` は `KLineChartView` に登録された定義を保持します。`register_indicator(Arc<dyn IndicatorDefinition>)` はメタデータを検証し、既定パラメーターでプロトタイプを構築し、出力を検証してから保存します。重複や不正な定義は拒否されます。
 - 登録後、`create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)` または `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` でインスタンスを作成します。どちらも `Result<IndicatorId, IndicatorBuildError>` を返し、失敗時に部分的なインスタンスを残しません。登録済みインスタンスは組み込みとまったく同じように凡例の出力切り替え、パラメーターダイアログ、Y 軸バインドを再利用します。`set_registered_indicator_params(id, key, cx)` は既存のカスタムインスタンスのパラメーターを更新します（同じ定義のみ。他の定義、不正なパラメーター、未知の id はエラーを返し古いインスタンスを保持します）。
 - `indicator_registry()` は現在のビューのレジストリを返します。登録はそのビューにのみ影響し、既存のインジケーター、レイアウト、シーンを変更しません。
+- 各 View の `IndicatorRegistry` に加え、`IndicatorCatalogBuilder` で作った読み取り専用の `IndicatorCatalog` を `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>))` で View 間に共有できます（ローカルレジストリ優先）。`Step` は階段線、`Band { other }` は 2 境界のバンド塗りつぶしを提供し、`set_indicator_output_style` は出力ごとの色・線幅を上書きし、`view.indicator_snapshots()` は直列化可能な仕様・アックスバインド・表示状態・スタイルをキャプチャします（現状はキャプチャのみで復元 API はなし）。詳細は[カスタムインジケーター](custom-indicators.md)を参照してください。
 
 ```rust
 let id = chart.update(cx, |view, cx| {
@@ -154,11 +155,11 @@ let id = chart.update(cx, |view, cx| {
 ## 制限
 
 - 数値パラメーターのみで、文字列、真偽値、列挙型のパラメーターはありません。
-- 出力は既存の `OutputSpec` プリミティブ（折れ線、ヒストグラム、円）とその色の意味論に限られ、新しい描画プリミティブはありません。
+- 出力の描画は `OutputSpec` プリミティブ（Line、Step、Histogram、Circle、Band）を使い、`Band` は 2 本の `Line`/`Step` 境界間を塗りつぶします。任意の描画コールバックはありません。
 - インジケーターは現在のチャートシリーズのみを読み取ります。銘柄や期間をまたぐ計算はなく、省略可能な売買代金サイドカー以外のデータソースもありません。
 - カスタムインジケーターはコンパイル時の Rust のみです。スクリプト、DSL、Python はなく、動的ライブラリ、ホットリロード、カスタムプリミティブ、サードパーティのシリアライゼーションプロトコルもありません。
 - 組み込みセットは 27 種別に固定されています。カスタム種別は `CustomIndicatorKey` で扱い、`IndicatorKind` には追加されません。
-- インジケーターと出力の可視性状態はメモリに保持されます。インジケーターレイアウトやパラメーターの永続化はホストの責務です。
+- インジケーターと出力の表示状態はメモリ上にあります。`view.indicator_snapshots()` でホストが保存するためにキャプチャでき（現バージョンはキャプチャのみ、ワークスペース永続化は将来のバージョン）、復元はホスト側で行います。
 
 ## 関連リンク
 

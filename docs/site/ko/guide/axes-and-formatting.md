@@ -170,6 +170,23 @@ let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipCont
 view.set_tooltip_formatter(tooltip_formatter, cx);
 ```
 
+## 큰 수 서식
+
+`format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String`는 `BigNumberStyle::{International, Chinese}`(`Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`)로 큰 값을 접미사가 붙은 짧은 문자열로 만듭니다. `format_decimal`은 기존처럼 쉼표·끝자리 0 제거를 지원하는 고정소수 서식 함수입니다.
+
+- `decimals`는 `MAX_PRICE_PRECISION`(`12`)으로 제한됩니다. `NaN`, `inf`, `-inf`는 `format_decimal`과 같고(`"NaN"`, `"inf"`, `"-inf"`), 0, `-0.0`, 0으로 반올림되는 작은 음수는 부호 없이 고정 소수점 값(예 `"0.00"`)을 출력합니다. 천 단위 쉼표는 붙이지 않습니다.
+- 절댓값이 임계값 이상일 때만 접미사가 붙습니다: `International`은 `K`(1e3) / `M`(1e6) / `B`(1e9) / `T`(1e12), `Chinese`는 `万`(1e4) / `亿`(1e8) / `万亿`(1e12). 최소 단계보다 작으면 고정 소수 값 그대로입니다(예 `format_big_number(999.0, 2, BigNumberStyle::International) == "999.00"`).
+- 승격은 **반올림된 표시 값**으로 판단하며(`International` 인접 비율 1000, `Chinese` 10000, 여러 단계를 한 번에 걸어넘을 수 있음) 최고 단계는 더 올라가지 않습니다: `99_999_996.0`(소수 2자리, `Chinese`)은 `"1.00亿"`, `1.5e16`(`Chinese`)은 `"15000.00万亿"`가 됩니다. 음수는 `-`를 유지하고 절댓값 기준으로 올립니다(`-1234.5` -> `"-1.23K"`).
+
+```rust
+use klinegp_core::{BigNumberStyle, format_big_number};
+
+assert_eq!(format_big_number(999_999.6, 2, BigNumberStyle::International), "1.00M");
+assert_eq!(format_big_number(99_999_996.0, 2, BigNumberStyle::Chinese), "1.00亿");
+assert_eq!(format_big_number(1.5e15, 2, BigNumberStyle::International), "1500.00T");
+assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K");
+```
+
 ## 제한
 
 - 시간대는 고정 UTC 오프셋만 지원합니다. IANA 시간대, 일광 절약 시간, 로케일별 날짜 패턴은 지원되지 않습니다.

@@ -131,10 +131,11 @@ view.remove_indicator(id, cx);
 
 - `IndicatorDefinition`은 안정적인 `id()`(128바이트까지의 비어 있지 않은 ASCII. `.`, `_`, `-`, `:` 허용), 표시용 `name()`, `parameters() -> &'static [IndicatorParamSpec]`, `build(&IndicatorParams) -> Result<Box<dyn Indicator>, IndicatorBuildError>`를 제공합니다.
 - `IndicatorParamSpec::integer(label, default, min, max)`와 `IndicatorParamSpec::decimal(label, default, min, max)`는 숫자 매개변수를 설명합니다(경계 포함 범위, 유한 메타데이터, 범위 안의 기본값).
-- `Indicator`는 `outputs()`(`OutputDraw::Line` / `Histogram` / `Circle`과 `OutputColor` 의미론을 가진 `OutputSpec`), `warmup()`, `create_state()`를 제공합니다. `IndicatorState`는 증분 `step(bar, out)`, 거래대금 인식 지표용 선택적 `step_with_turnover`, 형성 중인 바에 사용하는 상수 크기 `snapshot()`을 제공합니다. 기본 `Indicator::recompute_all`은 같은 상태 기계를 빈 상태에서 재생하므로 증분 구현 하나만 있으면 충분합니다.
+- `Indicator`는 `outputs()`(`OutputSpec`의 `draw`는 `OutputDraw::Line` / `Step` / `Histogram` / `Circle` / `Band`와 `OutputColor` 의미), `warmup()`, `create_state()`(`IndicatorState`는 `next(&IndicatorInput)` 증분 갱신과 선택적 `compute_batch` 병렬 지원)를 제공합니다.
 - `IndicatorRegistry`는 `KLineChartView`에 등록된 정의를 보관합니다. `register_indicator(Arc<dyn IndicatorDefinition>)`는 메타데이터를 검증하고, 기본 매개변수로 프로토타입을 만들고, 출력을 검증한 뒤 저장합니다. 중복이나 잘못된 정의는 거부됩니다.
 - 등록 후 `create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)` 또는 `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)`로 인스턴스를 만듭니다. 둘 다 `Result<IndicatorId, IndicatorBuildError>`를 반환하며 실패 시 부분 인스턴스를 남기지 않습니다. 등록된 인스턴스는 내장과 똑같이 범례 출력 전환, 매개변수 대화상자, Y축 바인딩을 재사용합니다. `set_registered_indicator_params(id, key, cx)`는 기존 사용자 정의 인스턴스의 매개변수를 업데이트합니다(같은 정의만. 다른 정의, 잘못된 매개변수, 알 수 없는 id는 오류를 반환하고 이전 인스턴스를 유지).
 - `indicator_registry()`는 현재 뷰의 레지스트리를 반환합니다. 등록은 해당 뷰에만 영향을 주며 기존 지표, 레이아웃, 씬을 변경하지 않습니다.
+- View별 `IndicatorRegistry` 외에 `IndicatorCatalogBuilder`로 만든 읽기 전용 `IndicatorCatalog`를 `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>))`로 View 간 공유할 수 있습니다(로컬 레지스트리 우선). `Step`은 계단선을, `Band { other }`는 두 경계 사이 띠 채우기를 추가하고, `set_indicator_output_style`은 출력별 색상/선 두께를 재정의하며, `view.indicator_snapshots()`는 직렬화 가능한 명세·축 바인딩·가시성·스타일을 캡처합니다(현재 캡처만 가능하고 복원 API는 없음). 자세한 내용은 [사용자 지정 지표](custom-indicators.md)를 참조하세요.
 
 ```rust
 let id = chart.update(cx, |view, cx| {
@@ -154,11 +155,11 @@ let id = chart.update(cx, |view, cx| {
 ## 제한
 
 - 숫자 매개변수만 있으며 문자열, 불리언, 열거형 매개변수는 없습니다.
-- 출력은 기존 `OutputSpec` 기본 요소(선, 히스토그램, 원)와 그 색상 의미론으로 제한되며 새 그리기 기본 요소는 없습니다.
+- 출력 그리기는 `OutputSpec` 프리미티브(Line, Step, Histogram, Circle, Band)를 쓰며 `Band`는 두 `Line`/`Step` 경계 사이를 채웁니다. 임의의 그리기 콜백은 없습니다.
 - 지표는 현재 차트 시리즈만 읽습니다. 심볼이나 주기를 넘나드는 계산은 없고 선택적 거래대금 사이드카 외의 데이터 소스도 없습니다.
 - 사용자 정의 지표는 컴파일 타임 Rust뿐입니다. 스크립트, DSL, Python, 동적 라이브러리, 핫 리로드, 사용자 정의 기본 요소, 서드파티 직렬화 프로토콜은 없습니다.
 - 내장 세트는 27개 종류로 고정됩니다. 사용자 정의 종류는 `CustomIndicatorKey`로 다루며 `IndicatorKind`에 추가되지 않습니다.
-- 지표와 출력 표시 여부 상태는 메모리에 보관됩니다. 지표 레이아웃이나 매개변수 영속화는 호스트의 책임입니다.
+- 지표와 출력의 가시성 상태는 메모리에 있습니다. `view.indicator_snapshots()`로 호스트가 저장할 수 있게 캡처할 수 있으며(현재 버전은 캡처만 가능하고 작업 공간 영속화는 이후 버전), 복원은 호스트 책임입니다.
 
 ## 관련 링크
 

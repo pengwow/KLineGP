@@ -89,13 +89,13 @@ El tema suministra los colores: `up` y `down` colorean las velas (`close >= open
 
 - Solo existen los doce tokens de `Theme` / `ThemeOverrides`; no hay tokens de tema adicionales arbitrarios.
 - El tema no es global; lo posee cada vista y lo inyecta el anfitrión.
-- `OverlayStyle.color_index` y `MarkerStyle.color_index` están limitados a la `series_palette` de 8 colores del tema; no se admiten colores RGB arbitrarios.
+- `OverlayStyle.color` puede usar `OverlayColor::Palette` (la `series_palette` de 8 colores) o `OverlayColor::Custom` (cualquier RGBA), mientras que `MarkerStyle.color_index` sigue limitado a la paleta de 8 colores `series_palette` (`0..8`).
 - `set_theme` y `toggle_theme` conservan la capa de sobrescrituras actual. Para volver completamente a un preajuste, borre las sobrescrituras por separado con `clear_theme_overrides`.
 - `is_light_theme()` compara el tema base con `Theme::light()`; los temas base personalizados se tratan como oscuros en `toggle_theme`.
 
 ## Relacionado
 
 - [Configuración y diseño](api-config.md) — campos de `ChartConfig`, incluidos `chart_style`, `locale`, `theme_overrides` y `font_family`.
-- [Dibujo y Overlays](overlays.md) — estilos de Overlay que indexan la paleta del tema.
+- [Dibujo y Overlays](overlays.md) — estilos de Overlay con la paleta del tema o colores RGBA personalizados.
 - [Marcadores de eventos](markers.md) — estilos de marcador que indexan la paleta del tema.
 - [Ejes y formato](axes-and-formatting.md) — formato de visualización separado de los colores del tema.

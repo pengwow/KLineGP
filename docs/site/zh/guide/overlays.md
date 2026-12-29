@@ -124,15 +124,40 @@ let id = view
 
 | 字段 | 类型 | 规则与默认值 |
 |---|---|---|
-| `color_index` | `u8` | 主题 8 色 `series_palette` 的下标，取值 `0..8`；默认 `0`。 |
+| `color` | `OverlayColor` | `Palette(u8)`（8 色 `series_palette` 下标 `0..8`，默认 `Palette(0)`）或 `Custom(Color)`（任意 sRGB RGBA）。JSON：`{"palette":0}` 或 `{"custom":{"r":1,"g":2,"b":3,"a":128}}`。 |
 | `line_width` | `f64` | 线宽（逻辑 px），`0.5..=8.0`；默认 `1.5`。 |
-| `line_style` | `OverlayLineStyle` | `Solid`（默认）或 `Dashed`。 |
+| `line_style` | `OverlayLineStyle` | `#[non_exhaustive]` 枚举 `{ Solid, Dashed, Dotted }`（默认 `Solid`；JSON `"solid"` / `"dashed"` / `"dotted"`，反序列化兼容 `"Solid"` / `"Dashed"` / `"Dotted"`）。`Dotted` 画 `Dash { on: 1.5, off: 3.0 }` 点线（SVG `stroke-dasharray="1.5 3"`）。 外部 crate 对该 `#[non_exhaustive]` 枚举做 `match` 必须带 `_` 分支。 |
 | `fill` | `bool` | 默认 `true`；仅 `Rect`、`Fibonacci`、`FibRetracement`、`ParallelChannel` 使用。 |
 | `show_labels` | `bool` | 默认 `true`；仅 `Fibonacci` 与 `FibRetracement` 使用。 |
 
 `set_overlay_style(id, style, cx) -> bool` 校验并应用新样式；非法样式、未知 id 或已锁定对象返回 `false` 且不改变状态。`set_overlay_text(id, text, cx) -> bool` 更新未锁定文本类 Overlay 的文本；文本必须非空、单行且不超过 160 个字符。
 
-开启 `ChartConfig::overlay_style_editor` 后，选中 Overlay 会在图表区域右上角显示样式面板。面板提供 8 种主题色、实线/虚线、1.5 / 3 / 6 px 预设线宽、填充开关、百分比标签开关与重置；对当前工具不适用的控件（以及锁定对象的全部控件）会被禁用。参数弹窗打开或可用图表区域过小时面板隐藏。面板标题栏的 × 按钮只取消选中并隐藏面板，不会删除对象。
+`OverlayColor::resolve(theme)` 把 `Palette(index)` 解析为 `theme.series_palette[index % 8]`（防越界），`Custom(color)` 原样返回。`OverlayColor::validate()` 对 `index >= 8` 的 `Palette` 返回 `OverlayError::InvalidColorIndex`；`Custom` 的 RGBA 不受调色板限制，填充仍沿用固定透明度规则。旧 `color_index: 0` 等价于 `color: OverlayColor::Palette(0)`。hex 工具：`parse_hex_color(&str) -> Result<Color, HexColorError>` 先 trim，只接受 ASCII hex 的 `#RRGGBB`（alpha 255）或 `#RRGGBBAA`，否则返回 `HexColorError::InvalidFormat`（多字节 UTF-8 安全）；`format_hex_color(Color) -> String` 返回大写 `#RRGGBB`（忽略 alpha）。
+
+```rust
+use klinegp_core::{OverlayColor, OverlayLineStyle, OverlayStyle, format_hex_color, parse_hex_color};
+
+let custom = parse_hex_color("#3366cc80")?;
+assert_eq!(format_hex_color(custom), "#3366CC"); // ignores alpha
+let style = OverlayStyle {
+    color: OverlayColor::Custom(custom), // or OverlayColor::Palette(3)
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+assert!(style.validate().is_ok());
+```
+
+启用 `ChartConfig::overlay_style_editor` 后，选中 Overlay 会在右上角显示样式面板。面板尺寸为 `316 × 166` 逻辑像素（`OVERLAY_STYLE_EDITOR_WIDTH` / `OVERLAY_STYLE_EDITOR_HEIGHT`，高度由 `132` 变为 `166`），外边距 `8`，可用绘图区域小于 `332 × 182` 或参数弹窗打开时隐藏。
+
+- 面板共 18 个 action 控件（`controls.len() == 18`，`Close` 在末尾）：8 个色板色块、3 个等宽线型按钮（`Solid` / `Dashed` / `Dotted`）、3 个线宽预设（`1.5`、`3.0`、`6.0`）、填充、百分比标签和重置。`OverlayStyleEditorAction::SetCustomColor(Color)` 设置自定义颜色；`SetLineWidth(width)` 接受 `0.5..=8.0` 内任意有限值，NaN 或越界返回 `false`。不适用于当前工具或属于锁定对象的控件会禁用。
+- 底部新增 hex 输入框（`OverlayStyleEditorLayout::hex_input_rect`）：点击后聚焦图表，缓冲从空串开始；可输入 `#RRGGBB` 或 `#RRGGBBAA`（回车未带 `#` 会自动补上）。合法 Enter 提交并退出输入态；非法输入边框变红、保持输入态且不修改 Overlay。Backspace 删除并清错，Escape 取消退出。输入期间吞掉 Delete 和方向键，避免误删或移动 Overlay。点击其它按钮、关闭面板、切换选中对象、打开参数弹窗或窗口缩小隐藏面板都会退出输入态；锁定对象上 hex 框半透明且不可点击。
+- 宿主辅助方法：`set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` 在格式错误时返回 `Err`（不改状态），未选中、对象锁定或颜色未变化时返回 `Ok(false)`，成功写入新颜色返回 `Ok(true)`。只读方法 `overlay_style_hex_input_rect()` 与 `overlay_style_hex_input_state() -> Option<(&str, bool)>`（`(缓冲, 是否有错)`）在面板隐藏时返回 `None`，不会返回残留缓冲。
+
+## 批量查询与删除
+
+- `OverlayFilter { kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }` 的 `Default` 全为 `None`；`matches(&Overlay) -> bool` 对所有 `Some` 维度取与。`view.overlay_ids(&filter) -> Vec<OverlayId>` 按绘制顺序返回匹配 id，只读不改状态。
+- `view.remove_overlays(ids: &[OverlayId], cx) -> OverlayRemoval` 按首次出现顺序去重，返回 `OverlayRemoval { removed, skipped_locked, skipped_unknown }`，三个列表各自按首次输入顺序排列且不重复。锁定对象进入 `skipped_locked` 且绝不强删，未知 id 进入 `skipped_unknown`。仅当 `removed` 非空时统一做一次收尾：合并发出一次 `OverlaysChanged` 和至多一次 `SelectionChanged`（仅当删除包含当前选中对象时清空选中），顺序固定为 `OverlaysChanged` 在 `SelectionChanged` 前。空输入或全部跳过时零副作用：不改 revision、不 `notify`、不发事件、不清十字光标或草稿。
+- `view.remove_overlays_matching(&filter, cx) -> OverlayRemoval` 先调用 `overlay_ids(&filter)` 再调 `remove_overlays`。若 filter 未限制 `locked`（`None`）而匹配到锁定对象，这些 id 会如实出现在 `skipped_locked`；只清理未锁定对象请传 `OverlayFilter { locked: Some(false), ..Default::default() }`。与它们不同，`clear_overlays` 仍会强制删除包括锁定对象在内的全部 Overlay。
 
 ## 工具栏
 
@@ -145,16 +170,16 @@ let id = view
 
 `klinegp::overlay_store` 以带版本号的 JSON 保存与恢复 Overlay；JSON 只包含数据坐标与样式，不包含屏幕像素或 bar 下标。
 
-- `OVERLAY_FORMAT_VERSION` 为 `1`；版本字段属于信封（envelope），不属于单个 Overlay。
+- `OVERLAY_FORMAT_VERSION` 为 `2`；`serialize_overlays` 写出 `"version": 2`、`"color": {"palette": ...}`（不再写 `color_index`）以及 snake_case 的 `"solid"` / `"dashed"` / `"dotted"` 线型。版本字段属于外层信封，不属于单个 Overlay。
 - `serialize_overlays(&[Overlay]) -> Result<String, OverlayEnvelopeError>` 先校验每个 Overlay 再生成 JSON 信封，失败时不产生部分输出。
-- `deserialize_overlays(&str) -> Result<Vec<Overlay>, OverlayEnvelopeError>` 解析信封并校验版本、每个 Overlay 以及 id 唯一性。
+- `deserialize_overlays(&str) -> Result<Vec<Overlay>, OverlayEnvelopeError>` 接受版本 `1..=2`（`1` 和 `2`）；版本 `0` 或 `> 2` 返回 `UnsupportedVersion { found, expected: 2 }`。读取 v1 时自动把 `color_index` 映射为 `OverlayColor::Palette(...)`，并兼容 `"Solid"` / `"Dashed"`；`color` 与 `color_index` 同时存在时以 `color` 为准。下次 `serialize_overlays` 保存时自动升级为 v2 格式。
 - 错误类型为 `OverlayEnvelopeError::Json`、`UnsupportedVersion { found, expected }`、`InvalidOverlay { index, source }` 与 `DuplicateId { index, id }`，因此未知版本、非法 Overlay 与重复 id 都会被拒绝而不是被静默修复。
 
-v1 JSON 使用 serde 默认字段命名：`OverlayId` 序列化为数字，枚举以变体名字符串表示，`text` 只出现在文本类工具中。
+v2 JSON 中 `OverlayId` 序列化为数字，`kind` 仍为 `"TrendLine"` 这类变体名字符串，而 `line_style` 为 snake_case、`color` 为对象；`text` 只出现在文本类工具中：
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "overlays": [
     {
       "id": 1,
@@ -164,9 +189,9 @@ v1 JSON 使用 serde 默认字段命名：`OverlayId` 序列化为数字，枚�
         { "time_ms": 1704153600000.0, "price": 110.0 }
       ],
       "style": {
-        "color_index": 0,
+        "color": { "palette": 0 },
         "line_width": 1.5,
-        "line_style": "Solid",
+        "line_style": "solid",
         "fill": true,
         "show_labels": true
       },
@@ -181,7 +206,7 @@ v1 JSON 使用 serde 默认字段命名：`OverlayId` 序列化为数字，枚�
 
 ```rust
 let json = serialize_overlays(view.overlays()).expect("valid overlays");
-let restored = deserialize_overlays(&json).expect("v1 envelope");
+let restored = deserialize_overlays(&json).expect("v2 envelope");
 view.replace_overlays(restored, cx).expect("valid overlays");
 ```
 
@@ -192,7 +217,7 @@ view.replace_overlays(restored, cx).expect("valid overlays");
 - 不支持自定义 Overlay 注册：18 种内置工具固定不变；事件标记是独立图层，不写入 `overlay_store`。
 - 文本类工具没有画布内编辑器、输入法组合支持以及字体或字号控制；文本为单行纯文本，固定 12 px，最多 160 个字符。
 - `Brush` 最多保存 1024 个锚点，不提供逐点手柄、压感或橡皮擦。
-- 不支持多选、样式复制、撤销栈、任意 RGB 或透明度，也不支持超出校验范围 `0.5..=8.0` 的任意线宽（样式面板提供 1.5 / 3 / 6 px 预设）。
+- 不支持多选、样式复制或撤销栈。线宽必须是 `0.5..=8.0` 内的有限值（面板预设 1.5 / 3 / 6，也可通过 `SetLineWidth` 或代码传入范围内任意值）；`OverlayColor::Custom` 支持自定义 RGBA，填充透明度仍固定，无独立的全局不透明度控制。
 - 分组工具栏不提供自定义分组、排序或搜索。
 - 样式修改、文本修改与锁定状态不会自动持久化；需要保存时请由宿主调用 `serialize_overlays`。
 

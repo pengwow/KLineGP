@@ -54,9 +54,11 @@ Diese Seite beschreibt den Erweiterungsvertrag, führt durch das Beispiel `HighL
 
 `OutputSpec` ist eine Ausgabedeklaration: `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`. `OutputId` ist der nullbasierte Index in `outputs()`.
 
-- `OutputDraw::Line` zeichnet eine Polylinie durch endliche Werte.
-- `OutputDraw::Histogram` zeichnet Balken, gemessen von einer Nulllinie.
-- `OutputDraw::Circle` zeichnet für jeden endlichen Wert einen Punkt an der Balkenposition.
+- `OutputDraw::Line` zeichnet eine Polylinie durch endliche Werte; `OutputDraw::Step` zeichnet eine Treppenlinie (erst horizontal, dann vertikal) mit Lücken bei NaN und Farbauflösung wie `Line`, inklusive `IndicatorOutputStyle`-Breiten- und Farbüberschreibung.
+- `OutputDraw::Histogram` zeichnet Balken ab der Nulllinie.
+- `OutputDraw::Circle` zeichnet für jeden endlichen Wert einen Punkt an der Kerzenposition.
+- `OutputDraw::Band { other: OutputId }` braucht nur zwei Ausgabekanäle. Ist Band sichtbar, zeichnet es immer seine eigene Grenze als `Line` (mit eigenem Stil-Override). Ist `other` gültig und ebenfalls sichtbar und der Zoom nicht dicht (`bar_width >= INDICATOR_BAND_DENSE_BAR_WIDTH`, also `1.0`), wird zusätzlich das geschlossene Füllpolygon zwischen eigener Grenze und `other` gezeichnet: Füllfarbe ist die eigene aufgelöste Farbe mit `INDICATOR_BAND_FILL_ALPHA` und transparentem Strich (`a = 0`, SVG `<polygon>` mit `fill-opacity` und `stroke-opacity="0"`), sodass keine senkrechten Abschlusslinien entstehen und `other` nicht überdeckt wird. Ist `other` selbst `Step`, folgt die Rückkante exakt den Treppenecken; ist `other` verborgen, zeichnet Band nur seine eigene `Line`-Grenze.
+- `Band` wird bei der Registrierung und beim Laufzeit-Build geprüft: `other` muss im Bereich liegen, keine Selbstreferenz sein (nicht die eigene `OutputId`) und auf ein `Line`- oder `Step`-Ziel zeigen (kein Histogram, Circle oder verschachteltes Band). Sonst schlägt die Registrierung mit `IndicatorDefinitionError` und der Build mit `IndicatorBuildError` fehl. Die Szenen-Builder exportieren `build_indicator_step` / `_with_blocks` und `build_indicator_band` / `_with_blocks` (`style: IndicatorOutputStyle` vor `theme`; Band-`_with_blocks` nimmt nur `self_blocks: &OutputBlocks`, kein `other_blocks`) sowie `_with_style` / `_with_blocks_and_style` für Line/Histogram/Circle.
 
 `OutputColor` wird von der Anzeigeschicht gegen das aktive Theme aufgelöst:
 
@@ -67,6 +69,12 @@ Diese Seite beschreibt den Erweiterungsvertrag, führt durch das Beispiel `HighL
 | `OutputColor::Sign` | Verwendet `theme.up`, wenn der Wert `>= 0` ist, sonst `theme.down`. |
 | `OutputColor::Midpoint` | Verwendet `theme.up`, wenn der Wert unter dem `(high + low) / 2` des Balkens liegt, sonst `theme.down`; der Punkt wird übersprungen, wenn der Balken fehlt. |
 | `OutputColor::Rising` | Verwendet `theme.up`, wenn der Wert größer als die Rohausgabe des vorherigen Balkens ist (fehlend oder nicht endlich zählt als negative Unendlichkeit), sonst `theme.down`. |
+
+#### Stilüberschreibung je Ausgabe
+
+- `IndicatorOutputStyle { pub color: Option<Color>, pub line_width: Option<f64> }` hat standardmäßig überall `None` (`is_default()`); `validate()` akzeptiert für `line_width` nur `None` oder endliche Werte in `0.5..=8.0` (`MIN_INDICATOR_LINE_WIDTH` = `0.5`, `MAX_INDICATOR_LINE_WIDTH` = `8.0`).
+- `color` wirkt auf `Line`, `Step`, `Histogram`, `Circle` und `Band` (Füllgrundfarbe und eigene Grenzlinie); bei `None` gilt die ursprüngliche `OutputColor`-Semantik (`Sign`/`Volume`-Farben pro Kerze, Skip-Regeln von `Histogram`/`Circle`). `line_width` gilt nur für `Line`/`Step` (inklusive eigener Band-Grenzlinie) und wird von `Histogram`, `Circle` und dem Band-Füllpolygon ignoriert.
+- View-API: `set_indicator_output_style(id, output, style, cx) -> bool` gibt bei ungültiger Breite, unbekannter ID/Ausgabe oder gleichem Wert `false` ohne Notify zurück; bei Erfolg `true`, leert den Szenen-Cache und benachrichtigt (kein zusätzliches `ChartEvent`). `clear_indicator_output_style(id, output, cx) -> bool` entspricht `default()` und gibt ohne Override `false` zurück. `indicator_output_style(id, output) -> Option<IndicatorOutputStyle>` liefert `None` für unbekanntes Ziel und `Some(default)` ohne Override. Sichtbare Legenden-Labels/-Werte nutzen die Override-Farbe (verborgene weiterhin `theme.axis_text`). Bei `set_key`/`replace_runtime` bleiben Overrides erhalten, wenn die Ausgabeanzahl gleich bleibt, sonst werden sie auf Standard zurückgesetzt.
 
 ### Parameter
 
@@ -247,10 +255,42 @@ impl IndicatorDefinition for HighLowChannelDef {
 | `create_registered_indicator_pane(key, insert: PaneInsert, cx)` | Erstellt atomar einen neuen Indikatorbereich samt seiner registrierten Instanz und liefert `Result<(PaneId, IndicatorId), IndicatorBuildError>`. Eine unbekannte Definition oder ungültige Parameter behalten ihren ursprünglichen `IndicatorBuildError` (`UnknownDefinition` oder `Invalid`); ein unbekanntes `PaneInsert::After`-Ziel oder erschöpfte Bereichs-/Indikator-IDs liefern `Invalid`. Fehler hinterlassen weder einen Teilbereich noch eine Teilinstanz, und bei Erfolg synchronisiert sich der Indikator sofort mit der aktuellen Serie. |
 | `set_registered_indicator_params(id, key, cx)` | Ersetzt die Parameter einer vorhandenen eigenen Instanz und liefert `Result<bool, IndicatorBuildError>`. Nur dieselbe Definition wird akzeptiert; identische Parameter liefern `Ok(false)`. |
 | `indicator_registry()` | Liefert eine Referenz auf die `IndicatorRegistry` der Ansicht, damit der Host `len`, `is_empty` und registrierte Definitionen prüfen kann. |
+| `set_indicator_catalog(catalog: Option<Arc<IndicatorCatalog>>)` | Hängt einen viewübergreifend geteilten Nur-Lese-`IndicatorCatalog` ein; gibt `bool` zurück. |
 
 - Bei Erfolg baut `set_registered_indicator_params` die Laufzeit aus der aktuellen Serie neu auf, setzt den inkrementellen Zustand zurück, bewahrt Bereich, Achsenbindung und Sichtbarkeit der Ausgaben, schließt den Parameterdialog dieser Instanz und fordert ein Neuzeichnen an. Ungültige Parameter, eine andere Definitions-ID oder ein unbekannter Indikator liefern einen Fehler und lassen die alte Instanz unverändert.
 - Registrierte Instanzen verwenden die Legende, die Ausgabenschalter, den Einstieg in den Parameterdialog und die Y-Achsenbindung der integrierten Instanzen wieder. Beim Bestätigen des Dialogs werden die bearbeiteten Werte an die Registry übergeben, die sie gegen die `IndicatorParamSpec`-Metadaten validiert (Endlichkeit, Ganzzahlbedingung und Bereich); bei einem Fehler bleibt der Dialog offen und zeigt den Fehler an, während die alte Instanz unverändert bleibt.
 - Die Registry wirkt nur auf die aktuelle Ansicht; andere Ansichten behalten ihre eigenen Definitionen und Instanzen.
+
+### Geteilter Nur-Lese-Katalog
+
+- `IndicatorCatalog` ist ein viewübergreifend geteiltes, schreibgeschütztes Definitionsverzeichnis. Erstellt mit `IndicatorCatalog::builder()` oder `IndicatorCatalogBuilder::new()`; `builder.register(definition: Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>` nimmt `&mut self` und gibt `Result` zurück (nicht `Self` zum Verketten). `builder.build() -> IndicatorCatalog` baut den Katalog. Abfragen über `catalog.get(&id)`, `catalog.len()`, `catalog.is_empty()`, `catalog.ids()` oder Instanzbau über `catalog.build(&CustomIndicatorKey)`.
+- `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>)) -> bool` setzt den Katalog, `view.set_indicator_catalog(None)` entfernt ihn und `view.indicator_catalog() -> Option<&Arc<IndicatorCatalog>>` leiht ihn. `set_indicator_catalog` gibt nur `true` zurück, wenn sich der `Arc`-Zeiger unterscheidet; es baut vorhandene Instanzen weder neu noch ändert sie, leert keinen Szenen-Cache und ruft kein `notify()`.
+- Priorität: lokale `IndicatorRegistry` aus `view.register_indicator(...)` > `IndicatorCatalog`. Hat die lokale Registry die ID, akzeptiert aber die Parameter nicht, wird sofort der lokale Fehler gemeldet (kein Fallback auf den Katalog). Der Katalog wirkt auf späteres Erzeugen (`create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)`, `create_registered_indicator_pane(key, insert, cx)`), Parameteränderungen (`set_registered_indicator_params`) und Metadaten im Parameterdialog (lokal zuerst, dann Katalog). Katalog-Instanzen lassen sich ebenfalls im Dialog bearbeiten.
+
+```rust
+use std::sync::Arc;
+use klinegp_core::{
+    Color, CustomIndicatorKey, IndicatorCatalog, IndicatorOutputStyle, PaneId,
+};
+
+let mut builder = IndicatorCatalog::builder(); // or IndicatorCatalogBuilder::new()
+builder.register(Arc::new(HighLowChannelDef))?; // &mut self, not chainable
+let catalog = Arc::new(builder.build());
+view.set_indicator_catalog(Some(catalog)); // true only if the Arc pointer changed
+
+let id = view.create_registered_indicator(
+    PaneId(0), CustomIndicatorKey::new("example.high-low-channel", [20.0]), cx,
+)?;
+view.set_indicator_output_style(
+    id, 0,
+    IndicatorOutputStyle {
+        color: Some(Color { r: 51, g: 102, b: 204, a: 255 }),
+        line_width: Some(2.0),
+    },
+    cx,
+);
+let snapshots = view.indicator_snapshots(); // capture only; no notify or cache clear
+```
 
 ```rust
 use std::sync::Arc;
@@ -285,14 +325,33 @@ let indicator_id = chart.update(cx, |view, cx| {
 });
 ```
 
+### Indikator-Snapshots (nur Erfassung)
+
+`view.indicator_snapshots() -> Vec<IndicatorSnapshot>` (ebenso `IndicatorSet::snapshots()`) liefert eine schreibgeschützte Erfassung in Einfügereihenfolge ohne `notify`, Revisions- oder Cache-Nebeneffekte. `IndicatorSnapshot { spec, pane, y_axis_id, outputs }` enthält:
+
+- `IndicatorSnapshotSpec` (`#[serde(tag = "type", rename_all = "snake_case")]`): `Builtin { kind: IndicatorKind, params: Vec<f64> }` (`kind` ist einer der 27 snake_case-Namen wie `"ma"` oder `"macd"`) oder `Custom { definition: IndicatorDefId, params: Vec<f64> }` (`IndicatorDefId` als transparenter String wie `"acme.xxx"`).
+- `IndicatorOutputSnapshot { visible: bool, style: Option<IndicatorOutputStyle> }`: `visible` ist beim Deserialisieren standardmäßig `true`, und `style` wird im JSON weggelassen, wenn es dem Standard entspricht.
+- Helfer: `IndicatorSnapshotSpec::to_indicator_spec()` (Rückrichtung über `From<&IndicatorSpec>`) und `builtin_key()`. `to_indicator_spec()` prüft keine Parameterbereiche; die Parameter werden beim Neubau des Indikators geprüft.
+
+Grenze: Diese Version bietet **nur Snapshot-Erfassung**, keine API zum massenhaften Wiederherstellen oder Anwenden auf die View; `workspace_store`-Persistenz ist auf eine spätere Version (0.5) verschoben. `params` müssen endlich sein (`NaN`/`inf` werden im JSON zu `null` und scheitern beim Deserialisieren). Beim späteren Wiederaufbau eines eigenen Indikators durch den Host muss dessen `definition` zuerst lokal registriert oder in einem eingehängten Katalog enthalten sein. Beispiel:
+
+```json
+{
+  "spec": { "type": "builtin", "kind": "ma", "params": [10.0] },
+  "pane": 0,
+  "y_axis_id": null,
+  "outputs": [{ "visible": true }]
+}
+```
+
 ## Grenzen
 
 - Nur numerische Parameter; es gibt keine Zeichenfolgen-, Booleschen oder Aufzählungsparameter.
-- Ausgaben sind auf `OutputDraw::Line`, `OutputDraw::Histogram` und `OutputDraw::Circle` mit der bestehenden `OutputColor`-Semantik beschränkt. Eigene Zeichenprimitive werden nicht unterstützt.
+- Ausgaben nutzen `OutputDraw::Line`, `Step`, `Histogram`, `Circle` oder `Band` (zwei Grenzlinien plus Flächenfüllung); Band besteht weiterhin aus Linien/Polygonen, nicht aus beliebigen Zeichenprimitiven oder Canvas-Callbacks.
 - Indikatoren lesen nur die aktuelle Chart-Serie. Berechnungen über Symbole oder Perioden hinweg sind nicht verfügbar, und der optionale Umsatz-Seitenwert ist die einzige zusätzliche Eingabe.
 - Eigene Indikatoren sind ausschließlich Rust zur Kompilierzeit: keine Skriptsprache, kein DSL, kein Python, keine dynamischen Bibliotheken, kein Hot Reload, keine eigenen Grafikprimitive und kein Serialisierungsprotokoll von Drittanbietern.
-- Die Registry ist pro `KLineChartView` isoliert. Es gibt keine gemeinsame globale Registry, und Ansichten werden nicht miteinander synchronisiert.
-- Eigene Indikatoren werden nicht persistiert. Indikator-Layouts, Parameter und Sichtbarkeit bleiben im Speicher und müssen vom Host gespeichert werden.
+- Die lokale `IndicatorRegistry` ist pro `KLineChartView` isoliert und `register_indicator` wirkt nie auf andere Views. Ein Nur-Lese-`IndicatorCatalog` lässt sich explizit per `Arc` teilen, es gibt aber keine implizite globale veränderliche Registry.
+- Persistenz bleibt Sache des Hosts: `indicator_snapshots()` erfasst Spezifikationen, Achsen-IDs, Sichtbarkeit und Stile im Speicher, das Wiederherstellen in Views liegt in dieser Version beim Host.
 
 ## Verwandte Themen
 

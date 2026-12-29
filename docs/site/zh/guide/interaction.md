@@ -91,15 +91,15 @@ description: 鼠标、滚轮与键盘交互、默认快捷键、弹窗与工具�
 | `Escape` | `Cancel`：取消交互、关闭菜单与弹窗并清除十字光标。 |
 | `Delete` | `DeleteSelectedOverlay`：仅选中且未锁定的 Overlay 存在时生效。 |
 
-- `ScrollToRealTime` 与 `ToggleTheme` 没有默认键位，可通过自定义绑定到按键触发。
+`ScrollToRealTime` 和 `ToggleTheme` 没有默认绑定；可通过 `with_binding` 把它们绑定到按键。
 - 键盘平移每步移动绘图区宽度的 `KEYBOARD_PAN_FRACTION = 0.1`，键盘缩放每步乘以或除以 `KEYBOARD_ZOOM_FACTOR = 1.2`；两者都是 core 状态机常量。
 
 ### 自定义绑定与运行时替换
 
 - 一条绑定由 `HotkeyKey`、`Modifiers` 值与 `HotkeyAction` 组成，通过 `HotkeyBinding::new(key, modifiers, action)` 构造。匹配要求五个修饰键标志（`control`、`alt`、`shift`、`platform`、`function`）全部精确相等。
-- `HotkeyBindings::new()` 初始启用内置键且没有自定义绑定；`with_builtin_enabled(bool)` 控制未命中自定义绑定时是否执行内置导航；`with_binding(...)` 追加一条绑定并返回新值，同一按键与修饰键多次绑定时后追加者生效；`bindings()` 返回绑定列表，`action_for(key, modifiers)` 解析命中的动作。
+`HotkeyBindings::new()` 生成默认配置。`with_binding`（内置动作覆盖绑定）把 `key + modifiers` 映射到内置 `HotkeyAction`；`custom_bindings()` 返回通过 `with_custom_binding` 追加的应用自定义动作绑定，`custom_action_for(key, modifiers)` 返回最后匹配到的自定义 `id`（last-wins：相同 `key + modifiers` 后追加的覆盖先追加的）。
 - `ChartConfig.hotkeys` 设置初始绑定；`hotkeys()` 读取当前值，`set_hotkeys(hotkeys) -> bool` 在运行时替换，等值返回 `false`。
-- 匹配发生在参数弹窗编辑之后、core 输入状态机之前。禁用内置键且未命中自定义绑定时，不再执行内置导航。
+图表处理按键事件时的判定顺序为：图表焦点检查 → 模态参数弹窗键盘编辑 / 样式面板 hex 输入态 / 分组工具栏菜单键盘导航 / marker 详情 Esc → `with_binding` 显式绑定（`action_for` → `execute_hotkey_action`） → `with_custom_binding` 自定义动作绑定（last-wins） → `builtin_enabled` 内置方向键、缩放与 Escape 导航。`set_builtin_enabled(false)` 关闭内置导航（`builtin_enabled` 读取该开关），但不关闭自定义动作绑定，因为自定义绑定在该开关判断之前执行。
 
 ```rust
 use klinegp_core::Modifiers;
@@ -125,6 +125,37 @@ let config = ChartConfig {
 let changed = view.set_hotkeys(config.hotkeys.clone());
 ```
 
+### 应用自定义热键
+
+- `CustomHotkeyBinding { pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`（派生 `Clone, Debug, PartialEq, Eq`）；`CustomHotkeyBinding::new(id: impl Into<SmolStr>, key: HotkeyKey, modifiers: Modifiers) -> Result<CustomHotkeyBinding, HotkeyBindingError>` 要求 UTF-8 字节长度为 `1..=128` 且非纯空白（`id` 存应用动作 id 字符串，最长 128 字节）。校验失败返回 `HotkeyBindingError`（`thiserror` 实现的错误枚举：`EmptyId` 表示 id 为空或只含空白，`IdTooLong` 表示超过 128 字节）。
+- `HotkeyBindings::with_custom_binding(binding) -> Self` 以 builder 方式追加绑定，`custom_bindings() -> &[CustomHotkeyBinding]` 按追加顺序列出绑定，`custom_action_for(key, modifiers) -> Option<&SmolStr>` 查找匹配 id。需要替换而非追加时，重新构造 `HotkeyBindings` 或基于 `custom_bindings()` 重建。注意区分 `with_binding(key, modifiers, action)`（覆盖内置 `HotkeyAction`）与 `with_custom_binding(binding)`（绑定以事件形式派发的应用动作 id）。
+- 当 `with_builtin_enabled(false)` 关闭内置导航时，自定义绑定仍然生效，因为它们在内置开关判断之前执行。命中自定义绑定后始终消费该按键（`stop_propagation`），即使宿主没有注册任何事件监听器也不会 panic、不影响视口。命中时向 `subscribe_chart_events` 回调和 `ChartEventListener` 实现单独派发 `ChartEvent::CustomHotkey { id: SmolStr }` 事件；不修改图表状态快照，也不进入状态比较批次。`klinegp` 和 `klinegp-gpui` 都重导出了 `SmolStr`、`CustomHotkeyBinding` 和 `HotkeyBindingError`。
+
+```rust
+use klinegp::{ChartEvent, CustomHotkeyBinding, HotkeyKey, SmolStr};
+use klinegp_core::Modifiers;
+
+let binding = CustomHotkeyBinding::new(
+    "order.cancel_all",
+    HotkeyKey::Character('k'),
+    Modifiers { control: true, ..Modifiers::default() },
+).expect("1..=128 byte non-blank id");
+let action_id: &SmolStr = &binding.id;
+
+let hotkeys = view.hotkeys().clone()
+    .with_custom_binding(binding)
+    .with_builtin_enabled(false); // custom bindings still fire
+view.set_hotkeys(hotkeys); // returns false if equal to current
+
+let subscription = view.subscribe_chart_events(|event| {
+    if let ChartEvent::CustomHotkey { id } = event {
+        println!("custom hotkey action: {id}");
+    }
+});
+// Later: view.unsubscribe_chart_events(subscription);
+let _ = action_id;
+```
+
 ## 弹窗、菜单与分组工具栏键盘
 
 - 参数弹窗编辑优先于快捷键。弹窗打开时接受键入输入，自定义指标的空字段可在首位输入负号，并支持确认、取消与错误态显示。
@@ -147,7 +178,7 @@ let changed = view.set_hotkeys(config.hotkeys.clone());
 
 ## 限制
 
-- 快捷键只映射预定义的 `HotkeyAction` 变体；不支持任意回调注册、全局快捷键或多键组合序列。
+- `with_binding` 只能把按键映射到预定义的 `HotkeyAction` 变体。`with_custom_binding` 不在图表内执行任意回调或直接修改图表状态，而是向宿主监听器发出 `ChartEvent::CustomHotkey`，由宿主执行对应动作。仍不支持任意按键序列或操作系统全局热键注册。
 - 修饰键必须精确匹配，不支持部分匹配或前缀匹配。
 - 分组工具栏不支持自定义分组、重排或搜索。
 - 没有逐控件遍历的程序化键盘焦点陷阱。

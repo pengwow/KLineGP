@@ -132,6 +132,9 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `create_registered_indicator(pane, key, cx)` | 登録済み定義からペインの主軸にインスタンスを作成します。 |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | 特定の Y 軸にバインドした登録済みインスタンスを作成します（未知の軸 id は主軸にフォールバック）。 |
 | `set_registered_indicator_params(id, key, cx)` | 登録済みインスタンスのパラメーターを置き換えます（同じ定義のみ）。失敗時は古いインスタンスを保持します。 |
+| `set_indicator_catalog(Option<Arc<IndicatorCatalog>>) -> bool` / `indicator_catalog()` | 共有読み取り専用カタログの設定・解除（`Arc` が変わった時だけ `true`、再構築や `notify` なし）または参照。 |
+| `set_indicator_output_style(id, output, style, cx) -> bool` / `clear_indicator_output_style(id, output, cx) -> bool` / `indicator_output_style(id, output)` | 出力ごとの `IndicatorOutputStyle` を設定・解除・取得。不正または同値なら notify せず `false`、変更時はシーンキャッシュをクリアして notify。 |
+| `indicator_snapshots() -> Vec<IndicatorSnapshot>` | 追加順に `IndicatorSnapshot { spec, pane, y_axis_id, outputs }` を副作用なし（`notify`/キャッシュ変更なし）で読み取り専用にキャプチャ（キャプチャのみ）。 |
 
 ## Y 軸
 
@@ -159,6 +162,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `select_overlay(id, cx)` | 表示中の Overlay を選択します。 |
 | `delete_selected_overlay(cx)` | 選択中の Overlay を削除します。ロックされている場合は削除しません。 |
 | `remove_overlay(id, cx)` | 指定 id のロックされていない Overlay を削除します。未知の id やロックされたオブジェクトでは副作用なく `false` を返します。選択中の Overlay を削除すると選択をクリアします。アクティブな描画ツールは維持されますが、描画中の草稿は破棄され、ポインターの一時状態とクロスヘアはリセットされます。`clear_overlays` と異なりロックされたオブジェクトは削除できず、`clear_overlays` はロックされたオブジェクトも削除してアクティブなツールをクリアします。 |
+| `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | 一致 id の取得または重複排除した id の削除を行い、ロック中は `skipped_locked`（強制削除なし）、不明 id は `skipped_unknown` に入れます。削除が非空のときだけ `OverlaysChanged` 1 回と最大 1 回の `SelectionChanged` を出し、それ以外は副作用ゼロ。 |
+| `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | 検索してから削除します。ロック中を対象外にするには `locked: Some(false)` を指定。`clear_overlays` と違いロック中を強制削除しません。 |
+| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | 選択中の未ロック Overlay に `#RRGGBB`/`#RRGGBBAA` を適用（形式誤りは `Err`、未選択/ロック/未変更は `Ok(false)`）。 |
+| `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | 読み取り専用の hex 欄 `Option<Rect>` と `Option<(&str, bool)>`（パネル非表示時は `None`）。 |
 | `set_overlay_locked(id, locked, cx)` | ロック状態を設定します。 |
 | `set_overlay_visible(id, visible, cx)` | 可視性を設定します。選択中のオブジェクトを隠すと選択も解除されます。 |
 | `clear_overlays(cx)` | すべての Overlay（ロックされたものも含む）を削除し、選択とアクティブなツールをクリアします。 |

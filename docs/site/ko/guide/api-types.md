@@ -56,8 +56,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `IndicatorState` | 증분 상태 트레이트: `step`, 선택적 `step_with_turnover`, 고정 크기 `snapshot`. |
 | `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`. `new`, `integer`, `decimal`로 만듭니다. |
 | `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`. |
-| `OutputDraw` | `{ Line, Histogram, Circle }` 그리기 기본 요소. |
+| `OutputDraw` | `#[non_exhaustive]` `{ Line, Step, Histogram, Circle, Band { other: OutputId } }` — `Step`은 계단선, `Band`는 자신과 `other`의 `Line`/`Step` 경계 사이를 채웁니다. |
 | `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` 테마 색상 의미. |
+| `IndicatorCatalog` / `IndicatorCatalogBuilder` | View 간 공유 읽기 전용 정의 디렉터리(`&mut self`에서 `register(Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>`, `build()`, `get`, `len`, `is_empty`, `ids`, `catalog.build(&CustomIndicatorKey)`). `set_indicator_catalog`로 View에 장착. |
+| `IndicatorOutputStyle` | 출력별 스타일 재정의 `{ color: Option<Color>, line_width: Option<f64> }`(`Default` 전부 `None`, `validate()`는 `line_width`를 `0.5..=8.0`으로 제한). `set_indicator_output_style`, `clear_indicator_output_style`, `indicator_output_style`로 관리. |
+| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | 캡처 전용 스냅샷 `{ spec, pane, y_axis_id, outputs }`(`view.indicator_snapshots()` / `IndicatorSet::snapshots()`). `spec` serde `tag = "type"`은 `"builtin"`(`kind`, `params`) 또는 `"custom"`(`definition`, `params`), 출력은 `{ visible: bool(기본 true), style: Option<IndicatorOutputStyle>(기본값이면 생략) }`. 헬퍼 `to_indicator_spec()`, `builtin_key()`. |
 | `OutputId` | `pub struct OutputId(pub usize)`. 0 기반 출력 인덱스. |
 
 ## 오버레이 및 마커 타입
@@ -67,11 +70,14 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`. |
 | `OverlayId` | `pub struct OverlayId(pub u32)`. 새 ID는 1부터 할당됩니다. |
 | `OverlayKind` | 18개 내장 도구: `TrendLine`, `Ray`, `HorizontalLine`, `VerticalLine`, `Rect`, `Fibonacci`, `FibRetracement`, `HorizontalRay`, `HorizontalSegment`, `VerticalRay`, `VerticalSegment`, `StraightLine`, `PriceLine`, `ParallelChannel`, `ParallelStraightLine`, `Brush`, `SimpleAnnotation`, `SimpleTag`. |
-| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`. `color_index`는 8색 테마 팔레트를 인덱스합니다. |
-| `OverlayLineStyle` | `{ Solid, Dashed }`. |
+| `OverlayStyle` | `{ color: OverlayColor, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`(`color_index` 필드는 제거됐고 `OverlayColor::Palette(i)` 사용). |
+| `OverlayLineStyle` | `#[non_exhaustive]` `{ Solid, Dashed, Dotted }`; JSON은 snake_case `"solid"`/`"dashed"`/`"dotted"`(`"Solid"`/`"Dashed"`/`"Dotted"` 별칭도 읽음). `Dotted`는 `Dash { on: 1.5, off: 3.0 }`. |
+| `OverlayColor` | `Palette(u8)`(`0..8` 팔레트 인덱스, `index >= 8`이면 `validate()`가 `OverlayError::InvalidColorIndex`) 또는 `Custom(Color)`(임의 RGBA). serde는 `{"palette":3}` 또는 `{"custom":{"r":1,"g":2,"b":3,"a":128}}`; `resolve(theme)`. |
+| `parse_hex_color` / `format_hex_color` | `parse_hex_color(&str) -> Result<Color, HexColorError>`는 trim한 `#RRGGBB`/`#RRGGBBAA`를 파싱하고 아니면 `HexColorError::InvalidFormat`. `format_hex_color(Color) -> String`은 알파 없이 대문자 `#RRGGBB` 반환. |
+| `OverlayFilter` / `OverlayRemoval` | 필터 `{ kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }`(`Default` 전부 `None`, `matches(&Overlay)`); `remove_overlays` / `remove_overlays_matching` 결과 `{ removed, skipped_locked, skipped_unknown }`(id는 `overlay_ids`로 조회). |
 | `DataPoint` | `{ time_ms: f64, price: f64 }`: 연속 UTC 밀리초 시간과 원시 가격. |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`. 기본 허용 오차는 8 논리 px입니다. |
-| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`. 버전 1이 현재 `overlay_store` 형식입니다. |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; 기록 버전 `OVERLAY_FORMAT_VERSION`은 `2`이고 `deserialize_overlays`는 `1..=2`(`1`과 `2`)를 허용합니다. |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`. 호스트가 소유하는 읽기 전용 마커 데이터. |
 | `MarkerId` | `pub struct MarkerId(pub u64)`. 호스트가 할당하며 마커 목록 내에서 고유합니다. |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` 또는 `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
@@ -114,12 +120,14 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `TooltipFormatter` | 선택적 OHLC 툴팁 줄 콜백. `new`와 `with_lines`로 만듭니다. |
 | `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`. |
 | `MAX_TOOLTIP_LINES` | `32`: 사용자 정의 툴팁 줄 최대 개수. |
+| `BigNumberStyle` | `{ International, Chinese }`(`Clone, Copy, Debug, PartialEq, Eq`). `format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String`에서 `K`/`M`/`B`/`T` 또는 `万`/`亿`/`万亿` 접미사를 붙이고 반올림된 표시 값으로 승격하며 `decimals`는 `MAX_PRICE_PRECISION`(12)까지. |
 
 ## 이벤트 타입
 
 | 타입 | 필드와 의미 |
 |---|---|
-| `ChartEvent` | 12개 배리언트: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`. |
+| `ChartEvent` | 13개 변형: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`에 단독 디스패치 `CustomHotkey`가 더해짐. |
+| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`; `new`는 공백 id(`EmptyId`)나 128바이트 초과(`IdTooLong`)를 거부. `HotkeyBindings::with_custom_binding`(내장 `with_binding`과 구분)으로 바인딩하고 `ChartEvent::CustomHotkey { id: SmolStr }` 발생. |
 | `ViewportActionKind` | `{ Zoom, Scroll }`: `ViewportAction`의 동작 종류. |
 | `ChartEventListener` | 복제 가능한 콜백 테이블이며 `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler`, `dispatch`를 가집니다. |
 | `ChartEventSubscriptionId` | `ChartEventListener`가 할당하는 단조 구독 ID. 제거 후 재사용되지 않습니다. |

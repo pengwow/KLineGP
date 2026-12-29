@@ -24,14 +24,14 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 | `display` | `DisplayOptions` | `DisplayOptions::default()` | 전역 가격 및 거래량 정밀도, 천 단위 구분, 후행 0, 시간대, 툴팁 접미사. 심볼별 정밀도는 런타임 덮어쓰기이며 `ChartConfig` 필드가 아닙니다. |
 | `theme_toggle` | `bool` | `false` | `overlay_toolbar`도 `true`이면 테마 버튼을 추가합니다. |
 | `overlay_toolbar_groups` | `bool` | `false` | 도구 모음이 표시될 때 18개 그리기 도구를 네 개의 그룹 메뉴로 접습니다. |
-| `overlay_style_editor` | `bool` | `false` | 선택한 Overlay의 스타일 패널을 차트 오른쪽 위에 표시합니다. |
+| `overlay_style_editor` | `bool` | `false` | 차트 오른쪽 위에 `316 × 166` 크기의 선택 Overlay 스타일 패널을 표시합니다(8색 견본, Solid / Dashed / Dotted, 선 두께 프리셋, hex 사용자 색상 입력, 채우기, 레이블, 초기화, 닫기). |
 | `show_last_price_line` | `bool` | `false` | 마지막 종가에 대시 수평선을 그리고 오른쪽 축에 대응하는 가격 태그를 표시합니다. |
 | `responsive_price_axis` | `bool` | `false` | 창 뷰포트 너비에 따른 반응형 가격축 전환을 활성화합니다. 뷰포트 너비가 `COMPACT_PRICE_AXIS_BREAKPOINT`(1280 논리 px) 미만이면 가격축은 컴팩트 스타일을 사용합니다: `COMPACT_PRICE_AXIS_WIDTH`(56 논리 px), 11px 가격 눈금 및 버블 텍스트, 6px 레이블 여백, 18px 버블 높이. 그렇지 않으면 `layout.y_axis_width`와 표준 스타일(12px/8px/20px)을 유지합니다. 가격 눈금, 마지막 가격 태그, 십자선 가격 버블만 변경되며 시간축, OHLC 툴팁, 그리드 선, 기타 기본 요소는 변하지 않습니다. `layout.y_axis_width`는 와이드 스크린 기준값으로 남고 `axis_layout_options()`는 컴팩트 너비가 아닌 설정값을 반환합니다. |
 | `locale` | `Locale` | `Locale::ZhCn` | UI 언어. |
 | `tick_formatters` | `AxisTickFormatters` | 비어 있음 | 선택적 가격 및 시간 축 눈금 레이블 콜백. |
 | `tooltip_formatter` | `TooltipFormatter` | 비어 있음 | 선택적 OHLC 툴팁 줄 콜백. |
 | `theme_overrides` | `ThemeOverrides` | 비어 있음 | 기본 테마 위에 적용되는 부분 토큰 오버라이드. |
-| `hotkeys` | `HotkeyBindings` | 기본 | 내장 탐색 키 활성화, 사용자 정의 바인딩 없음. |
+| `hotkeys` | `HotkeyBindings` | default | 내장 탐색 키가 켜져 있고 `with_binding` 재정의나 `with_custom_binding` 앱 사용자 지정 단축키가 없습니다. |
 | `zoom_enabled` | `bool` | `true` | 사용자 제스처와 단축키로 확대/축소(휠, 키보드 확대/축소, `ZoomIn`/`ZoomOut`)를 허용합니다. 프로그래밍 방식 `zoom_at_*`는 항상 사용 가능합니다. |
 | `scroll_enabled` | `bool` | `true` | 사용자 제스처와 단축키로 팬(왼쪽 드래그, 키보드 탐색, `Scroll*`)을 허용합니다. 프로그래밍 방식 `scroll_*`와 `set_viewport`는 항상 사용 가능합니다. |
 

@@ -23,6 +23,39 @@ Chaque section de version ci-dessous est un enregistrement permanent regroupé p
 
 Lorsque vous sautez une ou plusieurs versions mineures lors d’une mise à niveau, lisez chaque section intermédiaire dans l’ordre afin de ne manquer aucune étape de migration de dépendance, d’enum ou de structure.
 
+## Changements incompatibles et ajouts de la version 0.4.0
+
+La mise à niveau de `0.3.0` vers `0.4.0` apporte ces changements de code source et de sérialisation :
+
+1. **Champ de couleur d’`OverlayStyle` :** `color_index: u8` est remplacé par `color: OverlayColor` (`OverlayColor::Palette(i)` pour `0..8` ou `OverlayColor::Custom(color)` pour tout RVBA ; l’ancien `color_index: 0` devient `OverlayColor::Palette(0)`). L’ancien `color_index` JSON se désérialise encore vers `Palette`.
+2. **`OverlayLineStyle` :** devient `#[non_exhaustive]` et ajoute `Dotted`, donc tout `match` externe exige une branche `_`. Le JSON écrit en snake_case `"solid"`/`"dashed"` (et `"dotted"`) au lieu de `"Solid"`/`"Dashed"` ; la lecture accepte les deux formes grâce aux alias.
+3. **Version d’`overlay_store` :** `OVERLAY_FORMAT_VERSION` et le `"version"` écrit passent à `2` (les styles écrivent `"color"` et `line_style` en snake_case). `deserialize_overlays` lit toujours `1` et `2` (`1..=2`), et la prochaine sauvegarde par `serialize_overlays` convertit v1 en v2.
+4. **Variantes d’`OutputDraw` :** cet énum déjà `#[non_exhaustive]` gagne `Step` et `Band { other: OutputId }` ; les branches `_` existantes continuent de fonctionner.
+5. **`ChartEvent::CustomHotkey` :** ajouté après `PaneDividerDragged` sur `ChartEvent`, déjà `#[non_exhaustive]` (13 variantes au total). Gardez les branches `_` hors du crate. Comme indiqué dans [Événements](events.md), `CustomHotkey` est diffusé séparément et n’entre pas dans le lot de snapshots des 12 événements d’état.
+6. **Structure de disposition du panneau :** `OverlayStyleEditorLayout` ajoute `hex_input_rect` (littéraux/déstructurations complets : ajouter le champ ou `..`) et la hauteur fixe passe de `132` à `166` (zone minimale `332×148`→`332×182`). `controls` passe de 17 à 18 éléments avec indices décalés : styles `8..11`, largeurs `11..14`, fond/étiquettes/réinitialisation/fermeture `14..18`. Préférez `layout.control(...)` aux indices fixes.
+7. **Enum des actions du panneau :** `OverlayStyleEditorAction` n'est pas `#[non_exhaustive]` et ajoute `SetCustomColor(Color)` ; les `match` exhaustifs externes doivent ajouter un bras ou `_`. `SetLineWidth` accepte désormais toute valeur finie `0.5..=8.0` (préréglages toujours `1.5`/`3.0`/`6.0`).
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+Nouveautés de `0.4.0` (voir [Indicateurs personnalisés](custom-indicators.md), [Dessin et Overlays](overlays.md), [Interaction](interaction.md) et [Axes et formatage](axes-and-formatting.md)) :
+- Indicateurs personnalisés : `IndicatorCatalog` partagé en lecture seule, sorties `Step`/`Band`, surcharges `IndicatorOutputStyle` par sortie et capture `IndicatorSnapshot` via `view.indicator_snapshots()` (capture seulement ; restauration groupée et persistance `workspace_store` reportées à la 0.5).
+- Overlays et raccourcis : RVBA `OverlayColor::Custom`, lignes `Dotted`, saisie hex (`parse_hex_color`, `set_selected_overlay_hex_color`), requêtes et suppressions par lot (`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), raccourcis personnalisés (`CustomHotkeyBinding`, `with_custom_binding` émettant `ChartEvent::CustomHotkey`) et `format_big_number` avec `BigNumberStyle`.
+
 ## Changements cassants et ajouts de la version 0.3.0
 
 0.3.0 a été publiée le 2026-12-28 ; la mise à niveau depuis 0.2.0 apporte les changements de code source suivants.

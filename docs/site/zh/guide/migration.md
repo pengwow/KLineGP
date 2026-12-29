@@ -23,6 +23,39 @@ KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.3.0`；首个公�
 
 升级时如果跨过一个或多个 minor 版本，请按顺序阅读中间每个版本的小节，以免遗漏依赖、枚举或结构体的迁移步骤。
 
+## 0.4.0 的兼容性变更与新增
+
+从 `0.3.0` 升级到 `0.4.0` 包含以下源码级与序列化变更：
+
+1. **`OverlayStyle` 颜色字段：** `color_index: u8` 替换为 `color: OverlayColor`（调色板下标 `0..8` 用 `OverlayColor::Palette(i)`，任意 RGBA 用 `OverlayColor::Custom(color)`；旧 `color_index: 0` 对应 `OverlayColor::Palette(0)`）。旧 JSON 中的 `color_index` 仍可反序列化并映射为 `Palette`。
+2. **`OverlayLineStyle`：** 新增 `#[non_exhaustive]` 和 `Dotted` 变体，外部 crate 的 `match` 需要补 `_` 分支。JSON 序列化从 `"Solid"`/`"Dashed"` 改为 snake_case 的 `"solid"`/`"dashed"`（以及 `"dotted"`），反序列化通过别名兼容两种写法。
+3. **`overlay_store` 版本：** `OVERLAY_FORMAT_VERSION` 与写出的 `"version"` 升级为 `2`（样式写 `"color"` 与 snake_case `line_style`）。`deserialize_overlays` 仍接受版本 `1` 和 `2`（`1..=2`），旧 v1 数据可直接读入，并在下次 `serialize_overlays` 保存时升级为 v2。
+4. **`OutputDraw` 变体：** 原本已是 `#[non_exhaustive]` 的枚举新增 `Step` 与 `Band { other: OutputId }`，原有 `_` 兜底分支保持不变即可。
+5. **`ChartEvent::CustomHotkey`：** 在原本已是 `#[non_exhaustive]` 的 `ChartEvent` 末尾（`PaneDividerDragged` 之后）追加（现共 13 个变体）。外部 `match` 仍需保留 `_` 分支。按[事件](events.md)中的更新说明，`CustomHotkey` 单独派发，不进入 12 事件的状态快照批次。
+6. **样式面板布局结构：** `OverlayStyleEditorLayout` 新增 `hex_input_rect` 字段（完整字面量/解构需补字段或 `..`），固定高度 `132`→`166`（最小可用区域 `332×148`→`332×182`）。`controls` 由 17 项变为 18 项，索引偏移：线型 `8..11`、线宽 `11..14`、填充/标签/重置/关闭 `14..18`；建议用 `layout.control(...)` 替代硬编码索引。
+7. **样式面板动作枚举：** `OverlayStyleEditorAction` 未标 `#[non_exhaustive]` 且新增 `SetCustomColor(Color)`，外部穷举 `match` 需补分支或 `_`；`SetLineWidth` 由仅接受预设改为接受任意 `0.5..=8.0` 有限值（预设按钮仍为 `1.5`/`3.0`/`6.0`）。
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+`0.4.0` 新增能力（详见[自定义指标](custom-indicators.md)、[画线与覆盖物](overlays.md)、[交互](interaction.md)与[坐标轴与显示](axes-and-formatting.md)）：
+- 自定义指标：共享只读 `IndicatorCatalog`、`Step`/`Band` 输出、逐输出 `IndicatorOutputStyle` 覆盖，以及通过 `view.indicator_snapshots()` 捕获 `IndicatorSnapshot`（仅捕获；批量恢复和 `workspace_store` 持久化推迟到 0.5）。
+- Overlay 与热键等：`OverlayColor::Custom` RGBA、`Dotted` 点线、hex 输入（`parse_hex_color`、`set_selected_overlay_hex_color`）、批量查询与删除（`OverlayFilter`、`overlay_ids`、`remove_overlays`、`remove_overlays_matching`）、自定义热键（`CustomHotkeyBinding`、`with_custom_binding` 发出 `ChartEvent::CustomHotkey`），以及 `format_big_number` 配合 `BigNumberStyle` 的大数格式化。
+
 ## 0.3.0 的破坏性变更与新增
 
 0.3.0 于 2026-12-28 发布，从 0.2.0 升级会带来以下源码级变化。

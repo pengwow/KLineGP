@@ -24,14 +24,14 @@ description: Cada campo de ChartConfig y su valor predeterminado, además del di
 | `display` | `DisplayOptions` | `DisplayOptions::default()` | Precisión global de precio y volumen, agrupamiento, ceros finales, zona horaria y sufijo del tooltip; la precisión por símbolo es una sobrescritura de tiempo de ejecución, no un campo de `ChartConfig`. |
 | `theme_toggle` | `bool` | `false` | Añade un botón de tema cuando `overlay_toolbar` también es `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Pliega las 18 herramientas de dibujo en cuatro menús agrupados cuando se muestra la barra de herramientas. |
-| `overlay_style_editor` | `bool` | `false` | Muestra el panel de estilo del Overlay seleccionado en la parte superior derecha del gráfico. |
+| `overlay_style_editor` | `bool` | `false` | Muestra el panel de estilo del Overlay seleccionado (`316 × 166`) arriba a la derecha del gráfico (8 muestras, Solid / Dashed / Dotted, anchos predefinidos, entrada de color hex, relleno, etiquetas, restablecer, cerrar). |
 | `show_last_price_line` | `bool` | `false` | Dibuja una línea horizontal discontinua en el último cierre con una etiqueta de precio correspondiente en el eje derecho. |
 | `responsive_price_axis` | `bool` | `false` | Activa el cambio adaptable del eje de precio según el ancho del viewport de la ventana. Cuando el ancho del viewport es inferior a `COMPACT_PRICE_AXIS_BREAKPOINT` (1280 px lógicos), el eje de precio usa el estilo compacto: `COMPACT_PRICE_AXIS_WIDTH` (56 px lógicos), texto de tick de precio y de globo de 11px, margen de etiqueta de 6px y altura de globo de 18px; en caso contrario se conservan `layout.y_axis_width` y el estilo estándar (12px/8px/20px). Solo cambian los ticks de precio, la etiqueta de último precio y el globo de precio de la retícula; el eje temporal, el tooltip OHLC, las líneas de cuadrícula y las demás primitivas quedan sin cambios. `layout.y_axis_width` sigue siendo la base para pantallas anchas, y `axis_layout_options()` devuelve el valor configurado en lugar del ancho compacto. |
 | `locale` | `Locale` | `Locale::ZhCn` | Idioma de la interfaz. |
 | `tick_formatters` | `AxisTickFormatters` | vacío | Callbacks opcionales para las etiquetas de ticks de los ejes de precio y temporales. |
 | `tooltip_formatter` | `TooltipFormatter` | vacío | Callback opcional de líneas del tooltip OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vacío | Sobrescrituras parciales de tokens aplicadas sobre el tema base. |
-| `hotkeys` | `HotkeyBindings` | predeterminado | Teclas de navegación integradas habilitadas y sin vinculaciones personalizadas. |
+| `hotkeys` | `HotkeyBindings` | default | Teclas de navegación integradas activas, sin reemplazos `with_binding` ni atajos de aplicación `with_custom_binding`. |
 | `zoom_enabled` | `bool` | `true` | Permite que los gestos y atajos del usuario hagan zoom (rueda, zoom de teclado y `ZoomIn`/`ZoomOut`); el `zoom_at_*` programático sigue disponible. |
 | `scroll_enabled` | `bool` | `true` | Permite que los gestos y atajos del usuario desplacen (arrastre izquierdo, navegación por teclado y `Scroll*`); el `scroll_*` programático y `set_viewport` siguen disponibles. |
 

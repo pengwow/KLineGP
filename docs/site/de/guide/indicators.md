@@ -131,10 +131,11 @@ Benutzerdefinierte Indikatoren sind reiner Rust-Code, der in das Host-Crate komp
 
 - `IndicatorDefinition` liefert eine stabile `id()` (nicht-leeres ASCII bis 128 Bytes; `.`, `_`, `-`, `:` erlaubt), einen Anzeigenamen `name()`, `parameters() -> &'static [IndicatorParamSpec]` und `build(&IndicatorParams) -> Result<Box<dyn Indicator>, IndicatorBuildError>`.
 - `IndicatorParamSpec::integer(label, default, min, max)` und `IndicatorParamSpec::decimal(label, default, min, max)` beschreiben numerische Parameter (inklusive Bereich, endliche Metadaten, Standardwert innerhalb des Bereichs).
-- `Indicator` stellt `outputs()` (`OutputSpec` mit `OutputDraw::Line` / `Histogram` / `Circle` und `OutputColor`-Semantik), `warmup()` und `create_state()` bereit. `IndicatorState` stellt den inkrementellen `step(bar, out)`, ein optionales `step_with_turnover` für umsatzbewusste Indikatoren und ein `snapshot()` fester Größe für den sich bildenden Balken bereit. Das standardmäßige `Indicator::recompute_all` spielt dieselbe Zustandsmaschine aus einem leeren Zustand ab, sodass eine inkrementelle Implementierung genügt.
+- `Indicator` stellt `outputs()` (`OutputSpec` mit `OutputDraw::Line` / `Step` / `Histogram` / `Circle` / `Band` und `OutputColor`-Semantik), `warmup()` und `create_state()` bereit (`IndicatorState` mit `next(&IndicatorInput)` für inkrementelle Updates und optionalem `compute_batch` für Parallelität).
 - `IndicatorRegistry` hält die auf einer `KLineChartView` registrierten Definitionen. `register_indicator(Arc<dyn IndicatorDefinition>)` validiert Metadaten, baut den Prototyp mit den Standardparametern und validiert seine Ausgaben, bevor etwas gespeichert wird; Duplikate und ungültige Definitionen werden abgelehnt.
 - Nach der Registrierung erstellen Sie Instanzen mit `create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)` oder `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)`; beide liefern `Result<IndicatorId, IndicatorBuildError>` und hinterlassen bei Fehlern keine Teilinstanz. Registrierte Instanzen nutzen Legenden-Ausgabeschalter, Parameterdialoge und Y-Achsenbindung genau wie integrierte. `set_registered_indicator_params(id, key, cx)` aktualisiert die Parameter einer bestehenden benutzerdefinierten Instanz (nur gleiche Definition; andere Definitionen, ungültige Parameter oder unbekannte IDs liefern einen Fehler und behalten die alte Instanz).
 - `indicator_registry()` liefert die Registry der aktuellen Ansicht. Die Registrierung wirkt nur auf diese Ansicht und ändert bestehende Indikatoren, Layout oder Szene nicht.
+- Zusätzlich zur lokalen `IndicatorRegistry` je View lässt sich ein schreibgeschützter `IndicatorCatalog` aus dem `IndicatorCatalogBuilder` über `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>))` zwischen Views teilen (lokale Registry hat Vorrang). `Step` ergänzt Treppenlinien und `Band { other }` Füllbänder zwischen zwei Grenzen; `set_indicator_output_style` überschreibt Farbe/Breite je Ausgabe, und `view.indicator_snapshots()` erfasst serialisierbare Spezifikationen, Achsenbindungen, Sichtbarkeit und Stile (nur Erfassung, noch keine Wiederherstellungs-API). Siehe [Benutzerdefinierte Indikatoren](custom-indicators.md).
 
 ```rust
 let id = chart.update(cx, |view, cx| {
@@ -154,11 +155,11 @@ Das vollständige kompilierbare Beispiel (Definition, Zustand, Registrierung und
 ## Grenzen
 
 - Nur numerische Parameter; es gibt keine Zeichenketten-, Boolean- oder Enum-Parameter.
-- Ausgaben sind auf die bestehenden `OutputSpec`-Grundformen (Linie, Histogramm, Kreis) und ihre Farbsemantik beschränkt; keine neuen Zeichnungsgrundformen.
+- Ausgaben nutzen die `OutputSpec`-Primitive (Line, Step, Histogram, Circle, Band); `Band` füllt zwischen zwei `Line`/`Step`-Grenzen, beliebige Zeichen-Callbacks gibt es nicht.
 - Indikatoren lesen nur die aktuelle Chart-Serie — keine Berechnung über Symbole oder Perioden hinweg und keine zusätzlichen Datenquellen außer dem optionalen Umsatz-Sidecar.
 - Benutzerdefinierte Indikatoren gibt es nur als Rust zur Kompilierzeit: keine Skripte, DSL oder Python, keine dynamischen Bibliotheken, kein Hot Reload, keine benutzerdefinierten Grundformen und kein Serialisierungsprotokoll von Drittanbietern.
 - Das integrierte Set ist auf 27 Arten festgelegt; benutzerdefinierte Arten werden über `CustomIndicatorKey` adressiert und nicht zu `IndicatorKind` hinzugefügt.
-- Der Sichtbarkeitszustand von Indikatoren und Ausgaben liegt im Speicher; die Persistenz von Indikator-Layouts oder Parametern ist Sache des Hosts.
+- Indikator- und Ausgabesichtbarkeit liegen im Speicher. `view.indicator_snapshots()` erfasst sie zur Speicherung durch den Host (in dieser Version nur Erfassung; Arbeitsbereichs-Persistenz folgt später).
 
 ## Verwandte Themen
 

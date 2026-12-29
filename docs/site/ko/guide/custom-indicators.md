@@ -54,9 +54,11 @@ description: KLineChartView에서 컴파일 타임 Rust 사용자 정의 지표�
 
 `OutputSpec`은 하나의 출력 선언입니다: `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`. `OutputId`는 `outputs()`에 대한 0 기반 인덱스입니다.
 
-- `OutputDraw::Line`은 유한값을 지나는 꺾은선을 그립니다.
-- `OutputDraw::Histogram`은 0 기준선에서 측정한 막대를 그립니다.
-- `OutputDraw::Circle`은 각 유한값에 대해 바 위치에 점 하나를 그립니다.
+- `OutputDraw::Line`은 유한 값을 잇는 폴리라인을 그리고, `OutputDraw::Step`은 계단식 폴리라인(수평 먼저, 수직 나중)을 그립니다. NaN에서 끊기며 `Line` 색상 해석을 재사용하고 `IndicatorOutputStyle` 선 두께·색상 재정의를 지원합니다.
+- `OutputDraw::Histogram`은 0 기준선에서 막대를 그립니다.
+- `OutputDraw::Circle`은 유한 값마다 해당 봉 위치에 점을 그립니다.
+- `OutputDraw::Band { other: OutputId }`는 출력 채널 2개만 필요합니다. 자신이 보이면 항상 자신의 경계를 `Line`으로(자신의 스타일 재정의 유지) 그리고, `other`가 유효하고 보이며 밀집 확대가 아닐 때(`bar_width >= INDICATOR_BAND_DENSE_BAR_WIDTH`, 즉 `1.0`) 자신의 경계와 `other` 경계 사이를 채운 닫힌 다각형도 추가로 그립니다. 채우기 색은 자신의 해석 색에 `INDICATOR_BAND_FILL_ALPHA`를 적용한 값이고 획은 투명(`a = 0`, SVG는 `<polygon>`과 `fill-opacity`, `stroke-opacity="0"`)하므로 양끝 수직 마감선이나 `other` 경계선을 가리지 않습니다. `other`도 `Step`이면 역방향 변이 계단 모서리에 정확히 맞고, `other`가 숨겨지면 자신의 `Line` 경계만 그립니다.
+- `Band`는 등록 시와 런타임 빌드 시 모두 검증됩니다. `other`는 범위 안이어야 하고 자기 참조가 아니며(자신의 `OutputId`와 달라야 함) 대상 출력의 `draw`가 `Line` 또는 `Step`이어야 합니다(Histogram, Circle, 중첩 Band 불가). 위반 시 등록은 `IndicatorDefinitionError`, 빌드는 `IndicatorBuildError`를 반환합니다. `build_indicator_step` / `_with_blocks`와 `build_indicator_band` / `_with_blocks`(`theme` 앞에 `style: IndicatorOutputStyle`, band의 `_with_blocks`는 `other_blocks` 없이 `self_blocks: &OutputBlocks`만 받음) 및 기존 Line/Histogram/Circle용 `_with_style` / `_with_blocks_and_style` 변형도 공개됩니다.
 
 `OutputColor`는 디스플레이 레이어가 활성 테마에 대해 해석합니다:
 
@@ -67,6 +69,12 @@ description: KLineChartView에서 컴파일 타임 Rust 사용자 정의 지표�
 | `OutputColor::Sign` | 값이 `>= 0`이면 `theme.up`, 그렇지 않으면 `theme.down`을 사용합니다. |
 | `OutputColor::Midpoint` | 값이 바의 `(high + low) / 2` 미만이면 `theme.up`, 그렇지 않으면 `theme.down`을 사용합니다. 바가 누락되면 점을 건너뜁니다. |
 | `OutputColor::Rising` | 값이 이전 바의 원시 출력보다 크면 `theme.up`, 그렇지 않으면 `theme.down`을 사용합니다(누락 또는 비유한 값은 음의 무한대로 간주). |
+
+#### 출력별 스타일 재정의
+
+- `IndicatorOutputStyle { pub color: Option<Color>, pub line_width: Option<f64> }`의 `Default`는 모두 `None`입니다(`is_default()`). `validate()`는 `line_width`가 `None` 또는 `0.5..=8.0` 범위의 유한 값(`MIN_INDICATOR_LINE_WIDTH` = `0.5`, `MAX_INDICATOR_LINE_WIDTH` = `8.0`)일 때만 통과시킵니다.
+- `color`는 `Line`, `Step`, `Histogram`, `Circle`, `Band`(채우기 기본색과 자신의 경계선)에 모두 적용되며 `None`이면 기존 `OutputColor` 의미(`Sign`/`Volume`의 봉별 색, `Histogram`/`Circle` 걸러뛰기 규칙 등)를 따릅니다. `line_width`는 `Line`/`Step`(Band 자신의 경계선 포함)에만 적용되고 `Histogram`, `Circle`, Band 채우기 다각형은 무시합니다.
+- View API: `set_indicator_output_style(id, output, style, cx) -> bool`은 잘못된 선 두께, 알 수 없는 id/출력 인덱스, 같은 값이면 `false`를 반환하고 notify하지 않습니다. 성공하면 `true`를 반환하고 장면 캐시를 지우고 notify합니다(추가 `ChartEvent` 없음). `clear_indicator_output_style(id, output, cx) -> bool`은 `default()`를 넘기는 것과 같으며 재정의가 없으면 `false`입니다. `indicator_output_style(id, output) -> Option<IndicatorOutputStyle>`는 지표나 출력이 없으면 `None`, 재정의가 없으면 `Some(default)`입니다. 보이는 출력의 범례 레이블/값은 재정의 색을 쓰고(숨겨진 출력은 `theme.axis_text`) `set_key`/`replace_runtime`로 런타임을 교체할 때 출력 수가 같으면 재정의를 유지하고 달라지면 기본값으로 초기화합니다.
 
 ### 매개변수
 
@@ -247,10 +255,42 @@ impl IndicatorDefinition for HighLowChannelDef {
 | `create_registered_indicator_pane(key, insert: PaneInsert, cx)` | 새 지표 패널과 등록된 인스턴스를 원자적으로 생성하고 `Result<(PaneId, IndicatorId), IndicatorBuildError>`를 반환합니다. 알 수 없는 정의나 잘못된 매개변수는 원래의 `IndicatorBuildError`(`UnknownDefinition` 또는 `Invalid`)를 유지하고, 알 수 없는 `PaneInsert::After` 대상이나 패널/지표 id 소진은 `Invalid`를 반환합니다. 실패 시 부분 패널이나 인스턴스를 남기지 않으며, 성공 시 지표는 현재 시리즈와 즉시 동기화됩니다. |
 | `set_registered_indicator_params(id, key, cx)` | 기존 사용자 정의 인스턴스의 매개변수를 교체하고 `Result<bool, IndicatorBuildError>`를 반환합니다. 같은 정의만 허용하며 동일한 매개변수는 `Ok(false)`를 반환합니다. |
 | `indicator_registry()` | 뷰의 `IndicatorRegistry`에 대한 참조를 반환해 호스트가 `len`, `is_empty`, 등록된 정의를 확인할 수 있게 합니다. |
+| `set_indicator_catalog(catalog: Option<Arc<IndicatorCatalog>>)` | View 간 공유하는 읽기 전용 `IndicatorCatalog`를 설정합니다. `bool` 반환. |
 
 - 성공하면 `set_registered_indicator_params`는 현재 시리즈에서 런타임을 다시 빌드하고 증분 상태를 초기화하며 패널, 축 바인딩, 출력 표시 여부를 보존하고 해당 인스턴스의 매개변수 대화상자를 닫고 다시 그리기를 요청합니다. 잘못된 매개변수, 다른 정의 ID, 알 수 없는 지표는 오류를 반환하고 이전 인스턴스를 그대로 둡니다.
 - 등록된 인스턴스는 내장 범례, 출력 토글, 매개변수 대화상자 진입점, Y축 바인딩을 재사용합니다. 대화상자 확인 시 편집된 값은 레지스트리로 전달되어 `IndicatorParamSpec` 메타데이터(유한성, 정수 제약, 범위)에 대해 검증됩니다. 실패하면 대화상자가 열린 채로 오류를 표시하고 이전 인스턴스는 변경되지 않습니다.
 - 레지스트리는 현재 뷰에만 영향을 줍니다. 다른 뷰는 자체 정의와 인스턴스를 유지합니다.
+
+### View 간 공유 읽기 전용 카탈로그
+
+- `IndicatorCatalog`는 View 간 공유하는 읽기 전용 정의 디렉터리입니다. `IndicatorCatalog::builder()` 또는 `IndicatorCatalogBuilder::new()`로 만들고 `builder.register(definition: Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>`는 `&mut self`를 받아 `Self`를 반환하지 않고 `Result`를 반환합니다. `builder.build() -> IndicatorCatalog`로 빌드합니다. `catalog.get(&id)`, `catalog.len()`, `catalog.is_empty()`, `catalog.ids()`로 조회하고 `catalog.build(&CustomIndicatorKey)`로 인스턴스를 만들 수 있습니다.
+- `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>)) -> bool`로 장착하고 `view.set_indicator_catalog(None)`로 해제하며 `view.indicator_catalog() -> Option<&Arc<IndicatorCatalog>>`로 빌려 옵니다. `set_indicator_catalog`는 전달된 `Arc` 포인터가 기존과 다를 때만 `true`를 반환하며 기존 인스턴스를 재구성·변경하거나 장면 캐시를 비우거나 `notify()`를 볼내지 않습니다.
+- 해석 우선순위는 로컬 `view.register_indicator(...)`의 `IndicatorRegistry` > `IndicatorCatalog`입니다. 로컬에 같은 id가 있는데 파라미터가 로컬에서 거부되면 카탈로그로 폴스백하지 않고 로컬 오류를 바로 반환합니다. 카탈로그는 이후 새 인스턴스 생성(`create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)`, `create_registered_indicator_pane(key, insert, cx)`), 파라미터 변경(`set_registered_indicator_params`), 파라미터 대화상자 메타데이터 해석(로컬 우선, 없으면 카탈로그)에 적용되며 카탈로그 인스턴스도 대화상자 편집이 가능합니다.
+
+```rust
+use std::sync::Arc;
+use klinegp_core::{
+    Color, CustomIndicatorKey, IndicatorCatalog, IndicatorOutputStyle, PaneId,
+};
+
+let mut builder = IndicatorCatalog::builder(); // or IndicatorCatalogBuilder::new()
+builder.register(Arc::new(HighLowChannelDef))?; // &mut self, not chainable
+let catalog = Arc::new(builder.build());
+view.set_indicator_catalog(Some(catalog)); // true only if the Arc pointer changed
+
+let id = view.create_registered_indicator(
+    PaneId(0), CustomIndicatorKey::new("example.high-low-channel", [20.0]), cx,
+)?;
+view.set_indicator_output_style(
+    id, 0,
+    IndicatorOutputStyle {
+        color: Some(Color { r: 51, g: 102, b: 204, a: 255 }),
+        line_width: Some(2.0),
+    },
+    cx,
+);
+let snapshots = view.indicator_snapshots(); // capture only; no notify or cache clear
+```
 
 ```rust
 use std::sync::Arc;
@@ -285,14 +325,33 @@ let indicator_id = chart.update(cx, |view, cx| {
 });
 ```
 
+### 지표 스냅샷(캡처 전용)
+
+`view.indicator_snapshots() -> Vec<IndicatorSnapshot>`(`IndicatorSet::snapshots()`도 동일)은 부작용 없이(`notify`, revision, 캐시 변경 없음) 지표 추가 순서대로 읽기 전용 캡처를 반환합니다. `IndicatorSnapshot { spec, pane, y_axis_id, outputs }`의 구성:
+
+- `IndicatorSnapshotSpec`(`#[serde(tag = "type", rename_all = "snake_case")]`): `Builtin { kind: IndicatorKind, params: Vec<f64> }`(`kind`는 `"ma"`, `"macd"` 같은 27개 소문자 snake_case 이름 중 하나) 또는 `Custom { definition: IndicatorDefId, params: Vec<f64> }`(`IndicatorDefId`는 `"acme.xxx"` 같은 투명 문자열).
+- `IndicatorOutputSnapshot { visible: bool, style: Option<IndicatorOutputStyle> }`: `visible`은 역직렬화 시 생략하면 `true`가 되고, `style`은 기본값이면 직렬화 JSON에서 생략됩니다.
+- 헬퍼: `IndicatorSnapshotSpec::to_indicator_spec()`(역변환은 `From<&IndicatorSpec>`)와 `builtin_key()`. `to_indicator_spec()`는 파라미터 범위를 검증하지 않으며 범위 유효성은 지표를 다시 만들 때 검증됩니다.
+
+경계: 현재 버전은 **스냅샷 캡처만** 제공하며 일괄 복원이나 View에 적용하는 API는 없습니다. `workspace_store` 작업 공간 영속화는 이후 버전(0.5)으로 미뤄졌습니다. `params`는 유한 값이어야 합니다(`NaN`/`inf`는 JSON에서 `null`이 되어 역직렬화에 실패합니다). 호스트가 나중에 스냅샷으로 사용자 지정 지표를 다시 만들려면 먼저 같은 `definition`을 등록하거나 해당 정의를 포함한 카탈로그를 장착해야 합니다. 예시 조각:
+
+```json
+{
+  "spec": { "type": "builtin", "kind": "ma", "params": [10.0] },
+  "pane": 0,
+  "y_axis_id": null,
+  "outputs": [{ "visible": true }]
+}
+```
+
 ## 제한
 
 - 숫자 매개변수만 지원하며 문자열, 불리언, 열거형 매개변수 타입은 없습니다.
-- 출력은 `OutputDraw::Line`, `OutputDraw::Histogram`, `OutputDraw::Circle`과 기존 `OutputColor` 의미로 제한됩니다. 사용자 정의 그리기 기본 요소는 지원되지 않습니다.
+- 출력은 `OutputDraw::Line`, `Step`, `Histogram`, `Circle`, `Band`(두 경계선과 구간 채우기)를 쓸 수 있습니다. Band도 선과 다각형으로 이뤄지며 임의의 그리기 프리미티브나 캔버스 콜백은 제공하지 않습니다.
 - 지표는 현재 차트 시리즈만 읽습니다. 종목이나 주기를 넘나드는 계산은 불가능하며 선택적 거래대금 사이드카가 유일한 추가 입력입니다.
 - 사용자 정의 지표는 컴파일 타임 Rust만 지원합니다: 스크립팅 언어, DSL, Python, 동적 라이브러리, 핫 리로드, 사용자 정의 그래픽 기본 요소, 서드파티 직렬화 프로토콜은 없습니다.
-- 레지스트리는 `KLineChartView`별로 격리됩니다. 공유 전역 레지스트리는 없고 뷰끼리 동기화되지 않습니다.
-- 사용자 정의 지표는 저장되지 않습니다. 지표 레이아웃, 매개변수, 표시 여부는 메모리에 남으며 저장은 호스트의 책임입니다.
+- 로컬 `IndicatorRegistry`는 `KLineChartView`마다 분리되며 `register_indicator`는 다른 View에 영향을 주지 않습니다. 읽기 전용 `IndicatorCatalog`는 `Arc`로 명시적으로 공유할 수 있지만 암묵적 전역 가변 레지스트리는 없습니다.
+- 영속화는 호스트의 책임입니다. `indicator_snapshots()`는 명세, 축 id, 출력 가시성과 스타일을 메모리에 캡처하지만 현재 버전에서는 View로 복원하는 작업을 호스트가 직접 구현합니다.
 
 ## 관련 링크
 

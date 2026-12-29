@@ -69,17 +69,16 @@ const PAGES = {
       'pt-br': 'Desenho e Overlays'
     },
     tokens: [
-      'TrendLine', 'Ray', 'HorizontalLine', 'VerticalLine', 'Rect', 'Fibonacci',
-      'FibRetracement', 'HorizontalRay', 'HorizontalSegment', 'VerticalRay',
-      'VerticalSegment', 'StraightLine', 'PriceLine', 'ParallelChannel',
-      'ParallelStraightLine', 'Brush', 'SimpleAnnotation', 'SimpleTag',
-      'OverlayStyle', 'SnapOptions', 'overlay_toolbar', 'overlay_toolbar_groups',
-      'overlay_style_editor', 'create_overlay', 'select_overlay',
-      'delete_selected_overlay', 'set_overlay_locked', 'set_overlay_visible',
-      'replace_overlays', 'set_overlay_style', 'set_overlay_text', 'set_overlay_tool',
-      'overlay_store', 'serialize_overlays', 'deserialize_overlays',
-      'OVERLAY_FORMAT_VERSION', 'color_index', 'line_width', 'line_style',
-      'show_labels', 'fill', 'remove_overlay'
+      'TrendLine', 'Ray', 'HorizontalLine', 'VerticalLine', 'Rect',
+      'Fibonacci', 'FibRetracement', 'HorizontalRay', 'HorizontalSegment', 'VerticalRay',
+      'VerticalSegment', 'StraightLine', 'PriceLine', 'ParallelChannel', 'ParallelStraightLine',
+      'Brush', 'SimpleAnnotation', 'SimpleTag', 'OverlayStyle', 'SnapOptions',
+      'overlay_toolbar', 'overlay_toolbar_groups', 'overlay_style_editor', 'create_overlay', 'select_overlay',
+      'delete_selected_overlay', 'set_overlay_locked', 'set_overlay_visible', 'replace_overlays', 'set_overlay_style',
+      'set_overlay_text', 'set_overlay_tool', 'overlay_store', 'serialize_overlays', 'deserialize_overlays',
+      'OVERLAY_FORMAT_VERSION', 'OverlayLineStyle', 'line_width', 'line_style', 'show_labels',
+      'fill', 'remove_overlay', 'OverlayColor', 'Dotted', 'OverlayFilter',
+      'remove_overlays', 'parse_hex_color'
     ]
   },
   'api-view': {
@@ -135,7 +134,8 @@ const PAGES = {
       'IndicatorParams', 'register_indicator', 'create_registered_indicator',
       'create_registered_indicator_on_axis', 'set_registered_indicator_params',
       'indicator_registry', 'warmup', 'example.high-low-channel',
-      'create_registered_indicator_pane'
+      'create_registered_indicator_pane', 'IndicatorCatalog', 'IndicatorOutputStyle',
+      'IndicatorSnapshot', 'Step', 'Band'
     ]
   },
   'axes-and-formatting': {
@@ -158,7 +158,8 @@ const PAGES = {
       'TooltipContext', 'MAX_TOOLTIP_LINES', 'add_y_axis', 'update_y_axis', 'remove_y_axis',
       'set_indicator_axis', 'set_axis_layout_options', 'convert_to_pixel_on_axis',
       'convert_from_pixel_on_axis', 'set_tick_formatters', 'set_tooltip_formatter',
-      'set_display_options', 'SymbolMeta', 'volume_precision', 'with_symbol_meta'
+      'set_display_options', 'SymbolMeta', 'volume_precision', 'with_symbol_meta',
+      'BigNumberStyle', 'format_big_number', 'International', 'Chinese'
     ]
   },
   events: {
@@ -181,7 +182,7 @@ const PAGES = {
       'chart_event_subscription_count', 'with_handler', 'add_handler', 'remove_handler',
       'dispatch', 'RealtimeStatusChanged', 'RealtimeStatus',
       'PanesChanged', 'ViewportAction', 'ViewportActionKind', 'CandleBarClicked',
-      'PaneDividerDragged', 'Pane', 'PaneId', 'Bar'
+      'PaneDividerDragged', 'Pane', 'PaneId', 'Bar', 'CustomHotkey', 'SmolStr'
     ]
   },
   markers: {
@@ -222,7 +223,7 @@ const PAGES = {
       'clear_theme_overrides', 'toggle_theme', 'is_light_theme', 'with_overrides',
       'apply_to', 'Locale', 'ZhCn', 'EnUs', 'set_locale', 'font_family', 'ChartStyle',
       'CandleSolid', 'CandleStroke', 'CandleUpStroke', 'CandleDownStroke', 'Ohlc', 'Area',
-      'set_chart_style', 'rgba', 'hsla'
+      'set_chart_style', 'rgba', 'hsla', 'OverlayColor'
     ]
   },
   'api-config': {
@@ -262,21 +263,24 @@ const PAGES = {
       'pt-br': 'Tipos de dados principais'
     },
     tokens: [
-      'Bar', 'Tick', 'Period', 'SymbolId', 'Series', 'DataLoader', 'LoadRequest',
-      'LoadResponse', 'LoadError', 'LoadKind', 'LoadStatus', 'RequestTicket', 'LoadApply',
-      'DEFAULT_LOAD_LIMIT', 'TickOutcome', 'DropReason', 'IndicatorKind', 'IndicatorId',
-      'IndicatorKey', 'IndicatorBinding', 'IndicatorSpec', 'CustomIndicatorKey',
-      'IndicatorDefinition', 'IndicatorState', 'IndicatorParamSpec', 'OutputSpec', 'Overlay',
-      'OverlayId', 'OverlayKind', 'OverlayStyle', 'OverlayLineStyle', 'DataPoint', 'SnapOptions',
-      'OverlayEnvelope', 'ChartMarker', 'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle',
-      'MarkerDetail', 'MarkerError', 'Viewport', 'PaneId', 'PaneInsert', 'PaneKind', 'ChartLayout', 'Pane',
-      'YAxis', 'YAxisId', 'YAxisSide', 'AxisRange', 'AxisLayoutOptions', 'PriceScaleMode',
-      'PriceScale', 'Theme', 'ThemeOverrides', 'Color', 'DisplayOptions', 'TimeZoneOffset',
-      'Locale', 'AxisTickFormatters', 'TimeLabelContext', 'TooltipFormatter', 'TooltipContext',
-      'MAX_TOOLTIP_LINES', 'ChartEvent', 'ChartEventListener', 'ChartEventSubscriptionId',
-      'RealtimeStatusChanged', 'PanesChanged', 'ViewportAction', 'ViewportActionKind',
-      'CandleBarClicked', 'PaneDividerDragged', 'overlay_store', 'SymbolMeta', 'PeriodSpec',
-      'PeriodUnit', 'volume_precision'
+      'Bar', 'Tick', 'Period', 'SymbolId', 'Series',
+      'DataLoader', 'LoadRequest', 'LoadResponse', 'LoadError', 'LoadKind',
+      'LoadStatus', 'RequestTicket', 'LoadApply', 'DEFAULT_LOAD_LIMIT', 'TickOutcome',
+      'DropReason', 'IndicatorKind', 'IndicatorId', 'IndicatorKey', 'IndicatorBinding',
+      'IndicatorSpec', 'CustomIndicatorKey', 'IndicatorDefinition', 'IndicatorState', 'IndicatorParamSpec',
+      'OutputSpec', 'Overlay', 'OverlayId', 'OverlayKind', 'OverlayStyle',
+      'OverlayLineStyle', 'DataPoint', 'SnapOptions', 'OverlayEnvelope', 'ChartMarker',
+      'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle', 'MarkerDetail',
+      'MarkerError', 'Viewport', 'PaneId', 'PaneInsert', 'PaneKind',
+      'ChartLayout', 'Pane', 'YAxis', 'YAxisId', 'YAxisSide',
+      'AxisRange', 'AxisLayoutOptions', 'PriceScaleMode', 'PriceScale', 'Theme',
+      'ThemeOverrides', 'Color', 'DisplayOptions', 'TimeZoneOffset', 'Locale',
+      'AxisTickFormatters', 'TimeLabelContext', 'TooltipFormatter', 'TooltipContext', 'MAX_TOOLTIP_LINES',
+      'ChartEvent', 'ChartEventListener', 'ChartEventSubscriptionId', 'RealtimeStatusChanged', 'PanesChanged',
+      'ViewportAction', 'ViewportActionKind', 'CandleBarClicked', 'PaneDividerDragged', 'overlay_store',
+      'SymbolMeta', 'PeriodSpec', 'PeriodUnit', 'volume_precision', 'OverlayColor',
+      'OverlayFilter', 'OverlayRemoval', 'IndicatorCatalog', 'IndicatorOutputStyle', 'IndicatorSnapshot',
+      'CustomHotkeyBinding', 'BigNumberStyle', 'format_big_number', 'CustomHotkey'
     ]
   },
   faq: {
@@ -360,16 +364,17 @@ const PAGES = {
     },
     tokens: [
       'HotkeyKey', 'HotkeyAction', 'HotkeyBinding', 'HotkeyBindings', 'Modifiers',
-      'Character', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown',
-      'Plus', 'Minus', 'Escape', 'Delete', 'Tab', 'Space', 'ScrollLeft', 'ScrollRight',
-      'ScrollPageUp', 'ScrollPageDown', 'ScrollToStart', 'ScrollToEnd',
-      'ScrollToRealTime', 'ZoomIn', 'ZoomOut', 'Cancel', 'DeleteSelectedOverlay',
-      'ToggleTheme', 'Suppress', 'with_builtin_enabled', 'with_binding', 'action_for',
-      'set_hotkeys', 'hotkeys', 'DRAG_START_THRESHOLD_PX', 'WHEEL_ZOOM_SENSITIVITY',
-      'KEYBOARD_PAN_FRACTION', 'KEYBOARD_ZOOM_FACTOR', 'FocusLost',
-      'accessibility_summary', 'resizing_divider', 'CrosshairChanged',
-      'zoom_enabled', 'scroll_enabled', 'set_zoom_enabled', 'set_scroll_enabled',
-      'ViewportAction', 'ViewportActionKind', 'CandleBarClicked', 'PaneDividerDragged'
+      'Character', 'ArrowLeft', 'ArrowRight', 'Home', 'End',
+      'PageUp', 'PageDown', 'Plus', 'Minus', 'Escape',
+      'Delete', 'Tab', 'Space', 'ScrollLeft', 'ScrollRight',
+      'ScrollPageUp', 'ScrollPageDown', 'ScrollToStart', 'ScrollToEnd', 'ScrollToRealTime',
+      'ZoomIn', 'ZoomOut', 'Cancel', 'DeleteSelectedOverlay', 'ToggleTheme',
+      'Suppress', 'with_builtin_enabled', 'with_binding', 'action_for', 'set_hotkeys',
+      'hotkeys', 'DRAG_START_THRESHOLD_PX', 'WHEEL_ZOOM_SENSITIVITY', 'KEYBOARD_PAN_FRACTION', 'KEYBOARD_ZOOM_FACTOR',
+      'FocusLost', 'accessibility_summary', 'resizing_divider', 'CrosshairChanged', 'zoom_enabled',
+      'scroll_enabled', 'set_zoom_enabled', 'set_scroll_enabled', 'ViewportAction', 'ViewportActionKind',
+      'CandleBarClicked', 'PaneDividerDragged', 'CustomHotkeyBinding', 'with_custom_binding', 'CustomHotkey',
+      'HotkeyBindingError', 'custom_action_for'
     ]
   },
   examples: {

@@ -70,13 +70,13 @@ Indikatoren haben eigene Leitfäden: [Indikatoren](indicators.md) behandelt die 
 
 ## Chart-Ereignisse und Marker
 
-`ChartEvent` und `ChartEventListener` decken zwölf Arten von Zustandsänderungen ab, mit synchroner Verteilung in Registrierungsreihenfolge, Entfernen per Abonnement-ID und einer Basis für neue Listener, die dem aktuellen Zustand entspricht. Variantenliste, Nutzdaten und Verteilungsreihenfolge stehen unter [Ereignisse](events.md).
+`ChartEvent` hat 13 Varianten: `ChartEvent` und `ChartEventListener` decken zwölf Arten von Zustandsänderungen im Status-Batch plus das separat gesendete `CustomHotkey` ab, mit synchroner Verteilung in Registrierungsreihenfolge, Entfernen per Abonnement-ID und einer Basis für neue Listener, die dem aktuellen Zustand entspricht. Variantenliste, Nutzdaten und Verteilungsreihenfolge stehen unter [Ereignisse](events.md).
 
 Seit 0.2.0 akzeptiert die Ansicht außerdem eine schreibgeschützte Ebene für Ereignismarkierungen im Haupt-Preisbereich. Rufen Sie `KLineChartView::replace_markers` mit einer vollständigen Liste von `ChartMarker`-Werten auf, ziehen Sie sie mit `clear_markers` zurück und lesen Sie sie mit `markers()` wieder aus. Marker sind reine Anzeigedaten und von `Overlay`, der Zeichenwerkzeugleiste und `overlay_store` getrennt; Datenmodell, Layout und Interaktionsregeln stehen unter [Ereignismarkierungen](markers.md).
 
 ## Overlay-Persistenz
 
-`klinegp::overlay_store` verwandelt eine Liste von Overlays in versioniertes JSON. `serialize_overlays` validiert und schreibt die aktuelle `OVERLAY_FORMAT_VERSION` (1); `deserialize_overlays` lehnt unbekannte Versionen, ungültige Overlays und doppelte IDs ab. Das JSON-Format wird unter [Zeichnen & Overlays](overlays.md) beschrieben.
+`klinegp::overlay_store` verwandelt eine Liste von Overlays in versioniertes JSON. `serialize_overlays` validiert und schreibt die aktuelle `OVERLAY_FORMAT_VERSION` (`2`); `deserialize_overlays` akzeptiert die Versionen `1` und `2` (`1..=2`) und lehnt andere Versionen, ungültige Overlays und doppelte IDs ab. Das JSON-Format wird unter [Zeichnen & Overlays](overlays.md) beschrieben.
 
 ## Nächste Schritte
 

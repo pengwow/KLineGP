@@ -23,6 +23,39 @@ Cada seção de versão abaixo é um registro permanente agrupado pela versão q
 
 Quando você pular uma ou mais versões menores durante uma atualização, leia todas as seções intermediárias em ordem para não perder nenhuma etapa de migração de dependência, enum ou struct.
 
+## Mudanças incompatíveis e novidades em 0.4.0
+
+Atualizar de `0.3.0` para `0.4.0` traz estas mudanças de código-fonte e serialização:
+
+1. **Campo de cor de `OverlayStyle`:** `color_index: u8` é substituído por `color: OverlayColor` (`OverlayColor::Palette(i)` para `0..8` ou `OverlayColor::Custom(color)` para RGBA arbitrário; o antigo `color_index: 0` equivale a `OverlayColor::Palette(0)`). O `color_index` do JSON antigo ainda desserializa mapeando para `Palette`.
+2. **`OverlayLineStyle`:** passa a ser `#[non_exhaustive]` e adiciona `Dotted`, então `match` fora do crate precisa de braço `_`. O JSON passa a escrever snake_case `"solid"`/`"dashed"` (e `"dotted"`) em vez de `"Solid"`/`"Dashed"`; a leitura aceita ambas as formas por aliases.
+3. **Versão de `overlay_store`:** `OVERLAY_FORMAT_VERSION` e o `"version"` gravado viram `2` (estilos gravam `"color"` e `line_style` em snake_case). `deserialize_overlays` continua lendo `1` e `2` (`1..=2`), e o próximo `serialize_overlays` grava v2 automaticamente.
+4. **Variantes de `OutputDraw`:** esse enum que já era `#[non_exhaustive]` ganha `Step` e `Band { other: OutputId }`; braços `_` existentes continuam funcionando.
+5. **`ChartEvent::CustomHotkey`:** anexado após `PaneDividerDragged` em `ChartEvent`, que já era `#[non_exhaustive]` (13 variantes no total). Mantenha braços `_` em `match` externos. Como descrito em [Eventos](events.md), `CustomHotkey` é despachado separadamente e não entra no lote de snapshots dos 12 eventos de estado.
+6. **Estrutura de layout do painel:** `OverlayStyleEditorLayout` adiciona `hex_input_rect` (literais/desestruturações completos: incluir campo ou `..`) e altura fixa `132`→`166` (área mínima `332×148`→`332×182`). `controls` passa de 17 para 18 com índices deslocados: estilos `8..11`, larguras `11..14`, preenchimento/rótulos/redefinir/fechar `14..18`. Prefira `layout.control(...)` a índices fixos.
+7. **Enum de ações do painel:** `OverlayStyleEditorAction` não é `#[non_exhaustive]` e adiciona `SetCustomColor(Color)`; `match` exaustivos externos precisam de um braço novo ou `_`. `SetLineWidth` agora aceita qualquer valor finito `0.5..=8.0` (presets continuam `1.5`/`3.0`/`6.0`).
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+Novidades na `0.4.0` (veja [Indicadores personalizados](custom-indicators.md), [Desenho e Overlays](overlays.md), [Interação](interaction.md) e [Eixos e formatação](axes-and-formatting.md)):
+- Indicadores personalizados: `IndicatorCatalog` compartilhado somente leitura, saídas `Step`/`Band`, sobrescritas `IndicatorOutputStyle` por saída e captura de `IndicatorSnapshot` via `view.indicator_snapshots()` (só captura; restauração em lote e persistência em `workspace_store` adiadas para 0.5).
+- Overlays e atalhos: RGBA `OverlayColor::Custom`, linhas `Dotted`, entrada hex (`parse_hex_color`, `set_selected_overlay_hex_color`), consulta e remoção em lote (`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), atalhos personalizados (`CustomHotkeyBinding`, `with_custom_binding` emitindo `ChartEvent::CustomHotkey`) e `format_big_number` com `BigNumberStyle`.
+
 ## Mudanças incompatíveis e adições em 0.3.0
 
 0.3.0 foi lançada em 2026-12-28; a atualização a partir de 0.2.0 introduz as seguintes mudanças em nível de código-fonte.

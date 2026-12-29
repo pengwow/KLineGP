@@ -1,13 +1,13 @@
 # Events
 
-KLineGP notifies host code about public state changes through twelve `ChartEvent` variants. Events carry only the changed state values, never an entity or a mutable reference. Dispatch is synchronous and happens after the view has applied the change, so callbacks observe a consistent snapshot of the public state.
+KLineGP notifies host code through 13 `ChartEvent` variants. Twelve of them report public state changes and form the fixed-order state batch, dispatched synchronously after the view applies a change so callbacks observe a consistent snapshot of public state. The 13th variant, `CustomHotkey { id: SmolStr }`, is an action event dispatched standalone when a custom hotkey binding matches. Events carry only public values, never an entity or a mutable reference. `ChartEvent` is `#[non_exhaustive]`, so `match` outside its defining crate must include a `_` fallback arm.
 
 ## Event model
 
-- A `ChartEvent` payload contains only public state values. It carries no GPUI entity, no mutable reference and no closure handle.
+- A `ChartEvent` payload contains only public values: changed state values for state events, or the binding action `id` (`SmolStr`, re-exported by `klinegp` and `klinegp-gpui`) for `CustomHotkey`. It never contains a `KLineChartView`, entity handle or mutable reference.
 - One operation may produce several events (for example, adding an Overlay can change both the list and the selection). They are dispatched in a fixed order.
 - When no listener callback is registered, the view performs no snapshot and no comparison, so there is no overhead on the idle path.
-- Events are emitted only after a real change; setting an equal value is a no-op and dispatches nothing.
+- State-batch events are emitted only after a real change: setting an equal value or making a non-changing request (`ToggleFullscreen` inside a desktop window, `RedrawCanvas` in a non-web build) produces no events. `CustomHotkey` is a pure action notification and is emitted on each matching custom hotkey press without comparing state snapshots.
 
 ## Events
 
@@ -25,17 +25,18 @@ KLineGP notifies host code about public state changes through twelve `ChartEvent
 | `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | A zoom or scroll action actually changed the horizontal viewport. Dispatched after state events (after `VisibleRangeChanged`), one event per action. `ViewportActionKind` is `{ Zoom, Scroll }`: wheel zoom is `Zoom` on the pointer-hit visible pane; keyboard `Plus`/`Minus` is `Zoom` and Left/Right arrows / `PageUp` / `PageDown` / `Home` / `End` are `Scroll` on the first visible pane of the effective layout; a left-drag pan is `Scroll` on the pane where the button went down, even if the pointer crosses panes (falling back to the hit pane); programmatic `zoom_at_*` is `Zoom` and `scroll_*` / `scroll_to_real_time` is `Scroll` on the given pane or the first visible pane of the effective layout. `set_viewport` never emits it; no-ops, invalid targets, disabled switches and outside-plot input emit nothing; an auto-follow-only change is not a viewport action. |
 | `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | The user left-clicks a main-pane candle: the main price pane must be visible, press and release must hit the same main-pane candle slot and pane, and the pointer must move at most `DRAG_START_THRESHOLD_PX` (3 logical px). `data_index` is the rounded bar-slot index in `[0, len)` without clamping and includes a forming bar; `bar` is read from the current `Series` at event time and matches `Series::get(data_index)`. Blank areas, right padding, the price axis, other panes, legend hits, Overlay hits, an active Overlay tool or session, marker bubbles, the Overlay toolbar, the indicator parameter dialog, the grouped menu, style panel and their popups, the retry banner, dividers, an active marker and a hidden main pane emit nothing. Disabled zoom or scroll does not suppress the click notification. |
 | `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | The user finished dragging a pane divider (mouse release, mouse exit that ends the drag, or focus loss). Emitted exactly once per drag; `divider_index` matches `resizing_divider()` and `left` / `right` are the adjacent pane ids at drag start. No `PanesChanged` is emitted while dragging; at the end, `PanesChanged` comes first only when a ratio actually changed, then `PaneDividerDragged`. A release with no movement emits only `PaneDividerDragged`; a programmatic end or cancel does not emit it. |
+| `CustomHotkey` | `{ id: SmolStr }` | `CustomHotkeyBinding` (`with_custom_binding`) combination matched, outside modal/`with_binding` consumption. Dispatched standalone; not part of the state snapshot batch. |
 
 ## Dispatch order and rules
 
-- The fixed order is `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`.
+- The fixed state-batch order is `VisibleRangeChanged` → `CrosshairChanged` → `PriceScaleChanged` → `VisibleBarsChanged` → `OverlaysChanged` → `MarkersChanged` → `IndicatorReplaced` → `IndicatorRemoved` → `PaneDividerDragged` → `SelectionChanged` → `CrosshairClickChanged` (unchanged for the state batch). In the enum declaration `CustomHotkey` is appended right after `PaneDividerDragged` as the 13th variant; it is dispatched standalone and never joins this snapshot batch order.
 - The relative order of the original five events is unchanged. The two marker events are appended after `OverlayToolChanged`, first `MarkersChanged` and then `MarkerInteractionChanged`.
 - `RealtimeStatusChanged` is appended after the existing seven event kinds and fires only when `RealtimeStatus` actually changes (including failures and channel closure). A batch of realtime updates drained from a subscription is applied in arrival order and emits its events once at the end of the batch, not once per update.
 - `PanesChanged` is appended after `RealtimeStatusChanged`. It compares the full layout pane count and order, each pane's id, kind and `height_ratio`, and the maximized pane, ignoring `y_axes` and `indicators`-only changes. Its payload is the full configured layout even while maximized, and `maximized` is reported separately.
-- `ViewportAction`, `CandleBarClicked` and `PaneDividerDragged` are action events appended after all state events, in that order. `ViewportAction` is emitted only when the viewport actually changed, once per action; trigger and pane/kind rules are listed in the table above.
+`ViewportAction`, `CandleBarClicked` and `PaneDividerDragged` are action events appended after all state events in the snapshot batch. `CustomHotkey` is likewise an action notification rather than a state diff, and is emitted immediately when a `with_custom_binding` hotkey matches (after built-in/modal UI and `with_binding` checks).
 - A divider drag emits no `PanesChanged` during dragging. On user release, mouse exit that ends the drag, or focus loss, it emits `PanesChanged` first when a ratio actually changed and then exactly one `PaneDividerDragged`; a zero-movement release emits only `PaneDividerDragged`. A programmatic end or cancel ends the drag without `PaneDividerDragged`.
 - `CandleBarClicked` is emitted only after a left click that passes the threshold and same-slot checks and hits the visible main price pane; `data_index` includes the forming bar and `bar` matches the current series at event time. No new public API is added for click or viewport notifications.
-- Dispatch is a synchronous broadcast in registration order. Handlers are collected into a snapshot when dispatch starts, so callbacks added or removed during a callback do not affect the current round.
+Dispatch is synchronous and broadcasts in listener registration order to `subscribe_chart_events` subscriptions and to `ChartEventListener::on_chart_event` (via `set_config_view_callback`) alike, including `CustomHotkey`.
 - Callbacks should return quickly and must not synchronously modify the current view or trigger a re-entrant update of the same entity.
 - The event snapshot stores only the marker revision and the hovered/active marker ids, so a host that never called `replace_markers` receives no marker events.
 
@@ -71,30 +72,28 @@ The view wraps these primitives with subscription APIs that also maintain the ev
 - Subscription ids are allocated monotonically by the listener, are never reused after removal, and are only meaningful for the listener that issued them.
 
 ```rust
-use klinegp::ChartEvent;
-
-let subscription = chart.update(cx, |view, _cx| {
-    view.subscribe_chart_events(|event| {
-        if let ChartEvent::VisibleRangeChanged {
-            bar_count,
-            auto_follow,
-            ..
-        } = event
-        {
-            println!("visible bars: {bar_count}, auto-follow: {auto_follow}");
+let subscription = view.subscribe_chart_events(|event| {
+    match event {
+        ChartEvent::CrosshairChanged => {
+            // Read public chart state; do not mutate the view inside the callback.
         }
-    })
+        ChartEvent::PaneDividerDragged { pane_id, split_ratio } => {
+            println!("pane {pane_id} split -> {split_ratio:.3}");
+        }
+        ChartEvent::CustomHotkey { id } => {
+            // Standalone application hotkey event; id is a SmolStr.
+            println!("custom hotkey: {id}");
+        }
+        _ => {} // ChartEvent is #[non_exhaustive]; keep a wildcard arm outside its crate.
+    }
 });
 
-// Later, remove only that callback again; removing the last one drops the baseline.
-chart.update(cx, |view, _cx| {
-    view.unsubscribe_chart_events(subscription)
-});
+view.unsubscribe_chart_events(subscription);
 ```
 
 ## Limits
 
-- There are only twelve state event kinds. There is no separate domain for finer interactions, theme changes or indicator updates.
+- `ChartEvent` has 13 variants: twelve state-batch event kinds plus `CustomHotkey` for application hotkeys. There is no separate domain for finer interactions, theme changes or indicator updates.
 - No priorities, conditional filters, debouncing or asynchronous queues are supported; callbacks run synchronously on the emitting call.
 - There is no wildcard subscription: a callback receives every event and must match the variants it cares about.
 - Event payloads contain public state values only; they do not expose the view, the scene or mutable handles.

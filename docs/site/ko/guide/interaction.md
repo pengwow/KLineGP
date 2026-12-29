@@ -91,15 +91,15 @@ description: 포인터, 휠, 키보드 상호작용, 기본 단축키 바인딩,
 | `Escape` | `Cancel`: 상호작용을 취소하고 메뉴와 대화상자를 닫으며 십자선을 지웁니다. |
 | `Delete` | `DeleteSelectedOverlay`: 선택된 Overlay가 잠겨 있지 않을 때만 동작합니다. |
 
-- `ScrollToRealTime`과 `ToggleTheme`에는 기본 바인딩이 없습니다. 사용자 정의 바인딩으로 키에 연결하세요.
+`ScrollToRealTime`와 `ToggleTheme`는 기본 바인딩이 없습니다. `with_binding`으로 키에 바인딩하세요.
 - 키보드 팬은 단계마다 플롯 너비의 `KEYBOARD_PAN_FRACTION = 0.1`만큼 이동하고, 키보드 확대는 `KEYBOARD_ZOOM_FACTOR = 1.2`를 곱하거나 나눕니다. 둘 다 코어 상태 머신 상수입니다.
 
 ### 사용자 정의 바인딩과 런타임 교체
 
 - 바인딩은 `HotkeyKey`, `Modifiers` 값, `HotkeyAction`을 묶은 것이며 `HotkeyBinding::new(key, modifiers, action)`으로 생성합니다. 매칭에는 다섯 수정자 플래그(`control`, `alt`, `shift`, `platform`, `function`)가 모두 정확히 일치해야 합니다.
-- `HotkeyBindings::new()`는 내장 키가 활성화되고 사용자 정의 바인딩이 없는 상태로 시작합니다. `with_builtin_enabled(bool)`은 사용자 정의 바인딩이 일치하지 않을 때 내장 탐색을 실행할지 제어하고, `with_binding(...)`은 바인딩을 추가해 새 값을 반환합니다. 같은 키와 수정자가 여러 번 바인딩되면 마지막에 추가된 바인딩이 우선합니다. `bindings()`는 목록을 반환하고 `action_for(key, modifiers)`가 일치를 해석합니다.
+`HotkeyBindings::new()`는 기본 구성을 만듭니다. `with_binding`(내장 동작 재정의 바인딩)은 `key + modifiers`를 내장 `HotkeyAction`에 매핑하고, `custom_bindings()`는 `with_custom_binding`으로 추가한 앱 사용자 지정 동작 바인딩을 반환하며, `custom_action_for(key, modifiers)`는 마지막으로 일치한 커스텀 `id`를 반환합니다(last-wins: 같은 `key + modifiers`는 나중에 추가한 것이 우선).
 - `ChartConfig.hotkeys`는 초기 바인딩을 설정합니다. `hotkeys()`는 현재 값을 읽고 `set_hotkeys(hotkeys) -> bool`은 런타임에 교체하며 같은 값이면 `false`를 반환합니다.
-- 매칭은 매개변수 대화상자 편집 뒤, 코어 입력 상태 머신 앞에서 일어납니다. 내장 키가 비활성화되고 사용자 정의 바인딩도 일치하지 않으면 내장 탐색은 실행되지 않습니다.
+차트에서 키 이벤트를 처리할 때 우선순위는 차트 포커스 확인 → 모달 파라미터 대화상자 키 편집 / 스타일 패널 hex 입력 / 그룹 도구 모음 메뉴 키 탐색 / 마커 상세 Escape → `with_binding` 명시적 바인딩(`action_for` → `execute_hotkey_action`) → `with_custom_binding` 사용자 지정 동작 바인딩(last-wins) → `builtin_enabled` 내장 방향키·확대/축소·Escape 탐색 순입니다. `set_builtin_enabled(false)`는 내장 탐색을 끄지만(`builtin_enabled`가 이 스위치를 읽음) 사용자 지정 바인딩은 이 스위치 판단보다 먼저 실행되므로 계속 동작합니다.
 
 ```rust
 use klinegp_core::Modifiers;
@@ -125,6 +125,37 @@ let config = ChartConfig {
 let changed = view.set_hotkeys(config.hotkeys.clone());
 ```
 
+### 애플리케이션 사용자 지정 단축키
+
+- `CustomHotkeyBinding { pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`(`Clone, Debug, PartialEq, Eq` 파생). `CustomHotkeyBinding::new(id: impl Into<SmolStr>, key: HotkeyKey, modifiers: Modifiers) -> Result<CustomHotkeyBinding, HotkeyBindingError>`는 비어 있지 않고 공백만 아닌 UTF-8 `1..=128`바이트 id를 요구(`id`는 앱 액션 id 문자열, 최대 128바이트). 검증 실패 시 `HotkeyBindingError`(`thiserror` 기반 오류 열거형: `EmptyId`는 빈 문자열 또는 공백만 포함, `IdTooLong`은 128바이트 초과)를 반환.
+- `HotkeyBindings::with_custom_binding(binding) -> Self`는 빌더 방식으로 바인딩을 추가하고, `custom_bindings() -> &[CustomHotkeyBinding]`는 추가 순서대로 목록을 반환하며, `custom_action_for(key, modifiers) -> Option<&SmolStr>`는 일치하는 id를 찾습니다. 교체하려면 `HotkeyBindings`를 새로 만들거나 `custom_bindings()`로 다시 구성하세요. 내장 `HotkeyAction`을 재정의하는 `with_binding(key, modifiers, action)`과 이벤트로 디스패치되는 앱 동작 id를 바인딩하는 `with_custom_binding(binding)`을 구분하세요.
+- 사용자 지정 바인딩은 `with_builtin_enabled(false)`로 내장 탐색을 꺼도 내장 스위치보다 먼저 검사되므로 계속 작동합니다. 일치하면 호스트가 이벤트 리스너를 하나도 등록하지 않았더라도 항상 해당 키를 소비(`stop_propagation`)하여 패닉하지 않고 뷰포트도 움직이지 않습니다. 일치 시 `subscribe_chart_events` 콜백과 `ChartEventListener` 구현에 단독 `ChartEvent::CustomHotkey { id: SmolStr }`를 디스패치하며, 차트 상태 스냅샷을 바꾸지 않고 상태 비교 배치에도 넣지 않습니다. `klinegp`와 `klinegp-gpui`는 모두 `SmolStr`, `CustomHotkeyBinding`, `HotkeyBindingError`를 재수출합니다.
+
+```rust
+use klinegp::{ChartEvent, CustomHotkeyBinding, HotkeyKey, SmolStr};
+use klinegp_core::Modifiers;
+
+let binding = CustomHotkeyBinding::new(
+    "order.cancel_all",
+    HotkeyKey::Character('k'),
+    Modifiers { control: true, ..Modifiers::default() },
+).expect("1..=128 byte non-blank id");
+let action_id: &SmolStr = &binding.id;
+
+let hotkeys = view.hotkeys().clone()
+    .with_custom_binding(binding)
+    .with_builtin_enabled(false); // custom bindings still fire
+view.set_hotkeys(hotkeys); // returns false if equal to current
+
+let subscription = view.subscribe_chart_events(|event| {
+    if let ChartEvent::CustomHotkey { id } = event {
+        println!("custom hotkey action: {id}");
+    }
+});
+// Later: view.unsubscribe_chart_events(subscription);
+let _ = action_id;
+```
+
 ## 대화상자, 메뉴, 그룹화 도구 모음 키보드
 
 - 매개변수 대화상자 편집은 단축키보다 우선합니다. 대화상자가 열려 있는 동안 입력한 문자를 받고, 사용자 정의 지표에서는 빈 필드의 첫 자리에 음수 부호를 입력할 수 있으며, 확인, 취소, 오류 표시를 지원합니다.
@@ -147,7 +178,7 @@ let changed = view.set_hotkeys(config.hotkeys.clone());
 
 ## 제한
 
-- 단축키는 미리 정의된 `HotkeyAction` 배리언트에만 매핑됩니다. 임의 콜백 등록, 전역 단축키, 다중 키 시퀀스는 없습니다.
+- `with_binding`은 키를 미리 정의된 `HotkeyAction` 변형에만 매핑합니다. `with_custom_binding`은 차트 위에서 임의의 콜백을 실행하거나 상태를 직접 바꾸지 않고 `ChartEvent::CustomHotkey`를 호스트 리스너에 전달하여 호스트가 동작을 처리하게 합니다. 임의의 키 시퀀스나 OS 전역 단축키 등록은 여전히 없습니다.
 - 수정자는 정확히 일치해야 하며 부분 일치나 접두사 일치는 없습니다.
 - 그룹화 도구 모음에는 사용자 정의 그룹, 재정렬, 검색이 없습니다.
 - 각 컨트롤을 하나씩 순회하는 프로그래밍 방식의 키보드 포커스 트랩은 없습니다.

@@ -127,6 +127,9 @@ Each `scroll_*` / `zoom_at_*` method emits one `ViewportAction` after `VisibleRa
 | `create_registered_indicator(pane, key, cx)` | Creates an instance from a registered definition on the pane's primary axis. |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | Creates a registered instance bound to a specific Y axis (unknown axis id falls back to the primary axis). |
 | `set_registered_indicator_params(id, key, cx)` | Replaces a registered instance's parameters (same definition only); failure keeps the old instance. |
+| `set_indicator_catalog(Option<Arc<IndicatorCatalog>>) -> bool` / `indicator_catalog()` | Mount/detach shared read-only catalog (`true` only if the `Arc` changed; no rebuild or `notify`) or read it. |
+| `set_indicator_output_style(id, output, style, cx) -> bool` / `clear_indicator_output_style(id, output, cx) -> bool` / `indicator_output_style(id, output)` | Set/clear/read `IndicatorOutputStyle` per output; invalid or unchanged values return `false` without notify, changes clear scene cache and notify. |
+| `indicator_snapshots() -> Vec<IndicatorSnapshot>` | Read-only capture in insertion order of `IndicatorSnapshot { spec, pane, y_axis_id, outputs }` (no `notify`/cache side effects; capture only). |
 
 ## Y axes
 
@@ -154,6 +157,10 @@ Each `scroll_*` / `zoom_at_*` method emits one `ViewportAction` after `VisibleRa
 | `select_overlay(id, cx)` | Selects a visible Overlay. |
 | `delete_selected_overlay(cx)` | Deletes the selected Overlay unless it is locked. |
 | `remove_overlay(id, cx)` | Deletes the Overlay with that id unless it is locked; an unknown id or a locked object returns `false` without side effects. Deleting the selected Overlay clears the selection; the active drawing tool is kept, any drawing draft is discarded, and pointer transients and the crosshair are reset. Unlike this method, `clear_overlays` still deletes locked objects and clears the active tool. |
+| `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | Query ids or remove deduplicated ids, skipping locked (`skipped_locked`, never forced) and unknown (`skipped_unknown`). Only non-empty removal emits one `OverlaysChanged` then at most one `SelectionChanged`; otherwise zero side effects. |
+| `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | Queries then removes; pass `locked: Some(false)` to avoid matched locked objects. Unlike `clear_overlays`, never force-removes locked objects. |
+| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | Applies `#RRGGBB`/`#RRGGBBAA` to selected unlocked Overlay (`Err` on format error; `Ok(false)` on unselected/locked/unchanged). |
+| `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | Read-only hex input box `Option<Rect>` and `Option<(&str, bool)>` (`None` when panel hidden). |
 | `set_overlay_locked(id, locked, cx)` | Sets the lock state. |
 | `set_overlay_visible(id, visible, cx)` | Sets visibility; hiding the selected object also clears the selection. |
 | `clear_overlays(cx)` | Removes every Overlay (including locked ones) and clears selection and active tool. |

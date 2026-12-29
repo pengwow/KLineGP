@@ -91,15 +91,15 @@ Com as teclas integradas ativadas e sem vinculações personalizadas, o gráfico
 | `Escape` | `Cancel`: cancela a interação, fecha menus e diálogos e limpa o cursor em cruz. |
 | `Delete` | `DeleteSelectedOverlay`: age apenas quando um Overlay selecionado está desbloqueado. |
 
-- `ScrollToRealTime` e `ToggleTheme` não têm vinculação padrão; vincule-os a teclas por vinculações personalizadas.
+`ScrollToRealTime` e `ToggleTheme` não têm atalho padrão; associe-os a teclas por `with_binding`.
 - O deslocamento por teclado move `KEYBOARD_PAN_FRACTION = 0.1` da largura da área de plotagem por passo, e o zoom por teclado multiplica ou divide por `KEYBOARD_ZOOM_FACTOR = 1.2`; ambas são constantes da máquina de estados do núcleo.
 
 ### Vinculações personalizadas e substituição em tempo de execução
 
 - Uma vinculação combina uma `HotkeyKey`, um valor `Modifiers` e uma `HotkeyAction`; `HotkeyBinding::new(key, modifiers, action)` a constrói. A correspondência exige que todos os cinco sinalizadores de modificador (`control`, `alt`, `shift`, `platform`, `function`) coincidam exatamente.
-- `HotkeyBindings::new()` começa com as teclas integradas ativadas e sem vinculações personalizadas. `with_builtin_enabled(bool)` controla se a navegação integrada é executada quando nenhuma vinculação personalizada coincide; `with_binding(...)` anexa uma vinculação e retorna um novo valor; quando a mesma tecla e os mesmos modificadores são vinculados mais de uma vez, a última vinculação anexada vence; `bindings()` retorna a lista e `action_for(key, modifiers)` resolve uma correspondência.
+`HotkeyBindings::new()` gera a configuração padrão. `with_binding` (substituição de ação integrada) mapeia `key + modifiers` para um `HotkeyAction` integrado; `custom_bindings()` devolve as associações de ações da aplicação adicionadas com `with_custom_binding`, e `custom_action_for(key, modifiers)` devolve o último `id` personalizado correspondente (last-wins: adicionar de novo o mesmo `key + modifiers` substitui o anterior).
 - `ChartConfig.hotkeys` define as vinculações iniciais; `hotkeys()` lê o valor atual e `set_hotkeys(hotkeys) -> bool` o substitui em tempo de execução, retornando `false` para um valor igual.
-- A correspondência ocorre depois da edição no diálogo de parâmetros e antes da máquina de estados de entrada do núcleo. Quando as teclas integradas estão desativadas e nenhuma vinculação personalizada coincide, a navegação integrada não é executada.
+Quando uma tecla é tratada no gráfico, a ordem de resolução é: checagem de foco do gráfico → edição por teclado do diálogo modal de parâmetros / entrada hex do painel de estilo / navegação por teclado do menu da barra de ferramentas agrupada / Escape dos detalhes do marcador → associações explícitas `with_binding` (`action_for` → `execute_hotkey_action`) → associações `with_custom_binding` (last-wins) → navegação integrada de setas, zoom e Escape controlada por `builtin_enabled`. `set_builtin_enabled(false)` desliga a navegação integrada (`builtin_enabled` lê essa chave) sem desligar as associações personalizadas, que são checadas antes dela.
 
 ```rust
 use klinegp_core::Modifiers;
@@ -125,6 +125,37 @@ let config = ChartConfig {
 let changed = view.set_hotkeys(config.hotkeys.clone());
 ```
 
+### Atalhos personalizados da aplicação
+
+- `CustomHotkeyBinding { pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }` (deriva `Clone, Debug, PartialEq, Eq`); `CustomHotkeyBinding::new(id: impl Into<SmolStr>, key: HotkeyKey, modifiers: Modifiers) -> Result<CustomHotkeyBinding, HotkeyBindingError>` exige id UTF-8 não vazio nem só espaços com até 128 bytes (`id` guarda a id da ação em string, máx. 128 bytes UTF-8). Falha retorna `HotkeyBindingError` (enum de erro com `thiserror`: `EmptyId` para id vazio ou só espaços, `IdTooLong` para mais de 128 bytes).
+- `HotkeyBindings::with_custom_binding(binding) -> Self` acrescenta uma associação em estilo builder, `custom_bindings() -> &[CustomHotkeyBinding]` as lista na ordem de inserção e `custom_action_for(key, modifiers) -> Option<&SmolStr>` encontra o id correspondente. Para substituir em vez de acrescentar, reconstrua `HotkeyBindings` a partir de `custom_bindings()`. Não confunda `with_binding(key, modifiers, action)` (sobrescreve um `HotkeyAction` integrado) com `with_custom_binding(binding)` (associa um id de ação da aplicação emitido como evento).
+- As associações personalizadas continuam valendo com `with_builtin_enabled(false)`, pois são avaliadas antes da chave dos atalhos integrados. Uma correspondência sempre consome a tecla (`stop_propagation`), mesmo sem nenhum listener registrado pelo host: não entra em pânico nem move o viewport. Ao corresponder, despacha separadamente `ChartEvent::CustomHotkey { id: SmolStr }` para os callbacks de `subscribe_chart_events` e implementações de `ChartEventListener`; não altera o snapshot de estado do gráfico nem entra no lote de comparação de estado. `klinegp` e `klinegp-gpui` reexportam `SmolStr`, `CustomHotkeyBinding` e `HotkeyBindingError`.
+
+```rust
+use klinegp::{ChartEvent, CustomHotkeyBinding, HotkeyKey, SmolStr};
+use klinegp_core::Modifiers;
+
+let binding = CustomHotkeyBinding::new(
+    "order.cancel_all",
+    HotkeyKey::Character('k'),
+    Modifiers { control: true, ..Modifiers::default() },
+).expect("1..=128 byte non-blank id");
+let action_id: &SmolStr = &binding.id;
+
+let hotkeys = view.hotkeys().clone()
+    .with_custom_binding(binding)
+    .with_builtin_enabled(false); // custom bindings still fire
+view.set_hotkeys(hotkeys); // returns false if equal to current
+
+let subscription = view.subscribe_chart_events(|event| {
+    if let ChartEvent::CustomHotkey { id } = event {
+        println!("custom hotkey action: {id}");
+    }
+});
+// Later: view.unsubscribe_chart_events(subscription);
+let _ = action_id;
+```
+
 ## Diálogos, menus e teclado da barra de ferramentas agrupada
 
 - A edição do diálogo de parâmetros tem precedência sobre os atalhos. Enquanto o diálogo está aberto, aceita entrada digitada, incluindo um sinal de menos inicial em um campo vazio para indicadores personalizados, e suporta confirmar, cancelar e exibir erros.
@@ -147,7 +178,7 @@ let changed = view.set_hotkeys(config.hotkeys.clone());
 
 ## Limites
 
-- Os atalhos mapeiam apenas para as variantes predefinidas de `HotkeyAction`; não há registro de callback arbitrário, atalho global nem sequência de várias teclas.
+- `with_binding` mapeia teclas só para as variantes predefinidas de `HotkeyAction`. `with_custom_binding` não executa callbacks arbitrários dentro do gráfico nem altera o estado diretamente: emite `ChartEvent::CustomHotkey` para os listeners do host, que executam a ação. Também não há sequências arbitrárias de teclas nem atalhos globais do sistema operacional.
 - Os modificadores devem coincidir exatamente; não há correspondência parcial ou por prefixo.
 - A barra de ferramentas agrupada não tem grupos personalizados, reordenação nem busca.
 - Não há armadilha de foco de teclado programática que percorra cada controle um por um.

@@ -23,6 +23,39 @@ KLineGP はセマンティックバージョニングに従います。現在の
 
 アップグレードで 1 つ以上のマイナーリリースを飛ばす場合は、依存関係、enum、構造体の移行手順を漏らさないよう、間にあるすべての節を順番に確認してください。
 
+## 0.4.0 の互換性の変更と追加
+
+`0.3.0` から `0.4.0` へのアップグレードでは、次のソースレベルおよびシリアライズの変更があります：
+
+1. **`OverlayStyle` の色フィールド：** `color_index: u8` が `color: OverlayColor` に置き換わります（パレットインデックス `0..8` は `OverlayColor::Palette(i)`、任意の RGBA は `OverlayColor::Custom(color)`。旧 `color_index: 0` は `OverlayColor::Palette(0)` に相当）。旧 JSON の `color_index` もデシリアライズでき、`Palette` にマッピングされます。
+2. **`OverlayLineStyle`：** `#[non_exhaustive]` と `Dotted` バリアントが追加され、クレート外の `match` には `_` アームが必要です。JSON 出力が `"Solid"`/`"Dashed"` から snake_case の `"solid"`/`"dashed"`（と `"dotted"`）に変わり、読み込みはエイリアスで両方の表記を受理します。
+3. **`overlay_store` のバージョン：** `OVERLAY_FORMAT_VERSION` と書き込まれる `"version"` が `2` になります（スタイルは `"color"` と snake_case の `line_style` を出力）。`deserialize_overlays` は引き続きバージョン `1` と `2`（`1..=2`）を読み込み、v1 データは次回の `serialize_overlays` 保存時に v2 へアップグレードされます。
+4. **`OutputDraw` のバリアント：** もともと `#[non_exhaustive]` だった列挙型に `Step` と `Band { other: OutputId }` が追加され、既存の `_` フォールバックはそのまま使えます。
+5. **`ChartEvent::CustomHotkey`：** もともと `#[non_exhaustive]` だった `ChartEvent` の末尾（`PaneDividerDragged` の後）に追加され、合計 13 バリアントになりました。外部の `match` には `_` を残してください。[イベント](events.md)の説明の通り、`CustomHotkey` は単独でディスパッチされ、12 イベントの状態スナップショットバッチには入りません。
+6. **スタイルパネルのレイアウト構造：** `OverlayStyleEditorLayout` に `hex_input_rect` が追加されます（全体リテラル/分解ではフィールド追加か `..` が必要）。固定高さは `132`→`166`（最小領域 `332×148`→`332×182`）。`controls` は 17→18 件に変わりインデックスが移動します（線種 `8..11`、線幅 `11..14`、塗り/ラベル/リセット/閉じる `14..18`）。`layout.control(...)` の使用を推奨します。
+7. **スタイルパネルの操作 enum：** `OverlayStyleEditorAction` は `#[non_exhaustive]` ではなく、`SetCustomColor(Color)` が追加されるため、外部の網羅的 `match` には腕の追加または `_` が必要です。`SetLineWidth` はプリセット限定ではなく、任意の有限値 `0.5..=8.0` を受け付けます（プリセットは `1.5`/`3.0`/`6.0` のまま）。
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+`0.4.0` の新機能（[カスタムインジケーター](custom-indicators.md)、[描画とオーバーレイ](overlays.md)、[インタラクション](interaction.md)、[軸とフォーマット](axes-and-formatting.md)を参照）：
+- カスタムインジケーター：共有読み取り専用 `IndicatorCatalog`、`Step`/`Band` 出力、出力ごとの `IndicatorOutputStyle` 上書き、`view.indicator_snapshots()` による `IndicatorSnapshot` のキャプチャ（キャプチャのみ。一括復元と `workspace_store` の永続化は 0.5 に延期）。
+- オーバーレイとホットキーなど：`OverlayColor::Custom` RGBA、`Dotted` 点線、hex 入力（`parse_hex_color`、`set_selected_overlay_hex_color`）、一括クエリと削除（`OverlayFilter`、`overlay_ids`、`remove_overlays`、`remove_overlays_matching`）、カスタムホットキー（`CustomHotkeyBinding`、`with_custom_binding` から `ChartEvent::CustomHotkey` を発行）、`BigNumberStyle` を使った `format_big_number` による大きな数のフォーマット。
+
 ## 0.3.0 の破壊的変更と追加
 
 0.3.0 は 2026-12-28 にリリースされました。0.2.0 からアップグレードすると、以下のソースコードレベルの変更が発生します。

@@ -132,6 +132,9 @@ Cada método `scroll_*` / `zoom_at_*` emite una `ViewportAction` después de `Vi
 | `create_registered_indicator(pane, key, cx)` | Crea una instancia a partir de una definición registrada en el eje principal del panel. |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | Crea una instancia registrada vinculada a un eje Y concreto (un identificador de eje desconocido vuelve al eje principal). |
 | `set_registered_indicator_params(id, key, cx)` | Reemplaza los parámetros de una instancia registrada (solo la misma definición); un fallo conserva la instancia anterior. |
+| `set_indicator_catalog(Option<Arc<IndicatorCatalog>>) -> bool` / `indicator_catalog()` | Monta/desmonta un catálogo compartido de solo lectura (`true` solo si cambia el `Arc`, sin reconstruir ni `notify`) o lo consulta. |
+| `set_indicator_output_style(id, output, style, cx) -> bool` / `clear_indicator_output_style(id, output, cx) -> bool` / `indicator_output_style(id, output)` | Fija/limpia/lee `IndicatorOutputStyle` por salida; valor inválido o igual devuelve `false` sin notify y un cambio limpia la caché de escena y notifica. |
+| `indicator_snapshots() -> Vec<IndicatorSnapshot>` | Captura de solo lectura en orden de inserción de `IndicatorSnapshot { spec, pane, y_axis_id, outputs }` (sin efectos en `notify`/caché; solo captura). |
 
 ## Ejes Y
 
@@ -159,6 +162,10 @@ Cada método `scroll_*` / `zoom_at_*` emite una `ViewportAction` después de `Vi
 | `select_overlay(id, cx)` | Selecciona un Overlay visible. |
 | `delete_selected_overlay(cx)` | Elimina el Overlay seleccionado a menos que esté bloqueado. |
 | `remove_overlay(id, cx)` | Elimina el Overlay con ese identificador si no está bloqueado; un identificador desconocido o un objeto bloqueado devuelve `false` sin efectos secundarios. Eliminar el Overlay seleccionado borra la selección; la herramienta de dibujo activa se conserva, cualquier borrador de dibujo se descarta y se restablecen los estados transitorios del puntero y la retícula. A diferencia de este método, `clear_overlays` sigue eliminando objetos bloqueados y borra la herramienta activa. |
+| `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | Lista ids coincidentes o elimina ids deduplicados, poniendo los bloqueados en `skipped_locked` (nunca forzados) y los desconocidos en `skipped_unknown`. Solo si hay borrados emite un `OverlaysChanged` y como mucho un `SelectionChanged`; si no, cero efectos. |
+| `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | Consulta y luego elimina; pasa `locked: Some(false)` para excluir los bloqueados. A diferencia de `clear_overlays`, nunca fuerza su borrado. |
+| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | Aplica `#RRGGBB`/`#RRGGBBAA` al Overlay seleccionado no bloqueado (`Err` si formato inválido, `Ok(false)` sin selección/bloqueado/igual). |
+| `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | Lecturas `Option<Rect>` y `Option<(&str, bool)>` de la caja hex (`None` con panel oculto). |
 | `set_overlay_locked(id, locked, cx)` | Establece el estado de bloqueo. |
 | `set_overlay_visible(id, visible, cx)` | Establece la visibilidad; ocultar el objeto seleccionado también borra la selección. |
 | `clear_overlays(cx)` | Elimina todos los Overlays (incluidos los bloqueados) y borra la selección y la herramienta activa. |

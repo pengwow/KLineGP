@@ -18,8 +18,10 @@ description: 公開エラー列挙型、検証エントリーポイント、再�
 | `ChartMarker::validate()` と `validate_markers(&[ChartMarker])` | `MarkerError` |
 | `OverlayEnvelope::validate()`、`serialize_overlays`、`deserialize_overlays` | `OverlayEnvelopeError` |
 | `PriceScale::validate()` | `ScaleError` |
-| `IndicatorRegistry::register`；`IndicatorRegistry::build` と View のカスタムインジケーター作成・更新（`create_registered_indicator`、`set_registered_indicator_params`） | `IndicatorDefinitionError`；`IndicatorBuildError` |
+| `IndicatorRegistry::register`、`IndicatorCatalogBuilder::register`、`IndicatorRegistry::build`、および View のカスタムインジケーター作成・更新（`create_registered_indicator`、`set_registered_indicator_params`） | `IndicatorDefinitionError`、`IndicatorBuildError` |
 | `KLineChartView::export_svg` | `SvgExportError` |
+| `parse_hex_color(&str)`、`KLineChartView::set_selected_overlay_hex_color(hex, cx)` | `HexColorError` |
+| `CustomHotkeyBinding::new(id, key, modifiers)` | `HotkeyBindingError` |
 
 ## ドメイン別のエラー型
 
@@ -43,10 +45,14 @@ description: 公開エラー列挙型、検証エントリーポイント、再�
 
 `InvalidRelation` が運ぶ関係制約には、MACD の `fast < slow`、SMA の `weight <= period`、AO の `short < long`、SAR の start factor が max factor を超えないことが含まれます。パラメーターダイアログに表示できるローカライズされたメッセージを得るには `IndicatorParamError::localized_message(locale)` を呼び出します。
 
+Band の検証は登録時（`IndicatorRegistry` / `IndicatorCatalogBuilder`）とランタイム構築時の両方で行われます。`other` が範囲外、自己参照（Band 自身の `OutputId` と同じ `other`）、または参照先の `draw` が `Line` でも `Step` でもない場合、登録時は `IndicatorDefinitionError::Invalid`、構築時は `IndicatorBuildError::Invalid` で失敗します。`IndicatorOutputStyle::validate()` は `bool` を返し、`line_width` が `None` または `0.5..=8.0` の有限値であることを検証します。
+
 ### オーバーレイと永続化
 
-- `OverlayError::{WrongAnchorCount { kind, expected, got }, NonFiniteAnchor { index, field }, InvalidColorIndex { color_index }, InvalidLineWidth { line_width }, DuplicateId { index, id }, TooManyAnchors { kind, maximum, got }, InvalidText { kind }, TextTooLong { kind, maximum, length }, UnexpectedText { kind }, IdExhausted}`。`InvalidLineWidth` は `0.5..=8.0` の範囲外の値を拒否し、`InvalidColorIndex` は 8 以上のインデックスを拒否します。
-- `OverlayEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidOverlay { index, source }, DuplicateId { index, id }}`、および `OVERLAY_FORMAT_VERSION = 1`。`InvalidOverlay` は 0 始まりの `index` とコアの `OverlayError` を `source` として運びます。未知のバージョンは黙ってアップグレードされるのではなく報告されます。
+- `OverlayError::{WrongAnchorCount { kind, expected, got }, NonFiniteAnchor { index, field }, InvalidColorIndex { color_index }, InvalidLineWidth { line_width }, DuplicateId { index, id }, TooManyAnchors { kind, maximum, got }, InvalidText { kind }, TextTooLong { kind, maximum, length }, UnexpectedText { kind }, IdExhausted}`。`InvalidLineWidth` は `0.5..=8.0` 外を拒否します。`InvalidColorIndex` は `OverlayColor::validate()` が `OverlayColor::Palette` のインデックス 8 以上で返します（エラーのフィールド名は `color_index` のまま）。`OverlayColor::Custom` が色検証で失敗することはありません。
+- `OverlayEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidOverlay { index, source }, DuplicateId { index, id }}` で、`OVERLAY_FORMAT_VERSION = 2` です。読み込みはバージョン `1..=2`（`1` と `2`）を受理し、`0` や `> 2` は `UnsupportedVersion { found, expected: 2 }` を返します。意味的に不正な Overlay（アンカー不正、パレットインデックス >= 8、線幅が `0.5..=8.0` 外）は JSON パースエラーではなく `source` にコアの `OverlayError` を持つ `InvalidOverlay { index, source }` になります。
+- `HexColorError` は `thiserror` によるエラー列挙で、現在は `HexColorError::InvalidFormat` の 1 バリアントのみです。`parse_hex_color` は trim 後の `#RRGGBB` または `#RRGGBBAA` の ASCII hex 以外に対してこれを返します。`set_selected_overlay_hex_color` は状態を変更せず `Err` として返します。
+- `HotkeyBindingError` は `thiserror` により `std::error::Error` を実装しています。`CustomHotkeyBinding::new` は `id.trim()` が空なら `HotkeyBindingError::EmptyId`、`id.len() > 128` バイトなら `HotkeyBindingError::IdTooLong` を返します（ちょうど 128 バイトは有効）。`with_custom_binding` は構築済みの `CustomHotkeyBinding` を受け取ります。
 
 ### マーカー
 
@@ -65,7 +71,7 @@ description: 公開エラー列挙型、検証エントリーポイント、再�
 - **マーカー：** 正確にヒットしていない Bar アンカー、プロット外の Point アンカー、プロットより広いバブル、避ける空間がない側は、そのマーカーを現在のフレームだけスキップさせます。ホストのリストは変わりません。古いホバーや固定 id は自動的にクリアされます。
 - **読み込み：** generation の不一致はレスポンス全体を `LoadApply::Stale` として破棄します。一致する進行中のリクエストがない重複または偽造レスポンスは副作用なしで `LoadApply::Ignored` になります。`Failed { retryable }` が `retry_load` で再試行できるかを決めます。
 - **軸：** 不正な `AxisRange::Fixed` は `Auto` にフォールバックします。正でない Log の下限、または正の基準を持たない Percent スケールは `ScaleWarning` を伴って Linear に縮退します。`add_y_axis` は重複 id や未知のペインに対して `false` を返します。`create_indicator_on_axis` は未知の軸 id を主軸へ正規化します。`convert_*_on_axis` は未知の軸に対してフォールバックせず `None` を返します。
-- **永続化：** `overlay_store` は未知のバージョン、不正な Overlay、重複 id、不正な JSON を拒否します。`replace_overlays` と `replace_markers` はまずリスト全体を検証するため、失敗しても以前の状態は変更されません。
+- **永続化：** `overlay_store` は `1..=2` のバージョンを受理し、`1..=2` 外のバージョン、不正な Overlay、重複 id、壊れた JSON を拒否します。`replace_overlays` と `replace_markers` はリスト全体を先に検証するため、失敗しても旧状態は維持されます。
 - **`Result` 以外のエントリーポイント：** `set_overlay_style`、`set_overlay_text` などの setter は `bool` を返し、失敗時に状態を変更しません。`create_indicator` は不正なキーや未知のペインに対して `None` を返します。
 
 ## ホスト側の処理指針

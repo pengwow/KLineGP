@@ -48,11 +48,11 @@ cx.notify();
 
 ```rust
 let json = serialize_overlays(view.overlays()).expect("valid overlays");
-let restored = deserialize_overlays(&json).expect("v1 envelope");
+let restored = deserialize_overlays(&json).expect("v2 envelope");
 view.replace_overlays(restored, cx).expect("valid overlays");
 ```
 
-`serialize_overlays` e `deserialize_overlays` vêm da fachada `overlay_store` (reexportada pelo crate `klinegp`) e envolvem a lista em um documento versionado com `OVERLAY_FORMAT_VERSION = 1`. `replace_overlays` valida toda a lista antes de substituí-la, de modo que um envelope ou Overlay inválido deixa o estado atual do gráfico intacto.
+`serialize_overlays` e `deserialize_overlays` vêm da fachada `overlay_store` (reexportada pelo crate `klinegp`) e envelopam a lista num documento versionado com `OVERLAY_FORMAT_VERSION = 2`. `serialize_overlays` escreve v2; `deserialize_overlays` aceita as versões `1` e `2` (`1..=2`) e converte dados v1 para v2 na próxima gravação. `replace_overlays` valida toda a lista antes de substituí-la, de modo que um envelope ou Overlay inválido deixa o estado atual do gráfico intacto.
 
 ### 3. Registrando e criando um indicador personalizado
 

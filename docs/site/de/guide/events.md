@@ -1,18 +1,18 @@
 ---
 title: Ereignisse
-description: Die zwölf ChartEvent-Varianten, feste Dispatch-Reihenfolge, ChartEventListener und Basislinien-Semantik dynamischer Abonnements.
+description: Die 13 ChartEvent-Varianten (zwölf Ereignisse im Zustands-Batch plus CustomHotkey), feste Dispatch-Reihenfolge, ChartEventListener und Basislinien-Semantik dynamischer Abonnements.
 ---
 
 # Ereignisse
 
-KLineGP benachrichtigt Host-Code über Änderungen des öffentlichen Zustands durch zwölf `ChartEvent`-Varianten. Ereignisse tragen nur die geänderten Zustandswerte, niemals eine Entität oder eine veränderliche Referenz. Der Dispatch ist synchron und erfolgt, nachdem die Ansicht die Änderung angewendet hat, sodass Callbacks einen konsistenten Snapshot des öffentlichen Zustands beobachten.
+KLineGP benachrichtigt Host-Code über 13 `ChartEvent`-Varianten. Zwölf davon melden Änderungen des öffentlichen Zustands und bilden den Zustands-Batch fester Reihenfolge, der synchron nach dem Anwenden der Änderung verteilt wird, sodass Callbacks einen konsistenten Snapshot sehen. Die 13. Variante, `CustomHotkey { id: SmolStr }`, ist ein Aktionsereignis und wird separat gesendet, wenn eine eigene Hotkey-Bindung greift. Ereignisse tragen nur öffentliche Werte, nie eine Entität oder eine veränderbare Referenz. `ChartEvent` ist `#[non_exhaustive]`; ein `match` außerhalb des definierenden Crates braucht daher einen `_`-Zweig.
 
 ## Ereignismodell
 
-- Eine `ChartEvent`-Nutzlast enthält nur öffentliche Zustandswerte. Sie trägt keine GPUI-Entität, keine veränderliche Referenz und kein Closure-Handle.
+- Eine `ChartEvent`-Nutzlast enthält nur öffentliche Werte: geänderte Zustandswerte bei Zustandsereignissen oder die Aktions-`id` der Bindung (`SmolStr`, reexportiert von `klinegp` und `klinegp-gpui`) bei `CustomHotkey`. Sie enthält niemals ein `KLineChartView`, einen Entity-Handle oder eine veränderbare Referenz.
 - Eine Operation kann mehrere Ereignisse erzeugen (zum Beispiel kann das Hinzufügen eines Overlays sowohl die Liste als auch die Auswahl ändern). Sie werden in fester Reihenfolge zugestellt.
 - Ist kein Listener-Callback registriert, führt die Ansicht weder Snapshot noch Vergleich durch, sodass auf dem Leerlaufpfad kein Overhead entsteht.
-- Ereignisse werden nur nach einer echten Änderung ausgelöst; das Setzen eines gleichen Werts ist wirkungslos und löst nichts aus.
+- Ereignisse des Zustands-Batches werden nur nach einer echten Änderung ausgelöst: Setzen eines gleichen Werts oder eine zustandsneutrale Anfrage (`ToggleFullscreen` im Desktopfenster, `RedrawCanvas` im Nicht-Web-Build) erzeugt keine Ereignisse. `CustomHotkey` ist eine reine Aktionsmeldung und wird bei jedem passenden Druck ohne Snapshot-Vergleich gesendet.
 
 ## Ereignisse
 
@@ -30,17 +30,18 @@ KLineGP benachrichtigt Host-Code über Änderungen des öffentlichen Zustands du
 | `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | Eine Zoom- oder Scroll-Aktion hat den horizontalen Viewport tatsächlich geändert. Wird nach Zustandsereignissen (nach `VisibleRangeChanged`) mit einem Ereignis pro Aktion zugestellt. `ViewportActionKind` ist `{ Zoom, Scroll }`: Mausrad-Zoom ist `Zoom` auf dem vom Zeiger getroffenen sichtbaren Pane; Tastatur `Plus`/`Minus` ist `Zoom` und Links-/Rechts-Pfeiltasten / `PageUp` / `PageDown` / `Home` / `End` sind `Scroll` auf dem ersten sichtbaren Pane des wirksamen Layouts; Links-Drag-Pan ist `Scroll` auf dem Pane, auf dem die Taste gedrückt wurde, auch wenn der Zeiger Panes überquert (Rückfall auf das getroffene Pane); programmatisches `zoom_at_*` ist `Zoom` und `scroll_*` / `scroll_to_real_time` ist `Scroll` auf dem angegebenen Pane oder dem ersten sichtbaren Pane des wirksamen Layouts. `set_viewport` löst es nie aus; No-Ops, ungültige Ziele, deaktivierte Schalter und Eingaben außerhalb des Plots lösen nichts aus; eine reine `auto_follow`-Änderung ist keine Viewport-Aktion. |
 | `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | Der Benutzer klickt mit der linken Taste auf eine Kerze im Haupt-Pane: Das Haupt-Preis-Pane muss sichtbar sein, Druck und Loslassen müssen denselben Haupt-Kerzen-Slot und dasselbe Pane treffen, und der Zeiger darf sich höchstens `DRAG_START_THRESHOLD_PX` (3 logische px) bewegen. `data_index` ist der gerundete Balken-Slot-Index in `[0, len)` ohne Begrenzung und enthält einen entstehenden Balken; `bar` wird zum Ereigniszeitpunkt aus der aktuellen `Series` gelesen und entspricht `Series::get(data_index)`. Leere Bereiche, rechter Rand, Preisachse, andere Panes, Legenden-Treffer, Overlay-Treffer, ein aktives Overlay-Werkzeug oder eine Sitzung, Marker-Bubbles, die Overlay-Werkzeugleiste, der Indikator-Parameterdialog, das gruppierte Menü, das Stil-Panel und deren Popups, das Wiederholungs-Banner, Teiler, ein aktiver Marker und ein ausgeblendetes Haupt-Pane lösen nichts aus. Deaktiviertes Zoomen oder Scrollen unterdrückt die Klickbenachrichtigung nicht. |
 | `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | Der Benutzer hat einen Pane-Teiler-Drag beendet (Maus-Loslassen, Maus-Austritt, der den Drag beendet, oder Fokusverlust). Wird pro Drag genau einmal ausgelöst; `divider_index` entspricht `resizing_divider()` und `left` / `right` sind die benachbarten Pane-IDs zu Drag-Beginn. Während des Drags wird kein `PanesChanged` ausgelöst; am Ende kommt zuerst `PanesChanged` nur dann, wenn sich ein Verhältnis tatsächlich geändert hat, danach `PaneDividerDragged`. Ein Loslassen ohne Bewegung löst nur `PaneDividerDragged` aus; ein programmatisches Beenden oder Abbrechen löst es nicht aus. |
+| `CustomHotkey` | `{ id: SmolStr }` | `CustomHotkeyBinding` (`with_custom_binding`) Kombination griff (nicht durch modale UI oder `with_binding` verbraucht). Separat gesendet; außerhalb des Snapshot-Batches. |
 
 ## Dispatch-Reihenfolge und Regeln
 
-- Die feste Reihenfolge lautet `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`.
+- Die feste Reihenfolge im Zustands-Batch ist `VisibleRangeChanged` → `CrosshairChanged` → `PriceScaleChanged` → `VisibleBarsChanged` → `OverlaysChanged` → `MarkersChanged` → `IndicatorReplaced` → `IndicatorRemoved` → `PaneDividerDragged` → `SelectionChanged` → `CrosshairClickChanged` (unverändert für den Batch). In der Enum-Deklaration folgt `CustomHotkey` direkt auf `PaneDividerDragged` als 13. Variante; es wird separat gesendet und gehört nicht zu dieser Snapshot-Reihenfolge.
 - Die relative Reihenfolge der ursprünglichen fünf Ereignisse bleibt unverändert. Die beiden Marker-Ereignisse werden nach `OverlayToolChanged` angehängt, zuerst `MarkersChanged`, dann `MarkerInteractionChanged`.
 - `RealtimeStatusChanged` wird nach den bestehenden sieben Ereignisarten angehängt und löst nur aus, wenn sich `RealtimeStatus` tatsächlich ändert (einschließlich Fehlern und Kanalschließung). Ein aus einem Abonnement entnommener Stapel von Echtzeit-Aktualisierungen wird in Ankunftsreihenfolge angewendet und gibt seine Ereignisse einmal am Ende des Stapels aus, nicht pro Aktualisierung.
 - `PanesChanged` wird nach `RealtimeStatusChanged` angehängt. Verglichen werden Pane-Anzahl und -Reihenfolge des vollständigen Layouts, id, kind und `height_ratio` jedes Panes sowie das maximierte Pane; reine Änderungen an `y_axes` und `indicators` werden ignoriert. Die Nutzlast ist das vollständige konfigurierte Layout, auch im maximierten Zustand, und `maximized` wird separat gemeldet.
-- `ViewportAction`, `CandleBarClicked` und `PaneDividerDragged` sind Aktionsereignisse, die nach allen Zustandsereignissen in dieser Reihenfolge angehängt werden. `ViewportAction` wird nur ausgelöst, wenn sich der Viewport tatsächlich geändert hat, einmal pro Aktion; Auslöser und Pane/Kind-Regeln stehen in der Tabelle oben.
+`ViewportAction`, `CandleBarClicked` und `PaneDividerDragged` sind Aktionsereignisse am Ende des Snapshot-Batches nach allen Zustandsereignissen. Auch `CustomHotkey` ist eine Aktionsmeldung statt einer Zustandsdifferenz und wird sofort beim Treffen einer `with_custom_binding`-Taste (nach eingebauten/modalen Prüfungen und `with_binding`) gesendet.
 - Ein Teiler-Drag löst während des Ziehens kein `PanesChanged` aus. Bei Loslassen, Maus-Austritt, der den Drag beendet, oder Fokusverlust wird zuerst `PanesChanged` ausgelöst, wenn sich ein Verhältnis tatsächlich geändert hat, und dann genau ein `PaneDividerDragged`; ein Loslassen ohne Bewegung löst nur `PaneDividerDragged` aus. Programmatisches Beenden oder Abbrechen beendet den Drag ohne `PaneDividerDragged`.
 - `CandleBarClicked` wird nur nach einem Linksklick ausgelöst, der die Schwellenwert- und Gleicher-Slot-Prüfungen besteht und das sichtbare Haupt-Preis-Pane trifft; `data_index` enthält den entstehenden Balken und `bar` entspricht der aktuellen Serie zum Ereigniszeitpunkt. Für Klick- und Viewport-Benachrichtigungen wird keine neue öffentliche API hinzugefügt.
-- Der Dispatch ist ein synchroner Broadcast in Registrierungsreihenfolge. Handler werden beim Start des Dispatches in einem Snapshot gesammelt, sodass während eines Callbacks hinzugefügte oder entfernte Callbacks die aktuelle Runde nicht beeinflussen.
+Die Verteilung ist synchron und erfolgt in Registrierungsreihenfolge an `subscribe_chart_events`-Abonnements ebenso wie an `ChartEventListener::on_chart_event` (über `set_config_view_callback`), einschließlich `CustomHotkey`.
 - Callbacks sollten schnell zurückkehren und dürfen die aktuelle Ansicht nicht synchron verändern oder eine wiedereintretende Aktualisierung derselben Entität auslösen.
 - Der Ereignis-Snapshot speichert nur die Marker-Revision und die Hover-/Aktiv-Marker-IDs, sodass ein Host, der `replace_markers` nie aufgerufen hat, keine Marker-Ereignisse erhält.
 
@@ -76,30 +77,28 @@ Die Ansicht umschließt diese Grundoperationen mit Abonnement-APIs, die auch die
 - Abonnement-IDs werden vom Listener monoton vergeben, nach dem Entfernen nie wiederverwendet und sind nur für den Listener von Bedeutung, der sie vergeben hat.
 
 ```rust
-use klinegp::ChartEvent;
-
-let subscription = chart.update(cx, |view, _cx| {
-    view.subscribe_chart_events(|event| {
-        if let ChartEvent::VisibleRangeChanged {
-            bar_count,
-            auto_follow,
-            ..
-        } = event
-        {
-            println!("visible bars: {bar_count}, auto-follow: {auto_follow}");
+let subscription = view.subscribe_chart_events(|event| {
+    match event {
+        ChartEvent::CrosshairChanged => {
+            // Read public chart state; do not mutate the view inside the callback.
         }
-    })
+        ChartEvent::PaneDividerDragged { pane_id, split_ratio } => {
+            println!("pane {pane_id} split -> {split_ratio:.3}");
+        }
+        ChartEvent::CustomHotkey { id } => {
+            // Standalone application hotkey event; id is a SmolStr.
+            println!("custom hotkey: {id}");
+        }
+        _ => {} // ChartEvent is #[non_exhaustive]; keep a wildcard arm outside its crate.
+    }
 });
 
-// Later, remove only that callback again; removing the last one drops the baseline.
-chart.update(cx, |view, _cx| {
-    view.unsubscribe_chart_events(subscription)
-});
+view.unsubscribe_chart_events(subscription);
 ```
 
 ## Grenzen
 
-- Es gibt nur zwölf Zustandsereignisarten. Es gibt keine separate Domäne für feinere Interaktionen, Theme-Änderungen oder Indikatoraktualisierungen.
+- `ChartEvent` hat 13 Varianten: zwölf Zustands-Batch-Arten plus `CustomHotkey` für Anwendungshotkeys. Es gibt keine separate Domäne für feinere Interaktionen, Theme-Änderungen oder Indikatoraktualisierungen.
 - Prioritäten, bedingte Filter, Entprellung oder asynchrone Warteschlangen werden nicht unterstützt; Callbacks laufen synchron im auslösenden Aufruf.
 - Es gibt kein Wildcard-Abonnement: Ein Callback erhält jedes Ereignis und muss die Varianten selbst abgleichen, die es betrifft.
 - Ereignis-Nutzlasten enthalten nur öffentliche Zustandswerte; sie legen die Ansicht, die Szene oder veränderliche Handles nicht offen.

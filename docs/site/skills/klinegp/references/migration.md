@@ -18,6 +18,39 @@ Each release section below is a permanent record grouped by the version that int
 
 When skipping one or more minor releases during an upgrade, read every intervening section in order so no dependency, enum or struct migration step is missed.
 
+## Breaking changes and additions in 0.4.0
+
+Upgrading from `0.3.0` to `0.4.0` introduces these source-level and serialization changes:
+
+1. **`OverlayStyle` colour field:** `color_index: u8` is replaced by `color: OverlayColor` (`OverlayColor::Palette(i)` for palette indices `0..8` or `OverlayColor::Custom(color)` for arbitrary RGBA; old `color_index: 0` becomes `OverlayColor::Palette(0)`). Legacy JSON `color_index` still deserializes, mapping to `Palette`.
+2. **`OverlayLineStyle`:** now `#[non_exhaustive]` and adds `Dotted`, so external `match` expressions need a `_` arm. JSON output changes from `"Solid"`/`"Dashed"` to snake_case `"solid"`/`"dashed"` (plus `"dotted"`); reading accepts both spellings via aliases.
+3. **`overlay_store` version:** `OVERLAY_FORMAT_VERSION` and written `"version"` are now `2` (styles write `"color"` and snake_case `line_style`). `deserialize_overlays` still reads `1` and `2` (`1..=2`), upgrading v1 on the next `serialize_overlays` save.
+4. **`OutputDraw` variants:** the already-`#[non_exhaustive]` enum gains `Step` and `Band { other: OutputId }`; existing `_` fallback arms keep working unchanged.
+5. **`ChartEvent::CustomHotkey`:** appended after `PaneDividerDragged` on the already-`#[non_exhaustive]` `ChartEvent` (13 variants total); keep external `_` arms. As in [Events](https://pengwow.github.io/KLineGP/guide/events.html), `CustomHotkey` dispatches standalone, outside the 12-event state batch.
+6. **Style panel layout:** `OverlayStyleEditorLayout` adds `hex_input_rect` (update full literals/destructures) and fixed height `132`→`166` (min region `332×148`→`332×182`). `controls` grows 17→18: styles `8..11`, widths `11..14`, fill/labels/reset/close `14..18`. Prefer `layout.control(...)` over indices.
+7. **Style panel actions:** `OverlayStyleEditorAction` is not `#[non_exhaustive]` and adds `SetCustomColor(Color)`; external exhaustive `match` arms need a new arm or `_`. `SetLineWidth` now accepts any finite `0.5..=8.0` (not only presets `1.5`/`3.0`/`6.0`).
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+New capabilities in `0.4.0` (see [Custom Indicators](https://pengwow.github.io/KLineGP/guide/custom-indicators.html), [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html), [Interaction](https://pengwow.github.io/KLineGP/guide/interaction.html) and [Axes & Formatting](https://pengwow.github.io/KLineGP/guide/axes-and-formatting.html)):
+- Custom indicators: shared read-only `IndicatorCatalog`, `Step`/`Band` outputs, per-output `IndicatorOutputStyle` overrides, and `IndicatorSnapshot` capture via `view.indicator_snapshots()` (capture only; batch restore and `workspace_store` persistence are deferred to 0.5).
+- Overlays and hotkeys: `OverlayColor::Custom` RGBA, `Dotted` lines, hex input (`parse_hex_color`, `set_selected_overlay_hex_color`), batch query/removal (`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), custom hotkeys (`CustomHotkeyBinding`, `with_custom_binding` emitting `ChartEvent::CustomHotkey`), and `format_big_number` with `BigNumberStyle`.
+
 ## Breaking changes and additions in 0.3.0
 
 0.3.0 was released on 2026-12-28; upgrading from 0.2.0 introduces the following source-level changes.

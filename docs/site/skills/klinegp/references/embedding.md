@@ -65,13 +65,13 @@ Indicators keep their own guides: [Indicators](https://pengwow.github.io/KLineGP
 
 ## Chart events and markers
 
-`ChartEvent` and `ChartEventListener` cover twelve kinds of state changes, with synchronous broadcast in registration order, subscription-ID removal and a new listener's baseline set to the current state. The variant list, payloads and dispatch order are in [Events](https://pengwow.github.io/KLineGP/guide/events.html).
+`ChartEvent` has 13 variants: `ChartEventListener` delivers twelve kinds of state-batch events plus the standalone `CustomHotkey` event, with synchronous broadcast in registration order, subscription-ID removal and a new listener's baseline set to the current state. The variant list, payloads and dispatch order are in [Events](https://pengwow.github.io/KLineGP/guide/events.html).
 
 Since 0.2.0 the view also accepts a read-only event-marker layer on the main price pane. Call `KLineChartView::replace_markers` with a complete list of `ChartMarker` values, clear it with `clear_markers`, and read it back with `markers()`. Markers are display-only and separate from `Overlay`, the drawing toolbar and `overlay_store`; the data model, layout and interaction rules are in [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html).
 
 ## Overlay persistence
 
-`klinegp::overlay_store` turns a list of Overlays into versioned JSON. `serialize_overlays` validates and writes the current `OVERLAY_FORMAT_VERSION` (1); `deserialize_overlays` rejects unknown versions, invalid Overlays, and duplicate ids. The JSON format is described in [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html).
+`klinegp::overlay_store` turns a list of Overlays into versioned JSON. `serialize_overlays` validates and writes the current `OVERLAY_FORMAT_VERSION` (`2`); `deserialize_overlays` accepts versions `1` and `2` (`1..=2`) and rejects other versions, invalid Overlays, and duplicate ids. The JSON format is described in [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html).
 
 ## Next steps
 

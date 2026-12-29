@@ -132,6 +132,9 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `create_registered_indicator(pane, key, cx)` | 用已注册定义在窗格主轴创建实例。 |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | 用已注册定义创建绑定指定 Y 轴的实例（未知轴 id 回退主轴）。 |
 | `set_registered_indicator_params(id, key, cx)` | 替换已注册实例的参数（仅限同一份定义）；失败时保持旧实例不变。 |
+| `set_indicator_catalog(Option<Arc<IndicatorCatalog>>) -> bool` / `indicator_catalog()` | 挂载/卸载跨 View 共享只读目录（仅 `Arc` 变化返回 `true`，不重建也不 `notify`）或读取目录。 |
+| `set_indicator_output_style(id, output, style, cx) -> bool` / `clear_indicator_output_style(id, output, cx) -> bool` / `indicator_output_style(id, output)` | 设置/清除/读取逐输出 `IndicatorOutputStyle`；非法或未变化返回 `false` 且不 notify，变更时清场景缓存并 notify。 |
+| `indicator_snapshots() -> Vec<IndicatorSnapshot>` | 按添加顺序只读捕获 `IndicatorSnapshot { spec, pane, y_axis_id, outputs }`（无 `notify`/缓存副作用，仅捕获）。 |
 
 ## Y 轴
 
@@ -159,6 +162,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `select_overlay(id, cx)` | 选中指定可见 Overlay。 |
 | `delete_selected_overlay(cx)` | 删除当前选中的 Overlay；已锁定时不删除。 |
 | `remove_overlay(id, cx)` | 删除指定 id 的未锁定 Overlay；未知 id 或锁定对象返回 `false` 且无副作用。删除选中项会清空选择；活动画线工具保留，但会丢弃绘制中的草稿并重置指针暂态与十字光标。与 `clear_overlays` 不同，本方法不能删除锁定对象，而 `clear_overlays` 仍会删除锁定对象并清空活动工具。 |
+| `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | 查询匹配 id 或按去重后的输入删除，锁定对象记入 `skipped_locked`（绝不强删）、未知 id 记入 `skipped_unknown`。仅当删除非空时统一发出一次 `OverlaysChanged` 和至多一次 `SelectionChanged`，否则零副作用。 |
+| `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | 先查询再删除；不想删锁定对象请传 `locked: Some(false)`。与 `clear_overlays` 不同，绝不强删锁定对象。 |
+| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | 把 `#RRGGBB`/`#RRGGBBAA` 应用到未锁定的选中 Overlay（格式错 `Err`，未选中/锁定/未变返回 `Ok(false)`）。 |
+| `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | 只读 hex 输入框 `Option<Rect>` 与 `Option<(&str, bool)>`（面板隐藏时为 `None`）。 |
 | `set_overlay_locked(id, locked, cx)` | 设置锁定状态。 |
 | `set_overlay_visible(id, visible, cx)` | 设置可见性；隐藏选中对象会同时清空选择。 |
 | `clear_overlays(cx)` | 清除全部 Overlay（含锁定对象），并清空选择与活动工具。 |

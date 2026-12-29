@@ -165,6 +165,23 @@ let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipCont
 view.set_tooltip_formatter(tooltip_formatter, cx);
 ```
 
+## Big number formatting
+
+`format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String` formats large magnitudes with suffixes using `BigNumberStyle::{International, Chinese}` (`Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`). `format_decimal` remains the fixed-point formatter with optional grouping/trimming.
+
+- `decimals` is clamped to `MAX_PRICE_PRECISION` (`12`). `NaN`, `inf` and `-inf` match `format_decimal` (`"NaN"`, `"inf"`, `"-inf"`). Zero, `-0.0` and small negatives that round to zero output fixed decimals without a minus sign (`"0.00"`). No thousands commas are added.
+- A suffix applies only once `|value|` reaches its tier threshold: `International` `K` (1e3) / `M` (1e6) / `B` (1e9) / `T` (1e12); `Chinese` `万` (1e4) / `亿` (1e8) / `万亿` (1e12). Below the smallest tier it returns plain fixed decimals, e.g. `format_big_number(999.0, 2, BigNumberStyle::International) == "999.00"`.
+- Promotion checks the **rounded display value** (adjacent ratio 1000 for `International`, 10000 for `Chinese`; can skip multiple tiers) and never passes the top tier: `99_999_996.0` (2, `Chinese`) -> `"1.00亿"`, `1.5e16` (`Chinese`) -> `"15000.00万亿"`. Negatives keep `-` and scale by magnitude (`-1234.5` -> `"-1.23K"`).
+
+```rust
+use klinegp_core::{BigNumberStyle, format_big_number};
+
+assert_eq!(format_big_number(999_999.6, 2, BigNumberStyle::International), "1.00M");
+assert_eq!(format_big_number(99_999_996.0, 2, BigNumberStyle::Chinese), "1.00亿");
+assert_eq!(format_big_number(1.5e15, 2, BigNumberStyle::International), "1500.00T");
+assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K");
+```
+
 ## Limits
 
 - Time zones are fixed UTC offsets only. IANA zones, daylight saving time and locale-specific date patterns are not supported.

@@ -170,6 +170,23 @@ let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipCont
 view.set_tooltip_formatter(tooltip_formatter, cx);
 ```
 
+## Formatierung großer Zahlen
+
+`format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String` kürzt große Beträge mit `BigNumberStyle::{International, Chinese}` (`Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`) mit Suffixen. `format_decimal` bleibt der Festkomma-Formatter mit optionalem Tausenderpunkt bzw. Abschneiden von Nullen.
+
+- `decimals` wird auf `MAX_PRICE_PRECISION` (`12`) begrenzt. `NaN`, `inf` und `-inf` entsprechen `format_decimal` (`"NaN"`, `"inf"`, `"-inf"`). Null, `-0.0` und kleine negative Werte, die auf null gerundet werden, liefern feste Dezimalen ohne Minuszeichen (`"0.00"`). Keine Tausenderkommas.
+- Ein Suffix erscheint erst ab Schwellenwert des Absolutbetrags: `International` `K` (1e3) / `M` (1e6) / `B` (1e9) / `T` (1e12); `Chinese` `万` (1e4) / `亿` (1e8) / `万亿` (1e12). Darunter erscheint die reine Festkommazahl, z. B. `format_big_number(999.0, 2, BigNumberStyle::International) == "999.00"`.
+- Die Stufe wird anhand des **gerundeten Anzeigewerts** bestimmt (Verhältnis 1000 bei `International`, 10000 bei `Chinese`, auch über mehrere Stufen), und die höchste Stufe steigt nie weiter: `99_999_996.0` (2, `Chinese`) ergibt `"1.00亿"` und `1.5e16` (`Chinese`) ergibt `"15000.00万亿"`. Negative Zahlen behalten `-` und steigen nach dem Betrag (`-1234.5` -> `"-1.23K"`).
+
+```rust
+use klinegp_core::{BigNumberStyle, format_big_number};
+
+assert_eq!(format_big_number(999_999.6, 2, BigNumberStyle::International), "1.00M");
+assert_eq!(format_big_number(99_999_996.0, 2, BigNumberStyle::Chinese), "1.00亿");
+assert_eq!(format_big_number(1.5e15, 2, BigNumberStyle::International), "1500.00T");
+assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K");
+```
+
 ## Grenzen
 
 - Zeitzonen sind ausschließlich feste UTC-Versätze. IANA-Zonen, Sommerzeit und lokalspezifische Datumsmuster werden nicht unterstützt.

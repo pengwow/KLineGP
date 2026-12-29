@@ -77,7 +77,7 @@ gpui = "=0.3.0"
 
 ### 为什么恢复 `overlay_store` JSON 失败？
 
-反序列化会拒绝未知版本（当前格式为 v1）、非法 Overlay 数据、重复 id 与非法 JSON。恢复前请校验文档版本与每个 Overlay，并确保列表内 id 唯一。
+反序列化接受格式版本 `1` 与 `2`（`1..=2`，当前格式为 v2），并拒绝超出该范围的版本（`0` 或大于 `2`）、非法 Overlay 数据、重复 id 与非法 JSON。v1 的 `color_index` 与 `"Solid"` / `"Dashed"` 仍可读取；用 `serialize_overlays` 保存时会写出 v2。恢复前请校验文档版本与每个 Overlay，并确保列表内 id 唯一。
 
 **相关链接：** [画线与覆盖物](overlays.md)、[核心数据类型](api-types.md)。
 

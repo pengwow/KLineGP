@@ -23,6 +23,39 @@ KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.3.0`이�
 
 업그레이드할 때 하나 이상의 마이너 릴리스를 걸어너뛰면 의존성, enum, 구조체 마이그레이션 단계를 놓치지 않도록 사이의 모든 절을 순서대로 읽으세요.
 
+## 0.4.0의 호환성 변경과 추가
+
+`0.3.0`에서 `0.4.0`으로 업그레이드하면 다음 소스 및 직렬화 변경이 있습니다:
+
+1. **`OverlayStyle` 색상 필드:** `color_index: u8`이 `color: OverlayColor`로 대체합니다(팔레트 인덱스 `0..8`은 `OverlayColor::Palette(i)`, 임의 RGBA는 `OverlayColor::Custom(color)`. 이전 `color_index: 0`은 `OverlayColor::Palette(0)`과 같음). 이전 JSON의 `color_index`도 역직렬화할 수 있고 `Palette`로 매핑됩니다.
+2. **`OverlayLineStyle`:** `#[non_exhaustive]`와 `Dotted` 변형이 추가되어 크레이트 밖 `match`에 `_` 암이 필요합니다. JSON 출력이 `"Solid"`/`"Dashed"`에서 snake_case `"solid"`/`"dashed"`(및 `"dotted"`)로 바뀌고, 읽기는 별칭으로 두 표기를 모두 허용합니다.
+3. **`overlay_store` 버전:** `OVERLAY_FORMAT_VERSION`과 기록되는 `"version"`이 `2`가 됩니다(스타일은 `"color"`와 snake_case `line_style`을 기록). `deserialize_overlays`는 여전히 버전 `1`과 `2`(`1..=2`)를 읽고, v1 데이터는 다음 `serialize_overlays` 저장 시 v2로 업그레이드됩니다.
+4. **`OutputDraw` 변형:** 원래 `#[non_exhaustive]`이던 열거형에 `Step`과 `Band { other: OutputId }`가 추가되며 기존 `_` 폴스백 암은 그대로 유지하면 됩니다.
+5. **`ChartEvent::CustomHotkey`:** 원래 `#[non_exhaustive]`였던 `ChartEvent` 끝(`PaneDividerDragged` 뒤)에 추가되어 총 13개 변형이 됩니다. 외부 `match`에는 `_` 암을 유지하세요. [이벤트](events.md) 설명대로 `CustomHotkey`는 단독으로 디스패치되며 12개 이벤트의 상태 스냅샷 배치에 들어가지 않습니다.
+6. **스타일 패널 레이아웃 구조:** `OverlayStyleEditorLayout`에 `hex_input_rect`가 추가됩니다(전체 리터럴/구조 분해 시 필드 추가 또는 `..` 필요). 고정 높이는 `132`→`166`(최소 영역 `332×148`→`332×182`)입니다. `controls`는 17→18개로 늘고 인덱스가 밀립니다(선형 `8..11`, 선 두께 `11..14`, 채우기/레이블/재설정/닫기 `14..18`). `layout.control(...)` 사용을 권장합니다.
+7. **스타일 패널 액션 enum:** `OverlayStyleEditorAction`에는 `#[non_exhaustive]`가 없고 `SetCustomColor(Color)`가 추가되므로, 외부의 완전한 `match`에는 팔을 추가하거나 `_`가 필요합니다. `SetLineWidth`는 프리셋 전용에서 임의의 유한값 `0.5..=8.0`을 허용하도록 바뀝니다(프리셋은 `1.5`/`3.0`/`6.0` 그대로).
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+`0.4.0`의 새 기능([사용자 정의 지표](custom-indicators.md), [드로잉과 오버레이](overlays.md), [상호작용](interaction.md), [축과 서식](axes-and-formatting.md) 참조):
+- 사용자 지정 지표: 공유 읽기 전용 `IndicatorCatalog`, `Step`/`Band` 출력, 출력별 `IndicatorOutputStyle` 재정의, `view.indicator_snapshots()`를 통한 `IndicatorSnapshot` 캡처(캡처만 가능; 일괄 복원과 `workspace_store` 영속화는 0.5로 연기).
+- 오버레이와 단축키 등: `OverlayColor::Custom` RGBA, `Dotted` 점선, hex 입력(`parse_hex_color`, `set_selected_overlay_hex_color`), 일괄 조회/삭제(`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), 사용자 지정 단축키(`CustomHotkeyBinding`, `with_custom_binding`으로 `ChartEvent::CustomHotkey` 발생), `BigNumberStyle`을 쓰는 `format_big_number` 큰 수 서식.
+
 ## 0.3.0의 파괴적 변경과 추가
 
 0.3.0은 2026-12-28에 릴리스되었으며, 0.2.0에서 업그레이드하면 다음과 같은 소스 수준 변경이 생깁니다.

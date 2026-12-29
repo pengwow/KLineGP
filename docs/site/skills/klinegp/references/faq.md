@@ -72,7 +72,7 @@ For custom indicators, update parameters with `set_registered_indicator_params`;
 
 ### Why does restoring `overlay_store` JSON fail?
 
-Deserialization rejects unknown versions (the current format is v1), invalid Overlay data, duplicate ids and malformed JSON. Validate the document version and each Overlay before restoring, and keep ids unique in the list.
+Deserialization accepts format versions `1` and `2` (`1..=2`, current format is v2) and rejects versions outside that range (`0` or greater than `2`), invalid Overlay data, duplicate ids and malformed JSON. Version 1 `color_index` and `"Solid"` / `"Dashed"` values are still read; saving with `serialize_overlays` writes v2. Validate the document version and each Overlay before restoring, and keep ids unique in the list.
 
 **Related:** [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html), [Core Data Types](https://pengwow.github.io/KLineGP/guide/api-types.html).
 

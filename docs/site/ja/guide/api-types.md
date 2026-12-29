@@ -56,8 +56,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `IndicatorState` | 増分状態トレイト：`step`、省略可能な `step_with_turnover`、固定サイズの `snapshot`。 |
 | `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`。`new`、`integer`、`decimal` で構築します。 |
 | `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`。 |
-| `OutputDraw` | `{ Line, Histogram, Circle }` の描画プリミティブ。 |
+| `OutputDraw` | `#[non_exhaustive]` `{ Line, Step, Histogram, Circle, Band { other: OutputId } }`；`Step` は階段線、`Band` は自身と `other` の `Line`/`Step` 境界間を塗ります。 |
 | `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` のテーマ色意味論。 |
+| `IndicatorCatalog` / `IndicatorCatalogBuilder` | View 間で共有する読み取り専用の定義カタログ（`&mut self` で `register(Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>`、`build()`、`get`、`len`、`is_empty`、`ids`、`catalog.build(&CustomIndicatorKey)`）。`set_indicator_catalog` で View に設定します。 |
+| `IndicatorOutputStyle` | 出力ごとのスタイル上書き `{ color: Option<Color>, line_width: Option<f64> }`（`Default` は全 `None`、`validate()` は `line_width` を `0.5..=8.0` に制限）。`set_indicator_output_style`、`clear_indicator_output_style`、`indicator_output_style` で操作します。 |
+| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | キャプチャ専用スナップショット `{ spec, pane, y_axis_id, outputs }`（`view.indicator_snapshots()` / `IndicatorSet::snapshots()` から取得）。`spec` の serde `tag = "type"` は `"builtin"`（`kind`、`params`）か `"custom"`（`definition`、`params`）、出力は `{ visible: bool（既定 true）, style: Option<IndicatorOutputStyle>（既定時は省略） }`。ヘルパー `to_indicator_spec()`、`builtin_key()`。 |
 | `OutputId` | `pub struct OutputId(pub usize)`。0 始まりの出力インデックス。 |
 
 ## オーバーレイとマーカーの型
@@ -67,11 +70,14 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`。 |
 | `OverlayId` | `pub struct OverlayId(pub u32)`。新しい id は 1 から割り当てられます。 |
 | `OverlayKind` | 18 個の組み込みツール：`TrendLine`、`Ray`、`HorizontalLine`、`VerticalLine`、`Rect`、`Fibonacci`、`FibRetracement`、`HorizontalRay`、`HorizontalSegment`、`VerticalRay`、`VerticalSegment`、`StraightLine`、`PriceLine`、`ParallelChannel`、`ParallelStraightLine`、`Brush`、`SimpleAnnotation`、`SimpleTag`。 |
-| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`。`color_index` は 8 色テーマパレットをインデックスします。 |
-| `OverlayLineStyle` | `{ Solid, Dashed }`。 |
+| `OverlayStyle` | `{ color: OverlayColor, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`（`color_index` フィールドは削除され、代わりに `OverlayColor::Palette(i)` を使用）。 |
+| `OverlayLineStyle` | `#[non_exhaustive]` `{ Solid, Dashed, Dotted }`；JSON は snake_case `"solid"`/`"dashed"`/`"dotted"`（`"Solid"`/`"Dashed"`/`"Dotted"` エイリアスも読込可能）。`Dotted` は `Dash { on: 1.5, off: 3.0 }`。 |
+| `OverlayColor` | `Palette(u8)`（`0..8` のパレット番号、`index >= 8` では `validate()` が `OverlayError::InvalidColorIndex`）または `Custom(Color)`（任意の RGBA）。serde は `{"palette":3}` または `{"custom":{"r":1,"g":2,"b":3,"a":128}}`；`resolve(theme)`。 |
+| `parse_hex_color` / `format_hex_color` | `parse_hex_color(&str) -> Result<Color, HexColorError>` は trim した `#RRGGBB`/`#RRGGBBAA` を解析し、それ以外は `HexColorError::InvalidFormat`。`format_hex_color(Color) -> String` はアルファなしの大文字 `#RRGGBB` を返します。 |
+| `OverlayFilter` / `OverlayRemoval` | フィルター `{ kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }`（`Default` は全 `None`、`matches(&Overlay)`）。`remove_overlays` / `remove_overlays_matching` の結果 `{ removed, skipped_locked, skipped_unknown }`（id は `overlay_ids` から）。 |
 | `DataPoint` | `{ time_ms: f64, price: f64 }`：連続した UTC ミリ秒時刻と生価格。 |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`。既定の許容値は 8 論理 px です。 |
-| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`。バージョン 1 が現在の `overlay_store` 形式です。 |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`；書き込みバージョン `OVERLAY_FORMAT_VERSION` は `2` で、`deserialize_overlays` は `1..=2`（`1` と `2`）を受理します。 |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`。ホストが所有する読み取り専用マーカーデータ。 |
 | `MarkerId` | `pub struct MarkerId(pub u64)`。ホストが割り当て、マーカーリスト内で一意です。 |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` または `Point { time_ms: f64, price: f64, side: MarkerSide }`。 |
@@ -114,12 +120,14 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `TooltipFormatter` | 省略可能な OHLC tooltip 行コールバック。`new` と `with_lines` で構築します。 |
 | `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`。 |
 | `MAX_TOOLTIP_LINES` | `32`：カスタム tooltip 行の最大数。 |
+| `BigNumberStyle` | `{ International, Chinese }`（`Clone, Copy, Debug, PartialEq, Eq`）。`format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String` で `K`/`M`/`B`/`T` または `万`/`亿`/`万亿` 接尾辞を付け、丸め後の表示値で昇格、`decimals` は `MAX_PRICE_PRECISION`（12）上限です。 |
 
 ## イベント型
 
 | 型 | フィールドと意味論 |
 |---|---|
-| `ChartEvent` | 12 個のバリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`。 |
+| `ChartEvent` | 13 バリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` に加え、単独ディスパッチの `CustomHotkey`。 |
+| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`。`new` は空白のみの id（`EmptyId`）や 128 バイト超（`IdTooLong`）を拒否。`HotkeyBindings::with_custom_binding`（組み込み `with_binding` とは別）でバインドし、`ChartEvent::CustomHotkey { id: SmolStr }` を発行します。 |
 | `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` のアクション種別。 |
 | `ChartEventListener` | クローン可能なコールバックテーブル。`new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler`、`dispatch` を持ちます。 |
 | `ChartEventSubscriptionId` | `ChartEventListener` が割り当てる単調なサブスクリプション id。削除後に再利用されません。 |

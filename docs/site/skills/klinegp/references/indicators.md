@@ -126,10 +126,11 @@ Custom indicators are plain Rust code compiled into the host crate and registere
 
 - `IndicatorDefinition` supplies a stable `id()` (non-empty ASCII up to 128 bytes; `.`, `_`, `-`, `:` allowed), a display `name()`, `parameters() -> &'static [IndicatorParamSpec]`, and `build(&IndicatorParams) -> Result<Box<dyn Indicator>, IndicatorBuildError>`.
 - `IndicatorParamSpec::integer(label, default, min, max)` and `IndicatorParamSpec::decimal(label, default, min, max)` describe numeric parameters (inclusive range, finite metadata, default inside the range).
-- `Indicator` provides `outputs()` (`OutputSpec` with `OutputDraw::Line` / `Histogram` / `Circle` and `OutputColor` semantics), `warmup()`, and `create_state()`. `IndicatorState` provides incremental `step(bar, out)`, an optional `step_with_turnover` for turnover-aware indicators, and a constant-size `snapshot()` used for the forming bar. The default `Indicator::recompute_all` replays the same state machine from an empty state, so one incremental implementation is enough.
+- `Indicator` provides `outputs()` (`OutputSpec` with `OutputDraw::Line` / `Step` / `Histogram` / `Circle` / `Band` and `OutputColor` semantics), `warmup()`, and `create_state()` (`IndicatorState` with `next(&IndicatorInput)` incremental update and optional `compute_batch` parallel support).
 - `IndicatorRegistry` holds the definitions registered on a `KLineChartView`. `register_indicator(Arc<dyn IndicatorDefinition>)` validates metadata, builds the prototype with the default parameters and validates its outputs before storing anything; duplicates and invalid definitions are rejected.
 - After registering, create instances with `create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)` or `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)`; both return `Result<IndicatorId, IndicatorBuildError>` and leave no partial instance on failure. Registered instances reuse legend output toggles, parameter dialogs and Y-axis binding exactly like built-ins. `set_registered_indicator_params(id, key, cx)` updates an existing custom instance's parameters (same definition only; other definitions, invalid parameters or unknown ids return an error and keep the old instance).
 - `indicator_registry()` returns the current view's registry. Registration affects only that view and does not modify existing indicators, layout or scene.
+- Beyond per-view `IndicatorRegistry`, a read-only `IndicatorCatalog` built with `IndicatorCatalogBuilder` can be shared across views via `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>))` (local registry wins). `Step` adds step lines and `Band { other }` adds two-boundary band fill; `set_indicator_output_style` overrides per-output colour/width, and `view.indicator_snapshots()` captures serializable specs, axis bindings, visibility and styles (capture only, no restore API yet). See [Custom Indicators](https://pengwow.github.io/KLineGP/guide/custom-indicators.html).
 
 ```rust
 let id = chart.update(cx, |view, cx| {
@@ -149,11 +150,11 @@ The complete compilable example (definition, state, registration and window setu
 ## Limits
 
 - Numeric parameters only; there are no string, boolean or enum parameters.
-- Outputs are limited to the existing `OutputSpec` primitives (Line, Histogram, Circle) and their color semantics; no new drawing primitives.
+- Output drawing uses the `OutputSpec` primitives (Line, Step, Histogram, Circle, Band); `Band` fills between two `Line`/`Step` boundaries and there is no arbitrary custom drawing callback.
 - Indicators read the current chart series only — no cross-symbol or cross-period computation and no extra data sources beyond the optional turnover sidecar.
 - Custom indicators are compile-time Rust only: no scripts, DSL or Python, no dynamic libraries, no hot reload, no custom primitives, and no third-party serialization protocol.
 - The built-in set is fixed at 27 kinds; custom kinds are addressed through `CustomIndicatorKey` and are not added to `IndicatorKind`.
-- Indicator and output visibility state lives in memory; persistence of indicator layouts or parameters is the host's responsibility.
+- Indicator and output visibility live in memory. `view.indicator_snapshots()` captures them for host storage (capture only in this release; workspace persistence is deferred to a later version).
 
 ## Related
 

@@ -56,8 +56,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `IndicatorState` | Trait de estado incremental: `step`, un `step_with_turnover` opcional y un `snapshot` de tamaño constante. |
 | `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`; construya con `new`, `integer` o `decimal`. |
 | `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`. |
-| `OutputDraw` | Primitivas de dibujo `{ Line, Histogram, Circle }`. |
+| `OutputDraw` | `#[non_exhaustive]` `{ Line, Step, Histogram, Circle, Band { other: OutputId } }`; `Step` dibuja escalones y `Band` rellena entre su límite y el de `other` (`Line`/`Step`). |
 | `OutputColor` | Semánticas de color de tema `{ Palette(u8), Volume, Sign, Midpoint, Rising }`. |
+| `IndicatorCatalog` / `IndicatorCatalogBuilder` | Directorio de definiciones compartido de solo lectura (`register(Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>` en `&mut self`, `build()`, `get`, `len`, `is_empty`, `ids`, `catalog.build(&CustomIndicatorKey)`); se monta en la vista con `set_indicator_catalog`. |
+| `IndicatorOutputStyle` | Sobrescritura de estilo por salida `{ color: Option<Color>, line_width: Option<f64> }` (`Default` todo `None`; `validate()` limita `line_width` a `0.5..=8.0`); gestionado con `set_indicator_output_style`, `clear_indicator_output_style`, `indicator_output_style`. |
+| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | Instantánea de solo captura `{ spec, pane, y_axis_id, outputs }` desde `view.indicator_snapshots()` / `IndicatorSet::snapshots()`; `spec` con tag serde `"type"` = `"builtin"` (`kind`, `params`) o `"custom"` (`definition`, `params`), salida `{ visible: bool (defecto true), style: Option<IndicatorOutputStyle> (omitido si es por defecto) }`; auxiliares `to_indicator_spec()`, `builtin_key()`. |
 | `OutputId` | `pub struct OutputId(pub usize)`, el índice de salida basado en cero. |
 
 ## Tipos de Overlay y marcadores
@@ -67,11 +70,14 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`. |
 | `OverlayId` | `pub struct OverlayId(pub u32)`; los ids nuevos se asignan a partir de 1. |
 | `OverlayKind` | 18 herramientas integradas: `TrendLine`, `Ray`, `HorizontalLine`, `VerticalLine`, `Rect`, `Fibonacci`, `FibRetracement`, `HorizontalRay`, `HorizontalSegment`, `VerticalRay`, `VerticalSegment`, `StraightLine`, `PriceLine`, `ParallelChannel`, `ParallelStraightLine`, `Brush`, `SimpleAnnotation`, `SimpleTag`. |
-| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`; `color_index` indexa la paleta de 8 colores del tema. |
-| `OverlayLineStyle` | `{ Solid, Dashed }`. |
+| `OverlayStyle` | `{ color: OverlayColor, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }` (campo `color_index` eliminado; usar `OverlayColor::Palette(i)`). |
+| `OverlayLineStyle` | `#[non_exhaustive]` `{ Solid, Dashed, Dotted }`; JSON snake_case `"solid"`/`"dashed"`/`"dotted"` (también lee alias `"Solid"`/`"Dashed"`/`"Dotted"`); `Dotted` usa `Dash { on: 1.5, off: 3.0 }`. |
+| `OverlayColor` | `Palette(u8)` (índice `0..8`, `index >= 8` hace fallar `validate()` con `OverlayError::InvalidColorIndex`) o `Custom(Color)` (cualquier RGBA); serde `{"palette":3}` o `{"custom":{"r":1,"g":2,"b":3,"a":128}}`; `resolve(theme)`. |
+| `parse_hex_color` / `format_hex_color` | `parse_hex_color(&str) -> Result<Color, HexColorError>` analiza `#RRGGBB`/`#RRGGBBAA` recortado o devuelve `HexColorError::InvalidFormat`; `format_hex_color(Color) -> String` devuelve `#RRGGBB` en mayúsculas sin alfa. |
+| `OverlayFilter` / `OverlayRemoval` | Filtro `{ kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }` (`Default` todo `None`, `matches(&Overlay)`); resultado `{ removed, skipped_locked, skipped_unknown }` de `remove_overlays` / `remove_overlays_matching` (ids vía `overlay_ids`). |
 | `DataPoint` | `{ time_ms: f64, price: f64 }`: tiempo continuo en milisegundos UTC y precio bruto. |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }` con una tolerancia predeterminada de 8 px lógicos. |
-| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; la versión 1 es el formato actual de `overlay_store`. |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; la versión de escritura `OVERLAY_FORMAT_VERSION` es `2` y `deserialize_overlays` acepta `1..=2` (`1` y `2`). |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`; datos de marcador de solo lectura propiedad del anfitrión. |
 | `MarkerId` | `pub struct MarkerId(pub u64)`, asignado por el anfitrión y único dentro de una lista de marcadores. |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` o `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
@@ -114,12 +120,14 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `TooltipFormatter` | Callback opcional de líneas del tooltip OHLC, construido con `new` y `with_lines`. |
 | `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`. |
 | `MAX_TOOLTIP_LINES` | `32`: número máximo de líneas personalizadas del tooltip. |
+| `BigNumberStyle` | `{ International, Chinese }` (`Clone, Copy, Debug, PartialEq, Eq`) para `format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String`: sufijos `K`/`M`/`B`/`T` o `万`/`亿`/`万亿`, subida por valor redondeado, `decimals` limitado a `MAX_PRICE_PRECISION` (12). |
 
 ## Tipos de eventos
 
 | Tipo | Campos y semántica |
 |---|---|
-| `ChartEvent` | Doce variantes: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`. |
+| `ChartEvent` | 13 variantes: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, más `CustomHotkey` despachado por separado. |
+| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`; `new` rechaza id vacío (`EmptyId`) o > 128 bytes (`IdTooLong`). Se vincula con `HotkeyBindings::with_custom_binding` (distinto del `with_binding` integrado); emite `ChartEvent::CustomHotkey { id: SmolStr }`. |
 | `ViewportActionKind` | `{ Zoom, Scroll }`: tipo de una `ViewportAction`. |
 | `ChartEventListener` | Tabla de callbacks clonable con `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` y `dispatch`. |
 | `ChartEventSubscriptionId` | Id de suscripción monótono asignado por un `ChartEventListener`; nunca se reutiliza tras eliminarse. |

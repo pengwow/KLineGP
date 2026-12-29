@@ -1,18 +1,18 @@
 ---
 title: 事件
-description: 十二类 ChartEvent 的负载与固定派发顺序、ChartEventListener 以及动态订阅的基线语义。
+description: 十三类 ChartEvent 变体（十二类状态批次事件加 CustomHotkey）的负载、固定派发顺序、ChartEventListener 与动态订阅基线语义。
 ---
 
 # 事件
 
-KLineGP 通过十二个 `ChartEvent` 变体向宿主代码通知公开状态变化。事件只携带变化后的状态值，从不携带实体或可变引用。派发是同步的，发生在视图应用变化之后，因此回调看到的是公开状态的一致快照。
+KLineGP 通过 13 个 `ChartEvent` 变体通知宿主代码。其中 12 个报告公开状态变化，构成固定顺序的状态批次，在视图应用变化后同步派发，回调观察到的是公开状态的一致快照。第 13 个变体 `CustomHotkey { id: SmolStr }` 是动作事件，在自定义热键命中时单独派发。事件只携带公开值，从不携带实体或可变引用。`ChartEvent` 标记了 `#[non_exhaustive]`，在其所属 crate 之外写 `match` 时必须保留 `_` 兜底分支。
 
 ## 事件模型
 
-- `ChartEvent` 的负载只包含公开状态值，不携带 GPUI 实体、可变引用或闭包句柄。
+- `ChartEvent` 负载只包含公开值：状态事件携带变化后的状态值，`CustomHotkey` 携带绑定的动作 `id`（`SmolStr`，由 `klinegp` 和 `klinegp-gpui` 重导出）；从不携带 `KLineChartView`、实体句柄或可变引用。
 - 一次操作可能产生多个事件（例如新增 Overlay 会同时改变列表与选择），它们按固定顺序派发。
 - 没有注册监听回调时，视图不做快照也不做比较，因此空闲路径没有额外开销。
-- 只有真实变化后才派发事件；写入相同的值是无操作，不派发任何事件。
+- 状态批次事件只在真实变化后发出：设置相等的值或发起不改变状态的请求（桌面窗口内的 `ToggleFullscreen`、非 Web 构建的 `RedrawCanvas`）不产生任何事件。`CustomHotkey` 是纯动作通知，每次命中自定义热键都会发出，不经过状态快照比较。
 
 ## 事件
 
@@ -30,17 +30,18 @@ KLineGP 通过十二个 `ChartEvent` 变体向宿主代码通知公开状态变�
 | `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | 缩放或平移动作实际改变了横向视口。在状态事件之后（`VisibleRangeChanged` 之后）派发，每次动作一个事件。`ViewportActionKind` 为 `{ Zoom, Scroll }`：滚轮缩放为指针命中的可见窗格上的 `Zoom`；键盘 `Plus`/`Minus` 为 `Zoom`，左/右方向键 / `PageUp` / `PageDown` / `Home` / `End` 为生效布局第一个可见窗格上的 `Scroll`；左键拖动平移为按下时所在窗格上的 `Scroll`，即使指针跨过窗格（缺失时回退到命中窗格）；程序化 `zoom_at_*` 为 `Zoom`，`scroll_*` / `scroll_to_real_time` 为 `Scroll`，窗格为显式传入的窗格或生效布局的第一个可见窗格。`set_viewport` 从不触发它；无操作、无效目标、禁用开关与 plot 外输入不派发；仅 `auto_follow` 变化不算视口动作。 |
 | `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | 用户左键单击主图蜡烛：主图价格窗格必须可见，按下与松开必须命中同一主图蜡烛槽位与窗格，且指针移动不超过 `DRAG_START_THRESHOLD_PX`（3 逻辑 px）。`data_index` 是 `[0, len)` 内四舍五入的蜡烛槽位下标（不夹取），包含 forming bar；`bar` 在事件时从当前 `Series` 读取，与 `Series::get(data_index)` 一致。空白区域、右侧留白、价格轴、其他窗格、图例命中、Overlay 命中、活动的 Overlay 工具或会话、标记气泡、Overlay 工具栏、指标参数弹窗、分组菜单、样式面板及其弹窗、重试横幅、分隔条、活动标记以及主图隐藏均不派发。禁用缩放或滚动不会取消点击通知。 |
 | `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | 用户结束一次窗格分隔条拖动（鼠标松开、结束拖动的鼠标离开或失焦）。每次拖动只派发一次；`divider_index` 与 `resizing_divider()` 一致，`left` / `right` 为拖动开始时相邻窗格的 id。拖动中不派发 `PanesChanged`；结束时，仅当比例实际变化才先派发 `PanesChanged`，随后 `PaneDividerDragged`。无位移的松开只派发 `PaneDividerDragged`；程序化结束或取消不派发它。 |
+| `CustomHotkey` | `{ id: SmolStr }` | 命中 `CustomHotkeyBinding`（`with_custom_binding`）绑定的组合键（未被模态界面或 `with_binding` 消费）。单独派发，不属于状态快照批次。 |
 
 ## 派发顺序与规则
 
-- 固定顺序为 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`。
+- 状态批次的固定顺序为 `VisibleRangeChanged` → `CrosshairChanged` → `PriceScaleChanged` → `VisibleBarsChanged` → `OverlaysChanged` → `MarkersChanged` → `IndicatorReplaced` → `IndicatorRemoved` → `PaneDividerDragged` → `SelectionChanged` → `CrosshairClickChanged`（12 个状态批次事件的相对顺序不变）。在枚举声明中，`CustomHotkey` 紧跟 `PaneDividerDragged` 之后作为第 13 个变体，但它单独派发，绝不进入该快照批次顺序。
 - 原有五类事件的相对顺序不变。两个标记事件追加在 `OverlayToolChanged` 之后，先 `MarkersChanged` 后 `MarkerInteractionChanged`。
 - `RealtimeStatusChanged` 追加在既有七类事件之后，仅在 `RealtimeStatus` 实际变化时派发（包括失败与通道关闭）。从订阅排空的一批实时更新按到达顺序应用，并在批末统一派发一次事件，而不是每条更新各派发一次。
 - `PanesChanged` 追加在 `RealtimeStatusChanged` 之后。比较完整布局的窗格数量与顺序、每个窗格的 id、kind 与 `height_ratio`，以及最大化窗格，忽略仅 `y_axes` 与 `indicators` 的变化。负载为完整配置布局（最大化时亦然），`maximized` 单独报告。
-- `ViewportAction`、`CandleBarClicked` 与 `PaneDividerDragged` 是追加在所有状态事件之后的动作事件，顺序如上。`ViewportAction` 仅在视口实际变化时派发，每次动作一个；触发条件与窗格/kind 规则见上表。
+`ViewportAction`、`CandleBarClicked` 和 `PaneDividerDragged` 是追加在所有状态事件之后的快照批次内动作事件。`CustomHotkey` 同样是动作通知而非状态差异：在 `with_custom_binding` 热键命中时（通过内置/模态界面与 `with_binding` 检查之后）立即发出。
 - 分隔条拖动期间不派发 `PanesChanged`。在用户松开、结束拖动的鼠标离开或失焦时，若比例实际变化先派发 `PanesChanged`，随后恰好一次 `PaneDividerDragged`；无位移的松开只派发 `PaneDividerDragged`。程序化结束或取消结束拖动，不派发 `PaneDividerDragged`。
 - 只有通过阈值与同一槽位检查、命中可见主图价格窗格的左键单击才派发 `CandleBarClicked`；`data_index` 包含 forming bar，`bar` 与事件时的当前序列一致。点击与视口通知不新增公开 API。
-- 派发是按注册顺序执行的同步广播。派发开始时会把回调收集成快照，因此回调内新增或移除的回调不会影响本轮派发。
+派发是同步的，对 `subscribe_chart_events` 订阅与 `ChartEventListener::on_chart_event`（通过 `set_config_view_callback` 安装）都按监听器注册顺序广播，包括 `CustomHotkey`。
 - 回调应快速返回，不得在回调内同步修改当前视图或触发同一实体的重入更新。
 - 事件快照只保存标记 revision 与悬停/固定标记 id，因此从未调用 `replace_markers` 的宿主不会收到标记事件。
 
@@ -76,30 +77,28 @@ KLineGP 通过十二个 `ChartEvent` 变体向宿主代码通知公开状态变�
 - 订阅 id 由监听器单调分配，移除后不复用，且只对发出它的监听器有意义。
 
 ```rust
-use klinegp::ChartEvent;
-
-let subscription = chart.update(cx, |view, _cx| {
-    view.subscribe_chart_events(|event| {
-        if let ChartEvent::VisibleRangeChanged {
-            bar_count,
-            auto_follow,
-            ..
-        } = event
-        {
-            println!("visible bars: {bar_count}, auto-follow: {auto_follow}");
+let subscription = view.subscribe_chart_events(|event| {
+    match event {
+        ChartEvent::CrosshairChanged => {
+            // Read public chart state; do not mutate the view inside the callback.
         }
-    })
+        ChartEvent::PaneDividerDragged { pane_id, split_ratio } => {
+            println!("pane {pane_id} split -> {split_ratio:.3}");
+        }
+        ChartEvent::CustomHotkey { id } => {
+            // Standalone application hotkey event; id is a SmolStr.
+            println!("custom hotkey: {id}");
+        }
+        _ => {} // ChartEvent is #[non_exhaustive]; keep a wildcard arm outside its crate.
+    }
 });
 
-// Later, remove only that callback again; removing the last one drops the baseline.
-chart.update(cx, |view, _cx| {
-    view.unsubscribe_chart_events(subscription)
-});
+view.unsubscribe_chart_events(subscription);
 ```
 
 ## 限制
 
-- 只有十二类状态事件，没有更细粒度交互、主题变化或指标更新的独立事件域。
+- `ChartEvent` 共有 13 个变体：十二类状态批次事件加上应用热键专用的 `CustomHotkey`。没有更细粒度交互、主题变化或指标更新的独立事件域。
 - 不支持优先级、条件过滤、防抖或异步队列；回调在触发调用中同步执行。
 - 不支持通配订阅：回调会收到每个事件，需要自行匹配关心的变体。
 - 事件负载只包含公开状态值，不暴露视图、场景或可变句柄。

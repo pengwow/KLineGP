@@ -124,15 +124,40 @@ let id = view
 
 | Field | Type | Rule and default |
 |---|---|---|
-| `color_index` | `u8` | Index into the theme's 8-color `series_palette`, `0..8`; default `0`. |
+| `color` | `OverlayColor` | `Palette(u8)` (`0..8` in the 8-color `series_palette`, default `Palette(0)`) or `Custom(Color)` (any sRGB RGBA). JSON: `{"palette":0}` or `{"custom":{"r":1,"g":2,"b":3,"a":128}}`. |
 | `line_width` | `f64` | Line width in logical px, `0.5..=8.0`; default `1.5`. |
-| `line_style` | `OverlayLineStyle` | `Solid` (default) or `Dashed`. |
+| `line_style` | `OverlayLineStyle` | `#[non_exhaustive]` `{ Solid, Dashed, Dotted }` (`Solid` default; JSON `"solid"` / `"dashed"` / `"dotted"`, also reading `"Solid"` / `"Dashed"` / `"Dotted"`). `Dotted` uses `Dash { on: 1.5, off: 3.0 }` (SVG `stroke-dasharray="1.5 3"`). External `match` on this `#[non_exhaustive]` enum needs a `_` arm. |
 | `fill` | `bool` | Default `true`; only `Rect`, `Fibonacci`, `FibRetracement` and `ParallelChannel` use it. |
 | `show_labels` | `bool` | Default `true`; only `Fibonacci` and `FibRetracement` use it. |
 
 `set_overlay_style(id, style, cx) -> bool` validates and applies a new style; an invalid style, unknown id or locked object returns `false` without changing state. `set_overlay_text(id, text, cx) -> bool` updates the text of an unlocked textual Overlay; the text must be non-empty, single-line and at most 160 characters.
 
-When `ChartConfig::overlay_style_editor` is enabled, selecting an Overlay shows the style panel in the top-right corner of the chart area. It offers 8 theme colors, solid/dashed line style, the preset widths 1.5 / 3 / 6 px, the fill toggle, the percentage-label toggle and reset; controls that do not apply to the selected tool (or that belong to a locked object) are disabled. The panel is hidden while the indicator parameter dialog is open or when the available chart area is too small. A × button in the panel header clears the selection and hides the panel without deleting the overlay.
+`OverlayColor::resolve(theme)` maps `Palette(index)` to `theme.series_palette[index % 8]` and returns `Custom(color)` unchanged. `OverlayColor::validate()` rejects `Palette(index)` for `index >= 8` with `OverlayError::InvalidColorIndex`; `Custom` RGBA is unrestricted and fill keeps its fixed alpha rule. Legacy `color_index: 0` equals `OverlayColor::Palette(0)`. `parse_hex_color(&str) -> Result<Color, HexColorError>` trims and accepts ASCII `#RRGGBB` (alpha 255) or `#RRGGBBAA`, else `HexColorError::InvalidFormat` (UTF-8 safe); `format_hex_color(Color) -> String` returns uppercase `#RRGGBB` ignoring alpha.
+
+```rust
+use klinegp_core::{OverlayColor, OverlayLineStyle, OverlayStyle, format_hex_color, parse_hex_color};
+
+let custom = parse_hex_color("#3366cc80")?;
+assert_eq!(format_hex_color(custom), "#3366CC"); // ignores alpha
+let style = OverlayStyle {
+    color: OverlayColor::Custom(custom), // or OverlayColor::Palette(3)
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+assert!(style.validate().is_ok());
+```
+
+With `ChartConfig::overlay_style_editor` enabled, selecting an Overlay shows the style panel at the top-right. It measures `316 × 166` logical px (`OVERLAY_STYLE_EDITOR_WIDTH` / `OVERLAY_STYLE_EDITOR_HEIGHT`, height `166` instead of `132`) with margin `8`, and hides when the available chart area is below `332 × 182` or while the parameter dialog is open.
+
+- The panel has 18 action controls (`controls.len() == 18`, `Close` last): 8 swatches, 3 equal-width line-style buttons (`Solid` / `Dashed` / `Dotted`), 3 width presets (`1.5`, `3.0`, `6.0`), fill, percentage labels and reset. `OverlayStyleEditorAction::SetCustomColor(Color)` sets a custom color; `SetLineWidth(width)` accepts any finite value in `0.5..=8.0` and returns `false` on NaN or out-of-range values. Inapplicable controls and controls on locked objects are disabled.
+- The bottom hex box (`OverlayStyleEditorLayout::hex_input_rect`) focuses the chart on click with an empty buffer and accepts `#RRGGBB` or `#RRGGBBAA` (Enter prepends `#` if omitted). Valid Enter commits and exits input mode; invalid input turns the border red, stays in input mode and leaves the Overlay unchanged. Backspace deletes and clears the error; Escape cancels. Delete and arrow keys are swallowed while active. Clicking another button, closing the panel, changing selection, opening the parameter dialog or shrinking the window to hide the panel exits input mode. Locked objects show a translucent, unclickable hex box.
+- `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` returns `Err` (no state change) on bad format, `Ok(false)` when unselected, locked or unchanged, and `Ok(true)` on applying a new color. Read-only `overlay_style_hex_input_rect()` and `overlay_style_hex_input_state() -> Option<(&str, bool)>` (`(buffer, has_error)`) return `None` when the panel is hidden (no stale buffers).
+
+## Querying and removing in bulk
+
+- `OverlayFilter { kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }` defaults to all `None`; `matches(&Overlay)` ANDs all `Some` fields. `view.overlay_ids(&filter) -> Vec<OverlayId>` returns matching ids in draw order, read-only.
+- `view.remove_overlays(ids: &[OverlayId], cx) -> OverlayRemoval` deduplicates by first input occurrence and returns `OverlayRemoval { removed, skipped_locked, skipped_unknown }`, each in first-input order without repeats. Locked ids go to `skipped_locked` (never force-deleted), unknown ids to `skipped_unknown`. Only when `removed` is non-empty does one cleanup emit a single `OverlaysChanged` and at most one `SelectionChanged` (selection cleared only if the selected Overlay was removed), `OverlaysChanged` before `SelectionChanged`. Empty or all-skipped calls have zero side effects (no revision change, `notify`, events, or crosshair/draft clearing).
+- `view.remove_overlays_matching(&filter, cx) -> OverlayRemoval` resolves `overlay_ids(&filter)` then calls `remove_overlays`. With `locked: None`, matching locked objects appear in `skipped_locked`; to remove only unlocked objects pass `OverlayFilter { locked: Some(false), ..Default::default() }`. Unlike these methods, `clear_overlays` still force-removes every Overlay including locked ones.
 
 ## Toolbar
 
@@ -145,16 +170,16 @@ When `ChartConfig::overlay_style_editor` is enabled, selecting an Overlay shows 
 
 `klinegp::overlay_store` saves and restores Overlays as versioned JSON that contains only data coordinates and style, never screen pixels or bar indices.
 
-- `OVERLAY_FORMAT_VERSION` is `1`; the version field belongs to the envelope, not to individual Overlays.
+- `OVERLAY_FORMAT_VERSION` is `2`; `serialize_overlays` writes `"version": 2`, `"color": {"palette": ...}` (no `color_index` in v2 output) and snake_case `"solid"` / `"dashed"` / `"dotted"` line styles. The version field belongs to the envelope, not to individual Overlays.
 - `serialize_overlays(&[Overlay]) -> Result<String, OverlayEnvelopeError>` validates every Overlay first and produces the JSON envelope; failure produces no partial output.
-- `deserialize_overlays(&str) -> Result<Vec<Overlay>, OverlayEnvelopeError>` parses the envelope and validates the version, every Overlay and id uniqueness.
+- `deserialize_overlays(&str) -> Result<Vec<Overlay>, OverlayEnvelopeError>` accepts versions `1..=2` (`1` and `2`). Version `0` or `> 2` returns `UnsupportedVersion { found, expected: 2 }`. Reading v1 maps `color_index` to `OverlayColor::Palette(...)` and accepts `"Solid"` / `"Dashed"`; if `color` and `color_index` are both present, `color` wins. The next `serialize_overlays` saves the upgraded v2 format.
 - Errors are `OverlayEnvelopeError::Json`, `UnsupportedVersion { found, expected }`, `InvalidOverlay { index, source }` and `DuplicateId { index, id }`, so unknown versions, invalid Overlays and duplicate ids are rejected rather than silently repaired.
 
-The v1 JSON uses serde's default field names: `OverlayId` serializes as a number, enum variants serialize as their variant name strings, and `text` appears only on textual tools.
+In v2 JSON, `OverlayId` is a number and `kind` keeps variant-name strings like `"TrendLine"`, while `line_style` is snake_case and `color` is an object; `text` appears only on textual tools:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "overlays": [
     {
       "id": 1,
@@ -164,9 +189,9 @@ The v1 JSON uses serde's default field names: `OverlayId` serializes as a number
         { "time_ms": 1704153600000.0, "price": 110.0 }
       ],
       "style": {
-        "color_index": 0,
+        "color": { "palette": 0 },
         "line_width": 1.5,
-        "line_style": "Solid",
+        "line_style": "solid",
         "fill": true,
         "show_labels": true
       },
@@ -181,7 +206,7 @@ A save/restore round trip is three calls:
 
 ```rust
 let json = serialize_overlays(view.overlays()).expect("valid overlays");
-let restored = deserialize_overlays(&json).expect("v1 envelope");
+let restored = deserialize_overlays(&json).expect("v2 envelope");
 view.replace_overlays(restored, cx).expect("valid overlays");
 ```
 
@@ -192,7 +217,7 @@ Persisting the JSON text (a file, a database column, host settings) is the host'
 - No custom Overlay registration: the 18 built-in tools are fixed; event markers are a separate layer and are not stored in `overlay_store`.
 - Text tools have no in-canvas editor, no IME composition support and no font or size control; text is single-line plain text, fixed at 12 px, up to 160 characters.
 - `Brush` holds at most 1024 anchors and has no per-point handles, pressure sensitivity or eraser.
-- No multi-select, style copy, undo stack, arbitrary RGB or opacity values, or arbitrary line widths beyond the validated `0.5..=8.0` range (the style panel offers 1.5 / 3 / 6 px presets).
+- No multi-select, style copy or undo stack. Line widths must be finite in `0.5..=8.0` (panel presets 1.5 / 3 / 6, or any value in range via `SetLineWidth` or code); `OverlayColor::Custom` sets custom RGBA, while fill opacity stays fixed and there is no separate global opacity control.
 - The grouped toolbar adds no custom grouping, reordering or search.
 - Style edits, text edits and lock changes are not persisted automatically; call `serialize_overlays` when the host wants to save them.
 

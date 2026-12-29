@@ -77,7 +77,7 @@ Para los indicadores personalizados, actualice los parámetros con `set_register
 
 ### ¿Por qué falla la restauración del JSON de `overlay_store`?
 
-La deserialización rechaza versiones desconocidas (el formato actual es v1), datos de Overlay inválidos, ids duplicados y JSON mal formado. Valide la versión del documento y cada Overlay antes de restaurar, y mantenga los ids únicos en la lista.
+La deserialización acepta las versiones de formato `1` y `2` (`1..=2`, el formato actual es v2) y rechaza versiones fuera de ese rango (`0` o mayor que `2`), datos de Overlay inválidos, ids duplicados y JSON mal formado. `color_index` y `"Solid"` / `"Dashed"` de la v1 todavía se leen; al guardar con `serialize_overlays` se escribe v2. Valide la versión del documento y cada Overlay antes de restaurar, y mantenga los ids únicos en la lista.
 
 **Relacionado:** [Dibujo y Overlays](overlays.md), [Tipos de datos base](api-types.md).
 

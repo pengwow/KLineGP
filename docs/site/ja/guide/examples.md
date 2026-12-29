@@ -48,11 +48,11 @@ cx.notify();
 
 ```rust
 let json = serialize_overlays(view.overlays()).expect("valid overlays");
-let restored = deserialize_overlays(&json).expect("v1 envelope");
+let restored = deserialize_overlays(&json).expect("v2 envelope");
 view.replace_overlays(restored, cx).expect("valid overlays");
 ```
 
-`serialize_overlays` と `deserialize_overlays` は `overlay_store` ファサード（`klinegp` クレートが再エクスポート）に由来し、リストを `OVERLAY_FORMAT_VERSION = 1` を持つバージョン付きドキュメントに包みます。`replace_overlays` は置き換える前にリスト全体を検証するため、不正なエンベロープや Overlay は現在のチャート状態を変更しません。
+`serialize_overlays` と `deserialize_overlays` は `overlay_store` ファサード（`klinegp` クレートが再エクスポート）に由来し、リストを `OVERLAY_FORMAT_VERSION = 2` を持つバージョン付きドキュメントに包みます。`serialize_overlays` は v2 を書き出し、`deserialize_overlays` はバージョン `1` と `2`（`1..=2`）を受理して、v1 データは次回保存時に v2 へ自動アップグレードします。`replace_overlays` は置き換える前にリスト全体を検証するため、不正なエンベロープや Overlay は現在のチャート状態を変更しません。
 
 ### 3. カスタムインジケーターの登録と作成
 
