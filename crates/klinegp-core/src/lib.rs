@@ -80,13 +80,14 @@ pub use marker::{
     validate_markers,
 };
 pub use overlay::{
-    DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, OVERLAY_BRUSH_MAX_ANCHORS,
-    OVERLAY_DEFAULT_LINE_WIDTH, OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_HIT_RADIUS,
-    OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE, OVERLAY_LABEL_FONT_SIZE, OVERLAY_MAX_LINE_WIDTH,
-    OVERLAY_MIN_LINE_WIDTH, OVERLAY_SNAP_TOLERANCE_PX, OVERLAY_TEXT_FONT_SIZE,
-    OVERLAY_TEXT_MAX_CHARS, Overlay, OverlayError, OverlayHit, OverlayId, OverlayKind,
-    OverlayLineStyle, OverlayPart, OverlayStyle, SnapOptions, fib_levels, hit_test_overlay,
-    next_overlay_id, overlay_screen_points, snap_point, validate_overlays,
+    DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, HexColorError,
+    OVERLAY_BRUSH_MAX_ANCHORS, OVERLAY_DEFAULT_LINE_WIDTH, OVERLAY_FILL_ALPHA,
+    OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE,
+    OVERLAY_LABEL_FONT_SIZE, OVERLAY_MAX_LINE_WIDTH, OVERLAY_MIN_LINE_WIDTH,
+    OVERLAY_SNAP_TOLERANCE_PX, OVERLAY_TEXT_FONT_SIZE, OVERLAY_TEXT_MAX_CHARS, Overlay,
+    OverlayColor, OverlayError, OverlayHit, OverlayId, OverlayKind, OverlayLineStyle, OverlayPart,
+    OverlayStyle, SnapOptions, fib_levels, format_hex_color, hit_test_overlay, next_overlay_id,
+    overlay_screen_points, parse_hex_color, snap_point, validate_overlays,
 };
 pub use realtime::DirtyFlag;
 pub use scale::{

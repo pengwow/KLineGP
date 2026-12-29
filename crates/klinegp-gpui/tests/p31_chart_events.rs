@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use klinegp_core::{
-    Bar, DataPoint, InputEvent, Overlay, OverlayId, OverlayKind, OverlayStyle, PaneId, Period,
-    Point as CorePoint, Series, Tick, TickOutcome,
+    Bar, DataPoint, InputEvent, Overlay, OverlayColor, OverlayId, OverlayKind, OverlayStyle,
+    PaneId, Period, Point as CorePoint, Series, Tick, TickOutcome,
 };
 use klinegp_gpui::{
     ChartConfig, ChartEvent, ChartEventListener, KLineChartView, ViewportActionKind,
@@ -382,7 +382,7 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     }
 
     let style = OverlayStyle {
-        color_index: 5,
+        color: OverlayColor::Palette(5),
         line_width: 2.5,
         ..OverlayStyle::default()
     };

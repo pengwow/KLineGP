@@ -4,19 +4,19 @@
 //! Overlay 时出现；所有修改经 `KLineChartView::apply_overlay_style_editor_action` 调用
 //! `set_overlay_style` / `ChartState::apply(Action::SetOverlayStyle)`，不在 View 旁路改字段。
 
-use klinegp_core::{Locale, Overlay, OverlayLineStyle, OverlayStyle, Rect};
+use klinegp_core::{Color, Locale, Overlay, OverlayColor, OverlayLineStyle, OverlayStyle, Rect};
 
 /// 面板固定宽度（逻辑 px）；图表区域至少比它两侧各多留一个外边距才显示。
 pub const OVERLAY_STYLE_EDITOR_WIDTH: f64 = 316.0;
 /// 面板固定高度（逻辑 px）。
-pub const OVERLAY_STYLE_EDITOR_HEIGHT: f64 = 132.0;
+pub const OVERLAY_STYLE_EDITOR_HEIGHT: f64 = 166.0;
 /// 面板与图表区域四边的安全间距（逻辑 px）。
 pub const OVERLAY_STYLE_EDITOR_MARGIN: f64 = 8.0;
 /// 颜色色块边长（逻辑 px）；候选主题 `series_palette` 的 8 个下标。
 pub const OVERLAY_STYLE_SWATCH_SIZE: f64 = 24.0;
-/// 线型、线宽、填充/标签开关与重置按钮的高度（逻辑 px）。
+/// 线型、线宽、填充/标签开关、重置按钮与 hex 输入框的高度（逻辑 px）。
 pub const OVERLAY_STYLE_BUTTON_HEIGHT: f64 = 26.0;
-/// 面板可选的三个常用线宽预设（逻辑 px，与默认 1.5 及允许范围 0.5..=8.0 一致）。
+/// UI 预设按钮的三个常用线宽值（逻辑 px）；`SetLineWidth` 动作本身接受 `0.5..=8.0` 内任意有限值。
 pub const OVERLAY_STYLE_LINE_WIDTH_PRESETS: [f64; 3] = [1.5, 3.0, 6.0];
 
 const PADDING: f64 = 8.0;
@@ -24,14 +24,16 @@ const SWATCH_GAP: f64 = 6.0;
 /// 标题栏关闭按钮边长（逻辑 px）。
 const CLOSE_BUTTON_SIZE: f64 = 20.0;
 
-/// 样式编辑面板的一个点击动作；`SetLineWidth` 只接受面板预设值。
+/// 样式编辑面板的一个点击动作；`SetLineWidth` 接受 `0.5..=8.0` 内任意有限值。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OverlayStyleEditorAction {
     /// 将颜色切到主题 `series_palette` 的指定下标（0..=7）；非法下标由样式校验拒绝。
     SetColor(u8),
-    /// 将描边切换为实线或虚线。
+    /// 应用固定 RGBA 颜色，写入 `OverlayColor::Custom`。
+    SetCustomColor(Color),
+    /// 将描边切换为实线、虚线或点线。
     SetLineStyle(OverlayLineStyle),
-    /// 将线宽设为指定逻辑 px（UI 预设为 1.5、3.0、6.0）。
+    /// 将线宽设为 `0.5..=8.0` 内任意有限逻辑 px（UI 预设按钮为 1.5、3.0、6.0）。
     SetLineWidth(f64),
     /// 翻转 `OverlayStyle::fill`；不支持填充的工具禁用。
     ToggleFill,
@@ -111,6 +113,13 @@ impl OverlayStyleEditorAction {
                     "颜色"
                 }
             }
+            Self::SetCustomColor(_) => {
+                if en {
+                    "Custom color"
+                } else {
+                    "自定义颜色"
+                }
+            }
             Self::SetLineStyle(OverlayLineStyle::Solid) => {
                 if en {
                     "Solid"
@@ -123,6 +132,21 @@ impl OverlayStyleEditorAction {
                     "Dashed"
                 } else {
                     "虚线"
+                }
+            }
+            Self::SetLineStyle(OverlayLineStyle::Dotted) => {
+                if en {
+                    "Dotted"
+                } else {
+                    "点线"
+                }
+            }
+            // OverlayLineStyle 为 non_exhaustive；未来新增线型在面板改版前先回退为通用文案。
+            Self::SetLineStyle(_) => {
+                if en {
+                    "Line style"
+                } else {
+                    "线型"
                 }
             }
             Self::SetLineWidth(width) => {
@@ -190,8 +214,10 @@ pub struct OverlayStyleEditorControl {
 pub struct OverlayStyleEditorLayout {
     /// 面板外框；固定在图表区域右上角并向内留 8 px。
     pub rect: Rect,
-    /// 按绘制顺序排列的控件（8 色块、2 线型、3 线宽、填充、百分比标签、重置）。
+    /// 按绘制顺序排列的控件（8 色块、3 线型、3 线宽、填充、百分比标签、重置、关闭，共 18 项）。
     pub controls: Vec<OverlayStyleEditorControl>,
+    /// 自定义颜色 hex 输入框矩形（窗口局部逻辑 px），供宿主定位测试；不属于 `controls` 动作项。
+    pub hex_input_rect: Rect,
 }
 
 impl OverlayStyleEditorLayout {
@@ -230,7 +256,7 @@ pub fn overlay_style_editor_layout(
     );
     let style = overlay.style;
     let unlocked = !overlay.locked;
-    let mut controls = Vec::with_capacity(16);
+    let mut controls = Vec::with_capacity(18);
     let swatch_top = top + 32.0;
     for index in 0..8u8 {
         controls.push(OverlayStyleEditorControl {
@@ -242,42 +268,22 @@ pub fn overlay_style_editor_layout(
                 OVERLAY_STYLE_SWATCH_SIZE,
                 OVERLAY_STYLE_SWATCH_SIZE,
             ),
-            active: style.color_index == index,
+            active: style.color == OverlayColor::Palette(index),
             enabled: unlocked,
         });
     }
     let button_top = top + 64.0;
-    for (action, offset, width) in [
-        (
-            OverlayStyleEditorAction::SetLineStyle(OverlayLineStyle::Solid),
-            PADDING,
-            72.0,
-        ),
-        (
-            OverlayStyleEditorAction::SetLineStyle(OverlayLineStyle::Dashed),
-            86.0,
-            72.0,
-        ),
+    for (line_style, offset) in [
+        (OverlayLineStyle::Solid, PADDING),
+        (OverlayLineStyle::Dashed, 60.0),
+        (OverlayLineStyle::Dotted, 112.0),
     ] {
+        let action = OverlayStyleEditorAction::SetLineStyle(line_style);
         controls.push(OverlayStyleEditorControl {
             action,
             label: action.label_for(locale),
-            rect: Rect::new(
-                left + offset,
-                button_top,
-                width,
-                OVERLAY_STYLE_BUTTON_HEIGHT,
-            ),
-            active: matches!(
-                (style.line_style, action),
-                (
-                    OverlayLineStyle::Solid,
-                    OverlayStyleEditorAction::SetLineStyle(OverlayLineStyle::Solid)
-                ) | (
-                    OverlayLineStyle::Dashed,
-                    OverlayStyleEditorAction::SetLineStyle(OverlayLineStyle::Dashed)
-                )
-            ),
+            rect: Rect::new(left + offset, button_top, 48.0, OVERLAY_STYLE_BUTTON_HEIGHT),
+            active: style.line_style == line_style,
             enabled: unlocked,
         });
     }
@@ -338,10 +344,20 @@ pub fn overlay_style_editor_layout(
         active: false,
         enabled: true,
     });
-    Some(OverlayStyleEditorLayout { rect, controls })
+    let hex_input_rect = Rect::new(
+        left + PADDING,
+        top + 132.0,
+        OVERLAY_STYLE_EDITOR_WIDTH - 2.0 * PADDING,
+        OVERLAY_STYLE_BUTTON_HEIGHT,
+    );
+    Some(OverlayStyleEditorLayout {
+        rect,
+        controls,
+        hex_input_rect,
+    })
 }
 
-/// 将动作应用到现有样式；返回 None 表示动作无需修改（或线宽不在 UI 预设内）。
+/// 将动作应用到现有样式；返回 None 表示动作无需修改（线宽不在 `0.5..=8.0` 或不是有限值）。
 pub(crate) fn apply_style_action(
     style: OverlayStyle,
     action: OverlayStyleEditorAction,
@@ -349,7 +365,12 @@ pub(crate) fn apply_style_action(
     match action {
         OverlayStyleEditorAction::SetColor(color_index) => {
             let mut next = style;
-            next.color_index = color_index;
+            next.color = OverlayColor::Palette(color_index);
+            Some(next)
+        }
+        OverlayStyleEditorAction::SetCustomColor(color) => {
+            let mut next = style;
+            next.color = OverlayColor::Custom(color);
             Some(next)
         }
         OverlayStyleEditorAction::SetLineStyle(line_style) => {
@@ -358,7 +379,7 @@ pub(crate) fn apply_style_action(
             Some(next)
         }
         OverlayStyleEditorAction::SetLineWidth(width) => {
-            if !OVERLAY_STYLE_LINE_WIDTH_PRESETS.contains(&width) {
+            if !width.is_finite() || !(0.5..=8.0).contains(&width) {
                 return None;
             }
             let mut next = style;

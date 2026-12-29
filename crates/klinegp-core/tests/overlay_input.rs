@@ -10,8 +10,8 @@ use klinegp_core::layout::{
     ChartLayout, Pane, PaneId, PaneKind, SolvedLayout, YAxis, YAxisId, YAxisSide, solve_layout,
 };
 use klinegp_core::overlay::{
-    DataPoint, Overlay, OverlayId, OverlayKind, OverlayLineStyle, OverlayStyle, SnapOptions,
-    hit_test_overlay, overlay_screen_points, snap_point,
+    DataPoint, Overlay, OverlayColor, OverlayId, OverlayKind, OverlayLineStyle, OverlayStyle,
+    SnapOptions, hit_test_overlay, overlay_screen_points, snap_point,
 };
 use klinegp_core::scale::{
     PriceScale, PriceScaleMode, Viewport, autoscale_price, index_to_x, price_to_y, x_to_index,
@@ -509,7 +509,7 @@ fn state_style_validation_and_apply() {
     }));
     let rev = state.revision();
     let bad_color = OverlayStyle {
-        color_index: 8,
+        color: OverlayColor::Palette(8),
         ..OverlayStyle::default()
     };
     let bad_width = OverlayStyle {
@@ -539,7 +539,7 @@ fn state_style_validation_and_apply() {
     assert_eq!(state.revision(), rev);
 
     let style = OverlayStyle {
-        color_index: 3,
+        color: OverlayColor::Palette(3),
         line_width: 2.5,
         line_style: OverlayLineStyle::Dashed,
         fill: false,

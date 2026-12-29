@@ -28,8 +28,8 @@ use klinegp_core::marker::{
     ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, layout_marker_frame, validate_markers,
 };
 use klinegp_core::overlay::{
-    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayError, OverlayHit, OverlayId,
-    OverlayKind, OverlayStyle, hit_test_overlay, overlay_screen_points,
+    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayColor, OverlayError, OverlayHit,
+    OverlayId, OverlayKind, OverlayStyle, hit_test_overlay, overlay_screen_points,
 };
 use klinegp_core::scene::build_markers;
 use klinegp_core::{
@@ -37,8 +37,8 @@ use klinegp_core::{
     COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartState, ChartStyle,
     CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO,
     DRAG_START_THRESHOLD_PX, DataLoader, DataLoaderController, DialogKeyOutcome, DialogLayout,
-    DirtyFlag, DisplayOptions, DividerMachine, IndicatorBinding, IndicatorSet, InputEvent,
-    Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
+    DirtyFlag, DisplayOptions, DividerMachine, HexColorError, IndicatorBinding, IndicatorSet,
+    InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
     LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO,
     MAX_PRICE_PRECISION, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, Modifiers,
     MouseButton as CoreMouseButton, OutputDraw, OutputSpec, OverlayRenderContext, Pane,
@@ -58,10 +58,11 @@ use klinegp_core::{
     build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
     build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
     build_param_dialog, clamp_viewport, compute_axis_scales, default_analysis_indicators,
-    divider_at, export_scene_svg, index_to_x, is_auto_follow, last_price_tag_geometry_with_style,
-    legend_hit, price_tick_text_overlaps_bubble_with_font_size, price_ticks_with_options,
-    price_to_y, resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options,
-    visible_range, x_to_index, y_to_price, zoom_at,
+    divider_at, export_scene_svg, format_hex_color, index_to_x, is_auto_follow,
+    last_price_tag_geometry_with_style, legend_hit, parse_hex_color,
+    price_tick_text_overlaps_bubble_with_font_size, price_ticks_with_options, price_to_y,
+    resolve_indicator_axis_id, solve_layout, solve_y_axes, time_ticks_with_options, visible_range,
+    x_to_index, y_to_price, zoom_at,
 };
 
 use crate::chart_events::{
@@ -119,8 +120,8 @@ pub struct ChartConfig {
     /// 顶层仅保留选择、四组、删除、锁定与可选主题；默认 false，保持既有 21/22 平铺按钮。
     pub overlay_toolbar_groups: bool,
     /// 为 true 时，选中 Overlay 后在图表区域右上角显示 GPUI 样式编辑面板
-    /// （颜色/线型/线宽/填充/百分比标签/重置）；默认 false。面板不进入 core Scene，
-    /// 参数弹窗打开或可用图表区域不足 332×148 逻辑 px 时隐藏。
+    /// （色块/自定义 hex 颜色/线型/线宽/填充/百分比标签/重置）；默认 false。面板不进入
+    /// core Scene，参数弹窗打开或可用图表区域不足 332×182 逻辑 px 时隐藏。
     pub overlay_style_editor: bool,
     /// 为 true 时在主图最后一根 K 线的 close 位置绘制横向虚线，并在右侧价格轴显示同色价格标签。
     /// 价格随 `push_tick` / `set_data` 更新后重绘；不属于可交互 Overlay。默认 false。
@@ -518,6 +519,8 @@ pub struct KLineChartView {
     indicator_catalog: Option<Arc<IndicatorCatalog>>,
     divider: DividerMachine,
     param_dialog: Option<ParamDialog>,
+    /// 样式面板自定义颜色 hex 输入态；属于 GPUI 临时 UI 状态，不进入 ChartState 或事件。
+    overlay_style_input: Option<OverlayStyleHexInput>,
     ui_revision: u64,
     focus_handle: FocusHandle,
     blur_subscription: Option<Subscription>,
@@ -592,6 +595,12 @@ pub struct KLineChartView {
     armed_brush_click: Option<usize>,
 }
 
+/// 样式面板 hex 输入框的临时文本缓冲与校验失败标记。
+struct OverlayStyleHexInput {
+    text: String,
+    error: bool,
+}
+
 /// 用于比较并产生 [`ChartEvent`] 的公开状态快照。
 #[derive(Clone, Debug, PartialEq)]
 struct EventSnapshot {
@@ -653,6 +662,7 @@ impl KLineChartView {
             indicator_catalog: None,
             divider: DividerMachine::new(),
             param_dialog: None,
+            overlay_style_input: None,
             ui_revision: 0,
             focus_handle,
             blur_subscription: None,
@@ -2848,12 +2858,56 @@ impl KLineChartView {
             .map(|control| control.rect)
     }
 
+    /// 当前显示中样式面板的自定义颜色 hex 输入框矩形（窗口局部逻辑 px）；面板未显示时为 None。
+    pub fn overlay_style_hex_input_rect(&self) -> Option<Rect> {
+        self.overlay_style_editor_layout()
+            .map(|layout| layout.hex_input_rect)
+    }
+
+    /// 面板显示且自定义颜色 hex 输入态激活时返回 `Some((缓冲文本, 是否有解析错误))`，否则返回 `None`。
+    ///
+    /// 只读查询，供测试、无障碍与宿主检查输入进度；缓冲与错误标记不进入 core Scene 或事件。
+    pub fn overlay_style_hex_input_state(&self) -> Option<(&str, bool)> {
+        self.overlay_style_editor_layout()?;
+        self.overlay_style_input
+            .as_ref()
+            .map(|input| (input.text.as_str(), input.error))
+    }
+
+    /// 将当前选中 Overlay 的颜色设为解析后的 hex（`#RRGGBB` 或 `#RRGGBBAA`）。
+    ///
+    /// 解析失败返回 `Err(HexColorError)` 且不修改任何状态；解析成功后：
+    /// - 未选中 Overlay、对象已锁定或颜色未发生变化返回 `Ok(false)`；
+    /// - 颜色已更新返回 `Ok(true)`（经 `set_overlay_style` 原子提交并派发变更事件）。
+    pub fn set_selected_overlay_hex_color(
+        &mut self,
+        hex: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, HexColorError> {
+        let color = parse_hex_color(hex)?;
+        let Some(id) = self.state.selected_overlay() else {
+            return Ok(false);
+        };
+        let Some(overlay) = self.state.overlay(id) else {
+            return Ok(false);
+        };
+        if overlay.locked {
+            return Ok(false);
+        }
+        let next = OverlayStyle {
+            color: OverlayColor::Custom(color),
+            ..overlay.style
+        };
+        Ok(self.set_overlay_style(id, next, cx))
+    }
+
     /// 执行样式编辑面板动作，成功返回 true。
     ///
     /// 所有修改经 `set_overlay_style` 校验并原子提交，保留选择、活动工具和视口；
-    /// 未选中、对象锁定、无实际变化、非法颜色或非预设线宽返回 false。填充/百分比标签
-    /// 动作只对支持相应字段的工具生效，保证禁用控件与 API 行为一致。`Close` 仅取消
-    /// 当前选中（不删除对象、不改样式），选中清除返回 true。
+    /// 未选中、对象锁定、无实际变化、非法颜色或非法线宽（非 `0.5..=8.0` 或非有限值）
+    /// 返回 false。填充/百分比标签动作只对支持相应字段的工具生效，保证禁用控件与 API
+    /// 行为一致。`Close` 仅取消当前选中并退出 hex 输入态（不删除对象、不改样式），
+    /// 选中清除返回 true。
     pub fn apply_overlay_style_editor_action(
         &mut self,
         action: OverlayStyleEditorAction,
@@ -2861,8 +2915,11 @@ impl KLineChartView {
     ) -> bool {
         if action == OverlayStyleEditorAction::Close {
             let changed = self.state.apply(Action::SelectOverlay(None));
+            let had_input = self.overlay_style_input.take().is_some();
             if changed {
                 self.after_overlay_change(cx);
+            } else if had_input {
+                cx.notify();
             }
             return changed;
         }
@@ -2997,6 +3054,8 @@ impl KLineChartView {
     }
 
     fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
+        // 选择、锁定或工具变化后原 hex 缓冲不再对应原编辑语境，统一丢弃避免误写到新选中对象。
+        self.overlay_style_input = None;
         self.open_overlay_toolbar_group = None;
         self.open_overlay_toolbar_group_from_hover = false;
         self.open_overlay_toolbar_menu_index = None;
@@ -3600,6 +3659,8 @@ impl KLineChartView {
             return false;
         };
         self.param_dialog = Some(dialog);
+        // 参数弹窗会隐藏样式面板，打开时同步退出 hex 输入态，避免关弹窗后旧缓冲复活。
+        self.overlay_style_input = None;
         self.machine.reset();
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.ui_revision = self.ui_revision.wrapping_add(1);
@@ -4240,10 +4301,14 @@ impl KLineChartView {
             }
             let had_dialog = this.param_dialog.take().is_some();
             let had_menu = this.open_overlay_toolbar_group.take().is_some();
+            let had_hex_input = this.overlay_style_input.take().is_some();
             this.open_overlay_toolbar_group_from_hover = false;
             this.open_overlay_toolbar_menu_index = None;
+            // hex 输入框是 GPUI 覆盖层元素，仅清理它时无需 bump ui_revision 失效 core Scene 缓存。
             if was_dividing || had_dialog || had_menu {
                 this.ui_revision = this.ui_revision.wrapping_add(1);
+            }
+            if was_dividing || had_dialog || had_menu || had_hex_input {
                 cx.notify();
             }
             window.release_pointer();
@@ -4470,6 +4535,10 @@ impl KLineChartView {
         // 落在浮层内的按下也不能被底层图表当作落笔或拖动。实际点击由控件自身处理。
         if self.overlay_popup_contains(window_position) {
             return;
+        }
+        // 点击样式面板外的画布等同于离开 hex 输入框：先退出输入态，再走正常画线/选择逻辑。
+        if self.overlay_style_input.take().is_some() {
+            cx.notify();
         }
         // 已有 active 时，左键优先按标记层处理：卡片内消费、另一个气泡切换、
         // 当前气泡取消固定回悬停、其他任何位置关闭并吞掉（不穿透到 Overlay/图表）。
@@ -4930,6 +4999,12 @@ impl KLineChartView {
         if !self.focus_handle.is_focused(window) {
             return false;
         }
+        // 参数弹窗分支会提前 return，面板隐藏时残留的 hex 输入态必须在弹窗分支前清理。
+        if self.overlay_style_input.is_some()
+            && (self.param_dialog.is_some() || self.overlay_style_editor_layout().is_none())
+        {
+            self.overlay_style_input = None;
+        }
         if self.param_dialog.is_some() {
             cx.stop_propagation();
             let (key, key_char) = dialog_key_from_event(event);
@@ -4954,6 +5029,89 @@ impl KLineChartView {
                 DialogKeyOutcome::Ignored => {}
             }
             return true;
+        }
+        if self.overlay_style_input.is_some() {
+            if self.overlay_style_editor_layout().is_none() {
+                // 面板已隐藏（取消选中/工具切换等）：静默退出输入态并继续正常按键流程
+                self.overlay_style_input = None;
+            } else {
+                cx.stop_propagation();
+                let (key, key_char) = dialog_key_from_event(event);
+                let modifiers = modifiers_to_core(&event.keystroke.modifiers);
+                let can_type = !modifiers.control && !modifiers.platform && !modifiers.alt;
+                match key {
+                    Key::Escape => {
+                        self.overlay_style_input = None;
+                        cx.notify();
+                    }
+                    Key::Enter => {
+                        let raw = self
+                            .overlay_style_input
+                            .as_ref()
+                            .map(|s| s.text.as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_owned();
+                        if raw.is_empty() {
+                            if let Some(input) = self.overlay_style_input.as_mut() {
+                                input.error = true;
+                            }
+                            cx.notify();
+                        } else {
+                            let candidate = if raw.starts_with('#') {
+                                raw
+                            } else {
+                                format!("#{raw}")
+                            };
+                            match parse_hex_color(&candidate) {
+                                Ok(color) => {
+                                    self.overlay_style_input = None;
+                                    let _ = self.apply_overlay_style_editor_action(
+                                        OverlayStyleEditorAction::SetCustomColor(color),
+                                        cx,
+                                    );
+                                    cx.notify();
+                                }
+                                Err(_) => {
+                                    if let Some(input) = self.overlay_style_input.as_mut() {
+                                        input.error = true;
+                                    }
+                                    cx.notify();
+                                }
+                            }
+                        }
+                    }
+                    Key::Backspace => {
+                        if let Some(input) = self.overlay_style_input.as_mut() {
+                            input.text.pop();
+                            input.error = false;
+                        }
+                        cx.notify();
+                    }
+                    _ => {
+                        let mut changed = false;
+                        if can_type
+                            && let Some(ch) = key_char
+                            && let Some(input) = self.overlay_style_input.as_mut()
+                        {
+                            if ch.is_ascii_hexdigit() && input.text.len() < 9 {
+                                input.text.push(ch);
+                                input.error = false;
+                                changed = true;
+                            } else if ch == '#' && input.text.is_empty() {
+                                input.text.push('#');
+                                input.error = false;
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            cx.notify();
+                        }
+                    }
+                }
+                // 输入态期间吞掉所有键（含 Delete/方向键），防止触发画布删除 Overlay 或平移视口快捷键
+                return true;
+            }
         }
         if self.open_overlay_toolbar_group.is_some() {
             let modifiers = modifiers_to_core(&event.keystroke.modifiers);
@@ -5171,6 +5329,11 @@ impl KLineChartView {
             bounds.size.width.to_f64(),
             bounds.size.height.to_f64(),
         ));
+        // 面板隐藏即退出 hex 输入态，避免恢复时旧缓冲复活拦截画布快捷键；
+        // 当前帧本来就在绘制，仅真实清理字段、不额外 notify 以免触发多余重绘。
+        if self.overlay_style_input.is_some() && self.overlay_style_editor_layout().is_none() {
+            self.overlay_style_input = None;
+        }
 
         let effective_layout = self.effective_layout();
         let main_visible = effective_layout
@@ -5855,11 +6018,15 @@ impl KLineChartView {
                 button
                     .on_click(cx.listener(move |view, _event, _window, cx| {
                         cx.stop_propagation();
+                        if view.overlay_style_input.take().is_some() {
+                            cx.notify();
+                        }
                         let _ = view.apply_overlay_style_editor_action(action, cx);
                     }))
                     .into_any_element(),
             );
         }
+        let hex_box = self.render_overlay_style_hex_input(layout, panel_text, focus_color, cx);
         div()
             .id("klinegp-overlay-style-editor")
             .debug_selector(|| "klinegp-overlay-style-editor".into())
@@ -5880,7 +6047,109 @@ impl KLineChartView {
                     .child(title),
             )
             .children(controls)
+            .child(hex_box)
             .into_any_element()
+    }
+
+    /// 绘制自定义颜色 hex 输入框（GPUI 覆盖层，不进入 `controls` 假 action）。
+    ///
+    /// 刻意不加 `.tab_index()` / `.focusable()`：避免焦点从 `self.focus_handle` 移走触发
+    /// `on_blur` 把输入态/面板关掉；点击时显式 `window.focus(&view.focus_handle)`，由
+    /// `on_key_down` 的输入态分支统一处理键盘输入。
+    fn render_overlay_style_hex_input(
+        &self,
+        layout: &OverlayStyleEditorLayout,
+        panel_text: gpui::Rgba,
+        focus_color: gpui::Hsla,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let axis_text_color = crate::theme::hsla(self.theme.axis_text);
+        let (text, text_color, border_color) =
+            if let Some(input) = self.overlay_style_input.as_ref() {
+                let text = if input.text.is_empty() {
+                    "#RRGGBB".to_owned()
+                } else {
+                    format!("{}|", input.text)
+                };
+                let text_color = if input.text.is_empty() {
+                    crate::theme::rgba(self.theme.axis_text)
+                } else {
+                    panel_text
+                };
+                let border_color = if input.error {
+                    crate::theme::hsla(self.theme.down)
+                } else {
+                    focus_color
+                };
+                (text, text_color, border_color)
+            } else {
+                let hex = self
+                    .state
+                    .selected_overlay()
+                    .and_then(|id| self.state.overlay(id))
+                    .map(|overlay| match overlay.style.color {
+                        OverlayColor::Custom(color) if color.a != 255 => format!(
+                            "#{:02X}{:02X}{:02X}{:02X}",
+                            color.r, color.g, color.b, color.a
+                        ),
+                        OverlayColor::Custom(color) => format_hex_color(color),
+                        OverlayColor::Palette(index) => {
+                            format_hex_color(self.theme.series_palette[usize::from(index) % 8])
+                        }
+                    })
+                    .unwrap_or_else(|| format_hex_color(self.theme.series_palette[0]));
+                (hex, panel_text, axis_text_color)
+            };
+
+        let rect = layout.hex_input_rect;
+        let left = (rect.left() - layout.rect.left()) as f32;
+        let top = (rect.top() - layout.rect.top()) as f32;
+        let aria_label = if self.config.locale == Locale::EnUs {
+            "Custom color hex"
+        } else {
+            "自定义颜色 hex"
+        };
+        let locked = self
+            .state
+            .selected_overlay()
+            .and_then(|id| self.state.overlay(id))
+            .is_none_or(|overlay| overlay.locked);
+
+        let mut hex_box = div()
+            .id("overlay-style-hex-input")
+            .debug_selector(|| "overlay-style-hex-input".into())
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(rect.width as f32))
+            .h(px(rect.height as f32))
+            .flex()
+            .items_center()
+            .px_2()
+            .text_size(px(11.0))
+            .text_color(text_color)
+            .rounded(px(4.0))
+            .border_1()
+            .border_color(border_color)
+            .aria_label(aria_label)
+            .child(text);
+        if locked {
+            hex_box = hex_box.opacity(0.4);
+        } else {
+            hex_box = hex_box.on_click(cx.listener(move |view, _event, window, cx| {
+                cx.stop_propagation();
+                window.focus(&view.focus_handle, cx);
+                // 首次进入从空串开始；已在输入态时重复点击保留未提交缓冲，避免误清输入。
+                if view.overlay_style_input.is_none() {
+                    view.overlay_style_input = Some(OverlayStyleHexInput {
+                        text: String::new(),
+                        error: false,
+                    });
+                }
+                cx.notify();
+            }));
+        }
+        hex_box.into_any_element()
     }
 }
 

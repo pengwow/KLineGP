@@ -187,7 +187,7 @@ fn frame_bench_overlays(series: &core::Series) -> Vec<core::Overlay> {
             continue;
         };
         overlay.style = core::OverlayStyle {
-            color_index,
+            color: core::OverlayColor::Palette(color_index),
             line_width: 1.5,
             line_style: if dashed {
                 core::OverlayLineStyle::Dashed

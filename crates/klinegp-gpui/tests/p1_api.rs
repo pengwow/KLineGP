@@ -9,9 +9,9 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use klinegp_core::{
     Bar, BoxFuture, DataLoader, DataPoint, IndicatorId, IndicatorKey, IndicatorKind, InputEvent,
     Key, LoadApply, LoadError, LoadKind, LoadRequest, LoadResponse, LoadStatus, Modifiers,
-    MouseButton, OverlayId, OverlayKind, OverlayLineStyle, OverlayStyle, PaneId, PaneKind, Period,
-    Point as CorePoint, RequestTicket, Series, SymbolId, Theme, Viewport, auto_follow_right,
-    clamp_viewport, visible_range, x_to_index,
+    MouseButton, OverlayColor, OverlayId, OverlayKind, OverlayLineStyle, OverlayStyle, PaneId,
+    PaneKind, Period, Point as CorePoint, RequestTicket, Series, SymbolId, Theme, Viewport,
+    auto_follow_right, clamp_viewport, visible_range, x_to_index,
 };
 use klinegp_gpui::{ChartConfig, KLineChartView};
 
@@ -269,7 +269,7 @@ fn runtime_overlay_create_and_style_update_respect_validation_lock_and_selection
     assert_eq!(view.read_with(cx, |view, _| view.overlays().len()), 1);
 
     let style = OverlayStyle {
-        color_index: 2,
+        color: OverlayColor::Palette(2),
         line_width: 2.5,
         line_style: OverlayLineStyle::Dashed,
         fill: false,
