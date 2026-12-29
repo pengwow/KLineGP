@@ -129,7 +129,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 - 本页只是字段与语义速查，不是完整 API 参考；详细签名、trait 约束与全部方法链见 docs.rs。
 - 部分类型还有更多辅助方法，本页有意省略；行为见各专题指南，签名见 docs.rs。
 - 跨 crate 重导出以 `klinegp/src/lib.rs` 为准；门面把 core 模块与无歧义的 GPUI 类型提升到 crate 根，GPUI 模块仍位于 `gpui_adapter` 之下。
-- 本页字段描述对应 `0.2.0` 基线；后续版本的新增项请查阅 CHANGELOG。
+- 本页字段描述对应当前发布版本；后续版本的新增项请查阅 CHANGELOG。
 
 ## 相关链接
 

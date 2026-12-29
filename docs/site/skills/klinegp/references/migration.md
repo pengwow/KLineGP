@@ -1,17 +1,26 @@
 # Versions & Compatibility
 
-KLineGP follows Semantic Versioning. The current release is `0.2.0` (2026-12-25); the first public release was `0.1.0` (2026-12-22). Because the version is still below 1.0, a minor release may include breaking API changes. This page lists what changed in `0.2.0`, which changes are source-breaking and how to upgrade a host.
+KLineGP follows Semantic Versioning. The current release is `0.3.0`; the first public release was `0.1.0` (2026-12-22). Because the version is still below 1.0, a minor release may include breaking API changes. This page explains the version policy and the source-level changes introduced by recent minor releases.
+
+Install pins for the current release live in [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html) and stay aligned with the workspace Cargo manifest. The sections below are kept as permanent release notes so hosts can upgrade from the previous minor release or from older versions.
 
 ## Version policy
 
 - Releases follow `SemVer`. Before `1.0.0`, minor releases may include breaking API changes, and patch releases are reserved for fixes.
-- The current version is `0.2.0` (released 2026-12-25); the first public version is `0.1.0` (released 2026-12-22).
+- The current version is `0.3.0`; the first public version is `0.1.0` (released 2026-12-22).
+- Release `0.2.0` (2026-12-25) added the read-only event-marker layer; its changes are documented below for hosts upgrading from earlier versions.
 - Version history and per-release notes live in the repository [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 - API signatures for the released version are published on [docs.rs/klinegp](https://docs.rs/klinegp) and [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
+- Crate versions follow SemVer independently of the `overlay_store` JSON format version; an unchanged format version means stored overlays need no migration.
+- GPUI is pinned exactly; when upgrading KLineGP, use the matching GPUI pin listed in Getting Started rather than mixing GPUI releases.
 
-## Unreleased 0.3 compatibility
+Each release section below is a permanent record grouped by the version that introduced a change. Published upgrade notes are not rewritten when newer versions ship.
 
-The next minor release (0.3, unreleased) introduces the following source-level changes. The current published version remains `0.2.0`.
+When skipping one or more minor releases during an upgrade, read every intervening section in order so no dependency, enum or struct migration step is missed.
+
+## Breaking changes and additions in 0.3.0
+
+0.3.0 was released on 2026-12-28; upgrading from 0.2.0 introduces the following source-level changes.
 
 - `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` and `Period` are now `#[non_exhaustive]`. Downstream exhaustive matches must add a wildcard arm (`_`).
 - `Period` adds `Second1`, `Second5`, `Second15`, `Second30`, `Year1` and `Custom(PeriodSpec)`, with the new public types `PeriodSpec { unit: PeriodUnit, span: u32 }` and `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Existing period JSON values such as `"Min1"` remain readable; custom periods use the externally tagged shape `{"Custom":{"unit":"Minute","span":2}}`. Because `Custom(PeriodSpec)` carries data, `Period` is no longer a fieldless enum: integer casts such as `period as u8` no longer compile. Replace them with an explicit `match` (for example the `tag` mapping below), `label()` or serde.
@@ -80,13 +89,14 @@ The `0.2.0` release adds the read-only event-marker layer, which introduces two 
 
 ## Upgrade steps
 
-1. Update the dependency versions. Use `klinegp = "0.2.0"` and pin `gpui = "=0.3.0"`; a host that only needs the computation kernel can depend on `klinegp-core = "0.2.0"` alone.
-2. Fix exhaustive matches on `ChartEvent` by adding the two marker variants (or a wildcard arm), and add a `Layer::Marker` branch to any exhaustive match on `Layer`.
-3. If you do not use event markers, no other changes are required: you receive no new events or scene primitives, and existing `SimpleAnnotation` / `SimpleTag`, drawing tools, the style editor, the grouped toolbar, `overlay_store` v1 JSON and `TooltipFormatter` behaviour are unchanged.
-4. If you want to adopt markers, read [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html) and [Events](https://pengwow.github.io/KLineGP/guide/events.html), submit data with `replace_markers`, and remember that markers are read-only display data that is not written to `overlay_store`.
-5. Check the CHANGELOG and docs.rs for the full list of additions. `overlay_store` v1 JSON requires no migration.
+1. Update the dependency versions. Use `klinegp = "0.3.0"` and pin `gpui = "=0.3.0"`; a host that only needs the computation kernel can depend on `klinegp-core = "0.3.0"` alone.
+2. Add wildcard arms (`_`) to downstream exhaustive matches on the `#[non_exhaustive]` enums: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` and `Period`.
+3. Replace integer casts on `Period` such as `period as u8` with an explicit `match`, `label()` or serde. Custom periods use `PeriodSpec` (`unit: PeriodUnit, span`) and the externally tagged JSON form `{"Custom": ...}`, while existing values such as `"Min1"` stay readable.
+4. Update full struct literals and exhaustive destructuring: add `volume_precision` on `DisplayOptions` and `zoom_enabled` plus `scroll_enabled` on `ChartConfig`, or use `..Default::default()` (or a base such as `ChartConfig::single_pane()`) and `..` in patterns. New `SymbolMeta` and view methods are optional to adopt.
+5. If upgrading from before `0.2.0` (such as `0.1.0`), also apply the `0.2.0` section above: handle `Layer::Marker` in explicit `Layer` matches and cover `MarkersChanged` and `MarkerInteractionChanged` on `ChartEvent` (explicit branches or the wildcard arm). See [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html) for `replace_markers` and the read-only marker model.
+6. Hosts that do not call the new APIs need no behavior changes, and `overlay_store` v1 JSON requires no migration. Check the CHANGELOG and docs.rs for the full list of additions, including the new `ChartEvent` variants and pane, overlay and viewport APIs.
 
-The exhaustive-match fix for `ChartEvent` looks like this:
+To handle the 0.2.0 marker events explicitly while tolerating additional `ChartEvent` variants, keep a wildcard arm like this:
 
 ```rust
 match event {
@@ -99,7 +109,7 @@ match event {
 ## Compatibility and platform
 
 - Toolchain: Rust 1.100.0 with edition 2024. GPUI is pinned to `gpui = "=0.3.0"`.
-- Release environment verification: macOS arm64 only; other platforms have not been verified.
+- Release environment verification: artifacts are verified on macOS arm64; CI runs workspace builds along with `klinegp-core` and GPUI headless tests on Linux x86_64 and Windows x86_64; performance budget baselines are measured only on macOS arm64.
 - License: Apache-2.0.
 - Persistence: `overlay_store` v1 JSON is unchanged and needs no migration.
 
@@ -109,7 +119,7 @@ There was no earlier public API, so no migration commitment exists for versions 
 
 ## Related
 
-- [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html) — install `0.2.0` and match the pinned toolchain.
+- [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html) — install the current release and match the pinned toolchain.
 - [Capabilities](https://pengwow.github.io/KLineGP/guide/capabilities.html) — the complete feature surface and known boundaries.
 - [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html) — marker data model, validation, interaction and limits.
 - [Events](https://pengwow.github.io/KLineGP/guide/events.html) — `ChartEvent` payloads, dispatch order and subscriptions.

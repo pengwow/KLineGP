@@ -32,7 +32,7 @@ https://pengwow.github.io/KLineGP/llms/getting-started.md
 
 - La couche comportementale du skill est <a href="../../ai/skills/klinegp/SKILL.md">SKILL.md</a> : conditions de déclenchement, loi absolue, routage des tâches, motifs minimaux, contre-exemples et étapes de vérification. Le dossier `references/` contient 24 pages techniques anglaises hors ligne. Du Markdown pur, sans script.
 - Installation : copiez le dossier dans le dossier skills de l'assistant (`~/.claude/skills/klinegp` ou au niveau du projet `.claude/skills/klinegp`), ou téléchargez-le depuis le chemin du site `ai/skills/klinegp`. D'autres assistants peuvent le charger comme règles de projet ou skill.
-- Faits de version : la documentation et le skill décrivent `0.2.0`, `gpui = "=0.3.0"` et Rust `1.100.0` (edition 2024).
+- Faits de version : SKILL.md et llms.txt dérivent la version exacte de KLineGP du manifeste Cargo de l’espace de travail, et ces pages suivent cette version. Les versions épinglées de la chaîne d’outils restent `gpui = "=0.3.0"` et Rust `1.100.0` (edition 2024).
 
 ```sh
 mkdir -p ~/.claude/skills
@@ -44,12 +44,12 @@ cp -R docs/site/skills/klinegp ~/.claude/skills/klinegp
 Copiez le prompt ci-dessous dans un chat ou un assistant de code pour qu'il lise l'index ou le skill avant d'écrire du code :
 
 ```text
-Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP is version 0.2.0 and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
+Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP uses the version listed in SKILL.md and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
 ```
 
 ## Version et limites de confiance
 
-- La documentation et les artefacts décrivent KLineGP `0.2.0` ; les signatures d'API font foi sur docs.rs et les références du skill. Pour les différences de version, voir [Versions et compatibilité](migration.md).
+- La documentation et les artefacts générés suivent la version de KLineGP déclarée dans le manifeste Cargo et indiquée dans SKILL.md ; les signatures d'API font foi sur docs.rs et les références du skill. Pour les différences de version, voir [Versions et compatibilité](migration.md).
 - Le code généré par IA doit être vérifié avec `cargo check` et les tests concernés avant d'être adopté.
 - La documentation et la démo utilisent des données synthétiques déterministes ; KLineGP ne fournit ni flux de marché réel ni moteur de matching.
 

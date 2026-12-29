@@ -10,7 +10,7 @@ A host that depends on the chart library must use the same GPUI version as `klin
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -18,7 +18,7 @@ gpui = "=0.3.0"
 
 ### Which version should I use?
 
-Use the current `0.2.0` release. It adds the read-only event-marker layer and is the baseline for the documentation. Version changes are listed in [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html) and in the repository CHANGELOG.
+Use the latest release published on crates.io; the version in the install snippet above is the current release and the baseline for this documentation. It includes 0.3 capabilities such as real-time subscriptions (`DataLoader::subscribe` and `push_bar`), second and custom periods with `SymbolMeta`, runtime indicator panes, and removing an Overlay by id. Version changes are listed in [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html) and in the repository CHANGELOG.
 
 **Related:** [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html), [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html).
 

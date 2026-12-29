@@ -1,11 +1,11 @@
 ---
 title: Capacidades
-description: Mapa de recursos do KLineGP 0.2.0 com dados, gráficos, indicadores, desenho, eixos, eventos, temas, exportação, desempenho e os limites globais.
+description: Mapa de recursos do KLineGP com dados, gráficos, indicadores, desenho, eixos, eventos, temas, exportação, desempenho e os limites globais.
 ---
 
 # Capacidades
 
-Esta página organiza por área o que o KLineGP `0.2.0` oferece e aponta o guia que detalha cada área. Também explica o que pertence ao host, o que a biblioteca fornece e quais limites globais valem para toda incorporação.
+Esta página organiza por área o que o KLineGP oferece e aponta o guia que detalha cada área. Também explica o que pertence ao host, o que a biblioteca fornece e quais limites globais valem para toda incorporação.
 
 ## Mapa de recursos
 
@@ -36,7 +36,7 @@ Esta página organiza por área o que o KLineGP `0.2.0` oferece e aponta o guia 
 - **Exportação:** `export_svg` retorna apenas uma string SVG de nível de cena; não há exportação de bitmap PNG/JPEG/BMP; consulte [Referência da API View](api-view.md).
 - **Eventos:** `ChartEventListener` cobre doze tipos de eventos de estado, sem domínios de eventos adicionais, prioridade, filtragem ou fila assíncrona; os listeners transmitem de forma síncrona na ordem de registro; consulte [Eventos](events.md).
 - **Marcadores de eventos:** a camada de marcadores é somente leitura e é desenhada apenas no painel de preços principal. Não oferece navegação por teclado por marcador nem foco com Tab, marcadores densos podem ser ignorados na borda do plot e marcadores nunca entram em `overlay_store`; consulte [Marcadores de eventos](markers.md).
-- **Plataforma:** a versão é verificada apenas em macOS arm64.
+- **Plataforma:** os artefatos de lançamento são verificados em macOS arm64; a CI executa builds do workspace e testes headless de `klinegp-core` e GPUI em Linux x86_64 e Windows x86_64; as linhas de base de orçamento de desempenho são medidas apenas em macOS arm64.
 
 ## Próximos passos
 

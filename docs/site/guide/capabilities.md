@@ -1,11 +1,11 @@
 ---
 title: Capabilities
-description: Capability map of KLineGP 0.2.0 covering data, charts, indicators, drawing, axes, events, theming, export, performance and the global boundaries.
+description: Capability map of KLineGP covering data, charts, indicators, drawing, axes, events, theming, export, performance and the global boundaries.
 ---
 
 # Capabilities
 
-This page maps what KLineGP `0.2.0` offers, area by area, and points to the guide that covers each area in depth. It also states what the host owns, what the library owns, and which boundaries apply to every embedding.
+This page maps what KLineGP offers, area by area, and points to the guide that covers each area in depth. It also states what the host owns, what the library owns, and which boundaries apply to every embedding.
 
 ## Capability map
 
@@ -36,7 +36,7 @@ This page maps what KLineGP `0.2.0` offers, area by area, and points to the guid
 - **Export:** `export_svg` returns a scene-level SVG string only; there is no PNG/JPEG/BMP bitmap export; see [View API Reference](api-view.md).
 - **Events:** `ChartEventListener` covers twelve kinds of state events with no extra event domains, priority, filtering or asynchronous queue, and listeners broadcast synchronously in registration order; see [Events](events.md).
 - **Event markers:** the marker layer is read-only and draws on the main price pane only. It offers no per-marker keyboard navigation or Tab focus, dense markers may be skipped at the plot edge, and markers never enter `overlay_store`; see [Event Markers](markers.md).
-- **Platform:** the release is verified on macOS arm64 only.
+- **Platform:** release artifacts are verified on macOS arm64; CI runs workspace builds along with `klinegp-core` and GPUI headless tests on Linux x86_64 and Windows x86_64; performance budget baselines are measured only on macOS arm64.
 
 ## Next steps
 

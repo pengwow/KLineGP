@@ -1,22 +1,31 @@
 ---
 title: 版本与兼容
-description: 版本策略、0.2.0 中 ChartEvent 与 Layer 的破坏性变更、新增事件标记 API 与升级步骤。
+description: 版本策略与宿主升级指南，涵盖 0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
 ---
 
 # 版本与兼容
 
-KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.2.0`（2026-12-25），首个公开版本是 `0.1.0`（2026-12-22）。由于版本仍在 1.0 以下，minor 版本可能包含破坏性 API 变化。本页列出 `0.2.0` 的变化、其中哪些属于源码级破坏性变更，以及宿主如何升级。
+KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.3.0`；首个公开版本是 `0.1.0`（2026-12-22）。由于版本仍在 1.0 以下，minor 版本可能包含破坏性 API 变化。本页说明版本策略以及近期 minor 版本引入的源码级变更。
+
+当前发布版本的安装 pin 见[快速开始](getting-started.md)，并与工作区 Cargo 清单保持一致。下文各段作为永久版本记录保留，方便宿主从上一 minor 或更早版本升级。
 
 ## 版本策略
 
 - 版本遵循 `SemVer`。在 `1.0.0` 之前，minor 版本可能包含破坏性 API 变化，patch 版本只用于修复。
-- 当前版本为 `0.2.0`（2026-12-25 发布）；首个公开版本为 `0.1.0`（2026-12-22 发布）。
+- 当前版本为 `0.3.0`；首个公开版本为 `0.1.0`（2026-12-22 发布）。
+- `0.2.0`（2026-12-25 发布）新增了只读事件标记层；下文保留其变更说明，供从更早版本升级的宿主参考。
 - 版本历史与各版本说明见仓库 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
 - 已发布版本的 API 签名见 [docs.rs/klinegp](https://docs.rs/klinegp) 与 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。
+- crate 版本遵循 SemVer，独立于 `overlay_store` JSON 格式版本；格式版本不变即表示已存储的覆盖物无需迁移。
+- GPUI 采用精确版本固定；升级 KLineGP 时请使用快速开始中列出的匹配 GPUI pin，不要混用 GPUI 版本。
 
-## 0.3 未发布版本的兼容性
+下文每个版本小节都是按引入该变更的版本归档的永久记录。新版本发布时不会改写已发布版本的升级说明。
 
-下一个小版本（0.3，尚未发布）引入以下源码级变更。当前已发布版本仍为 `0.2.0`。
+升级时如果跨过一个或多个 minor 版本，请按顺序阅读中间每个版本的小节，以免遗漏依赖、枚举或结构体的迁移步骤。
+
+## 0.3.0 的破坏性变更与新增
+
+0.3.0 于 2026-12-28 发布，从 0.2.0 升级会带来以下源码级变化。
 
 - `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 现在标记为 `#[non_exhaustive]`。下游穷尽 match 必须增加通配分支（`_`）。
 - `Period` 新增 `Second1`、`Second5`、`Second15`、`Second30`、`Year1` 与 `Custom(PeriodSpec)`，并新增公开类型 `PeriodSpec { unit: PeriodUnit, span: u32 }` 与 `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`。`"Min1"` 等旧周期 JSON 仍可读取；自定义周期使用外部标签形状 `{"Custom":{"unit":"Minute","span":2}}`。由于 `Custom(PeriodSpec)` 携带数据，`Period` 不再是无字段枚举：`period as u8` 等整数转换不再编译。请改用显式 `match`（例如下方 `tag` 映射）、`label()` 或 serde。
@@ -85,13 +94,14 @@ let config = ChartConfig {
 
 ## 升级步骤
 
-1. 更新依赖版本：使用 `klinegp = "0.2.0"` 并固定 `gpui = "=0.3.0"`；只需要计算内核的宿主可以只依赖 `klinegp-core = "0.2.0"`。
-2. 修复 `ChartEvent` 的穷尽匹配，补上两个标记变体（或通配分支）；对 `Layer` 的穷尽匹配补上 `Layer::Marker` 分支。
-3. 如果未使用事件标记，无需其他改动：不会收到新事件或新场景图元，既有的 `SimpleAnnotation` / `SimpleTag`、画线工具、样式面板、分组工具栏、`overlay_store` v1 JSON 与 `TooltipFormatter` 行为保持不变。
-4. 如果要接入标记，请阅读[事件标记](markers.md)与[事件](events.md)，用 `replace_markers` 提交数据，并记住标记是只读展示数据，不写入 `overlay_store`。
-5. 查阅 CHANGELOG 与 docs.rs 获取完整新增列表。`overlay_store` v1 JSON 无需迁移。
+1. 更新依赖版本：使用 `klinegp = "0.3.0"` 并固定 `gpui = "=0.3.0"`；只需要计算内核的宿主可以只依赖 `klinegp-core = "0.3.0"`。
+2. 为 `#[non_exhaustive]` 枚举 `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 的下游穷尽 match 增加通配分支（`_`）。
+3. 把 `Period` 的整数转换（如 `period as u8`）改为显式 `match`、`label()` 或 serde。自定义周期使用 `PeriodSpec`（`unit: PeriodUnit, span`）与外部标签 JSON 形式 `{"Custom": ...}`，`"Min1"` 等既有值仍可读取。
+4. 更新完整结构体字面量与穷尽解构：为 `DisplayOptions` 补 `volume_precision`、为 `ChartConfig` 补 `zoom_enabled` 与 `scroll_enabled`，或使用 `..Default::default()`（或 `ChartConfig::single_pane()` 等基值）并在模式中使用 `..`。`SymbolMeta` 与新视图方法可按需接入。
+5. 如果从早于 `0.2.0` 的版本（如 `0.1.0`）升级，还需执行上文 `0.2.0` 小节的步骤：在显式匹配 `Layer` 时处理 `Layer::Marker`，并覆盖 `ChartEvent` 的 `MarkersChanged` 与 `MarkerInteractionChanged`（显式分支或通配分支）。`replace_markers` 与只读标记模型见[事件标记](markers.md)。
+6. 不调用新 API 的宿主无需改变行为，`overlay_store` v1 JSON 也无需迁移。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
 
-`ChartEvent` 的穷尽匹配修复如下：
+如果需要显式处理 0.2.0 的标记事件、同时兼容后续新增的 `ChartEvent` 变体，可以保留如下通配分支：
 
 ```rust
 match event {
@@ -104,7 +114,7 @@ match event {
 ## 兼容性与平台
 
 - 工具链：Rust 1.100.0 与 edition 2024；GPUI 固定为 `gpui = "=0.3.0"`。
-- 发布环境验证：仅在 macOS arm64 上验证过，其他平台尚未验证。
+- 发布环境验证：发布产物在 macOS arm64 上验证；CI 在 Linux x86_64 与 Windows x86_64 上执行工作区构建以及 `klinegp-core` 与 GPUI headless 测试；性能预算基线仅在 macOS arm64 上度量。
 - 许可证：Apache-2.0。
 - 持久化：`overlay_store` v1 JSON 保持不变，无需迁移。
 
@@ -114,7 +124,7 @@ match event {
 
 ## 相关链接
 
-- [快速开始](getting-started.md) — 安装 `0.2.0` 并匹配固定工具链。
+- [快速开始](getting-started.md) — 安装当前发布版本并匹配固定工具链。
 - [能力](capabilities.md) — 完整功能面与已知边界。
 - [事件标记](markers.md) — 标记数据模型、校验、交互与限制。
 - [事件](events.md) — `ChartEvent` 负载、派发顺序与订阅。

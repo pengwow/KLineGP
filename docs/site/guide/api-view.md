@@ -5,7 +5,7 @@ description: Grouped quick reference for KLineChartView methods, from data loadi
 
 # View API Reference
 
-This page is a grouped quick reference for the public methods of `KLineChartView` at baseline `0.2.0`. Each table lists a method name with a one-line behavior note; full parameter types, return types and doc comments live on [docs.rs/klinegp](https://docs.rs/klinegp). The methods are grouped by feature area rather than by source order, and every method listed here is callable from host code. For walkthroughs see [Data Integration](data-integration.md), [Indicators](indicators.md), [Overlays & Drawing](overlays.md) and [Capabilities](capabilities.md).
+This page is a grouped quick reference for the public methods of `KLineChartView` in the current release. Each table lists a method name with a one-line behavior note; full parameter types, return types and doc comments live on [docs.rs/klinegp](https://docs.rs/klinegp). The methods are grouped by feature area rather than by source order, and every method listed here is callable from host code. For walkthroughs see [Data Integration](data-integration.md), [Indicators](indicators.md), [Overlays & Drawing](overlays.md) and [Capabilities](capabilities.md).
 
 A typical host sequence touches several groups in a row:
 
@@ -243,7 +243,7 @@ Markers are display-only and separate from Overlays; see [Capabilities](capabili
 
 - This page covers `KLineChartView` only. Types and methods of the `klinegp-core` crate (data, indicators, overlays, layout, scene) are documented on [docs.rs/klinegp-core](https://docs.rs/klinegp-core) and in the guides linked below.
 - Test-only `*_for_tests` helpers are compiled behind a test feature and are intentionally omitted here.
-- Signatures are not expanded inline; when a parameter type is unclear, check docs.rs for the exact signature at `0.2.0`.
+- Signatures are not expanded inline; when a parameter type is unclear, check docs.rs for the exact signature in the current release.
 - Configuration is normally done through `ChartConfig` at construction; runtime setters (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) return `false` when the value does not actually change.
 - `push_tick`, `push_bar` and `set_hotkeys` do not request a repaint by themselves; the host schedules the next frame for realtime ticks or complete bars and configures key matching for hotkeys.
 

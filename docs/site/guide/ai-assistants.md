@@ -32,7 +32,7 @@ https://pengwow.github.io/KLineGP/llms/getting-started.md
 
 - The skill's behavior layer is <a href="../ai/skills/klinegp/SKILL.md">SKILL.md</a>: trigger conditions, iron law, task routing, minimal patterns, counterexamples and verification steps. Its `references/` folder holds 24 offline English technical pages. It is plain Markdown with no scripts.
 - Install it by copying the directory into your assistant's skills folder (`~/.claude/skills/klinegp` or a project-level `.claude/skills/klinegp`), or download it from the site path `ai/skills/klinegp`. Other assistants can load it as project rules or a skill.
-- Version facts: the docs and the skill describe `0.2.0`, `gpui = "=0.3.0"` and Rust `1.100.0` (edition 2024).
+- Version facts: SKILL.md and llms.txt derive the exact KLineGP version from the workspace Cargo manifest, and these pages follow that release. The toolchain pins remain `gpui = "=0.3.0"` and Rust `1.100.0` (edition 2024).
 
 ```sh
 mkdir -p ~/.claude/skills
@@ -44,12 +44,12 @@ cp -R docs/site/skills/klinegp ~/.claude/skills/klinegp
 Copy the prompt below into a chat or coding assistant so it reads the index or the skill before writing code:
 
 ```text
-Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP is version 0.2.0 and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
+Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP uses the version listed in SKILL.md and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
 ```
 
 ## Version and trust boundaries
 
-- The docs and artifacts describe KLineGP `0.2.0`; API signatures follow docs.rs and the skill references. For version differences see [Versions & Compatibility](migration.md).
+- The docs and generated artifacts track the KLineGP version declared in the Cargo manifest and recorded in SKILL.md; API signatures follow docs.rs and the skill references. For version differences see [Versions & Compatibility](migration.md).
 - AI-generated code must be verified with `cargo check` and the relevant tests before it is trusted.
 - The docs and demo use deterministic synthetic data; KLineGP provides no real market feed or matching engine.
 

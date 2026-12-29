@@ -32,7 +32,7 @@ https://pengwow.github.io/KLineGP/llms/getting-started.md
 
 - Skill 的行为层是 <a href="../../ai/skills/klinegp/SKILL.md">SKILL.md</a>：包含触发条件、铁律、任务路由、最小模式、反例与验证步骤；`references/` 目录包含 24 篇离线英文技术页。纯 Markdown，不含脚本。
 - 安装方式：把目录复制到助手的 skills 目录（`~/.claude/skills/klinegp` 或项目级 `.claude/skills/klinegp`），或从站点路径 `ai/skills/klinegp` 下载。其他助手可将其作为项目规则或技能加载。
-- 版本事实：文档与 skill 对应 `0.2.0`、`gpui = "=0.3.0"` 与 Rust `1.100.0`（edition 2024）。
+- 版本事实：`SKILL.md` 与 `llms.txt` 从工作区 Cargo 清单派生精确的 KLineGP 版本，文档与 skill 均对应该版本。工具链固定为 `gpui = "=0.3.0"` 与 Rust `1.100.0`（edition 2024）。
 
 ```sh
 mkdir -p ~/.claude/skills
@@ -44,12 +44,12 @@ cp -R docs/site/skills/klinegp ~/.claude/skills/klinegp
 把下面的提示词复制到对话或编码助手中，要求它在写代码前先读索引或 skill：
 
 ```text
-Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP is version 0.2.0 and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
+Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP uses the version listed in SKILL.md and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
 ```
 
 ## 版本与可信边界
 
-- 文档与产物对应 KLineGP `0.2.0`；API 签名以 docs.rs 与 skill references 为准。版本差异见[版本与兼容](migration.md)。
+- 文档与生成产物对应 Cargo 清单中声明并记录在 SKILL.md 里的 KLineGP 版本；API 签名以 docs.rs 与 skill references 为准。版本差异见[版本与兼容](migration.md)。
 - AI 生成的代码必须经过 `cargo check` 与相关测试验证后才能采信。
 - 文档与演示使用确定性合成数据；KLineGP 不提供实盘行情或撮合引擎。
 

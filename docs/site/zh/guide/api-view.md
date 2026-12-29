@@ -5,7 +5,7 @@ description: 按功能分组的 KLineChartView 方法速查，覆盖数据加载
 
 # View API 速查
 
-本页是基线 `0.2.0` 下 `KLineChartView` 公开方法的分组速查。每个表格给出方法名与一句话行为说明；完整参数类型、返回类型与文档注释见 [docs.rs/klinegp](https://docs.rs/klinegp)。方法按功能领域而非源码顺序分组，表中列出的每个方法都可以从宿主代码调用。分步讲解见[数据接入](data-integration.md)、[指标](indicators.md)、[画线与覆盖物](overlays.md)与[能力](capabilities.md)。
+本页是当前发布版本下 `KLineChartView` 公开方法的分组速查。每个表格给出方法名与一句话行为说明；完整参数类型、返回类型与文档注释见 [docs.rs/klinegp](https://docs.rs/klinegp)。方法按功能领域而非源码顺序分组，表中列出的每个方法都可以从宿主代码调用。分步讲解见[数据接入](data-integration.md)、[指标](indicators.md)、[画线与覆盖物](overlays.md)与[能力](capabilities.md)。
 
 宿主的一次典型调用会连续涉及多个分组：
 
@@ -243,7 +243,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 - 本页只覆盖 `KLineChartView`。`klinegp-core` crate 的类型与方法（数据、指标、覆盖物、布局、场景）见 [docs.rs/klinegp-core](https://docs.rs/klinegp-core) 及下方关联指南。
 - 仅测试使用的 `*_for_tests` 辅助方法位于测试 feature 之后，本页有意不列出。
-- 本页不展开参数签名；当参数类型不明确时，请以 docs.rs 上 `0.2.0` 的签名为准。
+- 本页不展开参数签名；当参数类型不明确时，请以 docs.rs 上当前发布版本的签名为准。
 - 配置通常在构造时通过 `ChartConfig` 完成；运行时 setter（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys` 等）在值未实际变化时返回 `false`。
 - `push_tick`、`push_bar` 与 `set_hotkeys` 自身不请求重绘：实时 tick 或完整 bar 的下一帧由宿主调度，快捷键只影响后续按键匹配。
 

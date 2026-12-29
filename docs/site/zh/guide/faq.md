@@ -15,7 +15,7 @@ description: 常见安装、数据、指标、画线、事件标记、Web 演示
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### 应该使用哪个版本？
 
-使用当前 `0.2.0` 版本。它新增了只读事件标记层，也是文档的基线版本。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
+使用 crates.io 上当前最新发布的版本；上方安装片段中的版本即当前发布版本，也是本文档的基线。它包含实时订阅（`DataLoader::subscribe` 与 `push_bar`）、秒级与自定义周期及 `SymbolMeta`、运行时指标窗格、按 id 删除 Overlay 等 0.3 能力。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
 
 **相关链接：** [版本与兼容](migration.md)、[快速开始](getting-started.md)。
 

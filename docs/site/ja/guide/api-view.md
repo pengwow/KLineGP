@@ -5,7 +5,7 @@ description: データロードやビューポート制御からインジケー�
 
 # View API リファレンス
 
-このページは、ベースライン `0.2.0` における `KLineChartView` の公開メソッドをグループ別にまとめたクイックリファレンスです。各表はメソッド名と 1 行の動作説明を列挙します。完全なパラメーター型、戻り値型、ドキュメントコメントは [docs.rs/klinegp](https://docs.rs/klinegp) にあります。メソッドはソース順ではなく機能領域ごとにグループ化され、ここに列挙されたすべてのメソッドはホストコードから呼び出せます。ウォークスルーは[データ連携](data-integration.md)、[インジケーター](indicators.md)、[描画とオーバーレイ](overlays.md)、[機能](capabilities.md)を参照してください。
+このページは、現在のリリースにおける `KLineChartView` の公開メソッドをグループ別にまとめたクイックリファレンスです。各表はメソッド名と 1 行の動作説明を列挙します。完全なパラメーター型、戻り値型、ドキュメントコメントは [docs.rs/klinegp](https://docs.rs/klinegp) にあります。メソッドはソース順ではなく機能領域ごとにグループ化され、ここに列挙されたすべてのメソッドはホストコードから呼び出せます。ウォークスルーは[データ連携](data-integration.md)、[インジケーター](indicators.md)、[描画とオーバーレイ](overlays.md)、[機能](capabilities.md)を参照してください。
 
 一般的なホストのシーケンスは複数のグループを続けて操作します：
 
@@ -243,7 +243,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 - このページは `KLineChartView` のみを扱います。`klinegp-core` クレートの型とメソッド（データ、インジケーター、オーバーレイ、レイアウト、シーン）は [docs.rs/klinegp-core](https://docs.rs/klinegp-core) および下記のガイドで文書化されています。
 - テスト専用の `*_for_tests` ヘルパーはテスト機能の背後でコンパイルされ、ここでは意図的に省略しています。
-- シグネチャはインラインで展開していません。パラメーター型が不明な場合は docs.rs で `0.2.0` の正確なシグネチャを確認してください。
+- シグネチャはインラインで展開していません。パラメーター型が不明な場合は、docs.rs で現在のリリースの正確なシグネチャを確認してください。
 - 構成は通常、構築時に `ChartConfig` で行います。実行時のセッター（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys`、...）は値が実際に変わらない場合 `false` を返します。
 - `push_tick`、`push_bar`、`set_hotkeys` は自ら再描画を要求しません。リアルタイムのティックや完全なバーの次のフレームはホストがスケジュールし、ホットキーのキーマッチングはホストが構成します。
 

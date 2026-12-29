@@ -1,11 +1,11 @@
 ---
 title: Capacidades
-description: Mapa de capacidades de KLineGP 0.2.0 con datos, gráficos, indicadores, dibujo, ejes, eventos, temas, exportación, rendimiento y los límites globales.
+description: Mapa de capacidades de KLineGP con datos, gráficos, indicadores, dibujo, ejes, eventos, temas, exportación, rendimiento y los límites globales.
 ---
 
 # Capacidades
 
-Esta página ordena por áreas lo que ofrece KLineGP `0.2.0` y enlaza la guía que desarrolla cada área. También explica qué posee el anfitrión, qué aporta la biblioteca y qué límites globales se aplican a toda integración.
+Esta página ordena por áreas lo que ofrece KLineGP y enlaza la guía que desarrolla cada área. También explica qué posee el anfitrión, qué aporta la biblioteca y qué límites globales se aplican a toda integración.
 
 ## Mapa de capacidades
 
@@ -36,7 +36,7 @@ Esta página ordena por áreas lo que ofrece KLineGP `0.2.0` y enlaza la guía q
 - **Exportación:** `export_svg` solo devuelve una cadena SVG de nivel de escena; no hay exportación de mapas de bits PNG/JPEG/BMP; consulta [Referencia de la API de View](api-view.md).
 - **Eventos:** `ChartEventListener` cubre doce tipos de eventos de estado, sin dominios de eventos adicionales, prioridad, filtrado ni cola asíncrona; los oyentes difunden de forma síncrona en orden de registro; consulta [Eventos](events.md).
 - **Marcadores de eventos:** la capa de marcadores es de solo lectura y solo se dibuja en el panel principal de precios. No ofrece navegación por teclado por marcador ni foco con Tab, los marcadores densos pueden omitirse en el borde del trazado y los marcadores nunca se escriben en `overlay_store`; consulta [Marcadores de eventos](markers.md).
-- **Plataforma:** la versión solo está verificada en macOS arm64.
+- **Plataforma:** los artefactos de publicación se verifican en macOS arm64; la CI ejecuta compilaciones del workspace y pruebas headless de `klinegp-core` y GPUI en Linux x86_64 y Windows x86_64; las líneas base de presupuesto de rendimiento solo se miden en macOS arm64.
 
 ## Próximos pasos
 

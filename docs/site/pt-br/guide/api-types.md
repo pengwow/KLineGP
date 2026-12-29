@@ -129,7 +129,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 - Esta página é uma referência rápida de campos e semântica, não uma referência completa da API. Assinaturas detalhadas, limites de traits e cada cadeia de métodos ficam em docs.rs.
 - Alguns tipos expõem métodos auxiliares adicionais omitidos aqui de propósito; consulte os guias para comportamento e docs.rs para assinaturas.
 - As reexportações entre crates são definidas em `klinegp/src/lib.rs`; a fachada promove módulos centrais e tipos GPUI não ambíguos à raiz do crate, enquanto os módulos GPUI permanecem em `gpui_adapter`.
-- Os campos documentados aqui descrevem a base `0.2.0`; verifique o CHANGELOG para adições em versões posteriores.
+- Os campos documentados aqui descrevem a versão atual; verifique o CHANGELOG para adições em versões posteriores.
 
 ## Relacionado
 

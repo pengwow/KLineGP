@@ -127,7 +127,7 @@ let id = view
 
 `set_overlay_style(id, style, cx) -> bool` validates and applies a new style; an invalid style, unknown id or locked object returns `false` without changing state. `set_overlay_text(id, text, cx) -> bool` updates the text of an unlocked textual Overlay; the text must be non-empty, single-line and at most 160 characters.
 
-When `ChartConfig::overlay_style_editor` is enabled, selecting an Overlay shows the style panel in the top-right corner of the chart area. It offers 8 theme colors, solid/dashed line style, the preset widths 1.5 / 3 / 6 px, the fill toggle, the percentage-label toggle and reset; controls that do not apply to the selected tool (or that belong to a locked object) are disabled. The panel is hidden while the indicator parameter dialog is open or when the available chart area is too small.
+When `ChartConfig::overlay_style_editor` is enabled, selecting an Overlay shows the style panel in the top-right corner of the chart area. It offers 8 theme colors, solid/dashed line style, the preset widths 1.5 / 3 / 6 px, the fill toggle, the percentage-label toggle and reset; controls that do not apply to the selected tool (or that belong to a locked object) are disabled. The panel is hidden while the indicator parameter dialog is open or when the available chart area is too small. A × button in the panel header clears the selection and hides the panel without deleting the overlay.
 
 ## Toolbar
 

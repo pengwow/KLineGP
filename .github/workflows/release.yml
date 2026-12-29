@@ -78,7 +78,7 @@ jobs:
         run: cargo test --workspace --all-targets
 
       - name: GPUI feature tests
-        run: cargo test -p klinegp-gpui --features gpui-test-support --lib --test element_events --test interaction --test p4_panes --test p5_data --test p6_overlays --test p7_polish
+        run: cargo test -p klinegp-gpui --features gpui-test-support --tests
 
       - name: Dependency guards
         shell: bash
@@ -91,6 +91,16 @@ jobs:
 
       - name: Release script tests
         run: python3 -m unittest scripts/test_bump_version.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+
+      - name: Docs unit tests
+        working-directory: docs/site
+        run: npm ci && npm run test:unit
 
       - name: Prepare generated CHANGELOG body
         if: inputs.bump != 'keep'
@@ -161,7 +171,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Cargo.toml Cargo.lock CHANGELOG.md README.md README.zh-CN.md \
             crates/klinegp-core/README.md crates/klinegp-gpui/README.md crates/klinegp/README.md \
-            crates/klinegp-gpui/Cargo.toml crates/klinegp/Cargo.toml
+            crates/klinegp-gpui/Cargo.toml crates/klinegp/Cargo.toml \
+            docs/site
           git commit -m "chore(release): v${{ steps.bump.outputs.version }}"
           git tag -a "v${{ steps.bump.outputs.version }}" -m "KLineGP ${{ steps.bump.outputs.version }}"
           test -z "$(git status --porcelain)"

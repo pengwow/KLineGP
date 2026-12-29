@@ -15,7 +15,7 @@ Un hôte qui dépend de la bibliothèque de graphique doit utiliser la même ver
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Quelle version dois-je utiliser ?
 
-Utilisez la version actuelle `0.2.0`. Elle ajoute la couche de marqueurs d’événements en lecture seule et sert de base à la documentation. Les changements de version sont listés dans [Versions et compatibilité](migration.md) et dans le CHANGELOG du dépôt.
+Utilisez la dernière version publiée sur crates.io ; la version indiquée dans l’extrait d’installation ci-dessus est la version actuelle et sert de base à cette documentation. Elle inclut les fonctionnalités 0.3 telles que les abonnements en temps réel (`DataLoader::subscribe` et `push_bar`), les périodes en secondes et personnalisées avec `SymbolMeta`, les panneaux d’indicateurs à l’exécution et la suppression d’un Overlay par id. Les changements de version sont listés dans [Versions et compatibilité](migration.md) et dans le CHANGELOG du dépôt.
 
 **Voir aussi :** [Versions et compatibilité](migration.md), [Premiers pas](getting-started.md).
 

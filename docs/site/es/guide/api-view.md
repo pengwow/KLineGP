@@ -5,7 +5,7 @@ description: Referencia rápida agrupada de los métodos de KLineChartView, desd
 
 # Referencia de la API de View
 
-Esta página es una referencia rápida agrupada de los métodos públicos de `KLineChartView` en la base `0.2.0`. Cada tabla enumera un nombre de método con una nota de comportamiento de una línea; los tipos de parámetros completos, los tipos de retorno y los comentarios de documentación están en [docs.rs/klinegp](https://docs.rs/klinegp). Los métodos se agrupan por área funcional en lugar de por orden de código fuente, y cada método listado aquí se puede llamar desde el código del anfitrión. Para recorridos guiados, consulta [Integración de datos](data-integration.md), [Indicadores](indicators.md), [Dibujo y Overlays](overlays.md) y [Capacidades](capabilities.md).
+Esta página es una referencia rápida agrupada de los métodos públicos de `KLineChartView` en la versión actual. Cada tabla enumera un nombre de método con una nota de comportamiento de una línea; los tipos de parámetros completos, los tipos de retorno y los comentarios de documentación están en [docs.rs/klinegp](https://docs.rs/klinegp). Los métodos se agrupan por área funcional en lugar de por orden de código fuente, y cada método listado aquí se puede llamar desde el código del anfitrión. Para recorridos guiados, consulta [Integración de datos](data-integration.md), [Indicadores](indicators.md), [Dibujo y Overlays](overlays.md) y [Capacidades](capabilities.md).
 
 Una secuencia típica del anfitrión toca varios grupos seguidos:
 
@@ -243,7 +243,7 @@ Los marcadores son datos de solo visualización y están separados de los Overla
 
 - Esta página cubre solo `KLineChartView`. Los tipos y métodos del crate `klinegp-core` (datos, indicadores, Overlays, disposición, escena) se documentan en [docs.rs/klinegp-core](https://docs.rs/klinegp-core) y en las guías enlazadas abajo.
 - Los ayudantes `*_for_tests` solo para pruebas se compilan detrás de una característica de prueba y se omiten deliberadamente aquí.
-- Las firmas no se desarrollan en línea; cuando un tipo de parámetro no esté claro, consulta docs.rs para la firma exacta en `0.2.0`.
+- Las firmas no se desarrollan en línea; cuando un tipo de parámetro no esté claro, consulta docs.rs para la firma exacta en la versión actual.
 - La configuración se realiza normalmente en la construcción mediante `ChartConfig`; los definidores en tiempo de ejecución (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) devuelven `false` cuando el valor no cambia realmente.
 - `push_tick`, `push_bar` y `set_hotkeys` no solicitan un redibujo por sí mismos; el anfitrión programa la siguiente trama para ticks en tiempo real o barras completas y configura la coincidencia de teclas para los atajos.
 

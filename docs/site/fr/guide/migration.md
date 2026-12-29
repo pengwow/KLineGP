@@ -1,22 +1,31 @@
 ---
 title: Versions et compatibilité
-description: Politique de versions, changements cassants de ChartEvent et Layer dans 0.2.0, nouvelles API de marqueurs d’événements et étapes de mise à niveau.
+description: Politique de versions et guide de mise à niveau de l’hôte couvrant les changements de 0.3.0 et 0.2.0, les notes de compatibilité et les étapes de migration.
 ---
 
 # Versions et compatibilité
 
-KLineGP suit le versionnage sémantique. La version actuelle est `0.2.0` (2026-12-25) ; la première version publique était `0.1.0` (2026-12-22). Comme la version reste inférieure à 1.0, une version mineure peut inclure des changements d’API cassants. Cette page liste ce qui a changé dans `0.2.0`, quels changements cassent le code source et comment mettre à niveau un hôte.
+KLineGP suit le versionnage sémantique. La version actuelle est `0.3.0` ; la première version publique était `0.1.0` (2026-12-22). Comme la version reste inférieure à 1.0, une version mineure peut inclure des changements d’API cassants. Cette page explique la politique de versions et les changements de code source introduits par les versions mineures récentes.
+
+Les pins d’installation de la version actuelle se trouvent dans [Premiers pas](getting-started.md) et restent alignés avec le manifeste Cargo de l’espace de travail. Les sections ci-dessous sont conservées comme notes de version permanentes pour que les hôtes puissent mettre à niveau depuis la version mineure précédente ou des versions plus anciennes.
 
 ## Politique de versions
 
 - Les versions suivent `SemVer`. Avant `1.0.0`, les versions mineures peuvent inclure des changements d’API cassants, et les versions correctives sont réservées aux corrections.
-- La version courante est `0.2.0` (publiée le 2026-12-25) ; la première version publique est `0.1.0` (publiée le 2026-12-22).
+- La version actuelle est `0.3.0` ; la première version publique est `0.1.0` (publiée le 2026-12-22).
+- La version `0.2.0` (2026-12-25) a ajouté la couche de marqueurs d’événements en lecture seule ; ses changements sont documentés ci-dessous pour les hôtes qui mettent à niveau depuis des versions antérieures.
 - L’historique des versions et les notes par version se trouvent dans le [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) du dépôt.
 - Les signatures d’API de la version publiée sont publiées sur [docs.rs/klinegp](https://docs.rs/klinegp) et [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
+- Les versions de crates suivent SemVer indépendamment de la version du format JSON `overlay_store` ; une version de format inchangée signifie que les Overlays stockés ne nécessitent aucune migration.
+- GPUI est épinglé exactement ; lors de la mise à niveau de KLineGP, utilisez le pin GPUI correspondant indiqué dans Premiers pas plutôt que de mélanger des versions de GPUI.
 
-## Compatibilité de la version 0.3 (non publiée)
+Chaque section de version ci-dessous est un enregistrement permanent regroupé par la version qui a introduit un changement. Les notes de mise à niveau publiées ne sont pas réécrites lorsque de nouvelles versions sortent.
 
-La prochaine version mineure (0.3, non publiée) introduit les changements de code source suivants. La version publiée actuelle reste `0.2.0`.
+Lorsque vous sautez une ou plusieurs versions mineures lors d’une mise à niveau, lisez chaque section intermédiaire dans l’ordre afin de ne manquer aucune étape de migration de dépendance, d’enum ou de structure.
+
+## Changements cassants et ajouts de la version 0.3.0
+
+0.3.0 a été publiée le 2026-12-28 ; la mise à niveau depuis 0.2.0 apporte les changements de code source suivants.
 
 - `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` et `Period` sont désormais `#[non_exhaustive]`. Les correspondances exhaustives dans le code aval doivent ajouter une branche générique (`_`).
 - `Period` ajoute `Second1`, `Second5`, `Second15`, `Second30`, `Year1` et `Custom(PeriodSpec)`, avec les nouveaux types publics `PeriodSpec { unit: PeriodUnit, span: u32 }` et `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Les valeurs JSON de période existantes telles que `"Min1"` restent lisibles ; les périodes personnalisées utilisent la forme externe étiquetée `{"Custom":{"unit":"Minute","span":2}}`. Comme `Custom(PeriodSpec)` porte des données, `Period` n’est plus une enum sans champs : les conversions entières telles que `period as u8` ne compilent plus. Remplacez-les par un `match` explicite (comme la correspondance `tag` ci-dessous), `label()` ou serde.
@@ -85,13 +94,14 @@ La version `0.2.0` ajoute la couche de marqueurs d’événements en lecture seu
 
 ## Étapes de mise à niveau
 
-1. Mettez à jour les versions des dépendances. Utilisez `klinegp = "0.2.0"` et fixez `gpui = "=0.3.0"` ; un hôte qui n’a besoin que du noyau de calcul peut dépendre uniquement de `klinegp-core = "0.2.0"`.
-2. Corrigez les matchs exhaustifs sur `ChartEvent` en ajoutant les deux variantes de marqueur (ou une branche générique), et ajoutez une branche `Layer::Marker` à tout match exhaustif sur `Layer`.
-3. Si vous n’utilisez pas les marqueurs d’événements, aucune autre modification n’est requise : vous ne recevez aucun nouvel événement ni primitive de scène, et le comportement existant de `SimpleAnnotation` / `SimpleTag`, des outils de dessin, de l’éditeur de style, de la barre d’outils groupée, du JSON `overlay_store` v1 et de `TooltipFormatter` reste inchangé.
-4. Si vous voulez adopter les marqueurs, lisez [Marqueurs d’événements](markers.md) et [Événements](events.md), soumettez les données avec `replace_markers` et rappelez-vous que les marqueurs sont des données d’affichage en lecture seule qui ne sont pas écrites dans `overlay_store`.
-5. Consultez le CHANGELOG et docs.rs pour la liste complète des ajouts. Le JSON `overlay_store` v1 ne nécessite aucune migration.
+1. Mettez à jour les versions des dépendances. Utilisez `klinegp = "0.3.0"` et fixez `gpui = "=0.3.0"` ; un hôte qui n’a besoin que du noyau de calcul peut dépendre uniquement de `klinegp-core = "0.3.0"`.
+2. Ajoutez des branches génériques (`_`) aux correspondances exhaustives en aval sur les enums `#[non_exhaustive]` : `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` et `Period`.
+3. Remplacez les conversions entières sur `Period` telles que `period as u8` par un `match` explicite, `label()` ou serde. Les périodes personnalisées utilisent `PeriodSpec` (`unit: PeriodUnit, span`) et la forme JSON étiquetée externe `{"Custom": ...}`, tandis que les valeurs existantes comme `"Min1"` restent lisibles.
+4. Mettez à jour les littéraux de structure complets et la déstructuration exhaustive : ajoutez `volume_precision` sur `DisplayOptions` et `zoom_enabled` ainsi que `scroll_enabled` sur `ChartConfig`, ou utilisez `..Default::default()` (ou une base comme `ChartConfig::single_pane()`) et `..` dans les motifs. Le nouveau `SymbolMeta` et les nouvelles méthodes de la vue sont facultatifs.
+5. Si vous mettez à niveau depuis une version antérieure à `0.2.0` (comme `0.1.0`), appliquez également la section `0.2.0` ci-dessus : gérez `Layer::Marker` dans les correspondances explicites sur `Layer` et couvrez `MarkersChanged` et `MarkerInteractionChanged` sur `ChartEvent` (branches explicites ou branche générique). Voir [Marqueurs d’événements](markers.md) pour `replace_markers` et le modèle de marqueurs en lecture seule.
+6. Les hôtes qui n’appellent pas les nouvelles API n’ont besoin d’aucun changement de comportement, et le JSON `overlay_store` v1 ne nécessite aucune migration. Consultez le CHANGELOG et docs.rs pour la liste complète des ajouts, y compris les nouvelles variantes de `ChartEvent` et les API de panneaux, d’Overlays et de fenêtre d’affichage.
 
-La correction du match exhaustif pour `ChartEvent` ressemble à ceci :
+Pour gérer explicitement les événements de marqueurs de 0.2.0 tout en tolérant des variantes supplémentaires de `ChartEvent`, conservez une branche générique comme celle-ci :
 
 ```rust
 match event {
@@ -104,7 +114,7 @@ match event {
 ## Compatibilité et plateforme
 
 - Chaîne d’outils : Rust 1.100.0 avec edition 2024. GPUI est fixé à `gpui = "=0.3.0"`.
-- Vérification de l’environnement de version : macOS arm64 uniquement ; les autres plateformes n’ont pas été vérifiées.
+- Vérification de l’environnement de publication : les artefacts de publication sont vérifiés sur macOS arm64 ; la CI exécute les builds de l’espace de travail ainsi que les tests headless de `klinegp-core` et de GPUI sur Linux x86_64 et Windows x86_64 ; les références de budgets de performance sont mesurées uniquement sur macOS arm64.
 - Licence : Apache-2.0.
 - Persistance : le JSON `overlay_store` v1 est inchangé et ne nécessite aucune migration.
 
@@ -114,7 +124,7 @@ Il n’existait aucune API publique antérieure, il n’y a donc aucun engagemen
 
 ## Voir aussi
 
-- [Premiers pas](getting-started.md) — installer `0.2.0` et s’aligner sur la chaîne d’outils fixée.
+- [Premiers pas](getting-started.md) — installer la version actuelle et s’aligner sur la chaîne d’outils fixée.
 - [Fonctionnalités](capabilities.md) — la surface complète des fonctionnalités et les limites connues.
 - [Marqueurs d’événements](markers.md) — modèle de données, validation, interaction et limites des marqueurs.
 - [Événements](events.md) — charges utiles de `ChartEvent`, ordre de diffusion et abonnements.

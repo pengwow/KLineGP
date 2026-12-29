@@ -439,7 +439,7 @@ const PAGES = {
     },
     tokens: [
       'llms.txt', 'llms-full.txt', 'SKILL.md', 'ai/skills/klinegp',
-      '0.2.0', 'gpui = "=0.3.0"', 'cargo check',
+      'gpui = "=0.3.0"', 'cargo check',
       'https://pengwow.github.io/KLineGP/llms.txt',
       'https://pengwow.github.io/KLineGP/ai/skills/klinegp/SKILL.md'
     ]
@@ -583,6 +583,20 @@ test('new guide pages avoid the forbidden reference-site keyword and internal re
       assert.equal(FORBIDDEN.test(source), false, locale.code + '/' + slug + ' has forbidden keyword');
       assert.equal(/\/(?:superpowers|adr|research)\//i.test(source), false, locale.code + '/' + slug + ' internal link');
       assert.equal(/\/docs\/benchmarks\//i.test(source), false, locale.code + '/' + slug + ' baseline link');
+    }
+  }
+});
+
+test('getting-started install pins match the workspace version in every locale', () => {
+  const workspaceToml = readFileSync(resolve(SITE_DIR, '../..', 'Cargo.toml'), 'utf8');
+  const version = /^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m.exec(workspaceToml)?.[1];
+  assert.ok(version && /^\d+\.\d+\.\d+$/.test(version), 'workspace semver version');
+  for (const locale of LOCALES) {
+    const source = readFileSync(guideFile(locale, 'getting-started'), 'utf8');
+    assert.ok(source.includes(`klinegp = "${version}"`), locale.code + ' klinegp pin');
+    assert.ok(source.includes(`klinegp-core = "${version}"`), locale.code + ' klinegp-core pin');
+    for (const match of source.matchAll(/klinegp-core = "([^"]+)"/g)) {
+      assert.equal(match[1], version, locale.code + ' klinegp-core version');
     }
   }
 });

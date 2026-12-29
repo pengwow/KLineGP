@@ -5,7 +5,7 @@ description: Referência rápida agrupada dos métodos de KLineChartView, do car
 
 # Referência da API View
 
-Esta página é uma referência rápida agrupada dos métodos públicos de `KLineChartView` na base `0.2.0`. Cada tabela lista um nome de método com uma nota de comportamento em uma linha; tipos completos de parâmetros, tipos de retorno e comentários de documentação ficam em [docs.rs/klinegp](https://docs.rs/klinegp). Os métodos são agrupados por área funcional em vez da ordem do código-fonte, e todo método listado aqui pode ser chamado a partir do código do host. Para passo a passo, consulte [Integração de dados](data-integration.md), [Indicadores](indicators.md), [Desenho e Overlays](overlays.md) e [Capacidades](capabilities.md).
+Esta página é uma referência rápida agrupada dos métodos públicos de `KLineChartView` na versão atual. Cada tabela lista um nome de método com uma nota de comportamento em uma linha; tipos completos de parâmetros, tipos de retorno e comentários de documentação ficam em [docs.rs/klinegp](https://docs.rs/klinegp). Os métodos são agrupados por área funcional em vez da ordem do código-fonte, e todo método listado aqui pode ser chamado a partir do código do host. Para passo a passo, consulte [Integração de dados](data-integration.md), [Indicadores](indicators.md), [Desenho e Overlays](overlays.md) e [Capacidades](capabilities.md).
 
 Uma sequência típica do host percorre vários grupos em seguida:
 
@@ -243,7 +243,7 @@ Os marcadores são apenas dados de exibição e separados dos Overlays; consulte
 
 - Esta página cobre apenas `KLineChartView`. Tipos e métodos do crate `klinegp-core` (dados, indicadores, Overlays, layout, cena) estão documentados em [docs.rs/klinegp-core](https://docs.rs/klinegp-core) e nos guias vinculados abaixo.
 - Auxiliares `*_for_tests` apenas de teste são compilados atrás de um recurso de teste e são omitidos intencionalmente aqui.
-- As assinaturas não são expandidas inline; quando um tipo de parâmetro estiver pouco claro, verifique o docs.rs para a assinatura exata na `0.2.0`.
+- As assinaturas não são expandidas inline; quando um tipo de parâmetro estiver pouco claro, verifique o docs.rs para a assinatura exata na versão atual.
 - A configuração é normalmente feita na construção via `ChartConfig`; setters de tempo de execução (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) retornam `false` quando o valor não muda de fato.
 - `push_tick`, `push_bar` e `set_hotkeys` não solicitam um redesenho por conta própria; o host agenda o próximo quadro para ticks em tempo real ou barras completas e configura a correspondência de teclas para os atalhos.
 

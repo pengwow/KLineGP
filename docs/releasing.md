@@ -30,8 +30,8 @@
 
 ## 一次成功运行会做什么
 
-1. 运行与 `ci.yml` 相同的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试、依赖守卫，并运行发布脚本单测。
-2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`，并追加 release link）。
+1. 运行与 `ci.yml` 对应的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试（使用 `--tests` 跑全部测试目标）、依赖守卫、发布脚本单测与文档站单元测试（`npm ci && npm run test:unit`）。
+2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`，并追加 release link），以及文档站的当前版本槽位（8 语种 `getting-started` / `environment` / `faq` / `migration` 的 `klinegp` / `klinegp-core` 安装 pin、`migration` 前 25 行当前版本 `` `x.y.z` ``、`skills/klinegp/SKILL.md` 的版本行与安装 pin，并用 `node docs/site/scripts/build-ai-assets.mjs --sync-skill` 重新生成提交的 `references/`）。
 3. 提交 `chore(release): vX.Y.Z`，打 annotated tag `vX.Y.Z`。
 4. `cargo metadata --locked` 校验锁文件，`cargo package --workspace --no-verify` 检查三个包都能打包。
 5. 用 Trusted Publishing 认证后推送 `main` 与 tag。
@@ -50,6 +50,11 @@ crates.io 的已发布版本不能覆盖（只能 yank），所以发布流程�
 - GitHub Release 创建失败：同样用 `bump=keep` 重跑；已经存在的 Release 会跳过。
 
 `keep` 不递增也不改文件，所以恢复发布时不要手动改版本号或移动 tag。
+
+## CHANGELOG 与文档版本约束
+
+- **`CHANGELOG.md` 不要保留 `## [Unreleased]` 段**：发布脚本总是把新版本段插到第一个 `## [` 之前，遇到 `[Unreleased]` 会直接报错拒绝发布。预发布说明请先写进 PR 描述；发版时由发布脚本根据上一个 tag 到 HEAD 的提交标题生成 `### Changes`。详细的 `Added`/`Compatibility` 说明可以直接写在 `## [x.y.z]` 段内（位于 `### Changes` 之后）。`migration.md` 等指南里也不能留「下一版本尚未发布」的过时表述。
+- **文档版本漂移防线**：`ci.yml` 的 `docs-unit` 任务、`pages.yml` 的 `build-docs` 和 `release.yml` 都会执行 `npm run test:unit`。其中单测会校验 8 语种安装 pin、`migration` 当前版本槽位与 `SKILL.md` 版本行都和 `Cargo.toml` workspace 版本一致，并要求 `references/` 与页面渲染结果字节一致；正文中的能力描述尽量使用「当前发布版本」这类 timeless 表述，避免硬编码版本号。
 
 ## 本地预览 / 运行版本递增
 

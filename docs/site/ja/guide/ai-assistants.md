@@ -32,7 +32,7 @@ https://pengwow.github.io/KLineGP/llms/getting-started.md
 
 - Skill の振る舞いを定義するのは <a href="../../ai/skills/klinegp/SKILL.md">SKILL.md</a> です：トリガー条件、鉄則、タスクのルーティング、最小パターン、反例、検証手順を含みます。`references/` ディレクトリにはオフラインの英語技術ページが 24 本あります。スクリプトを含まない純粋な Markdown です。
 - インストールは、ディレクトリをアシスタントの skills フォルダ（`~/.claude/skills/klinegp` またはプロジェクトの `.claude/skills/klinegp`）へコピーするか、サイトのパス `ai/skills/klinegp` からダウンロードします。他のアシスタントではプロジェクトルールまたはスキルとして読み込めます。
-- バージョン情報：ドキュメントと skill は `0.2.0`、`gpui = "=0.3.0"`、Rust `1.100.0`（edition 2024）に対応します。
+- バージョン情報：SKILL.md と llms.txt はワークスペースの Cargo マニフェストから正確な KLineGP バージョンを導出し、ドキュメントと skill はそのリリースに対応します。ツールチェーンの固定は `gpui = "=0.3.0"` と Rust `1.100.0`（edition 2024）です。
 
 ```sh
 mkdir -p ~/.claude/skills
@@ -44,12 +44,12 @@ cp -R docs/site/skills/klinegp ~/.claude/skills/klinegp
 以下のプロンプトをチャットまたはコーディングアシスタントにコピーすると、コードを書く前にインデックスまたは skill を読むよう指示できます：
 
 ```text
-Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP is version 0.2.0 and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
+Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP uses the version listed in SKILL.md and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
 ```
 
 ## バージョンと信頼境界
 
-- ドキュメントと成果物は KLineGP `0.2.0` に対応します。API シグネチャは docs.rs と skill の references を正とします。バージョン違いは[バージョンと互換性](migration.md)を参照してください。
+- ドキュメントと生成物は、Cargo マニフェストで定義され SKILL.md に記録された KLineGP のバージョンに対応します。API シグネチャは docs.rs と skill の references を正とします。バージョン違いは[バージョンと互換性](migration.md)を参照してください。
 - AI が生成したコードは、`cargo check` と関連するテストで検証してから採用してください。
 - ドキュメントとデモは決定論的な合成データを使用します。KLineGP は実市場のフィードやマッチングエンジンを提供しません。
 

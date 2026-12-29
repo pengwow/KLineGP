@@ -15,7 +15,7 @@ Ein Host, der von der Chart-Bibliothek abhängt, muss dieselbe GPUI-Version wie 
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Welche Version sollte ich verwenden?
 
-Verwenden Sie das aktuelle Release `0.2.0`. Es ergänzt die schreibgeschützte Ebene der Ereignismarkierungen und ist die Basis für die Dokumentation. Versionsänderungen stehen unter [Versionen & Kompatibilität](migration.md) und im CHANGELOG des Repositorys.
+Verwenden Sie die neueste auf crates.io veröffentlichte Version; die Version im Installationsblock oben ist das aktuelle Release und die Basis dieser Dokumentation. Sie enthält 0.3-Funktionen wie Echtzeit-Abonnements (`DataLoader::subscribe` und `push_bar`), Sekunden- und benutzerdefinierte Perioden mit `SymbolMeta`, Laufzeit-Indikatorbereiche und das Löschen eines Overlays per ID. Versionsänderungen stehen unter [Versionen & Kompatibilität](migration.md) und im CHANGELOG des Repositorys.
 
 **Verwandte Themen:** [Versionen & Kompatibilität](migration.md), [Erste Schritte](getting-started.md).
 

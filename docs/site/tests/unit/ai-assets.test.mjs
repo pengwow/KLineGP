@@ -63,8 +63,12 @@ function buildToTemp(run) {
 
 test('readProjectFacts matches the repository manifests and the Getting Started guide', () => {
   const facts = readProjectFacts(SITE_DIR);
+  // 独立从 Cargo.toml 解析版本，避免断言只复述 readProjectFacts 自身的派生结果。
+  const workspaceToml = readFileSync(resolve(SITE_DIR, '../..', 'Cargo.toml'), 'utf8');
+  const workspaceVersion = /^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m.exec(workspaceToml)?.[1];
+  assert.ok(workspaceVersion && /^\d+\.\d+\.\d+$/.test(workspaceVersion), 'workspace semver version');
   assert.deepEqual(facts, {
-    version: '0.2.0',
+    version: workspaceVersion,
     edition: '2024',
     gpuiPin: '=0.3.0',
     rustChannel: '1.100.0'
@@ -236,6 +240,10 @@ test('SKILL.md has trigger-only frontmatter, verified facts and complete referen
   for (const token of requiredTokens) {
     assert.ok(source.includes(token), 'SKILL.md missing token ' + token);
   }
+  assert.ok(
+    source.split(/\r?\n/).includes(`- KLineGP version: \`${facts.version}\``),
+    'SKILL.md exact version line'
+  );
 
   const referencesDir = join(SITE_DIR, SKILL_SOURCE_DIR, 'references');
   const slugs = skillReferenceSlugs();
@@ -310,4 +318,41 @@ test('renderLlmsIndex keeps links valid when the site base is the root', () => {
   assert.ok(content.includes('https://example.test/llms/getting-started.md'));
   assert.equal(content.includes('https://example.test//llms'), false);
   assert.ok(content.includes('https://example.test/preview-web/'));
+});
+
+test('current release pins and SKILL version match workspace version', () => {
+  const facts = readProjectFacts(SITE_DIR);
+  const skillSource = readFileSync(join(SITE_DIR, SKILL_SOURCE_DIR, 'SKILL.md'), 'utf8');
+  assert.ok(
+    skillSource.split(/\r?\n/).includes(`- KLineGP version: \`${facts.version}\``),
+    'SKILL.md version line matches workspace version'
+  );
+  assert.ok(
+    skillSource.includes(`klinegp = "${facts.version}"`),
+    'SKILL.md install pin matches workspace version'
+  );
+  assert.ok(
+    skillSource.includes(`describe version \`${facts.version}\``),
+    'SKILL.md description version matches workspace version'
+  );
+
+  for (const locale of LOCALES) {
+    const guideDir = locale.dir ? join(SITE_DIR, locale.dir, 'guide') : join(SITE_DIR, 'guide');
+    for (const name of ['getting-started.md', 'environment.md', 'faq.md', 'migration.md']) {
+      const source = readFileSync(join(guideDir, name), 'utf8');
+      const label = locale.code + '/' + name;
+      const pins = [...source.matchAll(/klinegp(?:-core)? = "([^"]+)"/g)];
+      assert.ok(
+        pins.some((match) => match[0].startsWith('klinegp = ')),
+        label + ' has a klinegp = pin'
+      );
+      for (const match of pins) {
+        assert.equal(match[1], facts.version, label + ' pin ' + match[0]);
+      }
+      if (name === 'migration.md') {
+        const head = source.split(/\r?\n/).slice(0, 25).join('\n');
+        assert.ok(head.includes('`' + facts.version + '`'), label + ' head mentions current version');
+      }
+    }
+  }
 });

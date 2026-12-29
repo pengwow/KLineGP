@@ -5,7 +5,7 @@ description: Gruppierte Kurzreferenz der KLineChartView-Methoden, vom Laden der 
 
 # View-API-Referenz
 
-Diese Seite ist eine gruppierte Kurzreferenz der öffentlichen Methoden von `KLineChartView` auf Basis `0.2.0`. Jede Tabelle listet einen Methodennamen mit einer einzeiligen Verhaltensnotiz; vollständige Parametertypen, Rückgabetypen und Dokumentationskommentare stehen auf [docs.rs/klinegp](https://docs.rs/klinegp). Die Methoden sind nach Funktionsbereichen statt nach Quellreihenfolge gruppiert, und jede hier aufgeführte Methode ist aus Host-Code aufrufbar. Für Durchläufe siehe [Datenanbindung](data-integration.md), [Indikatoren](indicators.md), [Zeichnen & Overlays](overlays.md) und [Funktionen](capabilities.md).
+Diese Seite ist eine gruppierte Kurzreferenz der öffentlichen Methoden von `KLineChartView` im aktuellen Release. Jede Tabelle listet einen Methodennamen mit einer einzeiligen Verhaltensnotiz; vollständige Parametertypen, Rückgabetypen und Dokumentationskommentare stehen auf [docs.rs/klinegp](https://docs.rs/klinegp). Die Methoden sind nach Funktionsbereichen statt nach Quellreihenfolge gruppiert, und jede hier aufgeführte Methode ist aus Host-Code aufrufbar. Für Durchläufe siehe [Datenanbindung](data-integration.md), [Indikatoren](indicators.md), [Zeichnen & Overlays](overlays.md) und [Funktionen](capabilities.md).
 
 Eine typische Host-Sequenz berührt mehrere Gruppen nacheinander:
 
@@ -243,7 +243,7 @@ Markierungen sind reine Anzeigedaten und getrennt von Overlays; Semantik und Gre
 
 - Diese Seite deckt nur `KLineChartView` ab. Typen und Methoden des Crates `klinegp-core` (Daten, Indikatoren, Overlays, Layout, Szene) sind auf [docs.rs/klinegp-core](https://docs.rs/klinegp-core) und in den unten verlinkten Leitfäden dokumentiert.
 - Test-Helfer `*_for_tests` werden hinter einem Test-Feature kompiliert und hier absichtlich weggelassen.
-- Signaturen werden nicht inline ausgeschrieben; wenn ein Parametertyp unklar ist, prüfen Sie auf docs.rs die genaue Signatur für `0.2.0`.
+- Signaturen werden nicht inline ausgeschrieben; wenn ein Parametertyp unklar ist, prüfen Sie auf docs.rs die genaue Signatur im aktuellen Release.
 - Die Konfiguration erfolgt normalerweise beim Erstellen über `ChartConfig`; Laufzeit-Setter (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) liefern `false`, wenn sich der Wert nicht tatsächlich ändert.
 - `push_tick`, `push_bar` und `set_hotkeys` fordern selbst kein Neuzeichnen an; der Host plant den nächsten Frame für Echtzeit-Ticks oder vollständige Balken und konfiguriert die Tastenabgleichung für Hotkeys.
 

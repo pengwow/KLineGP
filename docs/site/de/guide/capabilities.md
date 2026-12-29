@@ -1,11 +1,11 @@
 ---
 title: Funktionen
-description: Funktionsübersicht von KLineGP 0.2.0 mit Daten, Charts, Indikatoren, Zeichnen, Achsen, Ereignissen, Design, Export, Leistung und den globalen Grenzen.
+description: Funktionsübersicht von KLineGP mit Daten, Charts, Indikatoren, Zeichnen, Achsen, Ereignissen, Design, Export, Leistung und den globalen Grenzen.
 ---
 
 # Funktionen
 
-Diese Seite ordnet die Funktionen von KLineGP `0.2.0` nach Bereichen und verweist auf den Leitfaden, der jeden Bereich vertieft behandelt. Außerdem beschreibt sie, was der Host und was die Bibliothek verantwortet und welche globalen Grenzen für jede Einbettung gelten.
+Diese Seite ordnet die Funktionen von KLineGP nach Bereichen und verweist auf den Leitfaden, der jeden Bereich vertieft behandelt. Außerdem beschreibt sie, was der Host und was die Bibliothek verantwortet und welche globalen Grenzen für jede Einbettung gelten.
 
 ## Funktionsübersicht
 
@@ -36,7 +36,7 @@ Diese Seite ordnet die Funktionen von KLineGP `0.2.0` nach Bereichen und verweis
 - **Export:** `export_svg` liefert nur einen SVG-String auf Szenenebene; es gibt keinen PNG-/JPEG-/BMP-Bitmapexport; siehe [View-API-Referenz](api-view.md).
 - **Ereignisse:** `ChartEventListener` deckt zwölf Arten von Zustandsereignissen ab, ohne zusätzliche Ereignisdomänen, Priorität, Filterung oder asynchrone Warteschlange; Listener verteilen synchron in Registrierungsreihenfolge; siehe [Ereignisse](events.md).
 - **Ereignismarkierungen:** Die Marker-Ebene ist schreibgeschützt und zeichnet nur im Haupt-Preisbereich. Es gibt keine Tastaturnavigation pro Marker und keinen Tab-Fokus, dichte Marker können am Rand der Zeichenfläche übersprungen werden, und Marker gelangen nie in `overlay_store`; siehe [Ereignismarkierungen](markers.md).
-- **Plattform:** Die Version ist nur auf macOS arm64 verifiziert.
+- **Plattform:** Release-Artefakte werden auf macOS arm64 verifiziert; die CI führt Workspace-Builds sowie `klinegp-core`- und GPUI-Headless-Tests auf Linux x86_64 und Windows x86_64 aus; Leistungsbudget-Baselines werden nur auf macOS arm64 gemessen.
 
 ## Nächste Schritte
 

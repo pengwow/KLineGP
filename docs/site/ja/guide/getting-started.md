@@ -1,6 +1,6 @@
 ---
 title: はじめに
-description: KLineGP 0.2.0 をインストールし、固定された Rust と GPUI のバージョンに合わせて、最初のウィンドウを表示し、サンプルを確認します。
+description: KLineGP をインストールし、固定された Rust と GPUI のバージョンに合わせて、最初のウィンドウを表示し、サンプルを確認します。
 ---
 
 # はじめに
@@ -21,11 +21,11 @@ KLineGP は、GPUI で構築するデスクトップアプリケーション向�
 
 ## インストール
 
-KLineGP `0.2.0` は Apache-2.0 ライセンスで [crates.io](https://crates.io/crates/klinegp) に公開されています。ホストの `Cargo.toml` にファサードと対応する GPUI の依存関係を追加します：
+KLineGP は Apache-2.0 ライセンスで [crates.io](https://crates.io/crates/klinegp) に公開されています。ホストの `Cargo.toml` にファサードと対応する GPUI の依存関係を追加します：
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +33,7 @@ GPUI を使わずにデータ、インジケーター、シーン構築のみを
 
 ```toml
 [dependencies]
-klinegp-core = "0.2.0"
+klinegp-core = "0.3.0"
 ```
 
 API リファレンス：[docs.rs/klinegp](https://docs.rs/klinegp) と [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。バージョン履歴：[CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。

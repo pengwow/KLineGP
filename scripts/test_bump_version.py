@@ -228,5 +228,79 @@ class EndToEndTests(unittest.TestCase):
                 )
 
 
+class ChangelogAndDocsGuardTests(unittest.TestCase):
+    def test_repository_changelog_has_no_unreleased_blocks(self) -> None:
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"(?m)^## \[Unreleased\]", changelog))
+        first_heading = re.search(r"(?m)^## \[", changelog)
+        self.assertIsNotNone(first_heading)
+        self.assertRegex(changelog[first_heading.start() :], r"^## \[\d+\.\d+\.\d+\] - ")
+
+    def test_insert_changelog_rejects_unreleased_sections(self) -> None:
+        changelog = (
+            "# Changelog\n\n## [Unreleased]\n\n- pending\n\n## [0.3.0] - 2026-12-28\n"
+        )
+        with self.assertRaises(bump_version.BumpError):
+            bump_version.insert_changelog_section(
+                changelog, "0.3.0", "0.4.0", "2026-12-29", "### Changes\n\n- x\n"
+            )
+
+    def test_docs_pins_and_skill_update_keep_gpui_and_history(self) -> None:
+        old, new = "0.3.0", "0.4.0"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            copy_release_inputs(root)
+            notes = root / "notes.md"
+            notes.write_text("### Changes\n\n- Docs sync. (`abc1234`)\n", encoding="utf-8")
+            guide_dir = root / "docs/site/zh/guide"
+            guide_dir.mkdir(parents=True)
+            for name in bump_version.DOCS_PIN_GUIDES:
+                extra = ""
+                if name == "migration.md":
+                    extra = ("\n填充行\n" * 25) + "\n## 历史\n\n- `0.3.0` 历史段不改\n"
+                (guide_dir / name).write_text(
+                    "# 标题\n\n`0.3.0` 当前版本\n\ngpui = \"=0.3.0\"\nklinegp = \"0.3.0\"\n"
+                    + (
+                        "klinegp-core = \"0.3.0\"\n"
+                        if name == "getting-started.md"
+                        else ""
+                    )
+                    + extra,
+                    encoding="utf-8",
+                )
+            skill_path = root / "docs/site/skills/klinegp/SKILL.md"
+            skill_path.parent.mkdir(parents=True)
+            skill_path.write_text(
+                "- KLineGP version: `0.3.0`\n"
+                "- Documentation and references describe version `0.3.0`; see migration.\n"
+                "klinegp = \"0.3.0\"\ngpui = \"=0.3.0\"\n",
+                encoding="utf-8",
+            )
+
+            bump_version.apply_bump(
+                root,
+                "minor",
+                date="2026-12-29",
+                notes=notes.read_text(encoding="utf-8"),
+                dry_run=False,
+            )
+
+            for name in bump_version.DOCS_PIN_GUIDES:
+                text = (guide_dir / name).read_text(encoding="utf-8")
+                self.assertIn('klinegp = "0.4.0"', text)
+                self.assertIn('gpui = "=0.3.0"', text)
+            self.assertIn("klinegp-core = \"0.4.0\"", (guide_dir / "getting-started.md").read_text(encoding="utf-8"))
+            migration = (guide_dir / "migration.md").read_text(encoding="utf-8")
+            self.assertIn("`0.4.0` 当前版本", migration)
+            # 第 26 行之后的历史段保留旧版本说明。
+            self.assertIn("`0.3.0` 历史段不改", migration)
+            skill = skill_path.read_text(encoding="utf-8")
+            self.assertIn("- KLineGP version: `0.4.0`", skill)
+            self.assertIn("describe version `0.4.0`", skill)
+            self.assertNotIn("`0.3.0`", skill)
+            self.assertIn('klinegp = "0.4.0"', skill)
+            self.assertIn('gpui = "=0.3.0"', skill)
+
+
 if __name__ == "__main__":
     unittest.main()

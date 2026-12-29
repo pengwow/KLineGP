@@ -57,8 +57,6 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 - fix(site): keep appearance switch in the nav bar (`7fc8f98`)
 - feat(site): support eight locales and browser detection (`788ed6f`)
 
-## [Unreleased]
-
 ### Added
 
 - `SymbolMeta` display metadata (`price_precision`, `volume_precision`, `display_name`) exported from `klinegp-core` and the `klinegp` facade; the view API adds `set_symbol_meta(meta, cx)` and `symbol_meta()`.
@@ -155,10 +153,6 @@ let config = ChartConfig {
 - chore(release): add manual SemVer release workflow (`3a4f49f`)
 - docs: record 0.1.0 crates.io publication (`4505cd3`)
 
-## [Unreleased] — 0.2.0 (next release target)
-
-This is the next release target; version 0.2.0 has not been published and no release tag has been created. Keep the heading as `[Unreleased]` so `scripts/bump_version.py` can insert the dated 0.2.0 section when releasing; at that time, remove this pre-release block manually (the script inserts a new section, it does not replace this one).
-
 ### Added
 
 - Read-only, host-owned event marker layer: `ChartMarker`, `MarkerId`, `MarkerAnchor` (`Bar` and `Point`), `MarkerSide` (`Above` / `Below`), `MarkerStyle` (theme palette index 0..8), `MarkerDetail` and `MarkerError`, plus `validate_markers`, bubble/card/frame layout and hit-test helpers exported from `klinegp-core` and the `klinegp` facade.
@@ -169,7 +163,7 @@ This is the next release target; version 0.2.0 has not been published and no rel
 
 ### Compatibility
 
-- Source-level breaking change for downstream exhaustive matches on `ChartEvent` (two new variants) and `Layer` (new `Marker` variant); the next release target is 0.2.0, not a 0.1.x patch.
+- Source-level breaking change for downstream exhaustive matches on `ChartEvent` (two new variants) and `Layer` (new `Marker` variant); under pre-1.0 SemVer these ship in minor 0.2.0, not a 0.1.x patch.
 - Hosts that do not call `replace_markers` get no new scene primitives, hits or events; `SimpleAnnotation` / `SimpleTag`, drawing tools, the style editor, grouped toolbar, `overlay_store` v1 JSON and existing `TooltipFormatter` behavior are unchanged.
 - Event markers are display-only and not persisted: they are not part of `Overlay` or `overlay_store`, carry no buy/sell/order/strategy semantics, and are limited to the main price pane in this release.
 

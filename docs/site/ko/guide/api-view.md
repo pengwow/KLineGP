@@ -5,7 +5,7 @@ description: 데이터 로드와 뷰포트 제어부터 지표, 오버레이, �
 
 # View API 빠른 참조
 
-이 페이지는 베이스라인 `0.2.0`의 `KLineChartView` 공개 메서드를 그룹별로 정리한 빠른 참조입니다. 각 표는 메서드 이름과 한 줄 동작 설명을 나열합니다. 전체 매개변수 타입, 반환 타입, 문서 주석은 [docs.rs/klinegp](https://docs.rs/klinegp)에 있습니다. 메서드는 소스 순서가 아니라 기능 영역별로 그룹화되며, 여기에 나열된 모든 메서드는 호스트 코드에서 호출할 수 있습니다. 단계별 안내는 [데이터 연동](data-integration.md), [지표](indicators.md), [드로잉과 오버레이](overlays.md), [기능](capabilities.md)을 참고하세요.
+이 페이지는 현재 릴리스의 `KLineChartView` 공개 메서드를 그룹별로 정리한 빠른 참조입니다. 각 표는 메서드 이름과 한 줄 동작 설명을 나열합니다. 전체 매개변수 타입, 반환 타입, 문서 주석은 [docs.rs/klinegp](https://docs.rs/klinegp)에 있습니다. 메서드는 소스 순서가 아니라 기능 영역별로 그룹화되며, 여기에 나열된 모든 메서드는 호스트 코드에서 호출할 수 있습니다. 단계별 안내는 [데이터 연동](data-integration.md), [지표](indicators.md), [드로잉과 오버레이](overlays.md), [기능](capabilities.md)을 참고하세요.
 
 일반적인 호스트 시퀀스는 여러 그룹을 연달아 거칩니다:
 
@@ -243,7 +243,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 - 이 페이지는 `KLineChartView`만 다룹니다. `klinegp-core` 크레이트의 타입과 메서드(데이터, 지표, 오버레이, 레이아웃, 씬)는 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)와 아래의 가이드에 문서화되어 있습니다.
 - 테스트 전용 `*_for_tests` 헬퍼는 테스트 기능 뒤에 컴파일되며 여기서 의도적으로 생략합니다.
-- 시그니처는 인라인으로 펼치지 않습니다. 매개변수 타입이 불분명하면 docs.rs에서 `0.2.0`의 정확한 시그니처를 확인하세요.
+- 시그니처는 인라인으로 펼치지 않습니다. 매개변수 타입이 불분명하면 docs.rs에서 현재 릴리스의 정확한 시그니처를 확인하세요.
 - 구성은 보통 생성 시 `ChartConfig`로 합니다. 런타임 setter(`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...)는 값이 실제로 바뀌지 않으면 `false`를 반환합니다.
 - `push_tick`, `push_bar`, `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 실시간 틱이나 완전한 바의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
 
