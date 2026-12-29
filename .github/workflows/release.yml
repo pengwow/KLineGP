@@ -35,6 +35,11 @@ on:
         description: "只检查并打包，不推送、不发布"
         type: boolean
         default: false
+      extra_notes:
+        description: "附加 Markdown（如 ### Compatibility 兼容说明），同时写入 CHANGELOG 与 GitHub Release"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -105,6 +110,8 @@ jobs:
       - name: Prepare generated CHANGELOG body
         if: inputs.bump != 'keep'
         shell: bash
+        env:
+          EXTRA_NOTES: ${{ inputs.extra_notes }}
         run: |
           set -euo pipefail
           previous="$(git describe --tags --abbrev=0 2>/dev/null || true)"
@@ -117,6 +124,10 @@ jobs:
             echo "### Changes"
             echo
             git log --no-merges --max-count=50 --pretty='- %s (`%h`)' "$range"
+            if [ -n "$EXTRA_NOTES" ]; then
+              echo
+              printf '%s\n' "$EXTRA_NOTES"
+            fi
           } > /tmp/release-changelog.md
           if ! grep -q '^- ' /tmp/release-changelog.md; then
             echo "No commits since ${previous:-the beginning of history}; nothing to release." >&2
@@ -161,6 +172,12 @@ jobs:
 
       - name: Validate bumped workspace
         run: cargo metadata --locked --no-deps --format-version 1 > /dev/null
+
+      # GITHUB_TOKEN 推送不会触发 CI；版本递增后必须当场复验文档 pin 与 references 一致性。
+      - name: Docs unit tests after version bump
+        if: inputs.bump != 'keep'
+        working-directory: docs/site
+        run: npm run test:unit
 
       - name: Commit and tag
         if: inputs.bump != 'keep'
@@ -210,6 +227,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.bump.outputs.version }}
+          EXTRA_NOTES: ${{ inputs.extra_notes }}
         run: |
           set -euo pipefail
           tag="v${VERSION}"
@@ -229,6 +247,10 @@ jobs:
             echo "## KLineGP ${VERSION}"
             echo
             git log --no-merges --max-count=50 --pretty='- %s (`%h`)' "$range"
+            if [ -n "$EXTRA_NOTES" ]; then
+              echo
+              printf '%s\n' "$EXTRA_NOTES"
+            fi
             echo
             echo "$compare"
           } > /tmp/release-notes.md

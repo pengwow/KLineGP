@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import shutil
 import subprocess
@@ -34,6 +35,59 @@ def copy_release_inputs(destination: Path) -> None:
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    write_stub_ai_assets(destination)
+
+
+def write_stub_ai_assets(destination: Path, body: str | None = None) -> Path:
+    target = destination / "docs/site/scripts/ai-assets.mjs"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body if body is not None else STUB_AI_ASSETS, encoding="utf-8")
+    return target
+
+
+STUB_AI_ASSETS = """import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export function syncSkillReferences({ siteDir }) {
+  if (typeof siteDir !== "string" || !siteDir.endsWith("docs/site")) {
+    throw new Error("syncSkillReferences expects { siteDir: <.../docs/site> }");
+  }
+  const refsDir = join(siteDir, "skills", "klinegp", "references");
+  mkdirSync(refsDir, { recursive: true });
+  writeFileSync(
+    join(refsDir, "stub-sync.json"),
+    JSON.stringify({ siteDir, matchesCwd: siteDir === process.cwd() })
+  );
+}
+"""
+
+
+def write_minimal_docs_inputs(root: Path) -> Path:
+    guide_dir = root / "docs/site/zh/guide"
+    guide_dir.mkdir(parents=True, exist_ok=True)
+    for name in bump_version.DOCS_PIN_GUIDES:
+        extra = ""
+        if name == "migration.md":
+            extra = ("\n填充行\n" * 25) + "\n## 历史\n\n- `0.3.0` 历史段不改\n"
+        (guide_dir / name).write_text(
+            "# 标题\n\n`0.3.0` 当前版本\n\ngpui = \"=0.3.0\"\nklinegp = \"0.3.0\"\n"
+            + (
+                "klinegp-core = \"0.3.0\"\n"
+                if name == "getting-started.md"
+                else ""
+            )
+            + extra,
+            encoding="utf-8",
+        )
+    skill_path = root / "docs/site/skills/klinegp/SKILL.md"
+    skill_path.parent.mkdir(parents=True, exist_ok=True)
+    skill_path.write_text(
+        "- KLineGP version: `0.3.0`\n"
+        "- Documentation and references describe version `0.3.0`; see migration.\n"
+        "klinegp = \"0.3.0\"\ngpui = \"=0.3.0\"\n",
+        encoding="utf-8",
+    )
+    return guide_dir
 
 
 def snapshot(root: Path) -> dict[str, bytes]:
@@ -252,30 +306,8 @@ class ChangelogAndDocsGuardTests(unittest.TestCase):
             copy_release_inputs(root)
             notes = root / "notes.md"
             notes.write_text("### Changes\n\n- Docs sync. (`abc1234`)\n", encoding="utf-8")
-            guide_dir = root / "docs/site/zh/guide"
-            guide_dir.mkdir(parents=True)
-            for name in bump_version.DOCS_PIN_GUIDES:
-                extra = ""
-                if name == "migration.md":
-                    extra = ("\n填充行\n" * 25) + "\n## 历史\n\n- `0.3.0` 历史段不改\n"
-                (guide_dir / name).write_text(
-                    "# 标题\n\n`0.3.0` 当前版本\n\ngpui = \"=0.3.0\"\nklinegp = \"0.3.0\"\n"
-                    + (
-                        "klinegp-core = \"0.3.0\"\n"
-                        if name == "getting-started.md"
-                        else ""
-                    )
-                    + extra,
-                    encoding="utf-8",
-                )
+            guide_dir = write_minimal_docs_inputs(root)
             skill_path = root / "docs/site/skills/klinegp/SKILL.md"
-            skill_path.parent.mkdir(parents=True)
-            skill_path.write_text(
-                "- KLineGP version: `0.3.0`\n"
-                "- Documentation and references describe version `0.3.0`; see migration.\n"
-                "klinegp = \"0.3.0\"\ngpui = \"=0.3.0\"\n",
-                encoding="utf-8",
-            )
 
             bump_version.apply_bump(
                 root,
@@ -300,6 +332,106 @@ class ChangelogAndDocsGuardTests(unittest.TestCase):
             self.assertNotIn("`0.3.0`", skill)
             self.assertIn('klinegp = "0.4.0"', skill)
             self.assertIn('gpui = "=0.3.0"', skill)
+
+    def test_node_sync_receives_site_dir_and_cwd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            copy_release_inputs(root)
+            notes = "### Changes\n\n- Sync refs.\n"
+            bump_version.apply_bump(
+                root.resolve(), "patch", date="2026-12-29", notes=notes, dry_run=False
+            )
+            marker = root / "docs/site/skills/klinegp/references/stub-sync.json"
+            self.assertTrue(marker.is_file(), "node sync branch must run and produce marker")
+            payload = json.loads(marker.read_text(encoding="utf-8"))
+            self.assertTrue(payload["matchesCwd"])
+            self.assertTrue(payload["siteDir"].endswith("docs/site"))
+
+    def test_node_sync_failure_rolls_back_all_files(self) -> None:
+        failing_stub = """import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export function syncSkillReferences({ siteDir }) {
+  const refsDir = join(siteDir, "skills", "klinegp", "references");
+  writeFileSync(join(refsDir, "existing.md"), "corrupted references\\n");
+  writeFileSync(join(refsDir, "partial-new.md"), "partial file\\n");
+  throw new Error("simulated sync failure");
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            copy_release_inputs(root)
+            write_minimal_docs_inputs(root)
+            existing_ref = root / "docs/site/skills/klinegp/references/existing.md"
+            existing_ref.parent.mkdir(parents=True, exist_ok=True)
+            existing_ref.write_text("original references\n", encoding="utf-8")
+            write_stub_ai_assets(root, failing_stub)
+            notes = root / "notes.md"
+            notes.write_text("### Changes\n\n- Rollback test.\n", encoding="utf-8")
+            before = snapshot(root)
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "minor",
+                    "--root",
+                    str(root),
+                    "--notes-file",
+                    str(notes),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("failed to sync skill references", result.stderr)
+            after = snapshot(root)
+            diffs = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+            self.assertEqual(diffs, set(), f"rollback left modified files: {sorted(diffs)}")
+
+    def test_missing_ai_assets_module_rolls_back(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            copy_release_inputs(root)
+            ai_assets = root / "docs/site/scripts/ai-assets.mjs"
+            ai_assets.unlink()
+            before = snapshot(root)
+            with self.assertRaises(bump_version.BumpError):
+                bump_version.apply_bump(
+                    root, "patch", date="2026-12-29", notes="### Changes\n\n- x\n", dry_run=False
+                )
+            self.assertEqual(snapshot(root), before)
+
+    def test_insert_changelog_preserves_changes_and_compatibility_sections(self) -> None:
+        body = (
+            "### Changes\n\n- feat: add thing (`abc1234`)\n\n"
+            "### Compatibility\n\n- `OldType` replaced by `NewType`.\n"
+        )
+        updated = bump_version.insert_changelog_section(
+            "# Changelog\n\n## [0.3.0] - 2026-12-28\n\n- old\n", "0.3.0", "0.4.0", "2026-12-29", body
+        )
+        self.assertIn("## [0.4.0] - 2026-12-29\n\n" + body, updated)
+        self.assertLess(updated.index("### Changes"), updated.index("### Compatibility"))
+        self.assertLess(updated.index("### Compatibility"), updated.index("## [0.3.0]"))
+
+    def test_release_workflow_rechecks_docs_after_bump_and_supports_extra_notes(self) -> None:
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("extra_notes:", text)
+        self.assertIn("EXTRA_NOTES: ${{ inputs.extra_notes }}", text)
+        self.assertIn('printf \'%s\\n\' "$EXTRA_NOTES"', text)
+
+        bump_idx = text.index("- name: Bump workspace version")
+        validate_idx = text.index("- name: Validate bumped workspace")
+        post_idx = text.index("- name: Docs unit tests after version bump")
+        commit_idx = text.index("- name: Commit and tag")
+        self.assertTrue(bump_idx < validate_idx < post_idx < commit_idx)
+        post_step = text[post_idx:commit_idx]
+        self.assertIn("npm run test:unit", post_step)
+        self.assertIn("inputs.bump != 'keep'", post_step)
+
+        release_step = text[text.index("- name: Create GitHub Release") :]
+        self.assertIn("EXTRA_NOTES", release_step)
 
 
 if __name__ == "__main__":

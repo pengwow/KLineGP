@@ -338,12 +338,22 @@ def apply_bump(
         if text != path.read_text(encoding="utf-8")
     )
     if not dry_run:
-        for path, text in updates.items():
-            path.write_text(text, encoding="utf-8")
-        # references 快照必须从更新后的英文页面派生，保证仓库内 skill 测试字节一致。
-        # 直接 import 并调用，避免 macOS /tmp 符号链接导致 build-ai-assets 的 isEntrypoint 判断失效。
-        ai_assets = root / "docs/site/scripts/ai-assets.mjs"
-        if ai_assets.is_file():
+        # references 必须从已落盘的更新页面派生，所以先写盘再同步；同步或写盘一旦失败必须完整回滚，
+        # 避免本地或 CI 留下半 bump 状态。
+        original_bytes = {path: path.read_bytes() for path in updates}
+        skill_dir = root / "docs/site/skills/klinegp"
+        skill_snapshot = (
+            {path: path.read_bytes() for path in skill_dir.rglob("*") if path.is_file()}
+            if skill_dir.is_dir()
+            else {}
+        )
+        try:
+            for path, text in updates.items():
+                path.write_text(text, encoding="utf-8")
+            # 直接 import 并调用，避免 macOS /tmp 符号链接导致 build-ai-assets 的 isEntrypoint 判断失效。
+            ai_assets = root / "docs/site/scripts/ai-assets.mjs"
+            if not ai_assets.is_file():
+                raise BumpError(f"missing AI assets module: {ai_assets}")
             module_url = ai_assets.resolve().as_uri()
             sync_code = (
                 f'import {{ syncSkillReferences }} from "{module_url}"; '
@@ -364,6 +374,16 @@ def apply_bump(
                 ) from error
             except OSError as error:
                 raise BumpError(f"failed to run node for skill references: {error}") from error
+        except Exception:
+            for path, data in original_bytes.items():
+                path.write_bytes(data)
+            if skill_dir.is_dir():
+                for existing in skill_dir.rglob("*"):
+                    if existing.is_file() and existing not in skill_snapshot:
+                        existing.unlink()
+            for path, data in skill_snapshot.items():
+                path.write_bytes(data)
+            raise
     return old, new, changed
 
 
