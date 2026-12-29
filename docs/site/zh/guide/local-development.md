@@ -15,6 +15,7 @@ description: 仓库结构、本地校验命令、预览构建、性能门禁、�
 | `crates/klinegp-gpui` | GPUI 0.3 适配层：`KLineChartView`、自定义 Element、painter、文本缓存与输入。 |
 | `crates/klinegp` | 统一门面以及 `overlay_store`。 |
 | `demo/preview-web` | 独立 Cargo workspace 中的静态 GPUI Web 预览。 |
+| `demo/preview-tui-web` | 独立 Cargo workspace 中的浏览器 TUI 预览，由 `klinegp-tui`（启用 `app` feature）编译到 WebAssembly。 |
 | `demo/preview-desktop` | 独立 Cargo workspace 中的桌面预览。 |
 | `demo/preview-data` | 两个预览共用的确定性合成行情与 `CHANNEL` 指标。 |
 | `docs/site` | VitePress 文档中心；独立 npm 子项目，仓库根目录没有 npm 文件。 |
@@ -40,7 +41,7 @@ cargo run --release -p klinegp-gpui --example basic_candles
 
 - `klinegp-core` 必须与 GPUI 解耦，由 CI 依赖守卫强制检查；只允许单一 `gpui 0.3.0`，禁止重复版本；`gpui-test-support` 仅用于测试。
 - 文档站检查包含单测（含 `docs-content.test.mjs` 的 i18n 与内容守卫）、站点检查（`check:site`）与浏览器测试（`test:browser`，Playwright，需要本机 Chrome）；它们是并列的 npm 脚本。
-- 浏览器测试使用合并后的 `_site` 产物；`assemble` 合并文档构建结果与 `demo/preview-web/dist`。
+- 浏览器测试使用合并后的 `_site` 产物；`assemble` 合并文档构建结果与 `demo/preview-web/dist`、`demo/preview-tui-web/dist`。
 - 两条 `cargo clippy` 命令带 `-D warnings`；`cargo fmt --all -- --check` 是格式检查，`cargo test` 未拒绝 warning。发布工作流会再次运行相同步骤。
 
 ## 文档站
@@ -68,7 +69,7 @@ npm --prefix docs/site run check:site
 ## 预览构建
 
 - 桌面预览：`cargo run --manifest-path demo/preview-desktop/Cargo.toml`。
-- Web 预览单独开发：`cd demo/preview-web && trunk serve`，需要 Trunk `0.22.2`、`wasm-bindgen-cli 0.2.130`、`wasm32-unknown-unknown` 目标与 Rust `1.100.0`。发布构建为 `trunk build --release --public-url /KLineGP/preview-web/`，产物位于 `demo/preview-web/dist/`（不提交）。
+- Web 与 TUI 预览单独开发：`cd demo/preview-web && trunk serve` 或 `cd demo/preview-tui-web && trunk serve`，需要 Trunk `0.22.2`、`wasm-bindgen-cli 0.2.130`、`wasm32-unknown-unknown` 目标与 Rust `1.100.0`。发布构建分别为 `trunk build --release --public-url /KLineGP/preview-web/` 与 `trunk build --release --public-url /KLineGP/preview-tui/`，产物位于各自 demo 的 `dist/`（不提交）。
 - 验证文档首页与同源 iframe 时使用统一的 `_site` 合并流程；不要同时运行 VitePress 与 Trunk 开发服务器。
 
 ## 性能门禁
@@ -112,4 +113,5 @@ P7/P8/P10 规则是 `15%` P95 回归门禁；完整口径见[性能](performance
 - [`docs/benchmark.md`](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md) — 完整基准记录。
 - [`docs/releasing.md`](https://github.com/pengwow/KLineGP/blob/main/docs/releasing.md) — 发布流程。
 - [`demo/preview-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) — Web 预览指南。
+ - [`demo/preview-tui-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-tui-web/README.md) — 浏览器 TUI 预览指南。
 - [`demo/preview-desktop/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-desktop/README.md) — 桌面预览指南。

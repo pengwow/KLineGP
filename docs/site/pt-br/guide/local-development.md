@@ -15,6 +15,7 @@ Esta página descreve como trabalhar no repositório: o layout de crates e demos
 | `crates/klinegp-gpui` | Adaptador GPUI 0.3: `KLineChartView`, o elemento personalizado, pintor, cache de texto e entrada. |
 | `crates/klinegp` | Fachada unificada mais `overlay_store`. |
 | `demo/preview-web` | Prévia estática do GPUI Web em seu próprio workspace Cargo. |
+| `demo/preview-tui-web` | Prévia TUI do navegador em seu próprio workspace Cargo, compilada de `klinegp-tui` (com o recurso `app`) para WebAssembly. |
 | `demo/preview-desktop` | Prévia de área de trabalho em seu próprio workspace Cargo. |
 | `demo/preview-data` | Dados de mercado sintéticos determinísticos e o indicador `CHANNEL` compartilhados pelas duas prévias. |
 | `docs/site` | Centro de documentação VitePress; subprojeto npm independente sem arquivos npm na raiz do repositório. |
@@ -40,7 +41,7 @@ Os quatro primeiros comandos espelham o trabalho de CI; a execução de testes c
 
 - `klinegp-core` deve permanecer desacoplado do GPUI, imposto por uma guarda de dependências de CI; apenas um `gpui 0.3.0` é permitido e versões duplicadas são rejeitadas; `gpui-test-support` é apenas para testes.
 - As verificações do site de documentação consistem em testes unitários (incluindo a guarda de i18n e conteúdo em `docs-content.test.mjs`), a verificação do site (`check:site`) e os testes de navegador (`test:browser`, Playwright, que precisa de um Chrome local); são scripts npm paralelos.
-- Os testes de navegador usam a saída mesclada `_site`; `assemble` mescla a compilação da documentação com `demo/preview-web/dist`.
+- Os testes de navegador usam a saída mesclada `_site`; `assemble` mescla a compilação da documentação com `demo/preview-web/dist` e `demo/preview-tui-web/dist`.
 - Os dois comandos `cargo clippy` usam `-D warnings`; `cargo fmt --all -- --check` é uma verificação de formatação e `cargo test` não nega avisos. As mesmas etapas são executadas novamente no fluxo de release.
 
 ## Site de documentação
@@ -68,7 +69,7 @@ Para adicionar uma página ao site de documentação:
 ## Builds de prévia
 
 - Prévia de área de trabalho: `cargo run --manifest-path demo/preview-desktop/Cargo.toml`.
-- Desenvolvimento independente da prévia Web: `cd demo/preview-web && trunk serve`, que precisa de Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, do alvo `wasm32-unknown-unknown` e de Rust `1.100.0`. O build de release é `trunk build --release --public-url /KLineGP/preview-web/`, e sua saída vai para `demo/preview-web/dist/` (não commitada).
+- Desenvolvimento independente das prévias Web e TUI: `cd demo/preview-web && trunk serve` ou `cd demo/preview-tui-web && trunk serve`, que precisam de Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, do alvo `wasm32-unknown-unknown` e de Rust `1.100.0`. Os builds de release são `trunk build --release --public-url /KLineGP/preview-web/` e `trunk build --release --public-url /KLineGP/preview-tui/`, com saídas no `dist/` de cada demo (não commitadas).
 - Para verificar a página inicial da documentação e o iframe de mesma origem, use o fluxo de mesclagem unificado `_site`; não execute os servidores de desenvolvimento do VitePress e do Trunk ao mesmo tempo.
 
 ## Portas de desempenho
@@ -112,4 +113,5 @@ A regra P7/P8/P10 é um limiar de regressão de `15%` P95; consulte [Desempenho]
 - [`docs/benchmark.md`](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md) — notas completas de benchmark.
 - [`docs/releasing.md`](https://github.com/pengwow/KLineGP/blob/main/docs/releasing.md) — fluxo de release.
 - [`demo/preview-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) — guia da prévia Web.
+ - [`demo/preview-tui-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-tui-web/README.md) — guia da prévia TUI do navegador.
 - [`demo/preview-desktop/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-desktop/README.md) — guia da prévia de área de trabalho.

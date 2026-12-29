@@ -15,6 +15,7 @@ description: 저장소 레이아웃, 로컬 검사 명령, 미리보기 빌드, 
 | `crates/klinegp-gpui` | GPUI 0.3 어댑터: `KLineChartView`, 사용자 정의 요소, 페인터, 텍스트 캐시, 입력. |
 | `crates/klinegp` | 통합 파사드와 `overlay_store`. |
 | `demo/preview-web` | 자체 Cargo workspace의 정적 GPUI Web 미리보기. |
+| `demo/preview-tui-web` | 자체 Cargo workspace의 브라우저 TUI 미리보기. `klinegp-tui`(`app` feature 활성화)를 WebAssembly로 빌드합니다. |
 | `demo/preview-desktop` | 자체 Cargo workspace의 데스크톱 미리보기. |
 | `demo/preview-data` | 두 미리보기가 공유하는 결정론적 합성 시장 데이터와 `CHANNEL` 지표. |
 | `docs/site` | VitePress 문서 센터. 독립 npm 하위 프로젝트이며 저장소 루트에 npm 파일이 없습니다. |
@@ -40,7 +41,7 @@ cargo run --release -p klinegp-gpui --example basic_candles
 
 - `klinegp-core`는 GPUI와 분리된 상태를 유지해야 하며 CI 의존성 가드로 강제됩니다. 단일 `gpui 0.3.0`만 허용하고 중복 버전은 거부됩니다. `gpui-test-support`는 테스트 전용입니다.
 - 문서 사이트 검사는 단위 테스트(`docs-content.test.mjs`의 i18n과 콘텐츠 가드 포함), 사이트 검사(`check:site`), 브라우저 테스트(`test:browser`, Playwright, 로컬 Chrome 필요)로 구성된 병렬 npm 스크립트입니다.
-- 브라우저 테스트는 병합된 `_site` 출력을 사용합니다. `assemble`은 문서 빌드와 `demo/preview-web/dist`를 병합합니다.
+- 브라우저 테스트는 병합된 `_site` 출력을 사용합니다. `assemble`은 문서 빌드와 `demo/preview-web/dist`, `demo/preview-tui-web/dist`를 병합합니다.
 - 두 `cargo clippy` 명령은 `-D warnings`를 사용합니다. `cargo fmt --all -- --check`는 서식 검사이고 `cargo test`는 경고를 거부하지 않습니다. 같은 단계가 릴리스 워크플로에서도 다시 실행됩니다.
 
 ## 문서 사이트
@@ -68,7 +69,7 @@ npm --prefix docs/site run check:site
 ## 미리보기 빌드
 
 - 데스크톱 미리보기: `cargo run --manifest-path demo/preview-desktop/Cargo.toml`.
-- 웹 미리보기 단독 개발: `cd demo/preview-web && trunk serve`. Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, `wasm32-unknown-unknown` 대상, Rust `1.100.0`이 필요합니다. 릴리스 빌드는 `trunk build --release --public-url /KLineGP/preview-web/`이며 출력은 `demo/preview-web/dist/`에 놓입니다(커밋되지 않음).
+- 웹 및 TUI 미리보기 단독 개발: `cd demo/preview-web && trunk serve` 또는 `cd demo/preview-tui-web && trunk serve`. Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, `wasm32-unknown-unknown` 대상, Rust `1.100.0`이 필요합니다. 릴리스 빌드는 `trunk build --release --public-url /KLineGP/preview-web/`와 `trunk build --release --public-url /KLineGP/preview-tui/`이며 출력은 각 demo의 `dist/`에 놓입니다(커밋되지 않음).
 - 문서 홈페이지와 동일 출처 iframe을 검증하려면 통합 `_site` 병합 흐름을 사용하세요. VitePress와 Trunk 개발 서버를 동시에 실행하지 마세요.
 
 ## 성능 게이트
@@ -112,4 +113,5 @@ P7/P8/P10 규칙은 `15%` P95 회귀 임계값입니다. 전체 정의는 [성�
 - [`docs/benchmark.md`](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md) — 전체 벤치마크 노트.
 - [`docs/releasing.md`](https://github.com/pengwow/KLineGP/blob/main/docs/releasing.md) — 릴리스 워크플로.
 - [`demo/preview-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) — Web 미리보기 가이드.
+ - [`demo/preview-tui-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-tui-web/README.md) — 브라우저 TUI 미리보기 가이드.
 - [`demo/preview-desktop/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-desktop/README.md) — 데스크톱 미리보기 가이드.

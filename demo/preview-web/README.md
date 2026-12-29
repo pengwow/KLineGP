@@ -71,11 +71,12 @@ GitHub Pages 只维护一份站点 base：统一工作流把 `SITE_BASE_PATH` �
 npm --prefix docs/site ci
 npm --prefix docs/site run docs:build
 (cd demo/preview-web && trunk build --release --public-url /KLineGP/preview-web/)
+(cd demo/preview-tui-web && trunk build --release --public-url /KLineGP/preview-tui/)
 npm --prefix docs/site run assemble
 node docs/site/tests/serve-merged.mjs    # http://127.0.0.1:4173/KLineGP/
 ```
 
-`assemble` 把 VitePress 产物放到 `_site/` 根、把预览产物放到 `_site/preview-web/`；`serve-merged.mjs` 用同一个 `/KLineGP/` 前缀提供 `_site`（端口可用 `PORT` 覆盖）。合并站点是本地验证 `/preview-web/` 前缀、同源 iframe 与内嵌协议的方式；不要用两个不同端口的开发服务器代替。
+`assemble` 把 VitePress 产物放到 `_site/` 根、把两个预览产物分别放到 `_site/preview-web/` 与 `_site/preview-tui/`；`serve-merged.mjs` 用同一个 `/KLineGP/` 前缀提供 `_site`（端口可用 `PORT` 覆盖）。合并站点是本地验证 `/preview-web/` 前缀、同源 iframe 与内嵌协议的方式；不要用两个不同端口的开发服务器代替。
 
 ## 页面行为
 

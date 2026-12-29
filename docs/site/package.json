@@ -8,7 +8,7 @@
     "docs:preview": "vitepress preview",
     "ai:sync": "node scripts/build-ai-assets.mjs --sync-skill",
     "poster": "node scripts/capture-poster.mjs",
-    "assemble": "node scripts/assemble-site.mjs --docs .vitepress/dist --preview ../../demo/preview-web/dist --out ../../_site",
+    "assemble": "node scripts/assemble-site.mjs --docs .vitepress/dist --preview ../../demo/preview-web/dist --preview-tui ../../demo/preview-tui-web/dist --out ../../_site",
     "check:site": "node scripts/check-site.mjs ../../_site",
     "test:unit": "node --test tests/unit/*.test.mjs",
     "test:browser": "playwright test"

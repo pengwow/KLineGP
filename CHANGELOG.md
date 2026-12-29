@@ -9,6 +9,8 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 -- feat(tui): add `klinegp-tui` (ratatui scene rasterizer plus an optional `app` feature with platform-neutral state, input and synthetic tick playback) and the `klinegp-cli` terminal chart binary
 - feat(core): share chart scene composition between GPUI and terminal hosts
 - feat(demo): add the browser TUI demo and homepage TV TUI console with play/pause, 1x/4x/16x speed, theme, period and reset controls
+ - feat(site): build and deploy the browser TUI preview in the Pages workflow and show the homepage TV's GPUI/TUI switch by default (`?mode=tui` deep link preserved)
+ - feat(site): enlarge the homepage TV's GPUI/TUI switch and flip the chassis between renderers (reduced-motion falls back to an instant switch)
 - feat(tui): support truecolor/256/16/mono palettes, CJK-aware text, mono shape redundancy and Braille sub-cell rendering
 - fix(tui): restore the 6/4 current-price dash rhythm and keep grid colour at Braille cell crossings
 

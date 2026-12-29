@@ -91,9 +91,29 @@ function writePreviewFixture(previewDir, base = DEFAULT_BASE) {
   writeTreeFile(previewDir, 'klinegp-preview-web-test.js', 'export const ready = true;\n');
 }
 
+function writePreviewTuiFixture(previewTuiDir, base = DEFAULT_BASE) {
+  writeTreeFile(
+    previewTuiDir,
+    'index.html',
+    [
+      '<!doctype html>',
+      '<html lang="en">',
+      '<head>',
+      '<script type="module" src="' + base + 'preview-tui/klinegp-preview-tui-web-test.js"></script>',
+      '<link rel="icon" href="favicon.svg">',
+      '</head>',
+      '<body><div id="app"></div></body>',
+      '</html>',
+      ''
+    ].join('\n')
+  );
+  writeTreeFile(previewTuiDir, 'klinegp-preview-tui-web-test.js', 'export const ready = true;\n');
+}
+
 function writeValidSite(siteDir, base = DEFAULT_BASE) {
   writeDocsFixture(siteDir, base);
   writePreviewFixture(join(siteDir, 'preview-web'), base);
+  writePreviewTuiFixture(join(siteDir, 'preview-tui'), base);
   writeTreeFile(siteDir, 'hashmap.json', '{"index.html":"abc"}\n');
 }
 
@@ -106,17 +126,19 @@ function withTempDir(run) {
   }
 }
 
-test('assembleSite copies docs to the root, preview to preview-web and clears stale output', () => {
+test('assembleSite copies docs to the root, previews to preview-web/preview-tui and clears stale output', () => {
   withTempDir((tmp) => {
     const docsDir = join(tmp, 'docs-dist');
     const previewDir = join(tmp, 'preview-dist');
+    const previewTuiDir = join(tmp, 'preview-tui-dist');
     const outDir = join(tmp, 'merged', '_site');
     writeDocsFixture(docsDir);
     writePreviewFixture(previewDir);
+    writePreviewTuiFixture(previewTuiDir);
     writeTreeFile(outDir, 'stale.txt', 'old output\n');
     writeTreeFile(outDir, 'assets/stale.js', 'old asset\n');
 
-    const result = assembleSite({ docsDir, previewDir, outDir, base: 'KLineGP' });
+    const result = assembleSite({ docsDir, previewDir, previewTuiDir, outDir, base: 'KLineGP' });
 
     assert.deepEqual(result, { outDir: resolve(outDir), base: DEFAULT_BASE });
     assert.equal(
@@ -135,6 +157,11 @@ test('assembleSite copies docs to the root, preview to preview-web and clears st
       readFileSync(join(previewDir, 'index.html'), 'utf8')
     );
     assert.ok(existsSync(join(outDir, 'preview-web/klinegp-preview-web-test.js')));
+    assert.equal(
+      readFileSync(join(outDir, 'preview-tui/index.html'), 'utf8'),
+      readFileSync(join(previewTuiDir, 'index.html'), 'utf8')
+    );
+    assert.ok(existsSync(join(outDir, 'preview-tui/klinegp-preview-tui-web-test.js')));
     assert.equal(existsSync(join(outDir, 'stale.txt')), false);
     assert.equal(existsSync(join(outDir, 'assets/stale.js')), false);
     assert.ok(existsSync(join(docsDir, 'index.html')), 'source docs must remain intact');
@@ -145,11 +172,13 @@ test('assembleSite returns the resolved outDir and the normalized base', () => {
   withTempDir((tmp) => {
     const docsDir = join(tmp, 'docs');
     const previewDir = join(tmp, 'preview');
+    const previewTuiDir = join(tmp, 'preview-tui');
     const outDir = join(tmp, 'out');
     writeDocsFixture(docsDir, '/docs/KLineGP/');
     writePreviewFixture(previewDir, '/docs/KLineGP/');
+    writePreviewTuiFixture(previewTuiDir, '/docs/KLineGP/');
 
-    const result = assembleSite({ docsDir, previewDir, outDir, base: '/docs/KLineGP' });
+    const result = assembleSite({ docsDir, previewDir, previewTuiDir, outDir, base: '/docs/KLineGP' });
 
     assert.equal(result.outDir, resolve(outDir));
     assert.equal(result.base, '/docs/KLineGP/');
@@ -174,6 +203,12 @@ const missingEntryCases = [
     remove: (dirs) => rmSync(join(dirs.previewDir, 'index.html')),
     expected: /preview-web\/index\.html/,
     absent: null
+  },
+  {
+    name: 'preview-tui/index.html',
+    remove: (dirs) => rmSync(join(dirs.previewTuiDir, 'index.html')),
+    expected: /preview-tui\/index\.html/,
+    absent: /preview-web\/index\.html/
   }
 ];
 
@@ -183,10 +218,12 @@ for (const scenario of missingEntryCases) {
       const dirs = {
         docsDir: join(tmp, 'docs'),
         previewDir: join(tmp, 'preview'),
+        previewTuiDir: join(tmp, 'preview-tui'),
         outDir: join(tmp, 'out')
       };
       writeDocsFixture(dirs.docsDir);
       writePreviewFixture(dirs.previewDir);
+      writePreviewTuiFixture(dirs.previewTuiDir);
       writeTreeFile(dirs.outDir, 'sentinel.txt', 'keep me\n');
       scenario.remove(dirs);
 
@@ -210,18 +247,21 @@ test('assembleSite refuses an outDir equal to a source directory or one of their
   withTempDir((tmp) => {
     const docsDir = join(tmp, 'docs-dist');
     const previewDir = join(tmp, 'preview-dist');
+    const previewTuiDir = join(tmp, 'preview-tui-dist');
     writeDocsFixture(docsDir);
     writePreviewFixture(previewDir);
+    writePreviewTuiFixture(previewTuiDir);
 
-    for (const outDir of [docsDir, previewDir, tmp]) {
+    for (const outDir of [docsDir, previewDir, previewTuiDir, tmp]) {
       assert.throws(
-        () => assembleSite({ docsDir, previewDir, outDir, base: DEFAULT_BASE }),
+        () => assembleSite({ docsDir, previewDir, previewTuiDir, outDir, base: DEFAULT_BASE }),
         /outDir/,
         'expected an overlap rejection for ' + outDir
       );
     }
     assert.ok(existsSync(join(docsDir, 'index.html')), 'docs source must survive a rejected outDir');
     assert.ok(existsSync(join(previewDir, 'index.html')), 'preview source must survive a rejected outDir');
+    assert.ok(existsSync(join(previewTuiDir, 'index.html')), 'preview TUI source must survive a rejected outDir');
   });
 });
 
@@ -229,11 +269,13 @@ test('assembleSite refuses an outDir nested inside a source directory', () => {
   withTempDir((tmp) => {
     const docsDir = join(tmp, 'docs-dist');
     const previewDir = join(tmp, 'preview-dist');
+    const previewTuiDir = join(tmp, 'preview-tui-dist');
     writeDocsFixture(docsDir);
     writePreviewFixture(previewDir);
+    writePreviewTuiFixture(previewTuiDir);
     const outDir = join(docsDir, 'nested-out');
 
-    assert.throws(() => assembleSite({ docsDir, previewDir, outDir, base: DEFAULT_BASE }), /outDir/);
+    assert.throws(() => assembleSite({ docsDir, previewDir, previewTuiDir, outDir, base: DEFAULT_BASE }), /outDir/);
     assert.equal(existsSync(outDir), false);
   });
 });
@@ -258,6 +300,7 @@ test('validateSite accepts a site built for the root base', () => {
 const requiredEntries = [
   ...LOCALES.map((locale) => locale.routePrefix + 'index.html'),
   'preview-web/index.html',
+  'preview-tui/index.html',
   ...LOCALES.flatMap((locale) =>
     GUIDE_SLUGS.map((slug) => locale.routePrefix + 'guide/' + slug + '.html')
   ),

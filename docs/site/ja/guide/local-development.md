@@ -15,6 +15,7 @@ description: リポジトリレイアウト、ローカル検証コマンド、�
 | `crates/klinegp-gpui` | GPUI 0.3 アダプター：`KLineChartView`、カスタム要素、ペインター、テキストキャッシュ、入力。 |
 | `crates/klinegp` | 統一ファサードと `overlay_store`。 |
 | `demo/preview-web` | 独自 Cargo workspace の静的な GPUI Web プレビュー。 |
+| `demo/preview-tui-web` | 独自 Cargo workspace のブラウザー TUI プレビュー。`klinegp-tui`（`app` feature 有効）を WebAssembly にビルドします。 |
 | `demo/preview-desktop` | 独自 Cargo workspace のデスクトッププレビュー。 |
 | `demo/preview-data` | 両プレビューが共有する決定論的な合成市場データと `CHANNEL` インジケーター。 |
 | `docs/site` | VitePress ドキュメントセンター。独立した npm サブプロジェクトで、リポジトリのルートに npm ファイルはありません。 |
@@ -40,7 +41,7 @@ cargo run --release -p klinegp-gpui --example basic_candles
 
 - `klinegp-core` は GPUI から分離されたままである必要があり、CI の依存ガードで強制されます。許可される `gpui 0.3.0` は単一のみで、重複バージョンは拒否されます。`gpui-test-support` はテスト専用です。
 - ドキュメントサイトの検証は、ユニットテスト（`docs-content.test.mjs` の i18n とコンテンツガードを含む）、サイトチェック（`check:site`）、ブラウザーテスト（`test:browser`、Playwright、ローカルの Chrome が必要）からなる並列な npm スクリプトです。
-- ブラウザーテストは統合された `_site` 出力を使用します。`assemble` はドキュメントビルドと `demo/preview-web/dist` を統合します。
+- ブラウザーテストは統合された `_site` 出力を使用します。`assemble` はドキュメントビルドと `demo/preview-web/dist`、`demo/preview-tui-web/dist` を統合します。
 - 2 つの `cargo clippy` コマンドは `-D warnings` を使用します。`cargo fmt --all -- --check` はフォーマットチェックで、`cargo test` は警告を拒否しません。同じ手順はリリースワークフローでも再実行されます。
 
 ## ドキュメントサイト
@@ -68,7 +69,7 @@ npm --prefix docs/site run check:site
 ## プレビュービルド
 
 - デスクトッププレビュー：`cargo run --manifest-path demo/preview-desktop/Cargo.toml`。
-- Web プレビューの単体開発：`cd demo/preview-web && trunk serve`。Trunk `0.22.2`、`wasm-bindgen-cli 0.2.130`、`wasm32-unknown-unknown` ターゲット、Rust `1.100.0` が必要です。リリースビルドは `trunk build --release --public-url /KLineGP/preview-web/` で、出力は `demo/preview-web/dist/` に置かれます（コミットされません）。
+- Web と TUI プレビューの単体開発：`cd demo/preview-web && trunk serve` または `cd demo/preview-tui-web && trunk serve`。Trunk `0.22.2`、`wasm-bindgen-cli 0.2.130`、`wasm32-unknown-unknown` ターゲット、Rust `1.100.0` が必要です。リリースビルドは `trunk build --release --public-url /KLineGP/preview-web/` と `trunk build --release --public-url /KLineGP/preview-tui/` で、出力は各デモの `dist/` に置かれます（コミットされません）。
 - ドキュメントのホームページと同一オリジンの iframe を検証するには、統合された `_site` マージフローを使用してください。VitePress と Trunk の開発サーバーを同時に起動しないでください。
 
 ## パフォーマンスゲート
@@ -112,4 +113,5 @@ P7/P8/P10 ルールは `15%` P95 回帰閾値です。完全な定義は[パフ�
 - [`docs/benchmark.md`](https://github.com/pengwow/KLineGP/blob/main/docs/benchmark.md) — 完全なベンチマークノート。
 - [`docs/releasing.md`](https://github.com/pengwow/KLineGP/blob/main/docs/releasing.md) — リリースワークフロー。
 - [`demo/preview-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-web/README.md) — Web プレビューガイド。
+ - [`demo/preview-tui-web/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-tui-web/README.md) — ブラウザー TUI プレビューガイド。
 - [`demo/preview-desktop/README.md`](https://github.com/pengwow/KLineGP/blob/main/demo/preview-desktop/README.md) — デスクトッププレビューガイド。
