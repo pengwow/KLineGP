@@ -342,6 +342,7 @@ test('the homepage TV shows the GPUI/TUI switch by default and switches to the T
 
     await tui.click();
     await expect(terminal).toHaveAttribute('data-mode', 'tui');
+    await expect(terminal).not.toHaveAttribute('data-switching', 'true');
     await expect(tui).toHaveAttribute('aria-pressed', 'true');
     await expect(gpui).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('#market-terminal img')).toHaveAttribute(
@@ -356,8 +357,119 @@ test('the homepage TV shows the GPUI/TUI switch by default and switches to the T
 
     await gpui.click();
     await expect(terminal).toHaveAttribute('data-mode', 'gpui');
+    await expect(terminal).not.toHaveAttribute('data-switching', 'true');
     await expect(page.locator('#terminal-full-demo')).toHaveAttribute('href', PREVIEW);
     await expectNoPreviewRequests(requests);
+  });
+});
+
+test('the GPUI/TUI switch is enlarged with a clear active indicator', async ({ browser }) => {
+  await withHome(browser, {}, async ({ page }) => {
+    const styles = await page.evaluate(() => {
+      const read = (id) => {
+        const el = document.getElementById(id);
+        const style = getComputedStyle(el);
+        const dot = getComputedStyle(el, '::before');
+        const rect = el.getBoundingClientRect();
+        return {
+          fontSize: style.fontSize,
+          padding: style.padding,
+          minWidth: style.minWidth,
+          backgroundImage: style.backgroundImage,
+          dotContent: dot.content,
+          dotWidth: dot.width,
+          height: Math.round(rect.height)
+        };
+      };
+      return { gpui: read('terminal-mode-gpui'), tui: read('terminal-mode-tui') };
+    });
+
+    expect(styles.gpui).toMatchObject({ fontSize: '12px', padding: '8px 18px', minWidth: '72px' });
+    expect(styles.tui).toMatchObject({ fontSize: '12px', padding: '8px 18px', minWidth: '72px' });
+    expect(styles.gpui.backgroundImage).toContain('gradient');
+    expect(styles.tui.backgroundImage).toBe('none');
+    expect(styles.gpui.dotContent).not.toBe('none');
+    expect(styles.tui.dotContent).not.toBe('none');
+    expect(styles.gpui.dotWidth).not.toBe('0px');
+    expect(styles.gpui.height).toBeGreaterThanOrEqual(32);
+  });
+});
+
+test('switching modes flips the TV at its midpoint and ignores clicks while flipping', async ({
+  browser
+}) => {
+  await withHome(browser, {}, async ({ page }) => {
+    const terminal = page.locator('#market-terminal');
+    await page.evaluate(() => {
+      const term = document.querySelector('#market-terminal');
+      const chassis = term.querySelector('.mt-chassis');
+      window.__flipTrace = { switchingSeen: false, switchedAtSide: false, animations: 0 };
+      const observer = new MutationObserver(() => {
+        const switching = term.getAttribute('data-switching') === 'true';
+        if (switching) window.__flipTrace.switchingSeen = true;
+        if (switching && term.getAttribute('data-mode') === 'tui') {
+          window.__flipTrace.switchedAtSide = true;
+        }
+        window.__flipTrace.animations = Math.max(
+          window.__flipTrace.animations,
+          chassis.getAnimations().length
+        );
+      });
+      observer.observe(term, { attributes: true, attributeFilter: ['data-mode', 'data-switching'] });
+    });
+
+    await page.locator('#terminal-mode-tui').click();
+    await page.waitForFunction(
+      () => {
+        const term = document.querySelector('#market-terminal');
+        const chassis = term.querySelector('.mt-chassis');
+        const count = chassis.getAnimations().length;
+        window.__flipTrace.animations = Math.max(window.__flipTrace.animations, count);
+        return term.getAttribute('data-switching') === 'true' && count > 0;
+      },
+      null,
+      { timeout: 3000 }
+    );
+    await page.evaluate(() => document.getElementById('terminal-mode-gpui').click());
+    await expect(terminal).toHaveAttribute('data-mode', 'tui');
+    await expect(terminal).not.toHaveAttribute('data-switching', 'true');
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector('.mt-chassis').getAnimations().length))
+      .toBe(0);
+
+    const trace = await page.evaluate(() => window.__flipTrace);
+    expect(trace.switchingSeen).toBe(true);
+    expect(trace.switchedAtSide).toBe(true);
+    expect(trace.animations).toBeGreaterThan(0);
+    const inline = await page.evaluate(() => {
+      const chassis = document.querySelector('.mt-chassis');
+      return { transform: chassis.style.transform, filter: chassis.style.filter };
+    });
+    expect(inline).toEqual({ transform: '', filter: '' });
+    await expect(page.locator('#terminal-mode-tui')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#terminal-mode-gpui')).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+test('prefers-reduced-motion switches modes without the TV flip', async ({ browser }) => {
+  await withHome(browser, { reducedMotion: 'reduce' }, async ({ page }) => {
+    const terminal = page.locator('#market-terminal');
+    await page.evaluate(() => {
+      const term = document.querySelector('#market-terminal');
+      window.__reducedSwitching = false;
+      const observer = new MutationObserver(() => {
+        if (term.getAttribute('data-switching') === 'true') window.__reducedSwitching = true;
+      });
+      observer.observe(term, { attributes: true, attributeFilter: ['data-switching'] });
+    });
+
+    await page.locator('#terminal-mode-tui').click();
+    await expect(terminal).toHaveAttribute('data-mode', 'tui');
+    await expect(terminal).not.toHaveAttribute('data-switching', 'true');
+    expect(await page.evaluate(() => window.__reducedSwitching)).toBe(false);
+    expect(
+      await page.evaluate(() => document.querySelector('.mt-chassis').getAnimations().length)
+    ).toBe(0);
   });
 });
 

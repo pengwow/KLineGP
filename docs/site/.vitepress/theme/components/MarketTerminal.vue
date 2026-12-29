@@ -27,6 +27,7 @@ const FRAME_WIDTH = 1280;
 // document and fail immediately instead of waiting for this deadline.
 const STARTUP_TIMEOUT_MS = 60_000;
 const COMMAND_TIMEOUT_MS = 2_000;
+const FLIP_SWITCH_MS = 840;
 const DESKTOP_LAYOUT_MEDIA = '(min-width: 960px) and (pointer: fine)';
 
 type LocaleCode = 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt-br';
@@ -36,10 +37,12 @@ const props = defineProps<{ locale: LocaleCode }>();
 const phase = ref<Phase>('off');
 const mode = ref<Mode>('gpui');
 const showModes = ref(false);
+const switching = ref(false);
 const errorCode = ref<string | null>(null);
 const canEmbed = ref(false);
 const desktopLayout = ref(false);
 const terminalRef = ref<HTMLElement | null>(null);
+const chassisRef = ref<HTMLElement | null>(null);
 const snapshot = ref<Snapshot | null>(null);
 const pending = ref<PendingCommand | null>(null);
 const scale = ref(1);
@@ -50,6 +53,8 @@ const screenRef = ref<HTMLElement | null>(null);
 // stale timer or an old iframe can never alter a newer session.
 let session = 0;
 let requestId = 0;
+let switchGeneration = 0;
+let flipAnimations: Animation[] = [];
 let gotReady = false;
 let startupTimer: ReturnType<typeof setTimeout> | undefined;
 let mediaQuery: MediaQueryList | null = null;
@@ -450,13 +455,100 @@ function resetPreview() {
   postHostCommand('reset');
 }
 
-function switchMode(next: Mode) {
-  if (!showModes.value || next === mode.value) return;
-  const resume = phase.value === 'live' || phase.value === 'loading';
+function commitSwitch(next: Mode, resume: boolean) {
   shutdown();
   mode.value = next;
   if (resume) {
     void nextTick(() => start());
+  }
+}
+
+function cancelFlip() {
+  for (const animation of flipAnimations) {
+    try {
+      animation.cancel();
+    } catch {
+      // The animation may already have finished and been removed.
+    }
+  }
+  flipAnimations = [];
+}
+
+async function switchMode(next: Mode) {
+  if (!showModes.value || next === mode.value || switching.value) return;
+  const resume = phase.value === 'live' || phase.value === 'loading';
+  const root = terminalRef.value;
+  const chassis = chassisRef.value;
+  const reduceMotion =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!root || !chassis || reduceMotion || typeof chassis.animate !== 'function') {
+    commitSwitch(next, resume);
+    return;
+  }
+
+  const generation = ++switchGeneration;
+  switching.value = true;
+  let committed = false;
+  try {
+    root.style.setProperty('--mt-flip-duration', FLIP_SWITCH_MS + 'ms');
+    await nextTick();
+    if (generation !== switchGeneration || !chassisRef.value) return;
+    const outgoing = chassisRef.value.animate(
+      [
+        { transform: 'perspective(1500px) rotateY(0deg) scale(1)', filter: 'brightness(1)' },
+        {
+          transform: 'perspective(1500px) rotateY(90deg) scale(0.94)',
+          filter: 'brightness(0.42)'
+        }
+      ],
+      {
+        duration: FLIP_SWITCH_MS / 2,
+        easing: 'cubic-bezier(0.55, 0.05, 0.85, 0.4)',
+        fill: 'forwards'
+      }
+    );
+    flipAnimations.push(outgoing);
+    await outgoing.finished;
+    if (generation !== switchGeneration) return;
+    outgoing.cancel();
+    // The chassis is edge-on here: swap renderers while nothing is visible.
+    chassisRef.value.style.transform = 'perspective(1500px) rotateY(-90deg) scale(0.94)';
+    chassisRef.value.style.filter = 'brightness(0.42)';
+    commitSwitch(next, resume);
+    committed = true;
+    await nextTick();
+    if (generation !== switchGeneration || !chassisRef.value) return;
+    const incoming = chassisRef.value.animate(
+      [
+        {
+          transform: 'perspective(1500px) rotateY(-90deg) scale(0.94)',
+          filter: 'brightness(0.42)'
+        },
+        { transform: 'perspective(1500px) rotateY(0deg) scale(1)', filter: 'brightness(1)' }
+      ],
+      {
+        duration: FLIP_SWITCH_MS / 2,
+        easing: 'cubic-bezier(0.12, 0.55, 0.2, 1)',
+        fill: 'forwards'
+      }
+    );
+    flipAnimations.push(incoming);
+    await incoming.finished;
+    if (generation !== switchGeneration) return;
+    incoming.cancel();
+  } catch {
+    if (generation === switchGeneration && !committed) commitSwitch(next, resume);
+  } finally {
+    if (generation === switchGeneration) {
+      cancelFlip();
+      if (terminalRef.value) terminalRef.value.style.removeProperty('--mt-flip-duration');
+      if (chassisRef.value) {
+        chassisRef.value.style.removeProperty('transform');
+        chassisRef.value.style.removeProperty('filter');
+      }
+      switching.value = false;
+    }
   }
 }
 
@@ -528,6 +620,9 @@ watch(
 
 onBeforeUnmount(() => {
   window.removeEventListener('message', onFrameMessage);
+  switchGeneration += 1;
+  cancelFlip();
+  switching.value = false;
   if (mediaQuery && mediaQuery.removeEventListener) {
     mediaQuery.removeEventListener('change', handleLayoutChange);
   }
@@ -553,6 +648,7 @@ onBeforeUnmount(() => {
     :data-error-code="errorCode || undefined"
     :data-can-embed="canEmbed ? 'true' : 'false'"
     :data-layout="canEmbed ? (desktopLayout ? 'desktop' : 'touch') : undefined"
+    :data-switching="switching ? 'true' : undefined"
     :aria-label="copy.terminalAria"
     :aria-busy="phase === 'loading' ? 'true' : undefined"
   >
@@ -589,7 +685,12 @@ onBeforeUnmount(() => {
 
     <div v-if="showModes" class="mt-modebar">
       <span class="mt-modebar__label">{{ copy.modeLabel }}</span>
-      <div class="mt-mode-switch" role="group" :aria-label="copy.modeAria">
+      <div
+        class="mt-mode-switch"
+        role="group"
+        :aria-label="copy.modeAria"
+        :aria-busy="switching ? 'true' : undefined"
+      >
         <button
           id="terminal-mode-gpui"
           type="button"
@@ -614,7 +715,7 @@ onBeforeUnmount(() => {
       <span class="mt-topline__right">{{ stageRight }}</span>
     </div>
 
-    <div class="mt-chassis">
+    <div class="mt-chassis" ref="chassisRef">
       <div class="mt-rail">
         <div class="mt-rail__left">
           <span class="mt-pulse" aria-hidden="true"></span>
