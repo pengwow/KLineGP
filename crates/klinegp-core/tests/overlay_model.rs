@@ -4,12 +4,12 @@ use klinegp_core::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, Bar, ClipId, Color, Dash, DataPoint,
     DisplayOptions, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, Layer, OVERLAY_FILL_ALPHA,
     OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE, OVERLAY_LABEL_FONT_SIZE, OVERLAY_TEXT_FONT_SIZE,
-    OVERLAY_TEXT_MAX_CHARS, Overlay, OverlayError, OverlayHit, OverlayId, OverlayKind,
-    OverlayLineStyle, OverlayPart, OverlayRenderContext, OverlayStyle, Period, Point, PriceScale,
-    PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SnapOptions, TOOLTIP_FONT_SIZE, Theme,
-    Tick, TickOutcome, Viewport, build_overlays, build_overlays_with_context, fib_levels,
-    hit_test_overlay, index_to_x, next_overlay_id, overlay_screen_points, price_to_y, snap_point,
-    validate_overlays,
+    OVERLAY_TEXT_MAX_CHARS, Overlay, OverlayColor, OverlayError, OverlayHit, OverlayId,
+    OverlayKind, OverlayLineStyle, OverlayPart, OverlayRenderContext, OverlayStyle, Period, Point,
+    PriceScale, PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SnapOptions,
+    TOOLTIP_FONT_SIZE, Theme, Tick, TickOutcome, Viewport, build_overlays,
+    build_overlays_with_context, fib_levels, hit_test_overlay, index_to_x, next_overlay_id,
+    overlay_screen_points, price_to_y, snap_point, validate_overlays,
 };
 
 const BASE_TS: i64 = 1_700_000_000_000;
@@ -24,6 +24,41 @@ fn raw_bar(ts: i64, close: f64) -> Bar {
         close,
         volume: 100.0,
     }
+}
+
+#[test]
+fn overlay_filter_and_removal_defaults_are_unconstrained_and_empty() {
+    let filter = klinegp_core::OverlayFilter::default();
+    assert_eq!(filter.kind, None);
+    assert_eq!(filter.locked, None);
+    assert_eq!(filter.visible, None);
+
+    let mut item = Overlay::new(
+        OverlayId(7),
+        OverlayKind::Rect,
+        [
+            DataPoint {
+                time_ms: BASE_TS as f64,
+                price: 100.0,
+            },
+            DataPoint {
+                time_ms: (BASE_TS + 5 * MINUTE) as f64,
+                price: 105.0,
+            },
+        ],
+    )
+    .expect("valid rect overlay");
+    item.locked = true;
+    item.visible = false;
+    assert!(
+        filter.matches(&item),
+        "default filter must not restrict any dimension"
+    );
+
+    let removal = klinegp_core::OverlayRemoval::default();
+    assert!(removal.removed.is_empty());
+    assert!(removal.skipped_locked.is_empty());
+    assert!(removal.skipped_unknown.is_empty());
 }
 
 #[test]
@@ -252,7 +287,7 @@ fn sample_overlays() -> Vec<Overlay> {
             .collect();
         let mut item = overlay(index as u32 + 1, kind, anchors);
         item.style = OverlayStyle {
-            color_index: (index % 8) as u8,
+            color: OverlayColor::Palette((index % 8) as u8),
             line_width: 1.5 + index as f64 * 0.25,
             line_style: if index % 2 == 0 {
                 OverlayLineStyle::Solid
@@ -608,7 +643,7 @@ fn overlay_new_validates_anchor_count_and_finiteness_and_sets_defaults() {
 #[test]
 fn overlay_style_default_bounds_and_invalid_values_are_rejected() {
     let default = OverlayStyle::default();
-    assert_eq!(default.color_index, 0);
+    assert_eq!(default.color, OverlayColor::Palette(0));
     assert_eq!(default.line_width, 1.5);
     assert_eq!(default.line_style, OverlayLineStyle::Solid);
     assert!(default.fill);
@@ -617,7 +652,7 @@ fn overlay_style_default_bounds_and_invalid_values_are_rejected() {
 
     for color_index in 0..8 {
         let style = OverlayStyle {
-            color_index,
+            color: OverlayColor::Palette(color_index),
             ..default
         };
         assert_eq!(style.validate(), Ok(()), "color index {color_index}");
@@ -629,7 +664,11 @@ fn overlay_style_default_bounds_and_invalid_values_are_rejected() {
         };
         assert_eq!(style.validate(), Ok(()), "line width {line_width}");
     }
-    for line_style in [OverlayLineStyle::Solid, OverlayLineStyle::Dashed] {
+    for line_style in [
+        OverlayLineStyle::Solid,
+        OverlayLineStyle::Dashed,
+        OverlayLineStyle::Dotted,
+    ] {
         for fill in [false, true] {
             for show_labels in [false, true] {
                 let style = OverlayStyle {
@@ -645,7 +684,7 @@ fn overlay_style_default_bounds_and_invalid_values_are_rejected() {
 
     for color_index in [8, 42, u8::MAX] {
         let style = OverlayStyle {
-            color_index,
+            color: OverlayColor::Palette(color_index),
             ..default
         };
         assert_eq!(
@@ -673,7 +712,7 @@ fn overlay_style_default_bounds_and_invalid_values_are_rejected() {
     ));
 
     let mut item = overlay(1, OverlayKind::HorizontalLine, arbitrary_anchors(1));
-    item.style.color_index = 8;
+    item.style.color = OverlayColor::Palette(8);
     assert_eq!(
         item.validate(),
         Err(OverlayError::InvalidColorIndex { color_index: 8 })
@@ -1242,7 +1281,7 @@ fn trend_line_projects_clips_and_applies_style() {
         vec![frame.point(10.0, 40.0), frame.point(20.0, 60.0)],
     );
     item.style = OverlayStyle {
-        color_index: 3,
+        color: OverlayColor::Palette(3),
         line_width: 2.5,
         line_style: OverlayLineStyle::Dashed,
         fill: true,
@@ -1391,7 +1430,7 @@ fn rect_draws_fill_border_and_clips_edges_to_plot() {
         vec![frame.point(10.0, 60.0), frame.point(20.0, 40.0)],
     );
     item.style = OverlayStyle {
-        color_index: 5,
+        color: OverlayColor::Palette(5),
         line_width: 3.0,
         line_style: OverlayLineStyle::Solid,
         fill: true,
@@ -1504,7 +1543,7 @@ fn check_fibonacci_tool(
             frame.point(20.0, second_price),
         ],
     );
-    item.style.color_index = 2;
+    item.style.color = OverlayColor::Palette(2);
     let (scene, count) = frame.build(std::slice::from_ref(&item), None, theme);
     assert_eq!(
         count,
@@ -1618,7 +1657,7 @@ fn theme_switch_recolors_same_geometry_without_global_state() {
         OverlayKind::Rect,
         vec![frame.point(10.0, 60.0), frame.point(20.0, 40.0)],
     );
-    item.style.color_index = 4;
+    item.style.color = OverlayColor::Palette(4);
     let dark = Theme::dark();
     let light = Theme::light();
     let (dark_scene, dark_count) = frame.build(std::slice::from_ref(&item), None, &dark);
@@ -2157,7 +2196,7 @@ fn hit_skips_hidden_invalid_and_nonfinite_overlays() {
         OverlayKind::HorizontalLine,
         vec![frame.point(10.0, 50.0)],
     );
-    bad_style.style.color_index = 9;
+    bad_style.style.color = OverlayColor::Palette(9);
     let overlays = [good.clone(), hidden.clone(), bad.clone(), bad_style];
     assert_eq!(
         frame.hit(&overlays, Some(hidden.id), Point { x: 250.0, y: 100.0 }),
@@ -2977,7 +3016,7 @@ fn batch2_parallel_lines_clip_fill_and_obey_style() {
 
     let mut styled = channel.clone();
     styled.style = OverlayStyle {
-        color_index: 3,
+        color: OverlayColor::Palette(3),
         line_width: 2.5,
         line_style: OverlayLineStyle::Dashed,
         fill: true,
@@ -3180,7 +3219,7 @@ fn brush_renders_open_polyline_or_dashed_segments_without_fill_or_handles() {
     let anchors = valid_anchors(&frame, OverlayKind::Brush);
     let mut item = overlay(41, OverlayKind::Brush, anchors.clone());
     item.style = OverlayStyle {
-        color_index: 3,
+        color: OverlayColor::Palette(3),
         line_width: 2.5,
         line_style: OverlayLineStyle::Solid,
         fill: true,
@@ -3472,7 +3511,7 @@ fn simple_annotation_and_tag_paint_themed_text_boxes_markers_and_dashed_leaders(
     let anchor = frame.screen(anchor_data);
     let raw_width = 4.0 * OVERLAY_TEXT_FONT_SIZE * TEXT_CHAR_WIDTH_FACTOR; // ASCII "Text"
     let style = OverlayStyle {
-        color_index: 5,
+        color: OverlayColor::Palette(5),
         line_width: 2.5,
         line_style: OverlayLineStyle::Dashed,
         fill: false,

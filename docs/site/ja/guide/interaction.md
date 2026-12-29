@@ -91,15 +91,15 @@ description: ポインター、ホイール、キーボード操作、既定の�
 | `Escape` | `Cancel`：操作をキャンセルし、メニューとダイアログを閉じ、クロスヘアをクリアします。 |
 | `Delete` | `DeleteSelectedOverlay`：選択中の Overlay がロックされていない場合のみ動作します。 |
 
-- `ScrollToRealTime` と `ToggleTheme` には既定のバインディングがありません。カスタムバインディングでキーに割り当ててください。
+`ScrollToRealTime` と `ToggleTheme` には既定のバインドがありません。`with_binding` でキーに割り当てます。
 - キーボードのパンは 1 ステップあたりプロット幅の `KEYBOARD_PAN_FRACTION = 0.1` 移動し、キーボードのズームは `KEYBOARD_ZOOM_FACTOR = 1.2` を乗算または除算します。どちらもコアのステートマシン定数です。
 
 ### カスタムバインディングと実行時の置き換え
 
 - バインディングは `HotkeyKey`、`Modifiers` 値、`HotkeyAction` を組み合わせたもので、`HotkeyBinding::new(key, modifiers, action)` で構築します。マッチングには 5 つすべての修飾キーフラグ（`control`、`alt`、`shift`、`platform`、`function`）が完全一致する必要があります。
-- `HotkeyBindings::new()` は組み込みキーが有効でカスタムバインディングなしの状態で始まります。`with_builtin_enabled(bool)` はカスタムバインディングが一致しない場合に組み込みナビゲーションを実行するかを制御し、`with_binding(...)` はバインディングを追加して新しい値を返します。同じキーと修飾キーが複数回バインドされた場合、最後に追加されたバインディングが優先されます。`bindings()` はリストを返し、`action_for(key, modifiers)` が一致を解決します。
+`HotkeyBindings::new()` は既定の設定を生成します。`with_binding`（組み込みアクションの上書きバインド）は `key + modifiers` を組み込みの `HotkeyAction` に対応づけ、`custom_bindings()` は `with_custom_binding` で追加したアプリ独自アクションのバインドを返し、`custom_action_for(key, modifiers)` は最後に一致したカスタム `id` を返します（last-wins：同じ `key + modifiers` は後から追加した方が優先されます）。
 - `ChartConfig.hotkeys` は初期バインディングを設定します。`hotkeys()` は現在の値を読み、`set_hotkeys(hotkeys) -> bool` は実行時に置き換えます。同じ値の場合は `false` を返します。
-- マッチングはパラメーターダイアログの編集より後、コア入力ステートマシンより前に行われます。組み込みキーが無効でカスタムバインディングも一致しない場合、組み込みナビゲーションは実行されません。
+チャートでキーイベントを処理する際の優先順位は、チャートのフォーカス確認 → モーダルなパラメーターダイアログのキー編集 / スタイルパネルの hex 入力 / グループツールバーメニューのキーナビゲーション / マーカー詳細の Escape → `with_binding` の明示的なバインド（`action_for` → `execute_hotkey_action`） → `with_custom_binding` のカスタムアクションのバインド（last-wins） → `builtin_enabled` による組み込みの矢印・ズーム・Escape ナビゲーション、の順です。`set_builtin_enabled(false)` は組み込みナビゲーションを無効化しますが（`builtin_enabled` がこのスイッチを読みます）、カスタムバインドはそのスイッチ判定より前に実行されるため有効なままです。
 
 ```rust
 use klinegp_core::Modifiers;
@@ -125,6 +125,37 @@ let config = ChartConfig {
 let changed = view.set_hotkeys(config.hotkeys.clone());
 ```
 
+### アプリケーション独自のホットキー
+
+- `CustomHotkeyBinding { pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`（`Clone, Debug, PartialEq, Eq` を導出）。`CustomHotkeyBinding::new(id: impl Into<SmolStr>, key: HotkeyKey, modifiers: Modifiers) -> Result<CustomHotkeyBinding, HotkeyBindingError>` は空白のみでない UTF-8 バイト長 `1..=128` の id を要求（`id` はアプリのアクション id 文字列、最大 128 バイト）。検証エラーは `HotkeyBindingError`（`thiserror` によるエラー列挙：`EmptyId` は空または空白のみ、`IdTooLong` は 128 バイト超）。
+- `HotkeyBindings::with_custom_binding(binding) -> Self` はビルダー形式でバインドを追加し、`custom_bindings() -> &[CustomHotkeyBinding]` は追加順にスライスを返し、`custom_action_for(key, modifiers) -> Option<&SmolStr>` は一致する id を返します。置き換える場合は `HotkeyBindings` を作り直すか `custom_bindings()` から再構築してください。組み込み `HotkeyAction` を上書きする `with_binding(key, modifiers, action)` と、イベントとして発行されるアプリの動作 id を割り当てる `with_custom_binding(binding)` を混同しないでください。
+- カスタムバインドは `with_builtin_enabled(false)` で組み込みナビゲーションを無効にしても、組み込みスイッチの前に評価されるため動作します。カスタムバインドが一致すると常にそのキーを消費し（`stop_propagation`）、ホストがリスナーを一つも登録していなくてもパニックせず、ビューポートにも影響しません。一致時には `subscribe_chart_events` のコールバックと `ChartEventListener` の実装へ、単独の `ChartEvent::CustomHotkey { id: SmolStr }` をディスパッチします。チャート状態のスナップショットは変更せず、状態比較バッチにも入りません。`klinegp` と `klinegp-gpui` はどちらも `SmolStr`、`CustomHotkeyBinding`、`HotkeyBindingError` を再エクスポートしています。
+
+```rust
+use klinegp::{ChartEvent, CustomHotkeyBinding, HotkeyKey, SmolStr};
+use klinegp_core::Modifiers;
+
+let binding = CustomHotkeyBinding::new(
+    "order.cancel_all",
+    HotkeyKey::Character('k'),
+    Modifiers { control: true, ..Modifiers::default() },
+).expect("1..=128 byte non-blank id");
+let action_id: &SmolStr = &binding.id;
+
+let hotkeys = view.hotkeys().clone()
+    .with_custom_binding(binding)
+    .with_builtin_enabled(false); // custom bindings still fire
+view.set_hotkeys(hotkeys); // returns false if equal to current
+
+let subscription = view.subscribe_chart_events(|event| {
+    if let ChartEvent::CustomHotkey { id } = event {
+        println!("custom hotkey action: {id}");
+    }
+});
+// Later: view.unsubscribe_chart_events(subscription);
+let _ = action_id;
+```
+
 ## ダイアログ、メニュー、グループ化ツールバーのキーボード
 
 - パラメーターダイアログの編集はホットキーより優先されます。ダイアログが開いている間は型入力を受け付け、カスタムインジケーターでは空のフィールドの先頭にマイナス記号を入力でき、確定、キャンセル、エラー表示をサポートします。
@@ -147,7 +178,7 @@ let changed = view.set_hotkeys(config.hotkeys.clone());
 
 ## 制限
 
-- ホットキーは定義済みの `HotkeyAction` バリアントにのみマッピングされます。任意のコールバック登録、グローバルホットキー、複数キーのシーケンスはありません。
+- `with_binding` はキーを定義済みの `HotkeyAction` バリアントにのみ対応づけます。`with_custom_binding` はチャート内の任意のコールバックを実行したり状態を直接変更したりせず、`ChartEvent::CustomHotkey` をホストのリスナーに通知し、ホストが処理を行います。任意のキーシーケンスや OS グローバルなホットキー登録は引き続きありません。
 - 修飾キーは完全一致が必要で、部分一致や前方一致はありません。
 - グループ化ツールバーにはカスタムグループ、並べ替え、検索がありません。
 - 各コントロールを順に巡るプログラム的なキーボードフォーカストラップはありません。

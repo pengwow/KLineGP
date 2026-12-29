@@ -5,10 +5,47 @@ use super::blocks::OutputBlocks;
 use super::extension::IndicatorSpec;
 use super::key::IndicatorKey;
 use super::runtime::{IndicatorRuntime, SyncStats};
+use super::snapshot::IndicatorSnapshot;
 use super::trait_def::OutputSpec;
 use crate::data::Series;
 use crate::input::PaneId;
 use crate::layout::YAxisId;
+use crate::theme::Color;
+use serde::{Deserialize, Serialize};
+
+/// 指标输出线宽覆盖下限（逻辑 px）。
+pub const MIN_INDICATOR_LINE_WIDTH: f64 = 0.5;
+/// 指标输出线宽覆盖上限（逻辑 px）。
+pub const MAX_INDICATOR_LINE_WIDTH: f64 = 8.0;
+
+/// 单个指标输出的样式覆盖；`None` 字段表示沿用指标默认语义。
+///
+/// `line_width` 仅对 `Line` / `Step`（含 `Band` 自身边界线）生效，合法范围为
+/// `[MIN_INDICATOR_LINE_WIDTH, MAX_INDICATOR_LINE_WIDTH]`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct IndicatorOutputStyle {
+    /// 固定颜色覆盖；`None` 表示沿用 `OutputSpec.color` 语义。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    /// 线宽覆盖（0.5..=8.0）；`None` 表示默认线宽，仅对 `Line`/`Step`（含 `Band` 自身边界线）生效。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_width: Option<f64>,
+}
+
+impl IndicatorOutputStyle {
+    /// 是否为默认覆盖（颜色与线宽均为 `None`）。
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// 校验线宽覆盖是否为有限值且落在允许区间内；未覆盖线宽视为合法。
+    pub fn validate(&self) -> bool {
+        self.line_width.is_none_or(|width| {
+            width.is_finite()
+                && (MIN_INDICATOR_LINE_WIDTH..=MAX_INDICATOR_LINE_WIDTH).contains(&width)
+        })
+    }
+}
 
 /// 指标实例的绑定：id、所属 pane、参数键与可选价格轴 id。
 #[derive(Clone, Debug, PartialEq)]
@@ -59,7 +96,7 @@ pub fn default_analysis_indicators() -> Vec<IndicatorBinding> {
     ]
 }
 
-/// 指标集合中的一项：id/pane、运行时与每输出可见性。
+/// 指标集合中的一项：id/pane、运行时、每输出可见性与样式覆盖。
 pub struct IndicatorEntry {
     id: IndicatorId,
     pane: PaneId,
@@ -67,6 +104,7 @@ pub struct IndicatorEntry {
     /// 绑定的价格轴；`None` 表示 pane 主轴。
     y_axis_id: Option<YAxisId>,
     visible: Vec<bool>,
+    output_styles: Vec<IndicatorOutputStyle>,
 }
 
 impl IndicatorEntry {
@@ -118,6 +156,11 @@ impl IndicatorEntry {
     /// 某输出是否可见；越界返回 false。
     pub fn is_visible(&self, output: usize) -> bool {
         self.visible.get(output).copied().unwrap_or(false)
+    }
+
+    /// 某输出的样式覆盖；越界返回 `IndicatorOutputStyle::default()`（未覆盖）。
+    pub fn output_style(&self, output: usize) -> IndicatorOutputStyle {
+        self.output_styles.get(output).copied().unwrap_or_default()
     }
 
     /// 某输出整段数组（隐藏也返回）；越界返回 `None`。
@@ -201,13 +244,16 @@ impl IndicatorSet {
         if self.entries.iter().any(|entry| entry.id == id) {
             return false;
         }
-        let visible = vec![true; runtime.outputs().len()];
+        let output_len = runtime.outputs().len();
+        let visible = vec![true; output_len];
+        let output_styles = vec![IndicatorOutputStyle::default(); output_len];
         self.entries.push(IndicatorEntry {
             id,
             pane,
             runtime,
             y_axis_id,
             visible,
+            output_styles,
         });
         self.revision = self.revision.wrapping_add(1);
         true
@@ -244,6 +290,14 @@ impl IndicatorSet {
     /// 全部条目（按 add 顺序）。
     pub fn entries(&self) -> &[IndicatorEntry] {
         &self.entries
+    }
+
+    /// 按 `entries` 顺序导出全部指标实例的配置快照（不含运行时数据）。
+    pub fn snapshots(&self) -> Vec<IndicatorSnapshot> {
+        self.entries
+            .iter()
+            .map(IndicatorSnapshot::from_entry)
+            .collect()
     }
 
     /// 按 id 查条目。
@@ -284,8 +338,41 @@ impl IndicatorSet {
         changed
     }
 
+    /// 设置某输出的样式覆盖；未知 id、输出越界或线宽未通过校验时返回 false 且不修改状态。
+    /// `default()`（全 `None`）等价清除；与当前样式相同返回 `false`。仅在真实写入时 bump revision。
+    pub fn set_output_style(
+        &mut self,
+        id: IndicatorId,
+        output: usize,
+        style: IndicatorOutputStyle,
+    ) -> bool {
+        if !style.validate() {
+            return false;
+        }
+        let changed = match self.entries.iter_mut().find(|entry| entry.id == id) {
+            Some(entry) => match entry.output_styles.get_mut(output) {
+                Some(slot) if *slot != style => {
+                    *slot = style;
+                    true
+                }
+                _ => false,
+            },
+            None => false,
+        };
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        changed
+    }
+
+    /// 清除某输出的样式覆盖（恢复默认）；委托 [`Self::set_output_style`]，返回是否有变化。
+    pub fn clear_output_style(&mut self, id: IndicatorId, output: usize) -> bool {
+        self.set_output_style(id, output, IndicatorOutputStyle::default())
+    }
+
     /// 参数变更：validate 新 key；新建运行时（清空状态、下次 sync 全量重建），
     /// 保留原可见性（长度对齐默认 true）；bump revision。相同 key 返回 false，非法 key 不变。
+    /// 输出样式覆盖同 `replace_runtime`：输出数不变时保留、变化时重置。
     pub fn set_key(&mut self, id: IndicatorId, key: IndicatorKey) -> bool {
         let Some(index) = self.entries.iter().position(|entry| entry.id == id) else {
             return false;
@@ -300,6 +387,7 @@ impl IndicatorSet {
     }
 
     /// 以新的运行时替换已有实例的计算状态，保留 pane、轴绑定与原输出可见性；
+    /// 输出数量不变时保留输出样式覆盖，输出数量变化时重置为默认样式；
     /// 新运行时与旧实例身份相同，或 id 不存在时返回 false。
     pub fn replace_runtime(&mut self, id: IndicatorId, runtime: IndicatorRuntime) -> bool {
         let index = self.entries.iter().position(|entry| entry.id == id);
@@ -314,12 +402,21 @@ impl IndicatorSet {
             return false;
         }
         let entry = &mut self.entries[index];
-        let mut visible = vec![true; runtime.outputs().len()];
+        let new_output_len = runtime.outputs().len();
+        let mut visible = vec![true; new_output_len];
         for (slot, old) in visible.iter_mut().zip(entry.visible.iter()) {
             *slot = *old;
         }
+        // 样式不做 visible 那样的前缀保留：输出数量变化时不同位置语义已变（如 MA 换成 MACD），
+        // 避免把旧下标的颜色/线宽错配到新语义输出上；仅参数调整导致输出数不变时保留。
+        let output_styles = if new_output_len == entry.output_styles.len() {
+            std::mem::take(&mut entry.output_styles)
+        } else {
+            vec![IndicatorOutputStyle::default(); new_output_len]
+        };
         entry.runtime = runtime;
         entry.visible = visible;
+        entry.output_styles = output_styles;
         self.revision = self.revision.wrapping_add(1);
         true
     }

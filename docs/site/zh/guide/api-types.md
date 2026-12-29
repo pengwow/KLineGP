@@ -56,8 +56,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `IndicatorState` | 增量状态 trait：`step`、可选的 `step_with_turnover` 与常量大小 `snapshot`。 |
 | `IndicatorParamSpec` | `{ label: &'static str, default: f64, min: f64, max: f64, integer: bool }`；用 `new`、`integer` 或 `decimal` 构造。 |
 | `OutputSpec` | `{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`。 |
-| `OutputDraw` | `{ Line, Histogram, Circle }` 绘制图元。 |
+| `OutputDraw` | `#[non_exhaustive]` `{ Line, Step, Histogram, Circle, Band { other: OutputId } }`；`Step` 画阶梯线，`Band` 在自身与 `other` 的 `Line`/`Step` 边界间填充。 |
 | `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` 主题颜色语义。 |
+| `IndicatorCatalog` / `IndicatorCatalogBuilder` | 跨 View 共享只读定义目录（`register(Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>` 在 `&mut self` 上返回 `Result`，`build()`、`get`、`len`、`is_empty`、`ids`、`catalog.build(&CustomIndicatorKey)`）；通过 `set_indicator_catalog` 挂载到 View。 |
+| `IndicatorOutputStyle` | 逐输出样式覆盖 `{ color: Option<Color>, line_width: Option<f64> }`（`Default` 全 `None`；`validate()` 要求 `line_width` 在 `0.5..=8.0`）；由 `set_indicator_output_style`、`clear_indicator_output_style`、`indicator_output_style` 管理。 |
+| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | 仅捕获的快照 `{ spec, pane, y_axis_id, outputs }`，来自 `view.indicator_snapshots()` / `IndicatorSet::snapshots()`；`spec` 的 serde `tag = "type"` 为 `"builtin"`（`kind`、`params`）或 `"custom"`（`definition`、`params`），输出 `{ visible: bool（默认 true）, style: Option<IndicatorOutputStyle>（默认时省略） }`；辅助方法 `to_indicator_spec()`、`builtin_key()`。 |
 | `OutputId` | `pub struct OutputId(pub usize)`，0 基输出下标。 |
 
 ## 画线与标记类型
@@ -67,11 +70,14 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`。 |
 | `OverlayId` | `pub struct OverlayId(pub u32)`；新分配的 id 从 1 起。 |
 | `OverlayKind` | 18 个内置工具：`TrendLine`、`Ray`、`HorizontalLine`、`VerticalLine`、`Rect`、`Fibonacci`、`FibRetracement`、`HorizontalRay`、`HorizontalSegment`、`VerticalRay`、`VerticalSegment`、`StraightLine`、`PriceLine`、`ParallelChannel`、`ParallelStraightLine`、`Brush`、`SimpleAnnotation`、`SimpleTag`。 |
-| `OverlayStyle` | `{ color_index: u8, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`；`color_index` 索引主题 8 色调色板。 |
-| `OverlayLineStyle` | `{ Solid, Dashed }`。 |
+| `OverlayStyle` | `{ color: OverlayColor, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }`（已移除 `color_index` 字段；改用 `OverlayColor::Palette(i)`）。 |
+| `OverlayLineStyle` | `#[non_exhaustive]` `{ Solid, Dashed, Dotted }`；JSON 为 snake_case `"solid"`/`"dashed"`/`"dotted"`（兼容别名 `"Solid"`/`"Dashed"`/`"Dotted"`）；`Dotted` 使用 `Dash { on: 1.5, off: 3.0 }`。 |
+| `OverlayColor` | `Palette(u8)`（`0..8` 调色板下标，`index >= 8` 时 `validate()` 返回 `OverlayError::InvalidColorIndex`）或 `Custom(Color)`（任意 RGBA）；serde 为 `{"palette":3}` 或 `{"custom":{"r":1,"g":2,"b":3,"a":128}}`；`resolve(theme)`。 |
+| `parse_hex_color` / `format_hex_color` | `parse_hex_color(&str) -> Result<Color, HexColorError>` 解析 trim 后的 `#RRGGBB`/`#RRGGBBAA`，否则返回 `HexColorError::InvalidFormat`；`format_hex_color(Color) -> String` 返回大写 `#RRGGBB`（忽略 alpha）。 |
+| `OverlayFilter` / `OverlayRemoval` | 过滤器 `{ kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }`（`Default` 全 `None`，`matches(&Overlay)`）；`remove_overlays` / `remove_overlays_matching` 返回结果 `{ removed, skipped_locked, skipped_unknown }`（id 来自 `overlay_ids`）。 |
 | `DataPoint` | `{ time_ms: f64, price: f64 }`：连续 UTC 毫秒时间与原始价格。 |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`，默认容差为 8 逻辑 px。 |
-| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`；版本 1 是当前 `overlay_store` 格式。 |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`；写入版本 `OVERLAY_FORMAT_VERSION` 为 `2`，`deserialize_overlays` 接受 `1..=2`（`1` 与 `2`）。 |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`；宿主拥有的只读标记数据。 |
 | `MarkerId` | `pub struct MarkerId(pub u64)`，由宿主分配并在标记列表内唯一。 |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` 或 `Point { time_ms: f64, price: f64, side: MarkerSide }`。 |
@@ -114,12 +120,14 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `TooltipFormatter` | 可选的 OHLC tooltip 行回调，用 `new` 与 `with_lines` 构造。 |
 | `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`。 |
 | `MAX_TOOLTIP_LINES` | `32`：自定义 tooltip 的最大行数。 |
+| `BigNumberStyle` | `{ International, Chinese }`（`Clone, Copy, Debug, PartialEq, Eq`），供 `format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String` 使用：`K`/`M`/`B`/`T` 或 `万`/`亿`/`万亿` 后缀，按四舍五入后显示值升档，`decimals` 上限 `MAX_PRICE_PRECISION`（12）。 |
 
 ## 事件类型
 
 | 类型 | 字段与语义 |
 |---|---|
-| `ChartEvent` | 十二个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`。 |
+| `ChartEvent` | 13 个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`，以及单独派发的 `CustomHotkey`。 |
+| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`；`new` 拒绝空白 id（`EmptyId`）或超过 128 字节（`IdTooLong`）。用 `HotkeyBindings::with_custom_binding` 绑定（区别于内置 `with_binding`），触发 `ChartEvent::CustomHotkey { id: SmolStr }`。 |
 | `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` 的动作类型。 |
 | `ChartEventListener` | 可克隆的回调表，提供 `new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler` 与 `dispatch`。 |
 | `ChartEventSubscriptionId` | 由 `ChartEventListener` 分配的单调订阅 id，移除后不复用。 |
@@ -129,7 +137,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 - 本页只是字段与语义速查，不是完整 API 参考；详细签名、trait 约束与全部方法链见 docs.rs。
 - 部分类型还有更多辅助方法，本页有意省略；行为见各专题指南，签名见 docs.rs。
 - 跨 crate 重导出以 `klinegp/src/lib.rs` 为准；门面把 core 模块与无歧义的 GPUI 类型提升到 crate 根，GPUI 模块仍位于 `gpui_adapter` 之下。
-- 本页字段描述对应 `0.2.0` 基线；后续版本的新增项请查阅 CHANGELOG。
+- 本页字段描述对应当前发布版本；后续版本的新增项请查阅 CHANGELOG。
 
 ## 相关链接
 

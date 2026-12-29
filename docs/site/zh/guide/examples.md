@@ -48,11 +48,11 @@ cx.notify();
 
 ```rust
 let json = serialize_overlays(view.overlays()).expect("valid overlays");
-let restored = deserialize_overlays(&json).expect("v1 envelope");
+let restored = deserialize_overlays(&json).expect("v2 envelope");
 view.replace_overlays(restored, cx).expect("valid overlays");
 ```
 
-`serialize_overlays` 与 `deserialize_overlays` 来自 `overlay_store` 门面（由 `klinegp` crate 重导出），把列表包装为带版本号的文档，`OVERLAY_FORMAT_VERSION = 1`。`replace_overlays` 先校验整个列表再替换，因此非法信封或 Overlay 不会修改当前图表状态。
+`serialize_overlays` 与 `deserialize_overlays` 来自 `overlay_store` 门面（由 `klinegp` crate 重导出），把列表包装为带版本号的文档，`OVERLAY_FORMAT_VERSION = 2`。`serialize_overlays` 写出 v2；`deserialize_overlays` 接受版本 `1` 和 `2`（`1..=2`），v1 数据在下次保存时自动升级为 v2。`replace_overlays` 先校验整个列表再替换，因此非法信封或 Overlay 不会修改当前图表状态。
 
 ### 3. 注册并创建自定义指标
 

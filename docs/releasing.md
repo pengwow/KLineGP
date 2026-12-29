@@ -27,16 +27,18 @@
 |  | `major` | `0.1.0` → `1.0.0` |
 |  | `keep` | 沿用 `Cargo.toml` 当前版本；不递增、不提交，只用于恢复同一版本的失败发布 |
 | `dry_run` | `true` | 只跑检查、递增、提交与打包（提交只存在于临时 runner 上），不推送、不发布 |
+| `extra_notes` | Markdown 字符串（可选） | 追加到自动生成的 `### Changes` 之后的附加说明（例如 `### Compatibility` 兼容性清单），同时写入 `CHANGELOG.md` 新版本段与 GitHub Release 说明 |
 
 ## 一次成功运行会做什么
 
-1. 运行与 `ci.yml` 相同的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试、依赖守卫，并运行发布脚本单测。
-2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`，并追加 release link）。
-3. 提交 `chore(release): vX.Y.Z`，打 annotated tag `vX.Y.Z`。
-4. `cargo metadata --locked` 校验锁文件，`cargo package --workspace --no-verify` 检查三个包都能打包。
-5. 用 Trusted Publishing 认证后推送 `main` 与 tag。
-6. 依次发布 `klinegp-core` → `klinegp-gpui` → `klinegp`（[`scripts/publish_crates.sh`](../scripts/publish_crates.sh)；crates.io 上已存在的版本会跳过）。
-7. 创建 GitHub Release：说明取上一个 tag 到 `vX.Y.Z^` 之间的提交标题，并附 compare 链接。
+1. 运行与 `ci.yml` 对应的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试（使用 `--tests` 跑全部测试目标）、依赖守卫、发布脚本单测与文档站单元测试（`npm ci && npm run test:unit`）。
+2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`、可选 `extra_notes`，并追加 release link），以及文档站的当前版本槽位（8 语种 `getting-started` / `environment` / `faq` / `migration` 的 `klinegp` / `klinegp-core` 安装 pin、`migration` 前 25 行当前版本 `` `x.y.z` ``、`skills/klinegp/SKILL.md` 的版本行与安装 pin，并通过 `node --input-type=module -e` 直接导入 `docs/site/scripts/ai-assets.mjs` 调用 `syncSkillReferences({ siteDir })` 重新生成提交的 `references/`）。若写盘或同步步骤失败，脚本会回滚所有已修改的版本、文档与 `skills/klinegp` 文件，不留下半递增状态。
+3. `cargo metadata --locked` 校验锁文件，并在**版本递增之后**再次运行文档站 `npm run test:unit` 校验新 pin 与 `references/` 一致性（因为推送使用 `GITHUB_TOKEN` 不会触发后续 CI）。
+4. 提交 `chore(release): vX.Y.Z`，打 annotated tag `vX.Y.Z`。
+5. `cargo package --workspace --no-verify` 检查三个包都能打包。
+6. 用 Trusted Publishing 认证后推送 `main` 与 tag。
+7. 依次发布 `klinegp-core` → `klinegp-gpui` → `klinegp`（[`scripts/publish_crates.sh`](../scripts/publish_crates.sh)；crates.io 上已存在的版本会跳过）。
+8. 创建 GitHub Release：说明取上一个 tag 到 `vX.Y.Z^` 之间的提交标题、可选 `extra_notes` 与 compare 链接。
 
 > 推送使用 `GITHUB_TOKEN`；GitHub 不会为它触发的 push 再创建 CI run，所以发布 workflow 内部运行了与 CI 相同的检查。修改 `ci.yml` 的检查步骤时请同步修改 `release.yml`。
 
@@ -50,6 +52,11 @@ crates.io 的已发布版本不能覆盖（只能 yank），所以发布流程�
 - GitHub Release 创建失败：同样用 `bump=keep` 重跑；已经存在的 Release 会跳过。
 
 `keep` 不递增也不改文件，所以恢复发布时不要手动改版本号或移动 tag。
+
+## CHANGELOG 与文档版本约束
+
+- **`CHANGELOG.md` 不要保留 `## [Unreleased]` 段**：发布脚本总是把新版本段插到第一个 `## [` 之前，遇到 `[Unreleased]` 会直接报错拒绝发布。预发布说明请先写进 PR 描述；发版时由发布脚本根据上一个 tag 到 HEAD 的提交标题生成 `### Changes`。详细的 `Compatibility`（或补充 `Added`）说明通过 `release.yml` 的 `extra_notes` 输入传入（会自动排在 `### Changes` 之后并同时进入 GitHub Release），或本地手动递增时写进 `--notes-file` 文件一并传入。`migration.md` 等指南里也不能留「下一版本尚未发布」的过时表述。
+- **文档版本漂移防线**：`ci.yml` 的 `docs-unit` 任务、`pages.yml` 的 `build-docs` 和 `release.yml` 都会执行 `npm run test:unit`。其中单测会校验 8 语种安装 pin、`migration` 当前版本槽位与 `SKILL.md` 版本行都和 `Cargo.toml` workspace 版本一致，并要求 `references/` 与页面渲染结果字节一致；正文中的能力描述尽量使用「当前发布版本」这类 timeless 表述，避免硬编码版本号。
 
 ## 本地预览 / 运行版本递增
 

@@ -152,7 +152,7 @@ Nutzlasten, Dispatch-Reihenfolge und Abonnement-APIs finden Sie unter [Ereigniss
 
 ## Verwandte Themen
 
-- [Ereignisse](events.md) — die zwölf Chart-Ereignisse und wie Marker-Ereignisse zugestellt werden.
+- [Ereignisse](events.md) — die 13 Chart-Ereignisse und wie Marker-Ereignisse zugestellt werden.
 - [Zeichnen & Overlays](overlays.md) — Benutzergezeichnete Objekte, getrennt von schreibgeschützten Markern.
 - [Funktionen](capabilities.md) — die vollständige Funktionsfläche und globale Grenzen.
 - [View-API-Referenz](api-view.md) — die gruppierten Marker-Methoden an `KLineChartView`.

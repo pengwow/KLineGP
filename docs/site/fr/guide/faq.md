@@ -15,7 +15,7 @@ Un hôte qui dépend de la bibliothèque de graphique doit utiliser la même ver
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Quelle version dois-je utiliser ?
 
-Utilisez la version actuelle `0.2.0`. Elle ajoute la couche de marqueurs d’événements en lecture seule et sert de base à la documentation. Les changements de version sont listés dans [Versions et compatibilité](migration.md) et dans le CHANGELOG du dépôt.
+Utilisez la dernière version publiée sur crates.io ; la version indiquée dans l’extrait d’installation ci-dessus est la version actuelle et sert de base à cette documentation. Elle inclut les fonctionnalités 0.3 telles que les abonnements en temps réel (`DataLoader::subscribe` et `push_bar`), les périodes en secondes et personnalisées avec `SymbolMeta`, les panneaux d’indicateurs à l’exécution et la suppression d’un Overlay par id. Les changements de version sont listés dans [Versions et compatibilité](migration.md) et dans le CHANGELOG du dépôt.
 
 **Voir aussi :** [Versions et compatibilité](migration.md), [Premiers pas](getting-started.md).
 
@@ -77,7 +77,7 @@ Pour les indicateurs personnalisés, mettez à jour les paramètres avec `set_re
 
 ### Pourquoi la restauration du JSON `overlay_store` échoue-t-elle ?
 
-La désérialisation rejette les versions inconnues (le format courant est v1), les données d’Overlay invalides, les ids en double et le JSON mal formé. Validez la version du document et chaque Overlay avant la restauration, et gardez les ids uniques dans la liste.
+La désérialisation accepte les versions de format `1` et `2` (`1..=2`, le format courant est v2) et rejette les versions hors de cette plage (`0` ou supérieure à `2`), les données d’Overlay invalides, les ids en double et le JSON mal formé. Les champs `color_index` et `"Solid"` / `"Dashed"` de la v1 sont encore lus ; `serialize_overlays` enregistre en v2. Validez la version du document et chaque Overlay avant la restauration, et gardez les ids uniques dans la liste.
 
 **Voir aussi :** [Dessin et Overlays](overlays.md), [Types de données de base](api-types.md).
 

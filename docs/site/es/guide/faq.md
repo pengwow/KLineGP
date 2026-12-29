@@ -15,7 +15,7 @@ Un anfitrión que depende de la biblioteca de gráficos debe usar la misma versi
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### ¿Qué versión debo usar?
 
-Use la versión actual `0.2.0`. Añade la capa de marcadores de eventos de solo lectura y es la base de la documentación. Los cambios de versión se enumeran en [Versiones y compatibilidad](migration.md) y en el CHANGELOG del repositorio.
+Usa la última versión publicada en crates.io; la versión del bloque de instalación anterior es la versión actual y la base de esta documentación. Incluye capacidades de 0.3 como suscripciones en tiempo real (`DataLoader::subscribe` y `push_bar`), períodos en segundos y personalizados con `SymbolMeta`, paneles de indicadores en tiempo de ejecución y eliminación de un Overlay por id. Los cambios de versión se enumeran en [Versiones y compatibilidad](migration.md) y en el CHANGELOG del repositorio.
 
 **Relacionado:** [Versiones y compatibilidad](migration.md), [Primeros pasos](getting-started.md).
 
@@ -77,7 +77,7 @@ Para los indicadores personalizados, actualice los parámetros con `set_register
 
 ### ¿Por qué falla la restauración del JSON de `overlay_store`?
 
-La deserialización rechaza versiones desconocidas (el formato actual es v1), datos de Overlay inválidos, ids duplicados y JSON mal formado. Valide la versión del documento y cada Overlay antes de restaurar, y mantenga los ids únicos en la lista.
+La deserialización acepta las versiones de formato `1` y `2` (`1..=2`, el formato actual es v2) y rechaza versiones fuera de ese rango (`0` o mayor que `2`), datos de Overlay inválidos, ids duplicados y JSON mal formado. `color_index` y `"Solid"` / `"Dashed"` de la v1 todavía se leen; al guardar con `serialize_overlays` se escribe v2. Valide la versión del documento y cada Overlay antes de restaurar, y mantenga los ids únicos en la lista.
 
 **Relacionado:** [Dibujo y Overlays](overlays.md), [Tipos de datos base](api-types.md).
 

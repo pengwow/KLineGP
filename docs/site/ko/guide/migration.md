@@ -1,22 +1,64 @@
 ---
 title: 버전과 호환성
-description: 버전 정책, 0.2.0의 ChartEvent 및 Layer 파괴적 변경, 새 이벤트 마커 API, 업그레이드 단계를 설명합니다.
+description: 버전 정책과 호스트 업그레이드 가이드. 0.3.0 및 0.2.0 변경 사항, 호환성 참고 사항, 마이그레이션 단계를 설명합니다.
 ---
 
 # 버전과 호환성
 
-KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.2.0`(2026-12-25)이며 첫 공개 릴리스는 `0.1.0`(2026-12-22)이었습니다. 버전이 아직 1.0 미만이므로 마이너 릴리스에 파괴적 API 변경이 포함될 수 있습니다. 이 페이지에서는 `0.2.0`에서 바뀐 내용, 어떤 변경이 소스 수준에서 파괴적인지, 호스트를 업그레이드하는 방법을 설명합니다.
+KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.3.0`이며 첫 공개 릴리스는 `0.1.0`(2026-12-22)이었습니다. 버전이 아직 1.0 미만이므로 마이너 릴리스에 파괴적 API 변경이 포함될 수 있습니다. 이 페이지에서는 버전 정책과 최근 마이너 릴리스에서 도입된 소스 수준 변경을 설명합니다.
+
+현재 릴리스의 설치 pin은 [시작하기](getting-started.md)에 있으며 워크스페이스 Cargo 매니페스트와 일치합니다. 아래 각 절은 영구적인 릴리스 노트로 유지되어 호스트가 이전 마이너 릴리스나 더 오래된 버전에서 업그레이드할 수 있게 합니다.
 
 ## 버전 정책
 
 - 릴리스는 `SemVer`를 따릅니다. `1.0.0` 이전에는 마이너 릴리스에 파괴적 API 변경이 포함될 수 있으며 패치 릴리스는 수정용으로 예약됩니다.
-- 현재 버전은 `0.2.0`(2026-12-25 릴리스), 첫 공개 버전은 `0.1.0`(2026-12-22 릴리스)입니다.
+- 현재 버전은 `0.3.0`이며 첫 공개 버전은 `0.1.0`(2026-12-22 릴리스)입니다.
+- `0.2.0`(2026-12-25 릴리스)은 읽기 전용 이벤트 마커 레이어를 추가했습니다. 더 이전 버전에서 업그레이드하는 호스트를 위해 해당 변경 내용을 아래에 보관합니다.
 - 버전 기록과 릴리스별 노트는 저장소 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)에 있습니다.
 - 릴리스된 버전의 API 시그니처는 [docs.rs/klinegp](https://docs.rs/klinegp)와 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)에 게시되어 있습니다.
+- 크레이트 버전은 `overlay_store` JSON 형식 버전과 독립적으로 SemVer를 따릅니다. 형식 버전이 바뀌지 않으면 저장된 오버레이는 마이그레이션이 필요 없습니다.
+- GPUI는 정확히 고정됩니다. KLineGP를 업그레이드할 때는 서로 다른 GPUI 릴리스를 섞지 말고 시작하기 문서의 대응 GPUI pin을 사용하세요.
 
-## 미출시 0.3 호환성
+아래 각 릴리스 절은 변경을 도입한 버전별로 분류한 영구적인 기록입니다. 새 버전이 출시되어도 이미 공개된 업그레이드 노트는 다시 쓰지 않습니다.
 
-다음 마이너 릴리스(0.3, 미출시)에는 다음과 같은 소스 수준 변경이 포함됩니다. 현재 공개된 버전은 여전히 `0.2.0`입니다.
+업그레이드할 때 하나 이상의 마이너 릴리스를 걸어너뛰면 의존성, enum, 구조체 마이그레이션 단계를 놓치지 않도록 사이의 모든 절을 순서대로 읽으세요.
+
+## 0.4.0의 호환성 변경과 추가
+
+`0.3.0`에서 `0.4.0`으로 업그레이드하면 다음 소스 및 직렬화 변경이 있습니다:
+
+1. **`OverlayStyle` 색상 필드:** `color_index: u8`이 `color: OverlayColor`로 대체합니다(팔레트 인덱스 `0..8`은 `OverlayColor::Palette(i)`, 임의 RGBA는 `OverlayColor::Custom(color)`. 이전 `color_index: 0`은 `OverlayColor::Palette(0)`과 같음). 이전 JSON의 `color_index`도 역직렬화할 수 있고 `Palette`로 매핑됩니다.
+2. **`OverlayLineStyle`:** `#[non_exhaustive]`와 `Dotted` 변형이 추가되어 크레이트 밖 `match`에 `_` 암이 필요합니다. JSON 출력이 `"Solid"`/`"Dashed"`에서 snake_case `"solid"`/`"dashed"`(및 `"dotted"`)로 바뀌고, 읽기는 별칭으로 두 표기를 모두 허용합니다.
+3. **`overlay_store` 버전:** `OVERLAY_FORMAT_VERSION`과 기록되는 `"version"`이 `2`가 됩니다(스타일은 `"color"`와 snake_case `line_style`을 기록). `deserialize_overlays`는 여전히 버전 `1`과 `2`(`1..=2`)를 읽고, v1 데이터는 다음 `serialize_overlays` 저장 시 v2로 업그레이드됩니다.
+4. **`OutputDraw` 변형:** 원래 `#[non_exhaustive]`이던 열거형에 `Step`과 `Band { other: OutputId }`가 추가되며 기존 `_` 폴스백 암은 그대로 유지하면 됩니다.
+5. **`ChartEvent::CustomHotkey`:** 원래 `#[non_exhaustive]`였던 `ChartEvent` 끝(`PaneDividerDragged` 뒤)에 추가되어 총 13개 변형이 됩니다. 외부 `match`에는 `_` 암을 유지하세요. [이벤트](events.md) 설명대로 `CustomHotkey`는 단독으로 디스패치되며 12개 이벤트의 상태 스냅샷 배치에 들어가지 않습니다.
+6. **스타일 패널 레이아웃 구조:** `OverlayStyleEditorLayout`에 `hex_input_rect`가 추가됩니다(전체 리터럴/구조 분해 시 필드 추가 또는 `..` 필요). 고정 높이는 `132`→`166`(최소 영역 `332×148`→`332×182`)입니다. `controls`는 17→18개로 늘고 인덱스가 밀립니다(선형 `8..11`, 선 두께 `11..14`, 채우기/레이블/재설정/닫기 `14..18`). `layout.control(...)` 사용을 권장합니다.
+7. **스타일 패널 액션 enum:** `OverlayStyleEditorAction`에는 `#[non_exhaustive]`가 없고 `SetCustomColor(Color)`가 추가되므로, 외부의 완전한 `match`에는 팔을 추가하거나 `_`가 필요합니다. `SetLineWidth`는 프리셋 전용에서 임의의 유한값 `0.5..=8.0`을 허용하도록 바뀝니다(프리셋은 `1.5`/`3.0`/`6.0` 그대로).
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+`0.4.0`의 새 기능([사용자 정의 지표](custom-indicators.md), [드로잉과 오버레이](overlays.md), [상호작용](interaction.md), [축과 서식](axes-and-formatting.md) 참조):
+- 사용자 지정 지표: 공유 읽기 전용 `IndicatorCatalog`, `Step`/`Band` 출력, 출력별 `IndicatorOutputStyle` 재정의, `view.indicator_snapshots()`를 통한 `IndicatorSnapshot` 캡처(캡처만 가능; 일괄 복원과 `workspace_store` 영속화는 0.5로 연기).
+- 오버레이와 단축키 등: `OverlayColor::Custom` RGBA, `Dotted` 점선, hex 입력(`parse_hex_color`, `set_selected_overlay_hex_color`), 일괄 조회/삭제(`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), 사용자 지정 단축키(`CustomHotkeyBinding`, `with_custom_binding`으로 `ChartEvent::CustomHotkey` 발생), `BigNumberStyle`을 쓰는 `format_big_number` 큰 수 서식.
+
+## 0.3.0의 파괴적 변경과 추가
+
+0.3.0은 2026-12-28에 릴리스되었으며, 0.2.0에서 업그레이드하면 다음과 같은 소스 수준 변경이 생깁니다.
 
 - `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw`, `Period`가 이제 `#[non_exhaustive]`입니다. 다운스트림 코드의 완전한 match에는 와일드카드(`_`) 갈래를 추가해야 합니다.
 - `Period`에 `Second1`, `Second5`, `Second15`, `Second30`, `Year1`, `Custom(PeriodSpec)`이 추가되고, 새 공개 타입 `PeriodSpec { unit: PeriodUnit, span: u32 }`와 `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`이 도입됩니다. `"Min1"` 같은 기존 주기 JSON 값은 계속 읽을 수 있으며 사용자 정의 주기는 외부 태그 형식 `{"Custom":{"unit":"Minute","span":2}}`를 사용합니다.`Custom(PeriodSpec)`이 데이터를 가지므로 `Period`는 더 이상 필드 없는 열거형이 아닙니다. `period as u8` 같은 정수 캐스트는 더 이상 컴파일되지 않습니다. 아래 `tag` 매핑과 같은 명시적 `match`, `label()`, 또는 serde로 바꾸세요.
@@ -85,13 +127,14 @@ let config = ChartConfig {
 
 ## 업그레이드 단계
 
-1. 의존성 버전을 업데이트합니다. `klinegp = "0.2.0"`을 사용하고 `gpui = "=0.3.0"`을 고정하세요. 계산 커널만 필요한 호스트는 `klinegp-core = "0.2.0"`에만 의존해도 됩니다.
-2. `ChartEvent`의 완전한 매치에 두 마커 배리언트(또는 와일드카드 암)를 추가해 수정하고, `Layer`의 완전한 매치가 있으면 `Layer::Marker` 분기를 추가합니다.
-3. 이벤트 마커를 사용하지 않으면 다른 변경은 필요 없습니다. 새 이벤트나 씬 기본 요소는 전달되지 않으며 기존 `SimpleAnnotation` / `SimpleTag`, 그리기 도구, 스타일 편집기, 그룹 도구 모음, `overlay_store` v1 JSON, `TooltipFormatter` 동작은 변하지 않습니다.
-4. 마커를 도입하려면 [이벤트 마커](markers.md)와 [이벤트](events.md)를 읽고 `replace_markers`로 데이터를 제출하세요. 마커는 읽기 전용 표시 데이터이며 `overlay_store`에 기록되지 않는다는 점을 기억하세요.
-5. 추가 사항의 전체 목록은 CHANGELOG와 docs.rs를 확인하세요. `overlay_store` v1 JSON에는 마이그레이션이 필요 없습니다.
+1. 의존성 버전을 업데이트합니다. `klinegp = "0.3.0"`을 사용하고 `gpui = "=0.3.0"`을 고정하세요. 계산 커널만 필요한 호스트는 `klinegp-core = "0.3.0"`에만 의존해도 됩니다.
+2. `#[non_exhaustive]`가 된 enum(`ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw`, `Period`)에 대한 하류 코드의 완전한 match에 와일드카드 암(`_`)을 추가합니다.
+3. `period as u8` 같은 `Period`의 정수 캐스트를 명시적 `match`, `label()` 또는 serde로 바꿉니다. 사용자 정의 주기는 `PeriodSpec`(`unit: PeriodUnit, span`)과 외부 태그 형식 JSON `{"Custom": ...}`을 사용하며 `"Min1"` 같은 기존 값은 계속 읽을 수 있습니다.
+4. 완전한 구조체 리터럴과 완전한 구조 분해를 업데이트합니다. `DisplayOptions`에는 `volume_precision`, `ChartConfig`에는 `zoom_enabled`와 `scroll_enabled`를 추가하거나 `..Default::default()`(또는 `ChartConfig::single_pane()` 같은 기반값)와 패턴의 `..`를 사용하세요. 새 `SymbolMeta`와 뷰 메서드는 선택적으로 도입할 수 있습니다.
+5. `0.2.0` 이전 버전(예: `0.1.0`)에서 업그레이드하는 경우 위의 `0.2.0` 절도 함께 적용하세요. `Layer`를 명시적으로 매치할 때 `Layer::Marker`를 처리하고 `ChartEvent`의 `MarkersChanged`와 `MarkerInteractionChanged`를 처리합니다(명시적 분기 또는 와일드카드 암). `replace_markers`와 읽기 전용 마커 모델은 [이벤트 마커](markers.md)를 참고하세요.
+6. 새 API를 호출하지 않는 호스트는 동작을 바꿀 필요가 없으며 `overlay_store` v1 JSON 마이그레이션도 필요 없습니다. 새 `ChartEvent` 배리언트와 패널, 오버레이, 뷰포트 API를 포함한 전체 추가 목록은 CHANGELOG와 docs.rs를 확인하세요.
 
-`ChartEvent`의 완전한 매치 수정은 다음과 같습니다:
+0.2.0의 마커 이벤트를 명시적으로 처리하면서 추가 `ChartEvent` 배리언트도 허용하려면 다음과 같이 와일드카드 암을 유지하세요:
 
 ```rust
 match event {
@@ -104,7 +147,7 @@ match event {
 ## 호환성과 플랫폼
 
 - 툴체인: Rust 1.100.0(edition 2024). GPUI는 `gpui = "=0.3.0"`으로 고정됩니다.
-- 릴리스 환경 검증: macOS arm64만 해당. 다른 플랫폼은 검증되지 않았습니다.
+- 릴리스 환경 검증: 릴리스 산출물은 macOS arm64에서 검증되며, CI는 Linux x86_64와 Windows x86_64에서 워크스페이스 빌드와 `klinegp-core` 및 GPUI 헤드리스 테스트를 실행하고, 성능 예산 기준선은 macOS arm64에서만 측정합니다.
 - 라이선스: Apache-2.0.
 - 영속화: `overlay_store` v1 JSON은 변경되지 않으며 마이그레이션이 필요 없습니다.
 
@@ -114,7 +157,7 @@ match event {
 
 ## 관련 링크
 
-- [시작하기](getting-started.md) — `0.2.0`을 설치하고 고정된 툴체인을 맞춥니다.
+- [시작하기](getting-started.md) — 현재 릴리스를 설치하고 고정된 툴체인을 맞춥니다.
 - [기능](capabilities.md) — 전체 기능 표면과 알려진 경계.
 - [이벤트 마커](markers.md) — 마커 데이터 모델, 검증, 인터랙션, 제한.
 - [이벤트](events.md) — `ChartEvent` 페이로드, 디스패치 순서, 구독.

@@ -89,13 +89,13 @@ Le thème fournit les couleurs : `up` et `down` colorent les bougies (`close >= 
 
 - Seuls les douze jetons de `Theme` / `ThemeOverrides` existent ; il n’y a pas de jetons de thème supplémentaires arbitraires.
 - Le thème n’est pas global ; il appartient à chaque vue et est injecté par l’hôte.
-- `OverlayStyle.color_index` et `MarkerStyle.color_index` sont limités à la `series_palette` de 8 couleurs du thème ; les couleurs RVB arbitraires ne sont pas prises en charge.
+- `OverlayStyle.color` peut utiliser `OverlayColor::Palette` (la `series_palette` de 8 couleurs) ou `OverlayColor::Custom` (tout RVBA), tandis que `MarkerStyle.color_index` reste limité à la palette de 8 couleurs `series_palette` (`0..8`).
 - `set_theme` et `toggle_theme` conservent la couche de surcharges courante. Pour revenir complètement à un préréglage, effacez les surcharges séparément avec `clear_theme_overrides`.
 - `is_light_theme()` compare le thème de base avec `Theme::light()` ; les thèmes de base personnalisés sont traités comme sombres par `toggle_theme`.
 
 ## Voir aussi
 
 - [Configuration et mise en page](api-config.md) — champs `ChartConfig` dont `chart_style`, `locale`, `theme_overrides` et `font_family`.
-- [Dessin et Overlays](overlays.md) — styles d’Overlay qui indexent la palette du thème.
+- [Dessin et Overlays](overlays.md) — styles d’Overlay avec palette du thème ou couleurs RVBA personnalisées.
 - [Marqueurs d’événements](markers.md) — styles de marqueur qui indexent la palette du thème.
 - [Axes et formatage](axes-and-formatting.md) — formatage d’affichage distinct des couleurs de thème.

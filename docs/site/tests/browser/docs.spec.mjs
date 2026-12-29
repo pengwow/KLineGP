@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeBase } from '../../scripts/site-base.mjs';
+import { readProjectFacts } from '../../scripts/ai-assets.mjs';
 import { LOCALES as SUPPORTED_LOCALES } from '../../locales.mjs';
 import { SECTIONS, allSlugs } from '../../docs-map.mjs';
 import { UI } from '../../.vitepress/theme/i18n/index.mjs';
@@ -11,6 +12,7 @@ const BASE = normalizeBase(process.env.SITE_BASE_PATH ?? '/KLineGP/');
 const REPO_BLOB = 'https://github.com/pengwow/KLineGP/blob/main/';
 const SLUGS = allSlugs();
 const SITE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const KLINEGP_VERSION = readProjectFacts(SITE_DIR).version;
 const SKILL_REFERENCE_SLUGS = SLUGS.filter((slug) => slug !== 'ai-assistants');
 const FORBIDDEN_KEYWORD = new RegExp(['kline', 'charts'].join(''), 'i');
 
@@ -192,7 +194,7 @@ test('the site publishes one English llms.txt set and the KLineGP skill', async 
   const skillText = await skillResponse.text();
   expect(skillText).toContain('name: klinegp');
   expect(skillText).toContain('ChartHost');
-  expect(skillText).toContain('0.2.0');
+  expect(skillText).toContain('KLineGP version: `' + KLINEGP_VERSION + '`');
   expect(skillText).toContain('gpui = "=0.3.0"');
   for (const slug of SKILL_REFERENCE_SLUGS) {
     const referenceResponse = await request.get(
@@ -209,11 +211,11 @@ test('Getting Started documents the install, toolchain, commands and examples', 
     const blocks = await docCodeBlocks(doc);
 
     const manifest = blocks.find((block) =>
-      block.includes('[dependencies]') && block.includes('klinegp = "0.2.0"')
+      block.includes('[dependencies]') && block.includes(`klinegp = "${KLINEGP_VERSION}"`)
     );
     expect(manifest, entry.path + ' install TOML block').toBeTruthy();
     expect(manifest).toContain('gpui = "=0.3.0"');
-    expect(blocks.some((block) => block.includes('klinegp-core = "0.2.0"'))).toBe(true);
+    expect(blocks.some((block) => block.includes(`klinegp-core = "${KLINEGP_VERSION}"`))).toBe(true);
 
     for (const command of [
       'cargo check --workspace',
@@ -406,7 +408,7 @@ test('Capabilities maps every capability area, the host split and the global bou
       'main price pane',
       'per-marker keyboard navigation',
       'dense markers may be skipped',
-      'synchronous in registration order',
+      'synchronously in registration order',
       'macOS arm64'
     ],
     'zh/': [

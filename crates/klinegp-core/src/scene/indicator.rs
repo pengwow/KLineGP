@@ -16,7 +16,7 @@ use super::layer::{ClipId, Layer};
 use super::prim::Prim;
 use crate::data::Series;
 use crate::geometry::{Point, Rect};
-use crate::indicator::{OutputBlocks, OutputColor, OutputSpec};
+use crate::indicator::{IndicatorOutputStyle, OutputBlocks, OutputColor, OutputDraw, OutputSpec};
 use crate::scale::{
     PriceMapper, PriceScale, Viewport, index_to_x, price_to_y, visible_range, x_to_index,
 };
@@ -27,6 +27,13 @@ pub const INDICATOR_LINE_WIDTH: f64 = 1.5;
 
 /// 指标圆点半径（逻辑 px）；圆点用 2r × 2r、圆角半径 r 的 `Prim::Quad` 绘制。
 pub const INDICATOR_CIRCLE_RADIUS: f64 = 2.0;
+
+/// Band 填充色相对自身边界线颜色的 alpha；半透明避免遮盖蜡烛与其它序列。
+pub const INDICATOR_BAND_FILL_ALPHA: u8 = 0x33;
+
+/// Band 绘制填充所需的最小 bar 间距（逻辑 px）；低于该值的密集 LOD 只画边界线，
+/// 避免大量窄带多边形互相重叠成色块并控制图元数量。
+pub const INDICATOR_BAND_DENSE_BAR_WIDTH: f64 = 1.0;
 
 /// 非 LOD 柱状图的柱宽占 bar 间距的比例。
 const HISTOGRAM_WIDTH_RATIO: f64 = 0.7;
@@ -125,6 +132,15 @@ fn line_color(spec: &OutputSpec, theme: &Theme) -> Color {
     }
 }
 
+/// 解析折线/阶梯/Band 自身线的颜色（及 Band 填充基色）：优先 `style.color` 固定覆盖，否则沿用 `OutputSpec.color` 语义。
+pub fn resolved_indicator_color(
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> Color {
+    style.color.unwrap_or_else(|| line_color(spec, theme))
+}
+
 /// 上一个 bar 的原始输出值；缺失或非有限时视为负无穷（用于 Rising 颜色语义）。
 fn previous_output_value(output: &[f64], index: usize) -> f64 {
     if index == 0 {
@@ -174,29 +190,78 @@ fn value_color(
 }
 
 /// 结束当前折线连续段：仅当至少两个顶点时 push 一个 Polyline 并计数。
+///
+/// `step == false` 时保持原 Line 行为逐位不变；`step == true` 时在 flush 阶段把
+/// 连续段顶点展开为“先水平、后垂直”的阶梯折线，复用收集阶段的 NaN 断线与像素列去重。
 fn flush_segment(
     builder: &mut SceneBuilder,
     clip: ClipId,
     segment: &mut SmallVec<[Point; 8]>,
     color: Color,
+    line_width: f64,
     count: &mut usize,
+    step: bool,
 ) {
-    if segment.len() >= 2 {
-        let points = std::mem::take(segment);
+    if !step {
+        if segment.len() >= 2 {
+            let points = std::mem::take(segment);
+            builder.push(
+                Layer::Series,
+                Some(clip),
+                Prim::Polyline {
+                    points,
+                    width: line_width,
+                    color,
+                    closed: false,
+                    fill: None,
+                },
+            );
+            *count += 1;
+        } else {
+            segment.clear();
+        }
+        return;
+    }
+
+    // 阶梯展开放在 flush 而非收集时：LOD 同列替换的是“上一个顶点”，若提前插入中间点
+    // 会破坏 `segment.last_mut()` 的列代表覆盖语义。展开时跳过非有限点与相邻完全重合点，
+    // 且仅当 x、y 同时变化时才补水平拐角点（y 相等自然只有水平线，x 相等自然只有垂直线）。
+    let mut expanded: SmallVec<[Point; 8]> = SmallVec::with_capacity(segment.len() * 2);
+    for &point in segment.iter() {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            continue;
+        }
+        let Some(&previous) = expanded.last() else {
+            expanded.push(point);
+            continue;
+        };
+        if point == previous {
+            continue;
+        }
+        if point.x != previous.x && point.y != previous.y {
+            expanded.push(Point {
+                x: point.x,
+                y: previous.y,
+            });
+        }
+        if expanded.last() != Some(&point) {
+            expanded.push(point);
+        }
+    }
+    segment.clear();
+    if expanded.len() >= 2 {
         builder.push(
             Layer::Series,
             Some(clip),
             Prim::Polyline {
-                points,
-                width: INDICATOR_LINE_WIDTH,
+                points: expanded,
+                width: line_width,
                 color,
                 closed: false,
                 fill: None,
             },
         );
         *count += 1;
-    } else {
-        segment.clear();
     }
 }
 
@@ -218,7 +283,18 @@ pub fn build_indicator_lines(
     spec: &OutputSpec,
     theme: &Theme,
 ) -> usize {
-    build_indicator_lines_impl(builder, viewport, plot, scale, output, None, spec, theme)
+    build_indicator_lines_impl(
+        builder,
+        viewport,
+        plot,
+        scale,
+        output,
+        None,
+        spec,
+        IndicatorOutputStyle::default(),
+        theme,
+        false,
+    )
 }
 
 /// 与 [`build_indicator_lines`] 语义相同，但使用 `output` 对应的 `OutputBlocks`
@@ -247,7 +323,107 @@ pub fn build_indicator_lines_with_blocks(
         output,
         Some(blocks),
         spec,
+        IndicatorOutputStyle::default(),
         theme,
+        false,
+    )
+}
+
+/// 与 [`build_indicator_lines`] 相同，但在 `spec` 与 `theme` 之间插入 `style` 覆盖颜色与线宽。
+///
+/// `style.color` 为 `None` 时沿用 `spec.color` 的折线颜色语义，`style.line_width` 为 `None`
+/// 时沿用 [`INDICATOR_LINE_WIDTH`]；参数顺序与旧入口一致，仅多一个 `style`。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_lines_with_style(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_lines_impl(
+        builder, viewport, plot, scale, output, None, spec, style, theme, false,
+    )
+}
+
+/// 与 [`build_indicator_lines_with_style`] 相同并支持 `OutputBlocks` 摘要加速；
+/// `style` 插在 `spec` 之后、`theme` 之前，几何与摘要精确语义不变。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_lines_with_blocks_and_style(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: &OutputBlocks,
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_lines_impl(
+        builder,
+        viewport,
+        plot,
+        scale,
+        output,
+        Some(blocks),
+        spec,
+        style,
+        theme,
+        false,
+    )
+}
+
+/// 向 builder 追加一条阶梯线的图元，返回实际 push 的 Polyline 数。
+///
+/// 值保持到下一个有限值（相邻顶点先水平后垂直），NaN/非有限值处断开，单点段不绘制。
+/// 非密集区每个有限点参与展开；密集区（`bar_width < 1.0`）沿用折线的像素列代表聚合。
+/// `style` 插在 `spec` 之后、`theme` 之前，用于覆盖折线颜色与线宽（`None` 沿用默认）。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_step(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_lines_impl(
+        builder, viewport, plot, scale, output, None, spec, style, theme, true,
+    )
+}
+
+/// 与 [`build_indicator_step`] 语义相同，但使用 `output` 对应的 `OutputBlocks`
+/// 摘要加速密集区像素列聚合，结果与逐值精确路径逐位一致。
+/// `style` 插在 `spec` 之后、`theme` 之前。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_step_with_blocks(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: &OutputBlocks,
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_lines_impl(
+        builder,
+        viewport,
+        plot,
+        scale,
+        output,
+        Some(blocks),
+        spec,
+        style,
+        theme,
+        true,
     )
 }
 
@@ -260,7 +436,9 @@ fn build_indicator_lines_impl(
     output: &[f64],
     blocks: Option<&OutputBlocks>,
     spec: &OutputSpec,
+    style: IndicatorOutputStyle,
     theme: &Theme,
+    step: bool,
 ) -> usize {
     if !plot.is_valid() || scale.validate().is_err() || output.is_empty() {
         return 0;
@@ -272,7 +450,8 @@ fn build_indicator_lines_impl(
     let mapper = PriceMapper::new(scale, plot);
     let y_of = |value| mapper.as_ref().map_or(f64::NAN, |mapper| mapper.y(value));
     let clip = builder.clip(plot);
-    let color = line_color(spec, theme);
+    let color = resolved_indicator_color(spec, style, theme);
+    let line_width = style.line_width.unwrap_or(INDICATOR_LINE_WIDTH);
     let mut count = 0usize;
     let mut segment: SmallVec<[Point; 8]> = SmallVec::new();
     let columns_f = plot.width.ceil();
@@ -353,7 +532,15 @@ fn build_indicator_lines_impl(
                         {
                             add_point(&mut segment, &mut current_column, index, value, column);
                         }
-                        flush_segment(builder, clip, &mut segment, color, &mut count);
+                        flush_segment(
+                            builder,
+                            clip,
+                            &mut segment,
+                            color,
+                            line_width,
+                            &mut count,
+                            step,
+                        );
                         current_column = None;
                         // 最后一次断线之后若还有有限值，从最后有限值重新起段。
                         if let Some((index, value)) = last_finite
@@ -368,7 +555,15 @@ fn build_indicator_lines_impl(
                     add_point(&mut segment, &mut current_column, index, value, column);
                 }
             }
-            flush_segment(builder, clip, &mut segment, color, &mut count);
+            flush_segment(
+                builder,
+                clip,
+                &mut segment,
+                color,
+                line_width,
+                &mut count,
+                step,
+            );
             return count;
         }
     }
@@ -377,18 +572,42 @@ fn build_indicator_lines_impl(
         for index in range {
             let value = output[index];
             if !value.is_finite() {
-                flush_segment(builder, clip, &mut segment, color, &mut count);
+                flush_segment(
+                    builder,
+                    clip,
+                    &mut segment,
+                    color,
+                    line_width,
+                    &mut count,
+                    step,
+                );
                 continue;
             }
             let y = y_of(value);
             let x = index_to_x(viewport, index as f64, plot);
             if !y.is_finite() || !x.is_finite() {
-                flush_segment(builder, clip, &mut segment, color, &mut count);
+                flush_segment(
+                    builder,
+                    clip,
+                    &mut segment,
+                    color,
+                    line_width,
+                    &mut count,
+                    step,
+                );
                 continue;
             }
             segment.push(Point { x, y });
         }
-        flush_segment(builder, clip, &mut segment, color, &mut count);
+        flush_segment(
+            builder,
+            clip,
+            &mut segment,
+            color,
+            line_width,
+            &mut count,
+            step,
+        );
         return count;
     }
 
@@ -398,14 +617,30 @@ fn build_indicator_lines_impl(
     for index in range {
         let value = output[index];
         if !value.is_finite() {
-            flush_segment(builder, clip, &mut segment, color, &mut count);
+            flush_segment(
+                builder,
+                clip,
+                &mut segment,
+                color,
+                line_width,
+                &mut count,
+                step,
+            );
             current_column = None;
             continue;
         }
         let y = y_of(value);
         let x = index_to_x(viewport, index as f64, plot);
         if !y.is_finite() || !x.is_finite() {
-            flush_segment(builder, clip, &mut segment, color, &mut count);
+            flush_segment(
+                builder,
+                clip,
+                &mut segment,
+                color,
+                line_width,
+                &mut count,
+                step,
+            );
             current_column = None;
             continue;
         }
@@ -423,8 +658,234 @@ fn build_indicator_lines_impl(
             current_column = Some(column);
         }
     }
-    flush_segment(builder, clip, &mut segment, color, &mut count);
+    flush_segment(
+        builder,
+        clip,
+        &mut segment,
+        color,
+        line_width,
+        &mut count,
+        step,
+    );
     count
+}
+
+/// 结束一段有效的 Band 配对点序列：点数为 `n >= 2` 时构造闭合填充多边形。
+///
+/// 正向边为 `(x, y1)` 序列，反向边为 `(x, y2)` 序列；当 `other_step` 为真时，反向边在相邻
+/// `y2` 变化处补阶梯拐角 `(x_k, y_{k-1})`，使反向边与 `other` 的正向阶梯折线逐段逆序重合。
+/// 描边设为全透明（`a: 0`）但保留正线宽：渲染器与 SVG 都不会描多边形周边封边或覆盖 `other` 线。
+fn flush_band_segment(
+    builder: &mut SceneBuilder,
+    clip: ClipId,
+    segment: &mut SmallVec<[(Point, Point); 8]>,
+    other_step: bool,
+    color: Color,
+    count: &mut usize,
+) {
+    if segment.len() >= 2 {
+        // 正向最多 n 个顶点，反向基础 n 个 + 最多 n-1 个拐角，预留 3n 避免频繁扩容。
+        let mut points: SmallVec<[Point; 8]> = SmallVec::with_capacity(segment.len() * 3);
+        for (upper, _) in segment.iter() {
+            points.push(*upper);
+        }
+        let mut reversed = segment.iter().rev().peekable();
+        while let Some(&(_, lower)) = reversed.next() {
+            points.push(lower);
+            if !other_step {
+                continue;
+            }
+            if let Some(&(_, next_lower)) = reversed.peek()
+                && next_lower.y != lower.y
+            {
+                // 反向遍历 peek 到的是左侧相邻点 (x_{k-1}, y2_{k-1})：从 (x_k, y2_k) 先竖直到
+                // 拐角 (x_k, y2_{k-1})（共 x），下一迭代再到 (x_{k-1}, y2_{k-1})（共 y），恰为正向阶梯的逆序。
+                points.push(Point {
+                    x: lower.x,
+                    y: next_lower.y,
+                });
+            }
+        }
+        builder.push(
+            Layer::Series,
+            Some(clip),
+            Prim::Polyline {
+                points,
+                // 线宽保持正有限值以满足 SVG 导出检查；alpha=0 保证描边完全不可见。
+                width: INDICATOR_LINE_WIDTH,
+                color: Color { a: 0, ..color },
+                closed: true,
+                fill: Some(Color {
+                    a: INDICATOR_BAND_FILL_ALPHA,
+                    ..color
+                }),
+            },
+        );
+        *count += 1;
+    }
+    segment.clear();
+}
+
+/// 在 `values`（自身边界）与 `other_values`（`other` 边界）之间绘制闭合带状填充，
+/// 并按 `Line` 语义绘制 `values` 的自身边界线，返回总图元数（边界线 + 填充多边形）。
+///
+/// 职责划分：
+/// - 本函数只画 `values` 的边界线，不画 `other_values` 的边界线（后者由 `other` 输出项
+///   按自身可见性独立绘制，避免重复或隐藏后残留）；
+/// - 调用方（View）仅在 `other` 可见且数据有效时调用本函数；`other` 隐藏时应改调
+///   [`build_indicator_lines_with_style`] / [`build_indicator_lines_with_blocks_and_style`]
+///   传入同一 `style` 只画自身边界线，避免降级路径丢失样式覆盖。
+///
+/// 密集 LOD（`bar_width < INDICATOR_BAND_DENSE_BAR_WIDTH`）或坐标/价格域非法时不画填充，
+/// 只画自身边界线。填充只在两条输出都有限且坐标映射有限的位置连续，否则断开当前段，
+/// 段内配对点少于 2 个不画。填充基色取 `resolved_indicator_color(self_spec, style, theme)` 叠加
+/// [`INDICATOR_BAND_FILL_ALPHA`] alpha（描边全透明、描边宽度字段保持 [`INDICATOR_LINE_WIDTH`]），
+/// 先推填充再推边界线使边界线位于填充之上；`style.line_width` 作用于自身边界线。
+/// `style` 插在 `other_spec` 之后、`theme` 之前。
+/// 当 `other_spec.draw` 为 `OutputDraw::Step` 时填充的反向边按阶梯逆序展开与 `other` 阶梯线重合。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_band(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    values: &[f64],
+    other_values: &[f64],
+    self_spec: &OutputSpec,
+    other_spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_band_impl(
+        builder,
+        viewport,
+        plot,
+        scale,
+        values,
+        other_values,
+        None,
+        self_spec,
+        other_spec,
+        style,
+        theme,
+    )
+}
+
+/// 与 [`build_indicator_band`] 语义相同，但自身边界线使用 `self_blocks` 做密集 LOD 精确像素列聚合加速。
+///
+/// `self_blocks` 只作用于 `values` 自身边界线的 `Line` 构建；填充只在非密集区生成，逐值配对即可，
+/// `other_spec` 用于判断 `other` 边界是否为 `Step`（决定填充反向边是否补阶梯拐角）。
+/// `style` 插在 `other_spec` 之后、`theme` 之前。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_band_with_blocks(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    values: &[f64],
+    other_values: &[f64],
+    self_blocks: &OutputBlocks,
+    self_spec: &OutputSpec,
+    other_spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_band_impl(
+        builder,
+        viewport,
+        plot,
+        scale,
+        values,
+        other_values,
+        Some(self_blocks),
+        self_spec,
+        other_spec,
+        style,
+        theme,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_indicator_band_impl(
+    builder: &mut SceneBuilder,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    values: &[f64],
+    other_values: &[f64],
+    self_blocks: Option<&OutputBlocks>,
+    self_spec: &OutputSpec,
+    other_spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    if !plot.is_valid() || scale.validate().is_err() {
+        return 0;
+    }
+
+    // 先推填充多边形、后推自身边界线：两者同为 Layer::Series 的 Polyline，稳定排序保持插入序，
+    // 使半透明填充不会盖住边界线（与面积图面积填充的处理顺序一致）。
+    let mut fill_count = 0usize;
+    if viewport.bar_width >= INDICATOR_BAND_DENSE_BAR_WIDTH {
+        let pair_len = values.len().min(other_values.len());
+        let range = visible_range(viewport, plot, pair_len);
+        if !range.is_empty() {
+            let mapper = PriceMapper::new(scale, plot);
+            let y_of = |value| mapper.as_ref().map_or(f64::NAN, |mapper| mapper.y(value));
+            let clip = builder.clip(plot);
+            let base_color = resolved_indicator_color(self_spec, style, theme);
+            let other_step = matches!(other_spec.draw, OutputDraw::Step);
+            let mut segment: SmallVec<[(Point, Point); 8]> = SmallVec::new();
+            for index in range {
+                let upper_value = values[index];
+                let lower_value = other_values[index];
+                if !upper_value.is_finite() || !lower_value.is_finite() {
+                    flush_band_segment(
+                        builder,
+                        clip,
+                        &mut segment,
+                        other_step,
+                        base_color,
+                        &mut fill_count,
+                    );
+                    continue;
+                }
+                let x = index_to_x(viewport, index as f64, plot);
+                let y1 = y_of(upper_value);
+                let y2 = y_of(lower_value);
+                if !x.is_finite() || !y1.is_finite() || !y2.is_finite() {
+                    flush_band_segment(
+                        builder,
+                        clip,
+                        &mut segment,
+                        other_step,
+                        base_color,
+                        &mut fill_count,
+                    );
+                    continue;
+                }
+                segment.push((Point { x, y: y1 }, Point { x, y: y2 }));
+            }
+            flush_band_segment(
+                builder,
+                clip,
+                &mut segment,
+                other_step,
+                base_color,
+                &mut fill_count,
+            );
+        }
+    }
+
+    let line_count = match self_blocks {
+        Some(blocks) => build_indicator_lines_with_blocks_and_style(
+            builder, viewport, plot, scale, values, blocks, self_spec, style, theme,
+        ),
+        None => build_indicator_lines_with_style(
+            builder, viewport, plot, scale, values, self_spec, style, theme,
+        ),
+    };
+    line_count + fill_count
 }
 
 /// 把零价格映射到 plot 内的柱状图基线；log 模式下零不可映射时落在底边。
@@ -470,7 +931,16 @@ pub fn build_indicator_histogram(
     theme: &Theme,
 ) -> usize {
     build_indicator_histogram_impl(
-        builder, series, viewport, plot, scale, output, None, spec, theme,
+        builder,
+        series,
+        viewport,
+        plot,
+        scale,
+        output,
+        None,
+        spec,
+        IndicatorOutputStyle::default(),
+        theme,
     )
 }
 
@@ -498,6 +968,57 @@ pub fn build_indicator_histogram_with_blocks(
         output,
         Some(blocks),
         spec,
+        IndicatorOutputStyle::default(),
+        theme,
+    )
+}
+
+/// 与 [`build_indicator_histogram`] 相同，但在 `spec` 之后、`theme` 之前插入 `style`。
+///
+/// 仅 `style.color` 生效（固定覆盖柱色），`style.line_width` 忽略；`Volume`/`Midpoint` 在
+/// `series` 越界时仍按原 `value_color` 的 `None` 语义跳过该柱。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_histogram_with_style(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_histogram_impl(
+        builder, series, viewport, plot, scale, output, None, spec, style, theme,
+    )
+}
+
+/// 与 [`build_indicator_histogram_with_style`] 相同并支持 `OutputBlocks` 摘要加速；
+/// `style` 插在 `spec` 之后、`theme` 之前，其余参数顺序与 `build_indicator_histogram_with_blocks` 一致。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_histogram_with_blocks_and_style(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: &OutputBlocks,
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_histogram_impl(
+        builder,
+        series,
+        viewport,
+        plot,
+        scale,
+        output,
+        Some(blocks),
+        spec,
+        style,
         theme,
     )
 }
@@ -512,6 +1033,7 @@ fn build_indicator_histogram_impl(
     output: &[f64],
     blocks: Option<&OutputBlocks>,
     spec: &OutputSpec,
+    style: IndicatorOutputStyle,
     theme: &Theme,
 ) -> usize {
     if !plot.is_valid() || scale.validate().is_err() || output.is_empty() {
@@ -551,7 +1073,9 @@ fn build_indicator_histogram_impl(
                 if !y.is_finite() {
                     continue;
                 }
-                let Some(color) = value_color(spec, value, series, output, index, theme) else {
+                let Some(color) = value_color(spec, value, series, output, index, theme)
+                    .map(|fallback| style.color.unwrap_or(fallback))
+                else {
                     continue;
                 };
                 let center_x = plot.left() + column as f64 + 0.5;
@@ -585,7 +1109,9 @@ fn build_indicator_histogram_impl(
             if !x.is_finite() {
                 continue;
             }
-            let Some(color) = value_color(spec, value, series, output, index, theme) else {
+            let Some(color) = value_color(spec, value, series, output, index, theme)
+                .map(|fallback| style.color.unwrap_or(fallback))
+            else {
                 continue;
             };
             builder.push(
@@ -629,7 +1155,9 @@ fn build_indicator_histogram_impl(
         if !y.is_finite() {
             continue;
         }
-        let Some(color) = value_color(spec, value, series, output, index, theme) else {
+        let Some(color) = value_color(spec, value, series, output, index, theme)
+            .map(|fallback| style.color.unwrap_or(fallback))
+        else {
             continue;
         };
         let center_x = plot.left() + column as f64 + 0.5;
@@ -698,7 +1226,16 @@ pub fn build_indicator_circles(
     theme: &Theme,
 ) -> usize {
     build_indicator_circles_impl(
-        builder, series, viewport, plot, scale, output, None, spec, theme,
+        builder,
+        series,
+        viewport,
+        plot,
+        scale,
+        output,
+        None,
+        spec,
+        IndicatorOutputStyle::default(),
+        theme,
     )
 }
 
@@ -726,6 +1263,57 @@ pub fn build_indicator_circles_with_blocks(
         output,
         Some(blocks),
         spec,
+        IndicatorOutputStyle::default(),
+        theme,
+    )
+}
+
+/// 与 [`build_indicator_circles`] 相同，但在 `spec` 之后、`theme` 之前插入 `style`。
+///
+/// 仅 `style.color` 生效（固定覆盖圆点色），`style.line_width` 忽略；`Volume`/`Midpoint` 在
+/// `series` 越界时仍跳过该点。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_circles_with_style(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_circles_impl(
+        builder, series, viewport, plot, scale, output, None, spec, style, theme,
+    )
+}
+
+/// 与 [`build_indicator_circles_with_style`] 相同并支持 `OutputBlocks` 摘要加速；
+/// `style` 插在 `spec` 之后、`theme` 之前。
+#[allow(clippy::too_many_arguments)]
+pub fn build_indicator_circles_with_blocks_and_style(
+    builder: &mut SceneBuilder,
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    scale: &PriceScale,
+    output: &[f64],
+    blocks: &OutputBlocks,
+    spec: &OutputSpec,
+    style: IndicatorOutputStyle,
+    theme: &Theme,
+) -> usize {
+    build_indicator_circles_impl(
+        builder,
+        series,
+        viewport,
+        plot,
+        scale,
+        output,
+        Some(blocks),
+        spec,
+        style,
         theme,
     )
 }
@@ -740,6 +1328,7 @@ fn build_indicator_circles_impl(
     output: &[f64],
     blocks: Option<&OutputBlocks>,
     spec: &OutputSpec,
+    style: IndicatorOutputStyle,
     theme: &Theme,
 ) -> usize {
     if !plot.is_valid() || scale.validate().is_err() || output.is_empty() {
@@ -778,7 +1367,9 @@ fn build_indicator_circles_impl(
                 if !y.is_finite() {
                     continue;
                 }
-                let Some(color) = value_color(spec, value, series, output, index, theme) else {
+                let Some(color) = value_color(spec, value, series, output, index, theme)
+                    .map(|fallback| style.color.unwrap_or(fallback))
+                else {
                     continue;
                 };
                 let center_x = plot.left() + column as f64 + 0.5;
@@ -803,7 +1394,9 @@ fn build_indicator_circles_impl(
             if !x.is_finite() {
                 continue;
             }
-            let Some(color) = value_color(spec, value, series, output, index, theme) else {
+            let Some(color) = value_color(spec, value, series, output, index, theme)
+                .map(|fallback| style.color.unwrap_or(fallback))
+            else {
                 continue;
             };
             push_circle(builder, clip, x, y, color);
@@ -838,7 +1431,9 @@ fn build_indicator_circles_impl(
         if !y.is_finite() {
             continue;
         }
-        let Some(color) = value_color(spec, value, series, output, index, theme) else {
+        let Some(color) = value_color(spec, value, series, output, index, theme)
+            .map(|fallback| style.color.unwrap_or(fallback))
+        else {
             continue;
         };
         let center_x = plot.left() + column as f64 + 0.5;
@@ -1119,6 +1714,63 @@ mod block_lod_tests {
             );
         }
         let _ = theme;
+    }
+
+    #[test]
+    fn block_step_lod_matches_scalar_and_log_fallback() {
+        let plot = Rect::new(0.0, 0.0, 137.5, 120.0);
+        let linear = linear(-100.0, 1200.0);
+        let log = log_scale(1.0, 200.0);
+        let len = 8_192;
+        for &(right, bar_width) in &[
+            (len as f64, 0.03),
+            (len as f64 - 53.0, 0.2),
+            (len as f64, 0.999),
+            (len as f64, 1.0),
+        ] {
+            let vp = viewport(right, bar_width);
+            for kind in [0u8, 1, 2, 4, 3, 5] {
+                let values = output(len, kind);
+                let mut blocks = OutputBlocks::new();
+                blocks.refresh(&values, len - 45);
+                let spec = OutputSpec {
+                    id: OutputId(0),
+                    name: "ST".into(),
+                    draw: OutputDraw::Step,
+                    color: OutputColor::Palette(4),
+                };
+                for scale in [&linear, &log] {
+                    let theme = Theme::dark();
+                    let mut exact_builder = SceneBuilder::new();
+                    let exact_count = build_indicator_step(
+                        &mut exact_builder,
+                        &vp,
+                        plot,
+                        scale,
+                        &values,
+                        &spec,
+                        IndicatorOutputStyle::default(),
+                        &theme,
+                    );
+                    let exact_scene = exact_builder.finish();
+                    let mut block_builder = SceneBuilder::new();
+                    let block_count = build_indicator_step_with_blocks(
+                        &mut block_builder,
+                        &vp,
+                        plot,
+                        scale,
+                        &values,
+                        &blocks,
+                        &spec,
+                        IndicatorOutputStyle::default(),
+                        &theme,
+                    );
+                    let block_scene = block_builder.finish();
+                    assert_eq!(exact_count, block_count);
+                    assert_eq!(exact_scene, block_scene);
+                }
+            }
+        }
     }
 
     #[test]

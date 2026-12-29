@@ -170,6 +170,23 @@ let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipCont
 view.set_tooltip_formatter(tooltip_formatter, cx);
 ```
 
+## Formatage des grands nombres
+
+`format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String` abrège les grandes valeurs avec des suffixes selon `BigNumberStyle::{International, Chinese}` (`Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`). `format_decimal` reste le formateur décimal classique (séparateurs et zéros finaux optionnels).
+
+- `decimals` est plafonné à `MAX_PRICE_PRECISION` (`12`). `NaN`, `inf` et `-inf` suivent `format_decimal` (`"NaN"`, `"inf"`, `"-inf"`). Zéro, `-0.0` et les petits négatifs arrondis à zéro s’affichent sans signe moins en décimales fixes (`"0.00"`), sans virgule de milliers.
+- Le suffixe n’apparaît que si la valeur absolue atteint le seuil : `International` `K` (1e3) / `M` (1e6) / `B` (1e9) / `T` (1e12) ; `Chinese` `万` (1e4) / `亿` (1e8) / `万亿` (1e12). En dessous, on obtient la valeur décimale simple, ex. `format_big_number(999.0, 2, BigNumberStyle::International) == "999.00"`.
+- Le passage de palier se juge sur la **valeur arrondie affichée** (ratio voisin 1000 en `International`, 10000 en `Chinese`, plusieurs paliers sautés possibles) et le palier maximal ne monte plus : `99_999_996.0` (2, `Chinese`) donne `"1.00亿"` et `1.5e16` (`Chinese`) donne `"15000.00万亿"`. Les négatifs gardent `-` et montent selon leur valeur absolue (`-1234.5` -> `"-1.23K"`).
+
+```rust
+use klinegp_core::{BigNumberStyle, format_big_number};
+
+assert_eq!(format_big_number(999_999.6, 2, BigNumberStyle::International), "1.00M");
+assert_eq!(format_big_number(99_999_996.0, 2, BigNumberStyle::Chinese), "1.00亿");
+assert_eq!(format_big_number(1.5e15, 2, BigNumberStyle::International), "1500.00T");
+assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K");
+```
+
 ## Limites
 
 - Les fuseaux horaires sont uniquement des décalages UTC fixes. Les zones IANA, l’heure d’été et les motifs de date propres à une locale ne sont pas pris en charge.

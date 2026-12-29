@@ -5,7 +5,7 @@ description: 데이터 로드와 뷰포트 제어부터 지표, 오버레이, �
 
 # View API 빠른 참조
 
-이 페이지는 베이스라인 `0.2.0`의 `KLineChartView` 공개 메서드를 그룹별로 정리한 빠른 참조입니다. 각 표는 메서드 이름과 한 줄 동작 설명을 나열합니다. 전체 매개변수 타입, 반환 타입, 문서 주석은 [docs.rs/klinegp](https://docs.rs/klinegp)에 있습니다. 메서드는 소스 순서가 아니라 기능 영역별로 그룹화되며, 여기에 나열된 모든 메서드는 호스트 코드에서 호출할 수 있습니다. 단계별 안내는 [데이터 연동](data-integration.md), [지표](indicators.md), [드로잉과 오버레이](overlays.md), [기능](capabilities.md)을 참고하세요.
+이 페이지는 현재 릴리스의 `KLineChartView` 공개 메서드를 그룹별로 정리한 빠른 참조입니다. 각 표는 메서드 이름과 한 줄 동작 설명을 나열합니다. 전체 매개변수 타입, 반환 타입, 문서 주석은 [docs.rs/klinegp](https://docs.rs/klinegp)에 있습니다. 메서드는 소스 순서가 아니라 기능 영역별로 그룹화되며, 여기에 나열된 모든 메서드는 호스트 코드에서 호출할 수 있습니다. 단계별 안내는 [데이터 연동](data-integration.md), [지표](indicators.md), [드로잉과 오버레이](overlays.md), [기능](capabilities.md)을 참고하세요.
 
 일반적인 호스트 시퀀스는 여러 그룹을 연달아 거칩니다:
 
@@ -132,6 +132,9 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `create_registered_indicator(pane, key, cx)` | 등록된 정의로 패널의 주 축에 인스턴스를 생성합니다. |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | 특정 Y축에 바인딩된 등록 인스턴스를 생성합니다(알 수 없는 축 id는 주 축으로 폴백). |
 | `set_registered_indicator_params(id, key, cx)` | 등록 인스턴스의 매개변수를 교체합니다(같은 정의만). 실패 시 이전 인스턴스 유지. |
+| `set_indicator_catalog(Option<Arc<IndicatorCatalog>>) -> bool` / `indicator_catalog()` | 공유 읽기 전용 카탈로그 장착/해제(`Arc`가 바뀔 때만 `true`, 재구성·`notify` 없음) 또는 조회. |
+| `set_indicator_output_style(id, output, style, cx) -> bool` / `clear_indicator_output_style(id, output, cx) -> bool` / `indicator_output_style(id, output)` | 출력별 `IndicatorOutputStyle` 설정/해제/조회. 잘못됐거나 같은 값이면 notify 없이 `false`, 변경 시 장면 캐시를 지우고 notify. |
+| `indicator_snapshots() -> Vec<IndicatorSnapshot>` | 추가 순서대로 `IndicatorSnapshot { spec, pane, y_axis_id, outputs }`를 부작용 없이(`notify`/캐시 변경 없음) 읽기 전용 캡처(캡처만 가능). |
 
 ## Y축
 
@@ -159,6 +162,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `select_overlay(id, cx)` | 표시 중인 Overlay를 선택합니다. |
 | `delete_selected_overlay(cx)` | 잠겨 있지 않으면 선택된 Overlay를 삭제합니다. |
 | `remove_overlay(id, cx)` | 지정한 id의 잠금 해제된 Overlay를 삭제합니다. 알 수 없는 id나 잠긴 객체는 부작용 없이 `false`를 반환합니다. 선택된 Overlay를 삭제하면 선택이 해제됩니다. 활성 그리기 도구는 유지되지만 그리는 중인 초안은 버려지고 포인터 임시 상태와 십자선이 초기화됩니다. `clear_overlays`와 달리 잠긴 객체는 삭제할 수 없으며, `clear_overlays`는 잠긴 객체도 삭제하고 활성 도구를 초기화합니다. |
+| `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | 일치 id 조회 또는 중복 제거한 id 삭제를 수행하고 잠긴 객체는 `skipped_locked`(강제 삭제 없음), 모르는 id는 `skipped_unknown`에 담습니다. 삭제가 있을 때만 `OverlaysChanged` 1회와 최대 1회의 `SelectionChanged`를 내고, 아니면 부작용이 없습니다. |
+| `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | 조회 후 삭제합니다. 잠긴 객체를 제외하려면 `locked: Some(false)`를 넘기세요. `clear_overlays`와 달리 잠긴 객체를 강제 삭제하지 않습니다. |
+| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | 선택된 미잠금 Overlay에 `#RRGGBB`/`#RRGGBBAA` 적용(형식 오류 `Err`, 미선택/잠금/미변경 `Ok(false)`). |
+| `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | 읽기 전용 hex 입력 상자 `Option<Rect>`와 `Option<(&str, bool)>`(패널 숨김 시 `None`). |
 | `set_overlay_locked(id, locked, cx)` | 잠금 상태를 설정합니다. |
 | `set_overlay_visible(id, visible, cx)` | 표시 여부를 설정합니다. 선택된 객체를 숨기면 선택도 해제됩니다. |
 | `clear_overlays(cx)` | 모든 Overlay(잠긴 것 포함)를 제거하고 선택과 활성 도구를 초기화합니다. |
@@ -243,7 +250,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 - 이 페이지는 `KLineChartView`만 다룹니다. `klinegp-core` 크레이트의 타입과 메서드(데이터, 지표, 오버레이, 레이아웃, 씬)는 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)와 아래의 가이드에 문서화되어 있습니다.
 - 테스트 전용 `*_for_tests` 헬퍼는 테스트 기능 뒤에 컴파일되며 여기서 의도적으로 생략합니다.
-- 시그니처는 인라인으로 펼치지 않습니다. 매개변수 타입이 불분명하면 docs.rs에서 `0.2.0`의 정확한 시그니처를 확인하세요.
+- 시그니처는 인라인으로 펼치지 않습니다. 매개변수 타입이 불분명하면 docs.rs에서 현재 릴리스의 정확한 시그니처를 확인하세요.
 - 구성은 보통 생성 시 `ChartConfig`로 합니다. 런타임 setter(`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...)는 값이 실제로 바뀌지 않으면 `false`를 반환합니다.
 - `push_tick`, `push_bar`, `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 실시간 틱이나 완전한 바의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
 

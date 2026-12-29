@@ -31,10 +31,15 @@ pub use crosshair::{
 };
 pub use dialog::{DIALOG_WIDTH, DialogLayout, build_param_dialog, layout_param_dialog};
 pub use indicator::{
-    INDICATOR_CIRCLE_RADIUS, INDICATOR_LINE_WIDTH, build_indicator_circles,
-    build_indicator_circles_with_blocks, build_indicator_histogram,
-    build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks,
+    INDICATOR_BAND_DENSE_BAR_WIDTH, INDICATOR_BAND_FILL_ALPHA, INDICATOR_CIRCLE_RADIUS,
+    INDICATOR_LINE_WIDTH, build_indicator_band, build_indicator_band_with_blocks,
+    build_indicator_circles, build_indicator_circles_with_blocks,
+    build_indicator_circles_with_blocks_and_style, build_indicator_circles_with_style,
+    build_indicator_histogram, build_indicator_histogram_with_blocks,
+    build_indicator_histogram_with_blocks_and_style, build_indicator_histogram_with_style,
+    build_indicator_lines, build_indicator_lines_with_blocks,
+    build_indicator_lines_with_blocks_and_style, build_indicator_lines_with_style,
+    build_indicator_step, build_indicator_step_with_blocks, resolved_indicator_color,
 };
 pub use layer::{ClipId, Layer};
 pub use legend::{

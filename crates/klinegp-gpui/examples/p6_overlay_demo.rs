@@ -74,7 +74,7 @@ fn make_overlay(
     let anchors = anchors?;
     let mut overlay = core::Overlay::new(core::OverlayId(id), kind, anchors).ok()?;
     overlay.style = core::OverlayStyle {
-        color_index,
+        color: core::OverlayColor::Palette(color_index),
         line_width: 1.5,
         line_style: if dashed {
             core::OverlayLineStyle::Dashed

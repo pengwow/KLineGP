@@ -48,11 +48,11 @@ cx.notify();
 
 ```rust
 let json = serialize_overlays(view.overlays()).expect("valid overlays");
-let restored = deserialize_overlays(&json).expect("v1 envelope");
+let restored = deserialize_overlays(&json).expect("v2 envelope");
 view.replace_overlays(restored, cx).expect("valid overlays");
 ```
 
-`serialize_overlays` und `deserialize_overlays` stammen aus der `overlay_store`-Fassade (vom `klinegp`-Crate reexportiert) und verpacken die Liste in ein versioniertes Dokument mit `OVERLAY_FORMAT_VERSION = 1`. `replace_overlays` validiert die gesamte Liste vor dem Ersetzen, sodass ein ungültiger Envelope oder ein ungültiges Overlay den aktuellen Chartzustand unverändert lässt.
+`serialize_overlays` und `deserialize_overlays` stammen aus der `overlay_store`-Fassade (vom `klinegp`-Crate reexportiert) und verpacken die Liste in ein versioniertes Dokument mit `OVERLAY_FORMAT_VERSION = 2`. `serialize_overlays` schreibt v2; `deserialize_overlays` akzeptiert die Versionen `1` und `2` (`1..=2`) und hebt v1-Daten beim nächsten Speichern auf v2. `replace_overlays` validiert die gesamte Liste vor dem Ersetzen, sodass ein ungültiger Envelope oder ein ungültiges Overlay den aktuellen Chartzustand unverändert lässt.
 
 ### 3. Eigenen Indikator registrieren und erstellen
 

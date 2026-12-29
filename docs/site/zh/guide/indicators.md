@@ -131,10 +131,11 @@ view.remove_indicator(id, cx);
 
 - `IndicatorDefinition` 提供稳定的 `id()`（非空 ASCII、最多 128 字节，允许 `.`、`_`、`-`、`:`）、显示名 `name()`、参数描述 `parameters() -> &'static [IndicatorParamSpec]` 以及工厂 `build(&IndicatorParams) -> Result<Box<dyn Indicator>, IndicatorBuildError>`。
 - `IndicatorParamSpec::integer(label, default, min, max)` 与 `IndicatorParamSpec::decimal(label, default, min, max)` 描述数值参数（闭区间、元数据有限、默认值落在区间内）。
-- `Indicator` 提供 `outputs()`（`OutputSpec`，绘制语义为 `OutputDraw::Line` / `Histogram` / `Circle`，颜色语义为 `OutputColor`）、`warmup()` 与 `create_state()`。`IndicatorState` 提供增量 `step(bar, out)`、可选的处理成交额上下文的 `step_with_turnover`，以及用于 forming bar 的常量大小 `snapshot()`。`Indicator::recompute_all` 的默认实现会从空状态重放同一状态机，因此只需维护一份增量实现。
+- `Indicator` 提供 `outputs()`（`OutputSpec` 的 `draw` 支持 `OutputDraw::Line` / `Step` / `Histogram` / `Circle` / `Band`，以及 `OutputColor` 语义）、`warmup()` 和 `create_state()`（`IndicatorState` 支持 `next(&IndicatorInput)` 增量更新与可选 `compute_batch` 并行计算）。
 - `IndicatorRegistry` 保存注册在某个 `KLineChartView` 上的定义。`register_indicator(Arc<dyn IndicatorDefinition>)` 会先校验元数据、用默认参数试建原型并校验输出元数据，全部通过后才写入；重复 id 或非法定义会被拒绝。
 - 注册后用 `create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)` 或 `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` 创建实例；两者返回 `Result<IndicatorId, IndicatorBuildError>`，失败时不会留下半成品实例。已注册实例与内置指标一样复用图例输出开关、参数弹窗与 Y 轴绑定。`set_registered_indicator_params(id, key, cx)` 用于更新已有自定义实例的参数（只允许同一份定义；更换定义、非法参数或未知 id 都会返回错误并保持旧实例不变）。
 - `indicator_registry()` 返回当前视图的注册表。注册只影响该视图，不修改已有指标、布局或场景。
+- 除每个 View 自己的 `IndicatorRegistry` 外，还可用 `IndicatorCatalogBuilder` 构建只读 `IndicatorCatalog`，通过 `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>))` 跨 View 共享（本地注册表优先）。`Step` 提供阶梯线，`Band { other }` 提供双边界带状填充；`set_indicator_output_style` 覆盖逐输出颜色/线宽；`view.indicator_snapshots()` 捕获可序列化的规格、轴绑定、可见性与样式（当前仅捕获，尚无恢复接口）。详见[自定义指标](custom-indicators.md)。
 
 ```rust
 let id = chart.update(cx, |view, cx| {
@@ -154,11 +155,11 @@ let id = chart.update(cx, |view, cx| {
 ## 限制
 
 - 仅支持数值参数，没有字符串、布尔或枚举参数。
-- 输出仅限现有的 `OutputSpec` 图元（折线、柱状、圆点）及其颜色语义，不支持新的绘制图元。
+- 输出绘制使用 `OutputSpec` 原语（Line、Step、Histogram、Circle、Band）；`Band` 在两条 `Line`/`Step` 边界间填充，不提供任意自定义绘制回调。
 - 指标只读取当前图表序列：不支持跨品种或跨周期计算，除可选成交额副列外不接入额外数据源。
 - 自定义指标仅支持编译期 Rust：不支持脚本、DSL、Python、动态库、热加载、自定义图元或第三方序列化协议。
 - 内置指标种类固定为 27 个；自定义种类通过 `CustomIndicatorKey` 引用，不会加入 `IndicatorKind`。
-- 指标与输出可见性状态保存在内存中；指标布局或参数的持久化由宿主自行负责。
+- 指标与输出可见性状态保存在内存中。`view.indicator_snapshots()` 可将其捕获供宿主存储（当前版本仅捕获，工作区持久化推迟到后续版本）。
 
 ## 相关链接
 

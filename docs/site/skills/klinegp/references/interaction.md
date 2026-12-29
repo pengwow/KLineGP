@@ -86,15 +86,15 @@ With built-in keys enabled and no custom bindings, the chart maps keys as follow
 | `Escape` | `Cancel`: cancels the interaction, closes menus and dialogs, and clears the crosshair. |
 | `Delete` | `DeleteSelectedOverlay`: acts only when a selected Overlay is unlocked. |
 
-- `ScrollToRealTime` and `ToggleTheme` have no default binding; bind them to keys through custom bindings.
+`ScrollToRealTime` and `ToggleTheme` have no default binding; bind them to keys through `with_binding`.
 - Keyboard panning moves by `KEYBOARD_PAN_FRACTION = 0.1` of the plot width per step, and keyboard zooming multiplies or divides by `KEYBOARD_ZOOM_FACTOR = 1.2`; both are core state-machine constants.
 
 ### Custom bindings and runtime replacement
 
 - A binding pairs a `HotkeyKey`, a `Modifiers` value and a `HotkeyAction`; `HotkeyBinding::new(key, modifiers, action)` constructs it. Matching requires all five modifier flags (`control`, `alt`, `shift`, `platform`, `function`) to match exactly.
-- `HotkeyBindings::new()` starts with built-in keys enabled and no custom bindings. `with_builtin_enabled(bool)` controls whether built-in navigation runs when no custom binding matches; `with_binding(...)` appends a binding and returns a new value; when the same key and modifiers are bound more than once, the last appended binding wins; `bindings()` returns the list and `action_for(key, modifiers)` resolves a match.
+`HotkeyBindings::new()` produces the default configuration. `with_binding` (built-in action override binding) maps `key + modifiers` to a built-in `HotkeyAction`; `custom_bindings()` returns application custom action bindings added via `with_custom_binding`, and `custom_action_for(key, modifiers)` looks up the last matching custom `id` (last-wins: appending the same `key + modifiers` again overrides the earlier entry).
 - `ChartConfig.hotkeys` sets the initial bindings; `hotkeys()` reads the current value and `set_hotkeys(hotkeys) -> bool` replaces it at runtime, returning `false` for an equal value.
-- Matching happens after parameter-dialog editing and before the core input state machine. When built-in keys are disabled and no custom binding matches, built-in navigation does not run.
+When a key event is handled on the chart, resolution runs in this order: chart focus check → modal parameter dialog keyboard editing / style-editor hex input / grouped toolbar menu keyboard navigation / marker detail Escape → explicit `with_binding` overrides (`action_for` → `execute_hotkey_action`) → `with_custom_binding` custom action bindings (last-wins) → `builtin_enabled` built-in arrow, zoom and Escape navigation. `set_builtin_enabled(false)` turns off built-in navigation (`builtin_enabled` reads the switch) without disabling custom bindings, which are checked before that switch.
 
 ```rust
 use klinegp_core::Modifiers;
@@ -120,6 +120,37 @@ let config = ChartConfig {
 let changed = view.set_hotkeys(config.hotkeys.clone());
 ```
 
+### Application custom hotkeys
+
+- `CustomHotkeyBinding { pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }` (derives `Clone, Debug, PartialEq, Eq`); `CustomHotkeyBinding::new(id: impl Into<SmolStr>, key: HotkeyKey, modifiers: Modifiers) -> Result<CustomHotkeyBinding, HotkeyBindingError>` requires a non-blank UTF-8 id of at most 128 bytes (`id` stores the application action id string, up to 128 UTF-8 bytes). Validation returns `HotkeyBindingError` (a `thiserror` error enum: `EmptyId` for empty or whitespace-only ids, `IdTooLong` for more than 128 bytes).
+- `HotkeyBindings::with_custom_binding(binding) -> Self` appends a binding (builder style), `custom_bindings() -> &[CustomHotkeyBinding]` lists them in insertion order, and `custom_action_for(key, modifiers) -> Option<&SmolStr>` returns the matching id. To replace rather than append, construct a fresh `HotkeyBindings` or rebuild from `custom_bindings()`. Do not confuse `with_binding(key, modifiers, action)` (overrides a built-in `HotkeyAction`) with `with_custom_binding(binding)` (binds an application action id emitted as an event).
+- Custom bindings still work when `with_builtin_enabled(false)` disables built-in navigation, because they run before the built-in switch. A matched custom binding always consumes the key (`stop_propagation`), even when the host has registered no event listener: it never panics and does not move the viewport. On a hit it dispatches the standalone `ChartEvent::CustomHotkey { id: SmolStr }` variant to `subscribe_chart_events` callbacks and `ChartEventListener` implementations; it does not change the chart state snapshot or join the state comparison batch. `klinegp` and `klinegp-gpui` both re-export `SmolStr`, `CustomHotkeyBinding` and `HotkeyBindingError`.
+
+```rust
+use klinegp::{ChartEvent, CustomHotkeyBinding, HotkeyKey, SmolStr};
+use klinegp_core::Modifiers;
+
+let binding = CustomHotkeyBinding::new(
+    "order.cancel_all",
+    HotkeyKey::Character('k'),
+    Modifiers { control: true, ..Modifiers::default() },
+).expect("1..=128 byte non-blank id");
+let action_id: &SmolStr = &binding.id;
+
+let hotkeys = view.hotkeys().clone()
+    .with_custom_binding(binding)
+    .with_builtin_enabled(false); // custom bindings still fire
+view.set_hotkeys(hotkeys); // returns false if equal to current
+
+let subscription = view.subscribe_chart_events(|event| {
+    if let ChartEvent::CustomHotkey { id } = event {
+        println!("custom hotkey action: {id}");
+    }
+});
+// Later: view.unsubscribe_chart_events(subscription);
+let _ = action_id;
+```
+
 ## Dialogs, menus and grouped toolbar keyboard
 
 - Parameter-dialog editing takes precedence over hotkeys. While the dialog is open it accepts typed input, including a leading minus sign in an empty field for custom indicators, and supports confirm, cancel and error display.
@@ -142,7 +173,7 @@ let changed = view.set_hotkeys(config.hotkeys.clone());
 
 ## Limits
 
-- Hotkeys map only to the predefined `HotkeyAction` variants; there is no arbitrary callback registration, no global hotkey, and no multi-key sequence.
+- `with_binding` maps keys only to the predefined `HotkeyAction` variants. `with_custom_binding` does not run an in-chart callback or mutate chart state; it emits `ChartEvent::CustomHotkey` to host listeners, and the host performs the action. There is still no arbitrary key-sequence or global OS hotkey registration.
 - Modifiers must match exactly; there is no partial or prefix modifier matching.
 - The grouped toolbar has no custom groups, reordering or search.
 - There is no programmatic keyboard focus trap that walks each control one by one.

@@ -7,19 +7,21 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 use thiserror::Error;
 
 use super::key::{IndicatorKey, IndicatorParams, format_param_value};
 use super::runtime::IndicatorRuntime;
-use super::{Indicator, OutputSpec};
+use super::{Indicator, OutputDraw, OutputSpec};
 
-/// 自定义指标的稳定定义 id（同一注册表内唯一，例如 `acme.vwap-band`）。
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// 自定义指标的稳定定义 id（同一注册表或目录内唯一，例如 `acme.vwap-band`）。
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct IndicatorDefId(SmolStr);
 
 impl IndicatorDefId {
-    /// 由字符串构造定义 id；是否可用于注册由 [`IndicatorRegistry::register`] 校验。
+    /// 由字符串构造定义 id；是否可用于注册由 [`IndicatorRegistry::register`] 或 [`IndicatorCatalogBuilder::register`] 校验。
     pub fn new(id: impl Into<SmolStr>) -> Self {
         Self(id.into())
     }
@@ -67,7 +69,7 @@ pub struct CustomIndicatorKey {
 }
 
 impl CustomIndicatorKey {
-    /// 由定义 id 与参数构造键；参数合法性由注册表在构建时校验。
+    /// 由定义 id 与参数构造键；参数合法性由注册表或目录在构建时校验。
     pub fn new(
         definition: impl Into<IndicatorDefId>,
         params: impl IntoIterator<Item = f64>,
@@ -244,7 +246,7 @@ pub enum IndicatorDefinitionError {
     /// 定义元数据或默认参数构建不合法。
     #[error("invalid indicator definition: {0}")]
     Invalid(String),
-    /// 同一注册表内已有相同定义 id。
+    /// 同一注册表或目录内已有相同定义 id。
     #[error("indicator definition `{0}` is already registered")]
     Duplicate(IndicatorDefId),
 }
@@ -309,60 +311,156 @@ impl IndicatorRegistry {
         &mut self,
         definition: Arc<dyn IndicatorDefinition>,
     ) -> Result<(), IndicatorDefinitionError> {
-        let id = IndicatorDefId::new(definition.id());
-        if !id.is_valid() {
-            return Err(IndicatorDefinitionError::Invalid(format!(
-                "definition id `{id}` must be a non-empty ASCII identifier (max 128 bytes; . _ - : allowed)"
-            )));
-        }
-        if definition.name().trim().is_empty() {
-            return Err(IndicatorDefinitionError::Invalid(
-                "definition name must not be empty".to_owned(),
-            ));
-        }
-        if self.definitions.contains_key(&id) {
-            return Err(IndicatorDefinitionError::Duplicate(id));
-        }
-        let specs = definition.parameters();
-        for (index, spec) in specs.iter().enumerate() {
-            spec.validate().map_err(|reason| {
-                IndicatorDefinitionError::Invalid(format!("parameter #{}: {reason}", index + 1))
-            })?;
-        }
-        let defaults = IndicatorParams::new(specs.iter().map(|spec| spec.default));
-        validate_params(specs, &defaults).map_err(|error| {
-            IndicatorDefinitionError::Invalid(format!("default parameters rejected: {error}"))
-        })?;
-        let prototype = definition.build(&defaults).map_err(|error| {
-            IndicatorDefinitionError::Invalid(format!("default build failed: {error}"))
-        })?;
-        validate_outputs(prototype.outputs()).map_err(IndicatorDefinitionError::Invalid)?;
+        let id = validate_new_definition(&self.definitions, definition.as_ref())?;
         self.definitions.insert(id, definition);
         Ok(())
     }
 
     /// 按定义 id 与参数构建一个自定义指标运行时。
     pub fn build(&self, key: &CustomIndicatorKey) -> Result<IndicatorRuntime, IndicatorBuildError> {
-        let definition = self
-            .definitions
-            .get(&key.definition)
-            .ok_or_else(|| IndicatorBuildError::UnknownDefinition(key.definition.clone()))?;
-        validate_params(definition.parameters(), &key.params)
-            .map_err(IndicatorBuildError::Invalid)?;
-        let indicator = definition.build(&key.params).map_err(|error| match error {
-            IndicatorBuildError::Invalid(message) => IndicatorBuildError::Invalid(message),
-            IndicatorBuildError::UnknownDefinition(id) => {
-                IndicatorBuildError::UnknownDefinition(id)
-            }
-        })?;
-        validate_outputs(indicator.outputs()).map_err(IndicatorBuildError::Invalid)?;
-        let display_name = custom_display_name(definition.name(), &key.params);
-        Ok(IndicatorRuntime::new(
-            IndicatorSpec::Custom(key.clone()),
-            indicator,
-            display_name,
-        ))
+        build_from_map(&self.definitions, key)
     }
+}
+
+/// 跨图表实例共享的只读自定义指标目录（不含内置指标）。
+///
+/// 构建完成后内容不可变，宿主可用 `Arc<IndicatorCatalog>` 在多个图表 View 之间共享同一份
+/// 指标库，避免逐个 View 重复注册。定义解析由 View 决定优先级（本地注册表优先、目录兜底）；
+/// 替换或清除目录只影响后续新建/参数更新，不会重建已有实例的运行时。
+#[derive(Clone, Default)]
+pub struct IndicatorCatalog {
+    definitions: Arc<BTreeMap<IndicatorDefId, Arc<dyn IndicatorDefinition>>>,
+}
+
+impl fmt::Debug for IndicatorCatalog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IndicatorCatalog")
+            .field("len", &self.definitions.len())
+            .field("definitions", &self.definitions.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+impl IndicatorCatalog {
+    /// 创建目录构建器。
+    pub fn builder() -> IndicatorCatalogBuilder {
+        IndicatorCatalogBuilder::new()
+    }
+
+    /// 按定义 id 获取定义；内部使用 `Arc` 共享，返回克隆句柄而不暴露内部 map 借用。
+    pub fn get(&self, id: &IndicatorDefId) -> Option<Arc<dyn IndicatorDefinition>> {
+        self.definitions.get(id).cloned()
+    }
+
+    /// 目录内定义数量。
+    pub fn len(&self) -> usize {
+        self.definitions.len()
+    }
+
+    /// 目录是否为空。
+    pub fn is_empty(&self) -> bool {
+        self.definitions.is_empty()
+    }
+
+    /// 按定义 id 字典序（`BTreeMap` 键序）迭代全部定义 id。
+    pub fn ids(&self) -> impl Iterator<Item = &IndicatorDefId> {
+        self.definitions.keys()
+    }
+
+    /// 按定义 id 与参数从目录构建运行时；未注册 id 返回 `UnknownDefinition`。
+    pub fn build(&self, key: &CustomIndicatorKey) -> Result<IndicatorRuntime, IndicatorBuildError> {
+        build_from_map(&self.definitions, key)
+    }
+}
+
+/// `IndicatorCatalog` 的分步构建器；全部定义注册成功后再 `build` 成不可变目录。
+#[derive(Default)]
+pub struct IndicatorCatalogBuilder {
+    definitions: BTreeMap<IndicatorDefId, Arc<dyn IndicatorDefinition>>,
+}
+
+impl IndicatorCatalogBuilder {
+    /// 空构建器。
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 注册一个定义：复用与 `IndicatorRegistry` 相同的元数据/默认参数/输出校验。
+    ///
+    /// 校验失败或 id 重复时不写入，已注册的其他定义保持不变。
+    pub fn register(
+        &mut self,
+        definition: Arc<dyn IndicatorDefinition>,
+    ) -> Result<(), IndicatorDefinitionError> {
+        let id = validate_new_definition(&self.definitions, definition.as_ref())?;
+        self.definitions.insert(id, definition);
+        Ok(())
+    }
+
+    /// 冻结为只读目录；后续修改需重新构建目录并由宿主显式替换。
+    pub fn build(self) -> IndicatorCatalog {
+        IndicatorCatalog {
+            definitions: Arc::new(self.definitions),
+        }
+    }
+}
+
+/// 新定义注册校验：严格按 `id/name 基本校验 → 目标表判重 → 参数/默认值/试建/输出校验` 的顺序执行。
+///
+/// 判重必须放在默认参数试建之前：既保持注册表既有行为，也避免重复定义触发多余的工厂 `build` 副作用。
+/// 成功时返回可直接用于插入的定义 id。
+fn validate_new_definition(
+    definitions: &BTreeMap<IndicatorDefId, Arc<dyn IndicatorDefinition>>,
+    definition: &dyn IndicatorDefinition,
+) -> Result<IndicatorDefId, IndicatorDefinitionError> {
+    let id = IndicatorDefId::new(definition.id());
+    if !id.is_valid() {
+        return Err(IndicatorDefinitionError::Invalid(format!(
+            "definition id `{id}` must be a non-empty ASCII identifier (max 128 bytes; . _ - : allowed)"
+        )));
+    }
+    if definition.name().trim().is_empty() {
+        return Err(IndicatorDefinitionError::Invalid(
+            "definition name must not be empty".to_owned(),
+        ));
+    }
+    if definitions.contains_key(&id) {
+        return Err(IndicatorDefinitionError::Duplicate(id));
+    }
+    let specs = definition.parameters();
+    for (index, spec) in specs.iter().enumerate() {
+        spec.validate().map_err(|reason| {
+            IndicatorDefinitionError::Invalid(format!("parameter #{}: {reason}", index + 1))
+        })?;
+    }
+    let defaults = IndicatorParams::new(specs.iter().map(|spec| spec.default));
+    validate_params(specs, &defaults).map_err(|error| {
+        IndicatorDefinitionError::Invalid(format!("default parameters rejected: {error}"))
+    })?;
+    let prototype = definition.build(&defaults).map_err(|error| {
+        IndicatorDefinitionError::Invalid(format!("default build failed: {error}"))
+    })?;
+    validate_outputs(prototype.outputs()).map_err(IndicatorDefinitionError::Invalid)?;
+    Ok(id)
+}
+
+/// 从定义表构建运行时；本地注册表与共享目录共用，保证参数校验与错误文本一致。
+fn build_from_map(
+    definitions: &BTreeMap<IndicatorDefId, Arc<dyn IndicatorDefinition>>,
+    key: &CustomIndicatorKey,
+) -> Result<IndicatorRuntime, IndicatorBuildError> {
+    let definition = definitions
+        .get(&key.definition)
+        .ok_or_else(|| IndicatorBuildError::UnknownDefinition(key.definition.clone()))?;
+    validate_params(definition.parameters(), &key.params).map_err(IndicatorBuildError::Invalid)?;
+    let indicator = definition.build(&key.params)?;
+    validate_outputs(indicator.outputs()).map_err(IndicatorBuildError::Invalid)?;
+    let display_name = custom_display_name(definition.name(), &key.params);
+    Ok(IndicatorRuntime::new(
+        IndicatorSpec::Custom(key.clone()),
+        indicator,
+        display_name,
+    ))
 }
 
 fn validate_params(specs: &[IndicatorParamSpec], params: &IndicatorParams) -> Result<(), String> {
@@ -389,6 +487,29 @@ fn validate_outputs(outputs: &[OutputSpec]) -> Result<(), String> {
         }
         if output.name.trim().is_empty() {
             return Err(format!("output #{} must have a non-empty name", index + 1));
+        }
+        if let OutputDraw::Band { other } = output.draw {
+            // Band 的填充边界必须引用另一条非自引用输出，且对方绘制语义为线（Line/Step），
+            // 否则跨输出配对会出现自环、越界或柱/点混合的未定义几何。
+            if other.0 >= outputs.len() {
+                return Err(format!(
+                    "output #{} band other output index {} out of range",
+                    index + 1,
+                    other.0
+                ));
+            }
+            if other.0 == index {
+                return Err(format!(
+                    "output #{} band other output must not reference itself",
+                    index + 1
+                ));
+            }
+            if !matches!(outputs[other.0].draw, OutputDraw::Line | OutputDraw::Step) {
+                return Err(format!(
+                    "output #{} band other output must be Line or Step",
+                    index + 1
+                ));
+            }
         }
     }
     for left in 0..outputs.len() {

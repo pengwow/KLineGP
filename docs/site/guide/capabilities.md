@@ -1,11 +1,11 @@
 ---
 title: Capabilities
-description: Capability map of KLineGP 0.2.0 covering data, charts, indicators, drawing, axes, events, theming, export, performance and the global boundaries.
+description: Capability map of KLineGP covering data, charts, indicators, drawing, axes, events, theming, export, performance and the global boundaries.
 ---
 
 # Capabilities
 
-This page maps what KLineGP `0.2.0` offers, area by area, and points to the guide that covers each area in depth. It also states what the host owns, what the library owns, and which boundaries apply to every embedding.
+This page maps what KLineGP offers, area by area, and points to the guide that covers each area in depth. It also states what the host owns, what the library owns, and which boundaries apply to every embedding.
 
 ## Capability map
 
@@ -13,10 +13,10 @@ This page maps what KLineGP `0.2.0` offers, area by area, and points to the guid
 | --- | --- | --- |
 | Data and loading | Feed `Series` with closed and forming bars across the fixed, second/year and custom `Period` variants, merge live updates with `push_tick` and `Tick`, apply complete bars with `push_bar`, or automatically subscribe to live `Tick`/`Bar` updates through `DataLoader::subscribe`, and page history asynchronously with `DataLoader`, request generations and retry states. | [Data Integration](data-integration.md), [Core Data Types](api-types.md) |
 | Charts and panes | Use the four-pane analysis layout or a single pane, switch between 6 main-chart shapes through `ChartStyle`, create and remove indicator panes at runtime, set pane height ratios and maximize or restore a pane, show the last-price line, hover the crosshair tooltip, gate user zoom and scroll with `zoom_enabled` / `scroll_enabled`, and stay responsive with `LOD` and `64-bar` block summaries. | [Configuration & Layout](api-config.md), [View API Reference](api-view.md), [Performance](performance.md) |
-| Indicators | Pick from 27 built-in indicators or write compile-time Rust custom indicators, toggle outputs from the legend, edit parameters in the dialog and bind each indicator to a Y axis. | [Indicators](indicators.md), [Custom Indicators](custom-indicators.md) |
-| Drawing and overlays | Draw with 18 built-in tools, edit anchors with snapping, lock or hide objects, delete an unlocked Overlay by id with `remove_overlay`, restyle the selection from the style panel, fold the toolbar into groups and save overlays as `overlay_store` v1 JSON. | [Overlays & Drawing](overlays.md), [View API Reference](api-view.md) |
-| Axes and display | Place several Y axes in one pane in Linear, Log or Percent mode, tune `AxisLayoutOptions` and `DisplayOptions`, and format labels with `AxisTickFormatters` and `TooltipFormatter`. | [Axes & Formatting](axes-and-formatting.md) |
-| Events and markers | Subscribe to 12 kinds of `ChartEvent` through `ChartEventListener`, and show host-owned, read-only `ChartMarker` bubbles with hover summaries and pinned detail cards. | [Events](events.md), [Event Markers](markers.md) |
+| Indicators | Pick from 27 built-in indicators or write compile-time Rust custom indicators (optionally via a shared read-only `IndicatorCatalog`), with Step/Band outputs, per-output style overrides, snapshot capture, legend toggles, parameter dialog and Y-axis binding. | [Indicators](indicators.md), [Custom Indicators](custom-indicators.md) |
+| Drawing and overlays | Draw with 18 built-in tools, edit anchors with snapping, lock or hide objects, delete an unlocked Overlay by id with `remove_overlay` or in batch with `remove_overlays` (skipping locked ones), restyle with palette or custom RGBA colors, dotted lines and hex input, fold the toolbar into groups and save as `overlay_store` v2 JSON. | [Overlays & Drawing](overlays.md), [View API Reference](api-view.md) |
+| Axes and display | Place several Y axes in one pane in Linear, Log or Percent mode, tune `AxisLayoutOptions` and `DisplayOptions`, format labels with `AxisTickFormatters` and `TooltipFormatter`, and format magnitudes with `format_big_number` (`BigNumberStyle`). | [Axes & Formatting](axes-and-formatting.md) |
+| Events and markers | Subscribe to 13 `ChartEvent` variants through `ChartEventListener` (including `CustomHotkey` for app hotkey bindings), and show host-owned, read-only `ChartMarker` bubbles with hover summaries and pinned detail cards. | [Events](events.md), [Event Markers](markers.md) |
 | Theming and locale | Switch between the dark and light `Theme` presets, override individual tokens with `ThemeOverrides`, choose a `Locale`, and pair `ChartStyle` with a font family. | [Theming](theming.md) |
 | Export and accessibility | Export the solved scene with `export_svg`, read `accessibility_summary`, and operate the chart from the keyboard with hotkeys. | [View API Reference](api-view.md) |
 | Performance and scale | Work from 100k to 1M bars with four `LOD` tiers, `64-bar` block summaries, incremental indicator synchronization, and the P7/P8/P10 regression gates with their `P95` budgets. | [Performance](performance.md) |
@@ -32,11 +32,11 @@ This page maps what KLineGP `0.2.0` offers, area by area, and points to the guid
 
 - **Time zones:** time labels support fixed UTC offsets only, not IANA zones or daylight saving time; see [Axes & Formatting](axes-and-formatting.md).
 - **Data:** there is no real market-data source or network client; the host integrates the feed and implements `DataLoader::subscribe` for real-time updates. The view can then drive the subscription lifecycle automatically; see [Data Integration](data-integration.md).
-- **Extensibility:** custom indicators are compile-time only. There is no script/DSL/Python, dynamic library, hot reload or custom graphics, and Custom Overlay/graphic registration is unavailable; see [Custom Indicators](custom-indicators.md).
+- **Extensibility:** custom indicators are compile-time only. There is no script/DSL/Python, dynamic library, hot reload or custom graphics, and Custom Overlay/graphic registration is unavailable. `indicator_snapshots()` captures indicator state only (no batch restore API yet), so persisted storage and restoration remain host code; see [Custom Indicators](custom-indicators.md).
 - **Export:** `export_svg` returns a scene-level SVG string only; there is no PNG/JPEG/BMP bitmap export; see [View API Reference](api-view.md).
-- **Events:** `ChartEventListener` covers twelve kinds of state events with no extra event domains, priority, filtering or asynchronous queue, and listeners broadcast synchronously in registration order; see [Events](events.md).
+- **Events:** `ChartEvent` has 13 variants: `ChartEventListener` covers twelve kinds of state events (the fixed-order state batch) plus the standalone `CustomHotkey` action event, with no extra event domains, priority, filtering or asynchronous queue, and listeners broadcast synchronously in registration order; see [Events](events.md).
 - **Event markers:** the marker layer is read-only and draws on the main price pane only. It offers no per-marker keyboard navigation or Tab focus, dense markers may be skipped at the plot edge, and markers never enter `overlay_store`; see [Event Markers](markers.md).
-- **Platform:** the release is verified on macOS arm64 only.
+- **Platform:** release artifacts are verified on macOS arm64; CI runs workspace builds along with `klinegp-core` and GPUI headless tests on Linux x86_64 and Windows x86_64; performance budget baselines are measured only on macOS arm64.
 
 ## Next steps
 

@@ -16,11 +16,11 @@ The workspace contains three crates:
 
 ## Install
 
-KLineGP `0.2.0` is published on [crates.io](https://crates.io/crates/klinegp) under Apache-2.0. Add the facade and the matching GPUI dependency to your host's `Cargo.toml`:
+KLineGP is published on [crates.io](https://crates.io/crates/klinegp) under Apache-2.0. Add the facade and the matching GPUI dependency to your host's `Cargo.toml`:
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -28,7 +28,7 @@ For data, indicators, and scene construction without GPUI, depend on `klinegp-co
 
 ```toml
 [dependencies]
-klinegp-core = "0.2.0"
+klinegp-core = "0.3.0"
 ```
 
 API reference: [docs.rs/klinegp](https://docs.rs/klinegp) and [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Version history: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

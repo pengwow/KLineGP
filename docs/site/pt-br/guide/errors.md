@@ -18,8 +18,10 @@ Esta página é uma referência rápida dos tipos de erro públicos e pontos de 
 | `ChartMarker::validate()` e `validate_markers(&[ChartMarker])` | `MarkerError` |
 | `OverlayEnvelope::validate()`, `serialize_overlays`, `deserialize_overlays` | `OverlayEnvelopeError` |
 | `PriceScale::validate()` | `ScaleError` |
-| `IndicatorRegistry::register`; `IndicatorRegistry::build` e criação ou atualização de indicadores personalizados da visualização (`create_registered_indicator`, `set_registered_indicator_params`) | `IndicatorDefinitionError`; `IndicatorBuildError` |
+| `IndicatorRegistry::register`, `IndicatorCatalogBuilder::register`, `IndicatorRegistry::build` e criação/atualização de indicadores personalizados na View (`create_registered_indicator`, `set_registered_indicator_params`) | `IndicatorDefinitionError`; `IndicatorBuildError` |
 | `KLineChartView::export_svg` | `SvgExportError` |
+| `parse_hex_color(&str)`, `KLineChartView::set_selected_overlay_hex_color(hex, cx)` | `HexColorError` |
+| `CustomHotkeyBinding::new(id, key, modifiers)` | `HotkeyBindingError` |
 
 ## Tipos de erro por domínio
 
@@ -43,10 +45,14 @@ Esta página é uma referência rápida dos tipos de erro públicos e pontos de 
 
 As restrições de relação transportadas por `InvalidRelation` incluem MACD `fast < slow`, SMA `weight <= period`, AO `short < long` e um fator inicial de SAR que não ultrapassa o fator máximo. Chame `IndicatorParamError::localized_message(locale)` para obter uma mensagem localizada adequada para exibição no diálogo de parâmetros.
 
+A validação de `Band` ocorre tanto no registro (`IndicatorRegistry` / `IndicatorCatalogBuilder`) quanto na construção em runtime: `other` fora da faixa, autorreferência (`other` igual ao próprio `OutputId` da banda) ou destino cujo `draw` não é `Line` nem `Step` falha com `IndicatorDefinitionError::Invalid` no registro e `IndicatorBuildError::Invalid` na construção. `IndicatorOutputStyle::validate()` devolve `bool`: `line_width` deve ser `None` ou um valor finito em `0.5..=8.0`.
+
 ### Overlays e persistência
 
-- `OverlayError::{WrongAnchorCount { kind, expected, got }, NonFiniteAnchor { index, field }, InvalidColorIndex { color_index }, InvalidLineWidth { line_width }, DuplicateId { index, id }, TooManyAnchors { kind, maximum, got }, InvalidText { kind }, TextTooLong { kind, maximum, length }, UnexpectedText { kind }, IdExhausted}`. `InvalidLineWidth` rejeita valores fora de `0.5..=8.0`, e `InvalidColorIndex` rejeita índices de 8 ou mais.
-- `OverlayEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidOverlay { index, source }, DuplicateId { index, id }}`, e `OVERLAY_FORMAT_VERSION = 1`. `InvalidOverlay` carrega o `index` baseado em zero e o `OverlayError` do núcleo como `source`; versões desconhecidas são relatadas em vez de atualizadas silenciosamente.
+- `OverlayError::{WrongAnchorCount { kind, expected, got }, NonFiniteAnchor { index, field }, InvalidColorIndex { color_index }, InvalidLineWidth { line_width }, DuplicateId { index, id }, TooManyAnchors { kind, maximum, got }, InvalidText { kind }, TextTooLong { kind, maximum, length }, UnexpectedText { kind }, IdExhausted}`. `InvalidLineWidth` rejeita valores fora de `0.5..=8.0`. `InvalidColorIndex` é devolvido por `OverlayColor::validate()` para `OverlayColor::Palette` com índice >= 8 (o campo do erro continua chamado `color_index`); `OverlayColor::Custom` nunca falha na validação de cor.
+- `OverlayEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidOverlay { index, source }, DuplicateId { index, id }}`, com `OVERLAY_FORMAT_VERSION = 2`. A leitura aceita `1..=2` (`1` e `2`); `0` ou `> 2` gera `UnsupportedVersion { found, expected: 2 }`. Overlays semanticamente inválidos (âncoras erradas, índice de paleta >= 8, largura fora de `0.5..=8.0`) devolvem `InvalidOverlay { index, source }` com o `OverlayError` do núcleo como `source`, não erro de parsing JSON.
+- `HexColorError` é um enum de erro do `thiserror` com apenas uma variante, `HexColorError::InvalidFormat`. `parse_hex_color` o devolve para qualquer entrada que não seja hex ASCII `#RRGGBB` ou `#RRGGBBAA` aparada. `set_selected_overlay_hex_color` o propaga como `Err` sem alterar estado.
+- `HotkeyBindingError` implementa `std::error::Error` via `thiserror`: `CustomHotkeyBinding::new` devolve `HotkeyBindingError::EmptyId` quando `id.trim()` está vazio e `HotkeyBindingError::IdTooLong` quando `id.len() > 128` bytes (exatamente 128 bytes é válido). `with_custom_binding` recebe um `CustomHotkeyBinding` já construído.
 
 ### Marcadores
 
@@ -65,7 +71,7 @@ As restrições de relação transportadas por `InvalidRelation` incluem MACD `f
 - **Marcadores:** uma âncora Bar que não é atingida exatamente, uma âncora Point fora da área de plotagem, um balão mais largo que a área de plotagem ou um lado sem espaço de desvio fazem esse marcador ser ignorado apenas no quadro atual; a lista do host não muda. IDs de hover ou fixados obsoletos são limpos automaticamente.
 - **Carregamento:** uma incompatibilidade de geração descarta a resposta inteira como `LoadApply::Stale`; uma resposta duplicada ou forjada sem uma requisição em andamento correspondente é `LoadApply::Ignored` sem efeitos colaterais; `Failed { retryable }` determina se `retry_load` pode tentar novamente.
 - **Eixos:** um `AxisRange::Fixed` inválido cai em `Auto`; um limite inferior Log não positivo ou uma escala Percent sem referência positiva degrada para Linear com um `ScaleWarning`. `add_y_axis` retorna `false` para um ID duplicado ou painel desconhecido; `create_indicator_on_axis` normaliza um ID de eixo desconhecido para o eixo principal; `convert_*_on_axis` retorna `None` para um eixo desconhecido sem fallback.
-- **Persistência:** `overlay_store` rejeita versões desconhecidas, Overlays inválidos, IDs duplicados e JSON malformado. `replace_overlays` e `replace_markers` validam toda a lista primeiro, de modo que uma falha deixa o estado anterior intacto.
+- **Persistência:** `overlay_store` aceita versões `1..=2` e rejeita versões fora de `1..=2`, Overlays inválidos, ids duplicados e JSON malformado. `replace_overlays` e `replace_markers` validam primeiro a lista inteira, portanto uma falha deixa o estado antigo intacto.
 - **Pontos de entrada sem `Result`:** `set_overlay_style`, `set_overlay_text` e setters semelhantes retornam `bool` e deixam o estado inalterado em caso de falha; `create_indicator` retorna `None` para uma chave inválida ou um painel desconhecido.
 
 ## Orientações de tratamento no host

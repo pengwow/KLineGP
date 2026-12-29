@@ -1,18 +1,18 @@
 ---
 title: Eventos
-description: As doze variantes de ChartEvent, ordem fixa de despacho, ChartEventListener e semântica de estado de referência das assinaturas dinâmicas.
+description: As 13 variantes de ChartEvent (doze eventos do lote de estado mais CustomHotkey), ordem fixa de despacho, ChartEventListener e semântica de estado de referência das assinaturas dinâmicas.
 ---
 
 # Eventos
 
-O KLineGP notifica o código do host sobre mudanças de estado público por meio de doze variantes de `ChartEvent`. Os eventos carregam apenas os valores de estado alterados, nunca uma entidade ou referência mutável. O despacho é síncrono e ocorre depois que a visualização aplicou a mudança, então os callbacks observam um instantâneo consistente do estado público.
+O KLineGP notifica o código do host por meio de 13 variantes de `ChartEvent`. Doze informam mudanças de estado público e formam o lote de estado de ordem fixa, despachado de forma síncrona após o view aplicar a mudança para que callbacks vejam um snapshot consistente. A 13.ª, `CustomHotkey { id: SmolStr }`, é um evento de ação despachado separadamente quando um atalho personalizado corresponde. Eventos carregam apenas valores públicos, nunca uma entidade ou referência mutável. `ChartEvent` é `#[non_exhaustive]`, então todo `match` fora do seu crate precisa de um braço `_`.
 
 ## Modelo de eventos
 
-- A carga útil de um `ChartEvent` contém apenas valores de estado público. Ela não carrega entidade do GPUI, referência mutável nem handle de closure.
+- A carga de um `ChartEvent` contém apenas valores públicos: valores de estado alterados nos eventos de estado, ou o `id` da ação vinculada (`SmolStr`, reexportado por `klinegp` e `klinegp-gpui`) em `CustomHotkey`. Nunca contém um `KLineChartView`, handle de entidade ou referência mutável.
 - Uma operação pode produzir vários eventos (por exemplo, adicionar um Overlay pode alterar tanto a lista quanto a seleção). Eles são despachados em ordem fixa.
 - Quando nenhum callback de listener está registrado, a visualização não faz instantâneo nem comparação, então não há sobrecarga no caminho ocioso.
-- Os eventos só são emitidos após uma mudança real; definir um valor igual não faz nada e não despacha nada.
+- Eventos do lote de estado só são emitidos após uma mudança real: definir valor igual ou fazer uma requisição sem mudança (`ToggleFullscreen` dentro de janela desktop, `RedrawCanvas` em build não web) não produz eventos. `CustomHotkey` é uma notificação pura de ação e é emitido a cada pressão correspondente sem comparação de snapshots.
 
 ## Eventos
 
@@ -30,17 +30,18 @@ O KLineGP notifica o código do host sobre mudanças de estado público por meio
 | `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | Uma ação de zoom ou rolagem mudou de fato o viewport horizontal. Despachado após os eventos de estado (após `VisibleRangeChanged`), um evento por ação. `ViewportActionKind` é `{ Zoom, Scroll }`: o zoom pela roda é `Zoom` no painel visível atingido pelo ponteiro; o teclado `Plus`/`Minus` é `Zoom` e as setas esquerda/direita / `PageUp` / `PageDown` / `Home` / `End` são `Scroll` no primeiro painel visível do layout efetivo; o arraste esquerdo para deslocar é `Scroll` no painel onde o botão foi pressionado, mesmo que o ponteiro atravesse painéis (recorre ao painel atingido se ausente); o programático `zoom_at_*` é `Zoom` e `scroll_*` / `scroll_to_real_time` é `Scroll` no painel informado ou no primeiro painel visível do layout efetivo. `set_viewport` nunca o dispara; no-ops, alvos inválidos, interruptores desativados e entradas fora do plot não disparam nada; uma mudança apenas de `auto_follow` não é uma ação de viewport. |
 | `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | O usuário clica com o botão esquerdo em um candle do painel principal: o painel de preço principal deve estar visível, o pressionamento e a soltura devem atingir o mesmo slot de candle principal e o mesmo painel, e o ponteiro deve se mover no máximo `DRAG_START_THRESHOLD_PX` (3 px lógicos). `data_index` é o índice de slot de candle arredondado em `[0, len)` sem limitar e inclui uma barra em formação; `bar` é lido da `Series` atual no momento do evento e corresponde a `Series::get(data_index)`. Áreas vazias, preenchimento à direita, eixo de preços, outros painéis, acertos de legenda, acertos de Overlay, ferramenta ou sessão de Overlay ativa, bolhas de marcador, barra de ferramentas de Overlay, diálogo de parâmetros de indicador, menu agrupado, painel de estilo e seus popups, banner de nova tentativa, divisórias, marcador ativo e painel principal oculto não disparam nada. Zoom ou rolagem desativados não suprimem a notificação de clique. |
 | `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | O usuário terminou de arrastar uma divisória de painel (soltar o mouse, sair do mouse que termina o arraste ou perder o foco). Emitido exatamente uma vez por arraste; `divider_index` corresponde a `resizing_divider()` e `left` / `right` são os ids dos painéis adjacentes no início do arraste. Nenhum `PanesChanged` é emitido durante o arraste; ao final, `PanesChanged` vem primeiro somente se uma proporção mudou de fato, depois `PaneDividerDragged`. Soltar sem movimento emite somente `PaneDividerDragged`; um término ou cancelamento programático não o emite. |
+| `CustomHotkey` | `{ id: SmolStr }` | Combinação `CustomHotkeyBinding` (`with_custom_binding`) correspondeu (não consumida pela UI modal nem `with_binding`). Despachado à parte; fora do lote de snapshots. |
 
 ## Ordem de despacho e regras
 
-- A ordem fixa é `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`.
+- A ordem fixa do lote de estado é `VisibleRangeChanged` → `CrosshairChanged` → `PriceScaleChanged` → `VisibleBarsChanged` → `OverlaysChanged` → `MarkersChanged` → `IndicatorReplaced` → `IndicatorRemoved` → `PaneDividerDragged` → `SelectionChanged` → `CrosshairClickChanged` (inalterada para o lote). Na declaração do enum, `CustomHotkey` vem logo após `PaneDividerDragged` como 13.ª variante; é despachado separadamente e nunca entra nessa ordem de snapshots.
 - A ordem relativa dos cinco eventos originais não muda. Os dois eventos de marcadores são acrescentados depois de `OverlayToolChanged`, primeiro `MarkersChanged` e depois `MarkerInteractionChanged`.
 - `RealtimeStatusChanged` é acrescentado após os sete tipos de evento existentes e só é emitido quando `RealtimeStatus` realmente muda (incluindo falhas e fechamento do canal). Um lote de atualizações em tempo real drenado de uma assinatura é aplicado na ordem de chegada e emite seus eventos uma única vez no fim do lote, não uma vez por atualização.
 - `PanesChanged` é acrescentado após `RealtimeStatusChanged`. Compara a quantidade e a ordem dos painéis do layout completo, o id, kind e `height_ratio` de cada painel, e o painel maximizado, ignorando mudanças apenas em `y_axes` e `indicators`. Sua carga útil é o layout configurado completo, mesmo em modo maximizado, e `maximized` é informado separadamente.
-- `ViewportAction`, `CandleBarClicked` e `PaneDividerDragged` são eventos de ação acrescentados após todos os eventos de estado, nessa ordem. `ViewportAction` só é emitido quando o viewport mudou de fato, uma vez por ação; as condições de disparo e as regras de painel/kind estão na tabela acima.
+`ViewportAction`, `CandleBarClicked` e `PaneDividerDragged` são eventos de ação colocados após todos os eventos de estado no lote de snapshots. `CustomHotkey` também é notificação de ação e não diff de estado: é emitido imediatamente quando um atalho `with_custom_binding` corresponde (após checagens integradas/modais e `with_binding`).
 - Um arraste de divisória não emite nenhum `PanesChanged` durante o arraste. Ao soltar, sair do mouse que termina o arraste ou perder o foco, emite primeiro `PanesChanged` se uma proporção mudou de fato e depois exatamente um `PaneDividerDragged`; soltar sem movimento emite somente `PaneDividerDragged`. Um término ou cancelamento programático termina o arraste sem `PaneDividerDragged`.
 - `CandleBarClicked` só é emitido após um clique esquerdo que passa nas verificações de limite e mesmo slot e atinge o painel de preço principal visível; `data_index` inclui a barra em formação e `bar` corresponde à série atual no momento do evento. Nenhuma nova API pública é adicionada para notificações de clique e viewport.
-- O despacho é uma transmissão síncrona na ordem de registro. Os handlers são coletados em um instantâneo no início do despacho, então callbacks adicionados ou removidos durante um callback não afetam a rodada atual.
+O despacho é síncrono e transmite na ordem de registro dos listeners tanto para assinaturas `subscribe_chart_events` quanto para `ChartEventListener::on_chart_event` (via `set_config_view_callback`), incluindo `CustomHotkey`.
 - Os callbacks devem retornar rapidamente e não devem modificar a visualização atual de forma síncrona nem provocar uma atualização reentrante da mesma entidade.
 - O instantâneo de eventos armazena apenas a revisão dos marcadores e os IDs de marcador em hover/ativo, então um host que nunca chamou `replace_markers` não recebe eventos de marcadores.
 
@@ -76,30 +77,28 @@ A visualização envolve essas primitivas com APIs de assinatura que também man
 - Os IDs de assinatura são alocados monotonicamente pelo listener, nunca são reutilizados após a remoção e só têm significado para o listener que os emitiu.
 
 ```rust
-use klinegp::ChartEvent;
-
-let subscription = chart.update(cx, |view, _cx| {
-    view.subscribe_chart_events(|event| {
-        if let ChartEvent::VisibleRangeChanged {
-            bar_count,
-            auto_follow,
-            ..
-        } = event
-        {
-            println!("visible bars: {bar_count}, auto-follow: {auto_follow}");
+let subscription = view.subscribe_chart_events(|event| {
+    match event {
+        ChartEvent::CrosshairChanged => {
+            // Read public chart state; do not mutate the view inside the callback.
         }
-    })
+        ChartEvent::PaneDividerDragged { pane_id, split_ratio } => {
+            println!("pane {pane_id} split -> {split_ratio:.3}");
+        }
+        ChartEvent::CustomHotkey { id } => {
+            // Standalone application hotkey event; id is a SmolStr.
+            println!("custom hotkey: {id}");
+        }
+        _ => {} // ChartEvent is #[non_exhaustive]; keep a wildcard arm outside its crate.
+    }
 });
 
-// Later, remove only that callback again; removing the last one drops the baseline.
-chart.update(cx, |view, _cx| {
-    view.unsubscribe_chart_events(subscription)
-});
+view.unsubscribe_chart_events(subscription);
 ```
 
 ## Limites
 
-- Existem apenas doze tipos de eventos de estado. Não há domínio separado para interações mais finas, mudanças de tema ou atualizações de indicadores.
+- `ChartEvent` tem 13 variantes: doze tipos do lote de estado mais `CustomHotkey` para atalhos da aplicação. Não há domínio separado para interações mais finas, mudanças de tema ou atualizações de indicadores.
 - Prioridades, filtros condicionais, debounce e filas assíncronas não são suportados; os callbacks são executados de forma síncrona na chamada emissora.
 - Não há assinatura curinga: um callback recebe todos os eventos e deve corresponder às variantes de seu interesse.
 - As cargas úteis dos eventos contêm apenas valores de estado público; não expõem a visualização, a cena nem handles mutáveis.

@@ -70,13 +70,13 @@ Les indicateurs ont leurs propres guides : [Indicateurs](indicators.md) traite l
 
 ## Événements et marqueurs
 
-`ChartEvent` et `ChartEventListener` couvrent douze types de changements d’état, avec diffusion synchrone dans l’ordre d’inscription, suppression par identifiant d’abonnement et un état de référence pour un nouvel écouteur fixé à l’état courant. La liste des variantes, les charges utiles et l’ordre de diffusion sont dans [Événements](events.md).
+`ChartEvent` compte 13 variantes : `ChartEvent` et `ChartEventListener` couvrent douze types de changements d’état du lot d’état plus l’événement `CustomHotkey` diffusé séparément, avec diffusion synchrone dans l’ordre d’inscription, suppression par identifiant d’abonnement et un état de référence pour un nouvel écouteur fixé à l’état courant. La liste des variantes, les charges utiles et l’ordre de diffusion sont dans [Événements](events.md).
 
 Depuis 0.2.0, la vue accepte aussi une couche de marqueurs d’événements en lecture seule sur le panneau de prix principal. Appelez `KLineChartView::replace_markers` avec une liste complète de valeurs `ChartMarker`, retirez-la avec `clear_markers` et relisez-la avec `markers()`. Les marqueurs sont uniquement destinés à l’affichage et distincts des `Overlay`, de la barre d’outils de dessin et d’`overlay_store` ; le modèle de données, la disposition et les règles d’interaction sont dans [Marqueurs d’événements](markers.md).
 
 ## Persistance des Overlays
 
-`klinegp::overlay_store` transforme une liste d’Overlays en JSON versionné. `serialize_overlays` valide et écrit la version courante `OVERLAY_FORMAT_VERSION` (1) ; `deserialize_overlays` rejette les versions inconnues, les Overlays invalides et les identifiants en double. Le format JSON est décrit dans [Dessin et Overlays](overlays.md).
+`klinegp::overlay_store` transforme une liste d’Overlays en JSON versionné. `serialize_overlays` valide et écrit la version courante `OVERLAY_FORMAT_VERSION` (`2`) ; `deserialize_overlays` accepte les versions `1` et `2` (`1..=2`) et rejette les autres versions, les Overlays invalides et les identifiants en double. Le format JSON est décrit dans [Dessin et Overlays](overlays.md).
 
 ## Étapes suivantes
 

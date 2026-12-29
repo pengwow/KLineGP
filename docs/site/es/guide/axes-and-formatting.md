@@ -170,6 +170,23 @@ let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipCont
 view.set_tooltip_formatter(tooltip_formatter, cx);
 ```
 
+## Formato de números grandes
+
+`format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String` abrevia valores grandes con sufijos según `BigNumberStyle::{International, Chinese}` (`Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`). `format_decimal` sigue siendo el formateador decimal fijo con agrupación/recorte opcionales.
+
+- `decimals` se limita a `MAX_PRICE_PRECISION` (`12`). `NaN`, `inf` y `-inf` coinciden con `format_decimal` (`"NaN"`, `"inf"`, `"-inf"`). Cero, `-0.0` y negativos pequeños que redondean a cero salen sin signo menos y con decimales fijos (`"0.00"`), sin comas de millares.
+- El sufijo solo aparece si el valor absoluto alcanza el umbral: `International` `K` (1e3) / `M` (1e6) / `B` (1e9) / `T` (1e12); `Chinese` `万` (1e4) / `亿` (1e8) / `万亿` (1e12). Por debajo del primer nivel sale el decimal fijo, p. ej. `format_big_number(999.0, 2, BigNumberStyle::International) == "999.00"`.
+- La subida de nivel se decide con el **valor redondeado mostrado** (razón vecina 1000 en `International` y 10000 en `Chinese`, pudiendo saltar varios niveles), y el nivel máximo no sube más: `99_999_996.0` (2, `Chinese`) da `"1.00亿"` y `1.5e16` (`Chinese`) da `"15000.00万亿"`. Los negativos conservan `-` y suben por valor absoluto (`-1234.5` -> `"-1.23K"`).
+
+```rust
+use klinegp_core::{BigNumberStyle, format_big_number};
+
+assert_eq!(format_big_number(999_999.6, 2, BigNumberStyle::International), "1.00M");
+assert_eq!(format_big_number(99_999_996.0, 2, BigNumberStyle::Chinese), "1.00亿");
+assert_eq!(format_big_number(1.5e15, 2, BigNumberStyle::International), "1500.00T");
+assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K");
+```
+
 ## Límites
 
 - Las zonas horarias son solo desplazamientos UTC fijos. No se admiten zonas IANA, horario de verano ni patrones de fecha específicos de la configuración regional.

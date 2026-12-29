@@ -89,13 +89,13 @@ GPUI アダプターはコア色を 1 か所で GPUI 色へ変換します：`rg
 
 - 存在するのは 12 個の `Theme` / `ThemeOverrides` トークンだけで、任意の追加テーマトークンはありません。
 - テーマはグローバルではなく、各ビューが所有し、ホストが注入します。
-- `OverlayStyle.color_index` と `MarkerStyle.color_index` はテーマの 8 色 `series_palette` に制限され、任意の RGB 色はサポートされません。
+- `OverlayStyle.color` は `OverlayColor::Palette`（8 色 `series_palette`）または `OverlayColor::Custom`（任意の RGBA）を使えますが、`MarkerStyle.color_index` は引き続き 8 色パレット `series_palette`（`0..8`）に制限されます。
 - `set_theme` と `toggle_theme` は現在の上書きレイヤーを保持します。プリセットへ完全に戻すには、`clear_theme_overrides` で別途上書きをクリアします。
 - `is_light_theme()` は基本テーマを `Theme::light()` と比較します。カスタム基本テーマは `toggle_theme` でダークとして扱われます。
 
 ## 関連リンク
 
 - [設定とレイアウト](api-config.md) — `chart_style`、`locale`、`theme_overrides`、`font_family` を含む `ChartConfig` のフィールド。
-- [描画とオーバーレイ](overlays.md) — テーマパレットをインデックスする Overlay スタイル。
+- [描画とオーバーレイ](overlays.md) — テーマパレットまたはカスタム RGBA 色を使う Overlay スタイル。
 - [イベントマーカー](markers.md) — テーマパレットをインデックスするマーカースタイル。
 - [軸とフォーマット](axes-and-formatting.md) — テーマ色とは別の表示フォーマット。

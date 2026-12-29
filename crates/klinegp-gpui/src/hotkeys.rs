@@ -1,10 +1,15 @@
 //! 图表焦点内的可配置快捷键绑定。
 //!
-//! 默认不添加自定义绑定、保留原有方向键/翻页/缩放/Escape 行为；宿主可添加或覆盖
-//! 绑定，或关闭内置键处理。匹配在参数弹窗编辑之后、core 输入状态机之前进行。
+//! 默认不添加显式自定义绑定、保留原有方向键/翻页/缩放/Escape 行为。两类显式绑定：
+//! `with_binding` 映射到内置 `HotkeyAction` 并直接执行图表动作（同键下优先）；
+//! `with_custom_binding` 映射到应用自定义动作 id，命中后发出 `ChartEvent::CustomHotkey`。
+//! 也可通过 `with_builtin_enabled(false)` 关闭兜底的内置键处理（不影响两类显式绑定）。
+//! 匹配在参数弹窗编辑之后、core 输入状态机之前进行。
 
 use gpui::Keystroke;
 use klinegp_core::Modifiers;
+use smol_str::SmolStr;
+use thiserror::Error;
 
 /// 快捷键使用的规范化按键。
 ///
@@ -12,7 +17,8 @@ use klinegp_core::Modifiers;
 /// 具名变体，避免把物理键位字符串带进配置。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HotkeyKey {
-    /// 单个可打印 ASCII 字符（字母归一为小写）。
+    /// 单个可打印 ASCII 字符（字母归一为小写）；手动构造该变体时请传 ASCII 小写字母，
+    /// 运行时 [`HotkeyKey::from_keystroke`] 已归一为小写。
     Character(char),
     /// 左方向键。
     ArrowLeft,
@@ -146,13 +152,56 @@ impl HotkeyBinding {
     }
 }
 
-/// 图表快捷键配置；默认保留全部内置键且没有自定义绑定。
+/// 应用自定义快捷键绑定：命中后派发 `ChartEvent::CustomHotkey`。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CustomHotkeyBinding {
+    /// 应用自定义动作标识（非空且不超过 128 字节）。
+    pub id: SmolStr,
+    /// 触发按键。
+    pub key: HotkeyKey,
+    /// 触发修饰键组合。
+    pub modifiers: Modifiers,
+}
+
+/// 构造 [`CustomHotkeyBinding`] 时的参数校验错误。
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum HotkeyBindingError {
+    /// 动作 id 为空或只包含空白字符。
+    #[error("custom hotkey id must not be empty or whitespace")]
+    EmptyId,
+    /// 动作 id 超过 128 字节。
+    #[error("custom hotkey id must be at most 128 bytes")]
+    IdTooLong,
+}
+
+impl CustomHotkeyBinding {
+    /// 构造一条应用自定义快捷键绑定；`id` 非全空白且 UTF-8 字节长度不超过 128。
+    pub fn new(
+        id: impl Into<SmolStr>,
+        key: HotkeyKey,
+        modifiers: Modifiers,
+    ) -> Result<Self, HotkeyBindingError> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err(HotkeyBindingError::EmptyId);
+        }
+        if id.len() > 128 {
+            return Err(HotkeyBindingError::IdTooLong);
+        }
+        Ok(Self { id, key, modifiers })
+    }
+}
+
+/// 图表快捷键配置；默认保留全部内置键且没有显式自定义绑定。
 ///
-/// 自定义绑定在列表末尾追加；同一按键与修饰键多次绑定时最后一个生效。
+/// `with_binding` 添加映射到内置 `HotkeyAction` 的绑定；`with_custom_binding` 添加映射到应用
+/// 动作 id 的自定义绑定。同一按键与修饰键下，`with_binding` 绑定优先于 `with_custom_binding`；
+/// 同类绑定内部按追加顺序排列，后追加者优先。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HotkeyBindings {
     builtin_enabled: bool,
     bindings: Vec<HotkeyBinding>,
+    custom_bindings: Vec<CustomHotkeyBinding>,
 }
 
 impl Default for HotkeyBindings {
@@ -160,6 +209,7 @@ impl Default for HotkeyBindings {
         Self {
             builtin_enabled: true,
             bindings: Vec::new(),
+            custom_bindings: Vec::new(),
         }
     }
 }
@@ -170,18 +220,20 @@ impl HotkeyBindings {
         Self::default()
     }
 
-    /// 是否在未命中自定义绑定时继续执行原有内置键盘导航。
+    /// 是否在未命中显式绑定（含内置动作绑定与应用自定义绑定）时继续执行原有内置键盘导航。
     pub fn builtin_enabled(&self) -> bool {
         self.builtin_enabled
     }
 
-    /// 启用或禁用未命中自定义绑定时的内置键盘导航（默认启用）。
+    /// 启用或禁用未命中显式绑定时的内置键盘导航（默认启用；不影响已添加的显式绑定）。
     pub fn with_builtin_enabled(mut self, enabled: bool) -> Self {
         self.builtin_enabled = enabled;
         self
     }
 
-    /// 追加一条绑定；返回新配置，不修改原值。
+    /// 追加一条内置动作绑定（映射到 `HotkeyAction`）；返回新配置，不修改原值。
+    ///
+    /// 与 [`Self::with_custom_binding`] 绑到同一按键和修饰键时，内置动作绑定优先执行。
     pub fn with_binding(
         mut self,
         key: HotkeyKey,
@@ -193,17 +245,190 @@ impl HotkeyBindings {
         self
     }
 
-    /// 当前自定义绑定列表（按追加顺序）。
+    /// 当前内置动作绑定列表（按追加顺序）。
     pub fn bindings(&self) -> &[HotkeyBinding] {
         &self.bindings
     }
 
-    /// 查找自定义绑定；同一按键/修饰键以后追加的条目为准。
+    /// 查找内置动作绑定；同一按键/修饰键以后追加的条目为准。
     pub fn action_for(&self, key: HotkeyKey, modifiers: Modifiers) -> Option<HotkeyAction> {
         self.bindings
             .iter()
             .rev()
             .find(|binding| binding.key == key && binding.modifiers == modifiers)
             .map(|binding| binding.action)
+    }
+
+    /// 追加一条应用自定义快捷键绑定（映射到自定义动作 id，命中后发出 `ChartEvent::CustomHotkey`）。
+    ///
+    /// 同一按键与修饰键多次绑定时后追加的优先；若同一组合还存在 [`Self::with_binding`]
+    /// 添加的内置动作绑定，则内置动作绑定先匹配，自定义绑定不会触发。
+    pub fn with_custom_binding(mut self, binding: CustomHotkeyBinding) -> Self {
+        self.custom_bindings.push(binding);
+        self
+    }
+
+    /// 当前应用自定义快捷键绑定列表（按追加顺序）。
+    pub fn custom_bindings(&self) -> &[CustomHotkeyBinding] {
+        &self.custom_bindings
+    }
+
+    /// 查找应用自定义动作 id；同一按键/修饰键以后追加的条目为准。
+    ///
+    /// 公开字段允许绕过 [`CustomHotkeyBinding::new`] 构造非法 id，这里会忽略空白或超过
+    /// 128 字节的无效 id 条目，避免把不可路由的事件发给宿主。
+    pub fn custom_action_for(&self, key: HotkeyKey, modifiers: Modifiers) -> Option<&SmolStr> {
+        self.custom_bindings
+            .iter()
+            .rev()
+            .find(|binding| {
+                binding.key == key
+                    && binding.modifiers == modifiers
+                    && !binding.id.trim().is_empty()
+                    && binding.id.len() <= 128
+            })
+            .map(|binding| &binding.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn binding(id: impl Into<smol_str::SmolStr>) -> CustomHotkeyBinding {
+        CustomHotkeyBinding::new(id, HotkeyKey::Character('k'), Modifiers::default())
+            .expect("valid non-empty id within 128 bytes")
+    }
+
+    #[test]
+    fn custom_hotkey_binding_validates_id_boundaries() {
+        for invalid in ["", "   ", "\t\n"] {
+            assert_eq!(
+                CustomHotkeyBinding::new(invalid, HotkeyKey::Character('k'), Modifiers::default()),
+                Err(HotkeyBindingError::EmptyId),
+                "whitespace-only id must be rejected"
+            );
+        }
+        assert_eq!(
+            CustomHotkeyBinding::new(
+                "a".repeat(129),
+                HotkeyKey::Character('k'),
+                Modifiers::default()
+            ),
+            Err(HotkeyBindingError::IdTooLong)
+        );
+
+        // 按字节数而非字符数限制：多字节字符也不能绕过 128 字节上限。
+        let multibyte_129 = "é".repeat(64) + "a";
+        assert_eq!(multibyte_129.len(), 129);
+        assert_eq!(
+            CustomHotkeyBinding::new(
+                multibyte_129,
+                HotkeyKey::Character('k'),
+                Modifiers::default()
+            ),
+            Err(HotkeyBindingError::IdTooLong)
+        );
+
+        let max_id = "a".repeat(128);
+        let max_binding = CustomHotkeyBinding::new(
+            max_id.clone(),
+            HotkeyKey::Character('k'),
+            Modifiers::default(),
+        )
+        .expect("128 bytes is allowed");
+        assert_eq!(max_binding.id.as_str(), max_id);
+
+        let exact = CustomHotkeyBinding::new(
+            "my-action",
+            HotkeyKey::ArrowLeft,
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        )
+        .expect("normal id is accepted");
+        assert_eq!(exact.id.as_str(), "my-action");
+        assert_eq!(exact.key, HotkeyKey::ArrowLeft);
+        assert!(exact.modifiers.control);
+    }
+
+    #[test]
+    fn custom_action_for_is_last_wins_and_ignores_empty_public_id() {
+        let plain = Modifiers::default();
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        let key = HotkeyKey::Character('k');
+        let bindings = HotkeyBindings::new()
+            .with_custom_binding(CustomHotkeyBinding::new("a", key, plain).unwrap())
+            .with_custom_binding(CustomHotkeyBinding::new("b", key, plain).unwrap())
+            .with_custom_binding(CustomHotkeyBinding::new("ctrl-a", key, ctrl).unwrap());
+
+        assert_eq!(bindings.custom_bindings().len(), 3);
+        assert_eq!(
+            bindings.custom_action_for(key, plain).map(|id| id.as_str()),
+            Some("b")
+        );
+        assert_eq!(
+            bindings.custom_action_for(key, ctrl).map(|id| id.as_str()),
+            Some("ctrl-a")
+        );
+        assert_eq!(
+            bindings.custom_action_for(HotkeyKey::Character('j'), plain),
+            None
+        );
+
+        // 字段公开允许字面量构造，查询侧必须兜底忽略绕过 new 构造的空 id（含后追加覆盖场景）。
+        let bypassed = HotkeyBindings::new()
+            .with_custom_binding(binding("valid"))
+            .with_custom_binding(CustomHotkeyBinding {
+                id: smol_str::SmolStr::default(),
+                key,
+                modifiers: plain,
+            });
+        assert_eq!(
+            bypassed.custom_action_for(key, plain).map(|id| id.as_str()),
+            Some("valid"),
+            "empty public id appended later must be skipped"
+        );
+
+        // 结构体字面量绕过 new：全空白 id 与超过 128 字节的 id 同样不可路由，须被查询侧忽略。
+        let whitespace_bypass = HotkeyBindings::new()
+            .with_custom_binding(binding("valid"))
+            .with_custom_binding(CustomHotkeyBinding {
+                id: "   ".into(),
+                key,
+                modifiers: plain,
+            });
+        assert_eq!(
+            whitespace_bypass
+                .custom_action_for(key, plain)
+                .map(|id| id.as_str()),
+            Some("valid"),
+            "whitespace-only public id must be skipped"
+        );
+        assert_eq!(
+            HotkeyBindings::new()
+                .with_custom_binding(CustomHotkeyBinding {
+                    id: "   ".into(),
+                    key,
+                    modifiers: plain,
+                })
+                .custom_action_for(key, plain),
+            None
+        );
+        assert_eq!(
+            HotkeyBindings::new()
+                .with_custom_binding(CustomHotkeyBinding {
+                    id: "a".repeat(129).into(),
+                    key,
+                    modifiers: plain,
+                })
+                .custom_action_for(key, plain),
+            None,
+            "id longer than 128 bytes must be skipped even when constructed via struct literal"
+        );
     }
 }

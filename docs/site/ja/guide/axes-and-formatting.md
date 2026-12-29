@@ -170,6 +170,23 @@ let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipCont
 view.set_tooltip_formatter(tooltip_formatter, cx);
 ```
 
+## 大きな数のフォーマット
+
+`format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String` は `BigNumberStyle::{International, Chinese}`（`Clone`、`Copy`、`Debug`、`PartialEq`、`Eq`）で大きな値を接尾辞付きに短縮します。`format_decimal` は従来通りカンマ区切りや末尾ゼロ除去ができる固定小数の書式関数です。
+
+- `decimals` は `MAX_PRICE_PRECISION`（`12`）に丸められます。`NaN`、`inf`、`-inf` は `format_decimal` と同じ（`"NaN"`、`"inf"`、`"-inf"`）です。ゼロ、`-0.0`、ゼロに丸められる小さな負数は符号なしの固定小数（例 `"0.00"`）になり、3 桁カンマは付けません。
+- 接尾辞は絶対値が閾値以上のときだけ付きます：`International` は `K`(1e3) / `M`(1e6) / `B`(1e9) / `T`(1e12)、`Chinese` は `万`(1e4) / `亿`(1e8) / `万亿`(1e12)。最小段未満はそのまま固定小数（例 `format_big_number(999.0, 2, BigNumberStyle::International) == "999.00"`）。
+- 昇格は**四捨五入後の表示値**で判定し（`International` は隣接比 1000、`Chinese` は 10000、複数段の飛び越しも可）、最高段ではさらに昇格しません：`99_999_996.0`（小数 2 桁、`Chinese`）は `"1.00亿"`、`1.5e16`（`Chinese`）は `"15000.00万亿"` です。負数は `-` を保って絶対値で昇格します（`-1234.5` -> `"-1.23K"`）。
+
+```rust
+use klinegp_core::{BigNumberStyle, format_big_number};
+
+assert_eq!(format_big_number(999_999.6, 2, BigNumberStyle::International), "1.00M");
+assert_eq!(format_big_number(99_999_996.0, 2, BigNumberStyle::Chinese), "1.00亿");
+assert_eq!(format_big_number(1.5e15, 2, BigNumberStyle::International), "1500.00T");
+assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K");
+```
+
 ## 制限
 
 - タイムゾーンは固定 UTC オフセットのみです。IANA ゾーン、夏時間、ロケール固有の日付パターンはサポートされません。

@@ -48,11 +48,11 @@ cx.notify();
 
 ```rust
 let json = serialize_overlays(view.overlays()).expect("valid overlays");
-let restored = deserialize_overlays(&json).expect("v1 envelope");
+let restored = deserialize_overlays(&json).expect("v2 envelope");
 view.replace_overlays(restored, cx).expect("valid overlays");
 ```
 
-`serialize_overlays`와 `deserialize_overlays`는 `overlay_store` 파사드(`klinegp` 크레이트가 재수출)에서 오며, 목록을 `OVERLAY_FORMAT_VERSION = 1`을 가진 버전이 지정된 문서로 감쌉니다. `replace_overlays`는 교체 전에 목록 전체를 검증하므로 유효하지 않은 봉투나 Overlay는 현재 차트 상태를 변경하지 않습니다.
+`serialize_overlays`와 `deserialize_overlays`는 `overlay_store` 파사드(`klinegp` 크레이트가 재수출)에서 오며, 목록을 `OVERLAY_FORMAT_VERSION = 2`를 가진 버전 지정 문서로 감쌉니다. `serialize_overlays`는 v2를 기록하고, `deserialize_overlays`는 버전 `1`과 `2`(`1..=2`)를 허용하며 v1 데이터는 다음 저장 시 v2로 자동 승격됩니다. `replace_overlays`는 교체 전에 목록 전체를 검증하므로 유효하지 않은 봉투나 Overlay는 현재 차트 상태를 변경하지 않습니다.
 
 ### 3. 사용자 정의 지표 등록과 생성
 

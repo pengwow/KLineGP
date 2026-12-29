@@ -1,22 +1,64 @@
 ---
 title: Versões e compatibilidade
-description: Política de versões, as mudanças incompatíveis de ChartEvent e Layer em 0.2.0, novas APIs de marcadores de eventos e etapas de atualização.
+description: Política de versões e guia de atualização do host cobrindo as mudanças de 0.3.0 e 0.2.0, notas de compatibilidade e etapas de migração.
 ---
 
 # Versões e compatibilidade
 
-O KLineGP segue o versionamento semântico. A versão atual é `0.2.0` (2026-12-25); a primeira versão pública foi `0.1.0` (2026-12-22). Como a versão ainda está abaixo de 1.0, uma versão menor pode incluir mudanças incompatíveis de API. Esta página lista o que mudou em `0.2.0`, quais mudanças quebram o código-fonte e como atualizar um host.
+O KLineGP segue o versionamento semântico. A versão atual é `0.3.0`; a primeira versão pública foi `0.1.0` (2026-12-22). Como a versão ainda está abaixo de 1.0, uma versão menor pode incluir mudanças incompatíveis de API. Esta página explica a política de versões e as mudanças em nível de código-fonte introduzidas pelas versões menores recentes.
+
+Os pins de instalação da versão atual estão em [Primeiros passos](getting-started.md) e permanecem alinhados com o manifesto Cargo do workspace. As seções abaixo são mantidas como notas de versão permanentes para que os hosts possam atualizar a partir da versão menor anterior ou de versões mais antigas.
 
 ## Política de versões
 
 - As versões seguem `SemVer`. Antes de `1.0.0`, versões menores podem incluir mudanças incompatíveis de API, e versões de correção são reservadas para fixes.
-- A versão atual é `0.2.0` (lançada em 2026-12-25); a primeira versão pública é `0.1.0` (lançada em 2026-12-22).
+- A versão atual é `0.3.0`; a primeira versão pública é `0.1.0` (lançada em 2026-12-22).
+- A versão `0.2.0` (2026-12-25) adicionou a camada de marcadores de eventos somente leitura; suas mudanças estão documentadas abaixo para hosts que atualizam de versões anteriores.
 - O histórico de versões e as notas por versão ficam no [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) do repositório.
 - As assinaturas de API da versão lançada são publicadas em [docs.rs/klinegp](https://docs.rs/klinegp) e [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
+- As versões dos crates seguem SemVer de forma independente da versão do formato JSON de `overlay_store`; uma versão de formato inalterada significa que os Overlays armazenados não precisam de migração.
+- O GPUI é fixado de forma exata; ao atualizar o KLineGP, use o pin de GPUI correspondente listado em Primeiros passos em vez de misturar versões do GPUI.
 
-## Compatibilidade do 0.3 (não publicado)
+Cada seção de versão abaixo é um registro permanente agrupado pela versão que introduziu uma mudança. As notas de atualização publicadas não são reescritas quando novas versões são lançadas.
 
-A próxima versão menor (0.3, não publicada) introduz as seguintes mudanças no nível do código-fonte. A versão publicada atual continua sendo `0.2.0`.
+Quando você pular uma ou mais versões menores durante uma atualização, leia todas as seções intermediárias em ordem para não perder nenhuma etapa de migração de dependência, enum ou struct.
+
+## Mudanças incompatíveis e novidades em 0.4.0
+
+Atualizar de `0.3.0` para `0.4.0` traz estas mudanças de código-fonte e serialização:
+
+1. **Campo de cor de `OverlayStyle`:** `color_index: u8` é substituído por `color: OverlayColor` (`OverlayColor::Palette(i)` para `0..8` ou `OverlayColor::Custom(color)` para RGBA arbitrário; o antigo `color_index: 0` equivale a `OverlayColor::Palette(0)`). O `color_index` do JSON antigo ainda desserializa mapeando para `Palette`.
+2. **`OverlayLineStyle`:** passa a ser `#[non_exhaustive]` e adiciona `Dotted`, então `match` fora do crate precisa de braço `_`. O JSON passa a escrever snake_case `"solid"`/`"dashed"` (e `"dotted"`) em vez de `"Solid"`/`"Dashed"`; a leitura aceita ambas as formas por aliases.
+3. **Versão de `overlay_store`:** `OVERLAY_FORMAT_VERSION` e o `"version"` gravado viram `2` (estilos gravam `"color"` e `line_style` em snake_case). `deserialize_overlays` continua lendo `1` e `2` (`1..=2`), e o próximo `serialize_overlays` grava v2 automaticamente.
+4. **Variantes de `OutputDraw`:** esse enum que já era `#[non_exhaustive]` ganha `Step` e `Band { other: OutputId }`; braços `_` existentes continuam funcionando.
+5. **`ChartEvent::CustomHotkey`:** anexado após `PaneDividerDragged` em `ChartEvent`, que já era `#[non_exhaustive]` (13 variantes no total). Mantenha braços `_` em `match` externos. Como descrito em [Eventos](events.md), `CustomHotkey` é despachado separadamente e não entra no lote de snapshots dos 12 eventos de estado.
+6. **Estrutura de layout do painel:** `OverlayStyleEditorLayout` adiciona `hex_input_rect` (literais/desestruturações completos: incluir campo ou `..`) e altura fixa `132`→`166` (área mínima `332×148`→`332×182`). `controls` passa de 17 para 18 com índices deslocados: estilos `8..11`, larguras `11..14`, preenchimento/rótulos/redefinir/fechar `14..18`. Prefira `layout.control(...)` a índices fixos.
+7. **Enum de ações do painel:** `OverlayStyleEditorAction` não é `#[non_exhaustive]` e adiciona `SetCustomColor(Color)`; `match` exaustivos externos precisam de um braço novo ou `_`. `SetLineWidth` agora aceita qualquer valor finito `0.5..=8.0` (presets continuam `1.5`/`3.0`/`6.0`).
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+Novidades na `0.4.0` (veja [Indicadores personalizados](custom-indicators.md), [Desenho e Overlays](overlays.md), [Interação](interaction.md) e [Eixos e formatação](axes-and-formatting.md)):
+- Indicadores personalizados: `IndicatorCatalog` compartilhado somente leitura, saídas `Step`/`Band`, sobrescritas `IndicatorOutputStyle` por saída e captura de `IndicatorSnapshot` via `view.indicator_snapshots()` (só captura; restauração em lote e persistência em `workspace_store` adiadas para 0.5).
+- Overlays e atalhos: RGBA `OverlayColor::Custom`, linhas `Dotted`, entrada hex (`parse_hex_color`, `set_selected_overlay_hex_color`), consulta e remoção em lote (`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), atalhos personalizados (`CustomHotkeyBinding`, `with_custom_binding` emitindo `ChartEvent::CustomHotkey`) e `format_big_number` com `BigNumberStyle`.
+
+## Mudanças incompatíveis e adições em 0.3.0
+
+0.3.0 foi lançada em 2026-12-28; a atualização a partir de 0.2.0 introduz as seguintes mudanças em nível de código-fonte.
 
 - `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period` agora são `#[non_exhaustive]`. Correspondências exaustivas no código downstream devem adicionar um braço curinga (`_`).
 - `Period` adiciona `Second1`, `Second5`, `Second15`, `Second30`, `Year1` e `Custom(PeriodSpec)`, junto com os novos tipos públicos `PeriodSpec { unit: PeriodUnit, span: u32 }` e `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`. Valores JSON de período existentes como `"Min1"` continuam legíveis; períodos personalizados usam o formato externo com tag `{"Custom":{"unit":"Minute","span":2}}`. Como `Custom(PeriodSpec)` carrega dados, `Period` deixou de ser um enum sem campos: conversões inteiras como `period as u8` não compilam mais. Substitua-as por um `match` explícito (como o mapeamento `tag` abaixo), `label()` ou serde.
@@ -85,13 +127,14 @@ A versão `0.2.0` acrescenta a camada de marcadores de eventos somente leitura, 
 
 ## Etapas de atualização
 
-1. Atualize as versões das dependências. Use `klinegp = "0.2.0"` e fixe `gpui = "=0.3.0"`; um host que só precisa do núcleo de cálculo pode depender apenas de `klinegp-core = "0.2.0"`.
-2. Corrija as correspondências exaustivas sobre `ChartEvent` acrescentando as duas variantes de marcadores (ou um ramo curinga), e acrescente um ramo `Layer::Marker` a qualquer correspondência exaustiva sobre `Layer`.
-3. Se você não usa marcadores de eventos, nenhuma outra mudança é necessária: você não recebe eventos nem primitivas de cena novos, e o comportamento existente de `SimpleAnnotation` / `SimpleTag`, das ferramentas de desenho, do editor de estilo, da barra de ferramentas agrupada, do JSON de `overlay_store` v1 e do `TooltipFormatter` permanece inalterado.
-4. Se quiser adotar os marcadores, leia [Marcadores de eventos](markers.md) e [Eventos](events.md), envie os dados com `replace_markers` e lembre-se de que os marcadores são dados de exibição somente leitura que não são escritos em `overlay_store`.
-5. Consulte o CHANGELOG e docs.rs para a lista completa de adições. O JSON de `overlay_store` v1 não requer migração.
+1. Atualize as versões das dependências. Use `klinegp = "0.3.0"` e fixe `gpui = "=0.3.0"`; um host que só precisa do núcleo de cálculo pode depender apenas de `klinegp-core = "0.3.0"`.
+2. Adicione braços curingas (`_`) às correspondências exaustivas no código downstream sobre os enums `#[non_exhaustive]`: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period`.
+3. Substitua conversões inteiras em `Period` como `period as u8` por um `match` explícito, `label()` ou serde. Períodos personalizados usam `PeriodSpec` (`unit: PeriodUnit, span`) e a forma JSON com tag externa `{"Custom": ...}`, enquanto valores existentes como `"Min1"` continuam legíveis.
+4. Atualize literais de estrutura completos e desestruturação exaustiva: adicione `volume_precision` em `DisplayOptions` e `zoom_enabled` além de `scroll_enabled` em `ChartConfig`, ou use `..Default::default()` (ou uma base como `ChartConfig::single_pane()`) e `..` nos padrões. O novo `SymbolMeta` e os métodos da visualização são opcionais.
+5. Se estiver atualizando de uma versão anterior a `0.2.0` (como `0.1.0`), aplique também a seção `0.2.0` acima: trate `Layer::Marker` em correspondências explícitas de `Layer` e cubra `MarkersChanged` e `MarkerInteractionChanged` em `ChartEvent` (ramos explícitos ou braço curinga). Veja [Marcadores de eventos](markers.md) para `replace_markers` e o modelo de marcadores somente leitura.
+6. Hosts que não chamam as novas APIs não precisam de mudanças de comportamento, e o JSON v1 de `overlay_store` não requer migração. Verifique o CHANGELOG e o docs.rs para a lista completa de adições, incluindo as novas variantes de `ChartEvent` e as APIs de painéis, Overlays e viewport.
 
-A correção da correspondência exaustiva para `ChartEvent` é assim:
+Para tratar explicitamente os eventos de marcadores do 0.2.0 e ao mesmo tempo tolerar variantes adicionais de `ChartEvent`, mantenha um braço curinga assim:
 
 ```rust
 match event {
@@ -104,7 +147,7 @@ match event {
 ## Compatibilidade e plataforma
 
 - Conjunto de ferramentas: Rust 1.100.0 com edition 2024. O GPUI está fixado em `gpui = "=0.3.0"`.
-- Verificação do ambiente de lançamento: apenas macOS arm64; outras plataformas não foram verificadas.
+- Verificação do ambiente de lançamento: os artefatos de lançamento são verificados em macOS arm64; a CI executa builds do workspace e testes headless de `klinegp-core` e GPUI em Linux x86_64 e Windows x86_64; as linhas de base de orçamento de desempenho são medidas apenas em macOS arm64.
 - Licença: Apache-2.0.
 - Persistência: o JSON de `overlay_store` v1 não mudou e não requer migração.
 
@@ -114,7 +157,7 @@ Não existia API pública anterior, então não há compromisso de migração pa
 
 ## Relacionado
 
-- [Primeiros passos](getting-started.md) — instalar `0.2.0` e corresponder ao conjunto de ferramentas fixado.
+- [Primeiros passos](getting-started.md) — instalar a versão atual e corresponder ao conjunto de ferramentas fixado.
 - [Capacidades](capabilities.md) — a superfície completa de recursos e os limites conhecidos.
 - [Marcadores de eventos](markers.md) — modelo de dados, validação, interação e limites dos marcadores.
 - [Eventos](events.md) — cargas úteis de `ChartEvent`, ordem de despacho e assinaturas.

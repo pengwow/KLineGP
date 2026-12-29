@@ -15,6 +15,7 @@ use thiserror::Error;
 use crate::data::Series;
 use crate::geometry::{Point, Rect};
 use crate::scale::{PriceScale, Viewport};
+use crate::theme::{Color, Theme};
 
 pub use hit::{OverlayHit, OverlayPart, hit_test_overlay};
 pub use snap::{SnapOptions, snap_point};
@@ -214,23 +215,73 @@ pub fn fib_levels(kind: OverlayKind) -> &'static [f64] {
     }
 }
 
-/// Overlay 线型，线宽与虚线长度均使用逻辑 px。
+/// Overlay 线型，线宽与短划长度均使用逻辑 px。
+///
+/// 本枚举为 `#[non_exhaustive]`，后续版本可能增加新线型；crate 外部 `match` 时必须带 `_` 分支。
+/// 序列化为 snake_case（`"solid"` / `"dashed"` / `"dotted"`）；反序列化额外兼容 PascalCase
+/// 字符串 `"Solid"` / `"Dashed"` / `"Dotted"`（前两者来自 v1，后者保持别名对称）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum OverlayLineStyle {
     /// 实线。
+    #[serde(alias = "Solid")]
     Solid,
-    /// 虚线。
+    /// 虚线（6 on / 4 off）。
+    #[serde(alias = "Dashed")]
     Dashed,
+    /// 点线（1.5 on / 3 off）。
+    #[serde(alias = "Dotted")]
+    Dotted,
 }
 
-/// Overlay 外观样式；颜色由 `color_index` 索引主题的 8 色 `series_palette`。
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// Overlay 颜色来源：主题调色板下标或自定义 RGBA。
+///
+/// 序列化形态为 `{"palette":3}` 或 `{"custom":{"r":..,"g":..,"b":..,"a":..}}`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayColor {
+    /// 主题 `Theme::series_palette` 下标，合法范围为 `0..8`。
+    Palette(u8),
+    /// 自定义 sRGB 颜色（直通 alpha），渲染时原样使用、不随主题变化。
+    Custom(Color),
+}
+
+impl OverlayColor {
+    /// 校验调色板下标是否小于 8；`Custom` 的 RGBA 各通道为 `u8` 天然合法。
+    pub fn validate(&self) -> Result<(), OverlayError> {
+        match self {
+            OverlayColor::Palette(index) if *index < 8 => Ok(()),
+            OverlayColor::Palette(index) => Err(OverlayError::InvalidColorIndex {
+                color_index: *index,
+            }),
+            OverlayColor::Custom(_) => Ok(()),
+        }
+    }
+
+    /// 解析为实际绘制颜色：`Palette` 按 `index % 8` 取 `theme.series_palette`，
+    /// 取模兜底确保未先调用 `validate` 的调用方也不会越界 panic；`Custom` 原样返回。
+    pub fn resolve(self, theme: &Theme) -> Color {
+        match self {
+            OverlayColor::Palette(index) => theme.series_palette[usize::from(index) % 8],
+            OverlayColor::Custom(color) => color,
+        }
+    }
+}
+
+/// Overlay 外观样式；颜色由 `color` 指定（调色板下标或自定义 RGBA）。
+///
+/// 序列化仅输出 v2 形态（含 `"color"`）；反序列化兼容 v1 的 `"color_index"` 字段。
+/// 自定义 `Deserialize` 为兼容 v1 `color_index` 面向 JSON 等自描述键值格式设计；不支持
+/// bincode/postcard 等按位置编码的非自描述格式（这些格式下 `Wire` 多出的可选字段与派生
+/// `Serialize` 字段数不同）。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct OverlayStyle {
-    /// 主题 `Theme::series_palette` 下标，必须小于 8。
-    pub color_index: u8,
+    /// 颜色（主题调色板下标 `0..8` 或自定义 RGBA）。
+    pub color: OverlayColor,
     /// 线宽，逻辑 px；必须有限且在 `[0.5, 8.0]` 内。
     pub line_width: f64,
-    /// 实线或虚线。
+    /// 线型（实线、虚线或点线）。
     pub line_style: OverlayLineStyle,
     /// 是否为 Rect/Fibonacci/ParallelChannel 填充内部区域；画笔、文本类与其他工具忽略此项。
     pub fill: bool,
@@ -241,7 +292,7 @@ pub struct OverlayStyle {
 impl Default for OverlayStyle {
     fn default() -> Self {
         Self {
-            color_index: 0,
+            color: OverlayColor::Palette(0),
             line_width: OVERLAY_DEFAULT_LINE_WIDTH,
             line_style: OverlayLineStyle::Solid,
             fill: true,
@@ -251,13 +302,9 @@ impl Default for OverlayStyle {
 }
 
 impl OverlayStyle {
-    /// 校验颜色下标与线宽；失败返回 `OverlayError` 且不修改样式。
+    /// 先校验颜色（调色板下标），再校验线宽；失败返回 `OverlayError` 且不修改样式。
     pub fn validate(&self) -> Result<(), OverlayError> {
-        if self.color_index >= 8 {
-            return Err(OverlayError::InvalidColorIndex {
-                color_index: self.color_index,
-            });
-        }
+        self.color.validate()?;
         if !self.line_width.is_finite()
             || !(OVERLAY_MIN_LINE_WIDTH..=OVERLAY_MAX_LINE_WIDTH).contains(&self.line_width)
         {
@@ -267,6 +314,74 @@ impl OverlayStyle {
         }
         Ok(())
     }
+}
+
+impl<'de> Deserialize<'de> for OverlayStyle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        // 内部 wire 结构，color 与旧字段 color_index 二选一兼容；两者同时存在时以新字段 color 为准。
+        // 其余字段不带 serde(default)，与 v1 派生 Deserialize 的必填规则一致。
+        #[derive(Deserialize)]
+        struct Wire {
+            color: Option<OverlayColor>,
+            color_index: Option<u8>,
+            line_width: f64,
+            line_style: OverlayLineStyle,
+            fill: bool,
+            show_labels: bool,
+        }
+
+        let wire = Wire::deserialize(deserializer)?;
+        let color = match (wire.color, wire.color_index) {
+            (Some(color), _) => color,
+            (None, Some(index)) => OverlayColor::Palette(index),
+            (None, None) => return Err(serde::de::Error::missing_field("color")),
+        };
+        // 与 v1 保持一致：反序列化只做结构与字段存在性解析，不调用 validate()。
+        // 语义校验由 Overlay::validate / Store 层执行，非法样式在持久化读取时仍归入 InvalidOverlay。
+        Ok(Self {
+            color,
+            line_width: wire.line_width,
+            line_style: wire.line_style,
+            fill: wire.fill,
+            show_labels: wire.show_labels,
+        })
+    }
+}
+
+/// hex 颜色解析失败原因。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum HexColorError {
+    /// 不是 `#` 加 6 或 8 位 ASCII 十六进制数字。
+    #[error("hex color must start with '#' followed by 6 or 8 hex digits")]
+    InvalidFormat,
+}
+
+/// 解析 `#RRGGBB` 或 `#RRGGBBAA`（大小写均可，允许首尾空白）为 sRGB 颜色；6 位时 alpha 为 255。
+pub fn parse_hex_color(input: &str) -> Result<Color, HexColorError> {
+    let hex = input
+        .trim()
+        .strip_prefix('#')
+        .ok_or(HexColorError::InvalidFormat)?;
+    if (hex.len() != 6 && hex.len() != 8) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(HexColorError::InvalidFormat);
+    }
+    // 已确认全部是 ASCII hex 字符，按字节下标切 2 字节切片不会跨 UTF-8 字符边界。
+    let channel = |start: usize| {
+        u8::from_str_radix(&hex[start..start + 2], 16).map_err(|_| HexColorError::InvalidFormat)
+    };
+    let r = channel(0)?;
+    let g = channel(2)?;
+    let b = channel(4)?;
+    let a = if hex.len() == 8 { channel(6)? } else { 255 };
+    Ok(Color { r, g, b, a })
+}
+
+/// 格式化为大写 `#RRGGBB`；忽略 alpha（用于颜色面板显示与输入框初始值），与 `parse_hex_color` 互逆到 alpha=255。
+pub fn format_hex_color(color: Color) -> String {
+    format!("#{:02X}{:02X}{:02X}", color.r, color.g, color.b)
 }
 
 /// 一条持久化 Overlay；只保存时间/价格锚点，不保存屏幕坐标或 bar index。
@@ -382,6 +497,39 @@ impl Overlay {
         }
         Ok(())
     }
+}
+
+/// Overlay 条件过滤：字段为 `None` 表示该维度不限制。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OverlayFilter {
+    /// 按工具种类过滤。
+    pub kind: Option<OverlayKind>,
+    /// 按锁定状态过滤。
+    pub locked: Option<bool>,
+    /// 按可见状态过滤。
+    pub visible: Option<bool>,
+}
+
+impl OverlayFilter {
+    /// 判断给定 Overlay 是否同时满足所有非 `None` 维度的条件。
+    pub fn matches(&self, overlay: &Overlay) -> bool {
+        self.kind.is_none_or(|kind| overlay.kind == kind)
+            && self.locked.is_none_or(|locked| overlay.locked == locked)
+            && self
+                .visible
+                .is_none_or(|visible| overlay.visible == visible)
+    }
+}
+
+/// `remove_overlays` 批量删除结果报告：各列表内 id 均按输入首次出现顺序且不重复。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OverlayRemoval {
+    /// 实际成功删除的 id。
+    pub removed: Vec<OverlayId>,
+    /// 因对象已锁定而跳过的 id。
+    pub skipped_locked: Vec<OverlayId>,
+    /// 因对象不存在而跳过的 id。
+    pub skipped_unknown: Vec<OverlayId>,
 }
 
 /// Overlay 创建与校验失败原因。

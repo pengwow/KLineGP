@@ -15,7 +15,7 @@ Ein Host, der von der Chart-Bibliothek abhängt, muss dieselbe GPUI-Version wie 
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Welche Version sollte ich verwenden?
 
-Verwenden Sie das aktuelle Release `0.2.0`. Es ergänzt die schreibgeschützte Ebene der Ereignismarkierungen und ist die Basis für die Dokumentation. Versionsänderungen stehen unter [Versionen & Kompatibilität](migration.md) und im CHANGELOG des Repositorys.
+Verwenden Sie die neueste auf crates.io veröffentlichte Version; die Version im Installationsblock oben ist das aktuelle Release und die Basis dieser Dokumentation. Sie enthält 0.3-Funktionen wie Echtzeit-Abonnements (`DataLoader::subscribe` und `push_bar`), Sekunden- und benutzerdefinierte Perioden mit `SymbolMeta`, Laufzeit-Indikatorbereiche und das Löschen eines Overlays per ID. Versionsänderungen stehen unter [Versionen & Kompatibilität](migration.md) und im CHANGELOG des Repositorys.
 
 **Verwandte Themen:** [Versionen & Kompatibilität](migration.md), [Erste Schritte](getting-started.md).
 
@@ -77,7 +77,7 @@ Aktualisieren Sie bei eigenen Indikatoren die Parameter mit `set_registered_indi
 
 ### Warum schlägt das Wiederherstellen von `overlay_store`-JSON fehl?
 
-Die Deserialisierung lehnt unbekannte Versionen (das aktuelle Format ist v1), ungültige Overlay-Daten, doppelte IDs und fehlerhaftes JSON ab. Validieren Sie die Dokumentversion und jedes Overlay vor dem Wiederherstellen und halten Sie IDs in der Liste eindeutig.
+Die Deserialisierung akzeptiert die Formatversionen `1` und `2` (`1..=2`, aktuelles Format ist v2) und lehnt Versionen außerhalb dieses Bereichs (`0` oder größer als `2`), ungültige Overlay-Daten, doppelte IDs und fehlerhaftes JSON ab. `color_index` und `"Solid"` / `"Dashed"` aus v1 werden weiterhin gelesen; das Speichern mit `serialize_overlays` schreibt v2. Validieren Sie die Dokumentversion und jedes Overlay vor dem Wiederherstellen und halten Sie IDs in der Liste eindeutig.
 
 **Verwandte Themen:** [Zeichnen & Overlays](overlays.md), [Kern-Datentypen](api-types.md).
 

@@ -131,10 +131,11 @@ Les indicateurs personnalisés sont du code Rust ordinaire compilé dans le crat
 
 - `IndicatorDefinition` fournit un `id()` stable (ASCII non vide jusqu’à 128 octets ; `.`, `_`, `-`, `:` autorisés), un `name()` d’affichage, `parameters() -> &'static [IndicatorParamSpec]` et `build(&IndicatorParams) -> Result<Box<dyn Indicator>, IndicatorBuildError>`.
 - `IndicatorParamSpec::integer(label, default, min, max)` et `IndicatorParamSpec::decimal(label, default, min, max)` décrivent des paramètres numériques (plage inclusive, métadonnées finies, valeur par défaut dans la plage).
-- `Indicator` fournit `outputs()` (`OutputSpec` avec `OutputDraw::Line` / `Histogram` / `Circle` et la sémantique d’`OutputColor`), `warmup()` et `create_state()`. `IndicatorState` fournit le `step(bar, out)` incrémentiel, un `step_with_turnover` facultatif pour les indicateurs sensibles au chiffre d’affaires et un `snapshot()` de taille constante utilisé pour la barre en formation. L’`Indicator::recompute_all` par défaut rejoue la même machine à états depuis un état vide, si bien qu’une implémentation incrémentielle suffit.
+- `Indicator` fournit `outputs()` (`OutputSpec` avec `OutputDraw::Line` / `Step` / `Histogram` / `Circle` / `Band` et sémantique `OutputColor`), `warmup()` et `create_state()` (`IndicatorState` avec mise à jour incrémentale `next(&IndicatorInput)` et `compute_batch` parallèle optionnel).
 - `IndicatorRegistry` détient les définitions enregistrées sur une `KLineChartView`. `register_indicator(Arc<dyn IndicatorDefinition>)` valide les métadonnées, construit le prototype avec les paramètres par défaut et valide ses sorties avant de stocker quoi que ce soit ; les doublons et les définitions invalides sont rejetés.
 - Après l’enregistrement, créez des instances avec `create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)` ou `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` ; les deux renvoient `Result<IndicatorId, IndicatorBuildError>` et ne laissent aucune instance partielle en cas d’échec. Les instances enregistrées réutilisent les bascules de sortie de la légende, les boîtes de dialogue de paramètres et la liaison aux axes Y exactement comme les intégrées. `set_registered_indicator_params(id, key, cx)` met à jour les paramètres d’une instance personnalisée existante (même définition uniquement ; une autre définition, des paramètres invalides ou un identifiant inconnu renvoient une erreur et conservent l’ancienne instance).
 - `indicator_registry()` renvoie le registre de la vue courante. L’enregistrement n’affecte que cette vue et ne modifie ni les indicateurs existants, ni la disposition, ni la scène.
+- Outre l’`IndicatorRegistry` propre à chaque vue, un `IndicatorCatalog` en lecture seule construit avec `IndicatorCatalogBuilder` peut être partagé entre vues via `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>))` (le registre local est prioritaire). `Step` ajoute la ligne en escalier et `Band { other }` le remplissage entre deux bornes ; `set_indicator_output_style` surcharge couleur/largeur par sortie, et `view.indicator_snapshots()` capture spécifications, rattachements d’axe, visibilité et styles sérialisables (capture seulement, sans API de restauration pour l’instant). Voir [Indicateurs personnalisés](custom-indicators.md).
 
 ```rust
 let id = chart.update(cx, |view, cx| {
@@ -154,11 +155,11 @@ L’exemple complet compilable (définition, état, enregistrement et mise en pl
 ## Limites
 
 - Paramètres numériques uniquement ; il n’y a ni paramètres de chaîne, ni booléens, ni énumérés.
-- Les sorties sont limitées aux primitives `OutputSpec` existantes (Ligne, Histogramme, Cercle) et à leur sémantique de couleur ; aucune nouvelle primitive de dessin.
+- Le rendu des sorties utilise les primitives d’`OutputSpec` (Line, Step, Histogram, Circle, Band) ; `Band` remplit entre deux bornes `Line`/`Step`, sans callback de dessin arbitraire.
 - Les indicateurs lisent uniquement la série courante du graphique — aucun calcul inter-symboles ou inter-périodes et aucune source de données supplémentaire au-delà de la colonne facultative de chiffre d’affaires.
 - Les indicateurs personnalisés sont en Rust à la compilation uniquement : pas de scripts, de DSL ou de Python, pas de bibliothèques dynamiques, pas de rechargement à chaud, pas de primitives personnalisées et pas de protocole de sérialisation tiers.
 - L’ensemble intégré est fixé à 27 types ; les types personnalisés sont adressés via `CustomIndicatorKey` et ne sont pas ajoutés à `IndicatorKind`.
-- L’état de visibilité des indicateurs et des sorties réside en mémoire ; la persistance des dispositions ou des paramètres d’indicateurs incombe à l’hôte.
+- La visibilité des indicateurs et des sorties reste en mémoire. `view.indicator_snapshots()` la capture pour stockage par l’hôte (capture seulement dans cette version ; la persistance de l’espace de travail est différée à une version ultérieure).
 
 ## Voir aussi
 

@@ -124,15 +124,40 @@ let id = view
 
 | フィールド | 型 | ルールと既定値 |
 |---|---|---|
-| `color_index` | `u8` | テーマの 8 色の `series_palette` へのインデックスで `0..8`。既定値は `0`。 |
+| `color` | `OverlayColor` | `Palette(u8)`（8 色 `series_palette` の `0..8`、既定値 `Palette(0)`）または `Custom(Color)`（任意の sRGB RGBA）。JSON は `{"palette":0}` または `{"custom":{"r":1,"g":2,"b":3,"a":128}}`。 |
 | `line_width` | `f64` | 線幅（論理 px）、`0.5..=8.0`。既定値は `1.5`。 |
-| `line_style` | `OverlayLineStyle` | `Solid`（既定）または `Dashed`。 |
+| `line_style` | `OverlayLineStyle` | `#[non_exhaustive]` な `{ Solid, Dashed, Dotted }`（既定値 `Solid`、JSON は `"solid"` / `"dashed"` / `"dotted"`、読み込み時は `"Solid"` / `"Dashed"` / `"Dotted"` も受理）。`Dotted` は `Dash { on: 1.5, off: 3.0 }`（SVG `stroke-dasharray="1.5 3"`）。 この `#[non_exhaustive]` 列挙型への外部 `match` には `_` アームが必要です。 |
 | `fill` | `bool` | 既定値は `true`。`Rect`、`Fibonacci`、`FibRetracement`、`ParallelChannel` のみが使用します。 |
 | `show_labels` | `bool` | 既定値は `true`。`Fibonacci` と `FibRetracement` のみが使用します。 |
 
 `set_overlay_style(id, style, cx) -> bool` は新しいスタイルを検証して適用します。不正なスタイル、未知の id、ロックされたオブジェクトでは状態を変更せず `false` を返します。`set_overlay_text(id, text, cx) -> bool` は未ロックのテキスト系 Overlay のテキストを更新します。テキストは非空、単一行、最大 160 文字である必要があります。
 
-`ChartConfig::overlay_style_editor` を有効にすると、Overlay を選択したときにチャート領域の右上隅にスタイルパネルが表示されます。パネルには 8 色のテーマカラー、実線/破線、プリセット幅 1.5 / 3 / 6 px、塗りつぶしの切り替え、パーセントラベルの切り替え、リセットが用意されます。選択中のツールに当てはまらないコントロール（およびロックされたオブジェクトに属するコントロール）は無効になります。パネルはインジケーターパラメーターダイアログが開いているとき、または利用可能なチャート領域が小さすぎるときは非表示になります。パネルのヘッダーにある × ボタンは、オブジェクトを削除せずに選択を解除してパネルを隠します。
+`OverlayColor::resolve(theme)` は `Palette(index)` を `theme.series_palette[index % 8]`（範囲外安全）に解決し、`Custom(color)` はそのまま返します。`OverlayColor::validate()` は `index >= 8` の `Palette` を `OverlayError::InvalidColorIndex` として拒否します。`Custom` の RGBA はパレット制限を受けず、塗りつぶしは従来の固定アルファ規則を維持します。旧 `color_index: 0` は `color: OverlayColor::Palette(0)` と同義です。hex ユーティリティ：`parse_hex_color(&str) -> Result<Color, HexColorError>` は trim 後に ASCII hex の `#RRGGBB`（アルファ 255）または `#RRGGBBAA` のみを受理し、それ以外は `HexColorError::InvalidFormat`（マルチバイト UTF-8 でも安全）を返します。`format_hex_color(Color) -> String` はアルファを無視した大文字の `#RRGGBB` を返します。
+
+```rust
+use klinegp_core::{OverlayColor, OverlayLineStyle, OverlayStyle, format_hex_color, parse_hex_color};
+
+let custom = parse_hex_color("#3366cc80")?;
+assert_eq!(format_hex_color(custom), "#3366CC"); // ignores alpha
+let style = OverlayStyle {
+    color: OverlayColor::Custom(custom), // or OverlayColor::Palette(3)
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+assert!(style.validate().is_ok());
+```
+
+`ChartConfig::overlay_style_editor` を有効にすると、選択中の Overlay のスタイルパネルが右上に表示されます。サイズは `316 × 166` 論理 px（`OVERLAY_STYLE_EDITOR_WIDTH` / `OVERLAY_STYLE_EDITOR_HEIGHT`、高さは `132` から `166` へ変更）で余白は `8`、利用可能なチャート領域が `332 × 182` 未満の場合やパラメーターダイアログ表示中は非表示になります。
+
+- パネルのアクションコントロールは 18 個（`controls.len() == 18`、末尾は `Close`）です：8 色のスウォッチ、3 つの等幅線種ボタン（`Solid` / `Dashed` / `Dotted`）、3 つの線幅プリセット（`1.5`、`3.0`、`6.0`）、塗りつぶし、パーセントラベル、リセット。`OverlayStyleEditorAction::SetCustomColor(Color)` でカスタム色を適用し、`SetLineWidth(width)` は `0.5..=8.0` の任意の有限値を受け付け、NaN や範囲外では `false` を返します。現在のツールに適用されないコントロールやロック中オブジェクトのコントロールは無効化されます。
+- 下部の hex 入力欄（`OverlayStyleEditorLayout::hex_input_rect`）はクリックするとチャートにフォーカスし、バッファは空から始まります。`#RRGGBB` または `#RRGGBBAA` を入力でき（Enter 時に `#` がなければ自動補完）、有効な Enter で確定して入力状態を終了します。無効な入力は枠線が赤くなり、Overlay を変更せず入力状態を維持します。Backspace で削除してエラーを消し、Escape でキャンセルします。入力中は Delete と矢印キーを消費して Overlay の誤削除や移動を防ぎます。別のボタンをクリック、パネルを閉じる、選択変更、パラメーターダイアログを開く、ウィンドウ縮小でパネルが非表示になると入力状態を終了します。ロック中のオブジェクトでは hex 欄は半透明でクリックできません。
+- ホスト向けヘルパー：`set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` は形式不正で `Err`（状態変更なし）、未選択・ロック中・色が未変化の場合に `Ok(false)`、新しい色を適用すると `Ok(true)` を返します。読み取り専用の `overlay_style_hex_input_rect()` と `overlay_style_hex_input_state() -> Option<(&str, bool)>`（`(バッファ, エラー有無)`）はパネル非表示時に `None` を返し、古いバッファは返しません。
+
+## 一括クエリと削除
+
+- `OverlayFilter { kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }` の `Default` はすべて `None` で、`matches(&Overlay) -> bool` は `Some` の条件をすべて AND 評価します。`view.overlay_ids(&filter) -> Vec<OverlayId>` は描画順に一致する id を副作用なしで返します。
+- `view.remove_overlays(ids: &[OverlayId], cx) -> OverlayRemoval` は初出順に重複を除去し、`OverlayRemoval { removed, skipped_locked, skipped_unknown }` を返します（各リストも初出入力順・重複なし）。ロック中のオブジェクトは強制削除されず `skipped_locked` に入り、存在しない id は `skipped_unknown` に入ります。`removed` が空でない場合のみ一度の後始末を行い、`OverlaysChanged` 1 回と最大 1 回の `SelectionChanged`（選択中の Overlay が削除された場合のみ選択解除）を `OverlaysChanged` → `SelectionChanged` の順で発行します。空入力またはすべてスキップされた場合は副作用ゼロ（revision 不変、`notify` なし、イベントなし、十字線やドラフトも消去しません）です。
+- `view.remove_overlays_matching(&filter, cx) -> OverlayRemoval` は `overlay_ids(&filter)` で id を求めてから `remove_overlays` を呼びます。`locked: None` でロック中オブジェクトに一致した場合は `skipped_locked` に報告されるため、ロック解除済みのみ削除するには `OverlayFilter { locked: Some(false), ..Default::default() }` を渡してください。これらと異なり、`clear_overlays` はロック中を含むすべての Overlay を強制削除します。
 
 ## ツールバー
 
@@ -145,16 +170,16 @@ let id = view
 
 `klinegp::overlay_store` は Overlay をバージョン付きの JSON として保存・復元します。JSON にはデータ座標とスタイルのみが含まれ、画面ピクセルやバーのインデックスは含まれません。
 
-- `OVERLAY_FORMAT_VERSION` は `1` です。バージョンフィールドはエンベロープに属し、個々の Overlay には属しません。
+- `OVERLAY_FORMAT_VERSION` は `2` です。`serialize_overlays` は `"version": 2`、`"color": {"palette": ...}`（v2 の出力に `color_index` は含まれません）、snake_case の `"solid"` / `"dashed"` / `"dotted"` 線種を書き出します。バージョンフィールドはエンベロープに属し、個々の Overlay には属しません。
 - `serialize_overlays(&[Overlay]) -> Result<String, OverlayEnvelopeError>` は最初にすべての Overlay を検証して JSON エンベロープを生成します。失敗時は部分的な出力を生成しません。
-- `deserialize_overlays(&str) -> Result<Vec<Overlay>, OverlayEnvelopeError>` はエンベロープを解析し、バージョン、すべての Overlay、id の一意性を検証します。
+- `deserialize_overlays(&str) -> Result<Vec<Overlay>, OverlayEnvelopeError>` はバージョン `1..=2`（`1` と `2`）を受理します。`0` や `> 2` は `UnsupportedVersion { found, expected: 2 }` を返します。v1 の読み込みでは `color_index` を `OverlayColor::Palette(...)` にマッピングし、`"Solid"` / `"Dashed"` も読み込めます。`color` と `color_index` が両方ある場合は `color` が優先されます。次回の `serialize_overlays` の保存時に v2 形式へ自動アップグレードされます。
 - エラーは `OverlayEnvelopeError::Json`、`UnsupportedVersion { found, expected }`、`InvalidOverlay { index, source }`、`DuplicateId { index, id }` です。したがって未知のバージョン、不正な Overlay、重複した id は黙って修復されるのではなく拒否されます。
 
-v1 の JSON は serde の既定のフィールド名を使用します：`OverlayId` は数値としてシリアライズされ、列挙型のバリアントはバリアント名の文字列としてシリアライズされ、`text` はテキスト系ツールにのみ現れます。
+v2 の JSON では `OverlayId` は数値、`kind` は `"TrendLine"` などのバリアント名文字列となり、`line_style` は snake_case、`color` はオブジェクトになります。`text` はテキスト系ツールにのみ現れます：
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "overlays": [
     {
       "id": 1,
@@ -164,9 +189,9 @@ v1 の JSON は serde の既定のフィールド名を使用します：`Overla
         { "time_ms": 1704153600000.0, "price": 110.0 }
       ],
       "style": {
-        "color_index": 0,
+        "color": { "palette": 0 },
         "line_width": 1.5,
-        "line_style": "Solid",
+        "line_style": "solid",
         "fill": true,
         "show_labels": true
       },
@@ -181,7 +206,7 @@ v1 の JSON は serde の既定のフィールド名を使用します：`Overla
 
 ```rust
 let json = serialize_overlays(view.overlays()).expect("valid overlays");
-let restored = deserialize_overlays(&json).expect("v1 envelope");
+let restored = deserialize_overlays(&json).expect("v2 envelope");
 view.replace_overlays(restored, cx).expect("valid overlays");
 ```
 
@@ -192,7 +217,7 @@ JSON テキストの永続化（ファイル、データベース列、ホスト
 - カスタム Overlay の登録はありません。18 種の組み込みツールは固定で、イベントマーカーは別のレイヤーであり `overlay_store` に保存されません。
 - テキスト系ツールにはキャンバス内エディター、IME 変換のサポート、フォントやサイズの制御がありません。テキストは単一行のプレーンテキストで、12 px 固定、最大 160 文字です。
 - `Brush` は最大 1024 個のアンカーを保持し、逐点ハンドル、筆圧、消しゴムはありません。
-- 複数選択、スタイルのコピー、元に戻すスタック、任意の RGB や不透明度、検証済みの `0.5..=8.0` 範囲を超える任意の線幅はありません（スタイルパネルは 1.5 / 3 / 6 px のプリセットを提供します）。
+- 複数選択、スタイルのコピー、元に戻すスタックはありません。線幅は `0.5..=8.0` の有限値である必要があります（パネルのプリセットは 1.5 / 3 / 6、または `SetLineWidth` やコードで範囲内の任意値を指定）。`OverlayColor::Custom` で任意の RGBA を指定でき、塗りつぶしのアルファは固定で、独立した全体の不透明度コントロールはありません。
 - グループ化ツールバーはカスタムのグループ化、並べ替え、検索を追加しません。
 - スタイルの編集、テキストの編集、ロックの変更は自動的に永続化されません。保存したいときはホストが `serialize_overlays` を呼びます。
 

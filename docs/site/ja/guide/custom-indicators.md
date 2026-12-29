@@ -54,9 +54,11 @@ description: KLineChartView でコンパイル時の Rust カスタムインジ�
 
 `OutputSpec` は 1 つの出力宣言です：`{ id: OutputId, name, draw: OutputDraw, color: OutputColor }`。`OutputId` は `outputs()` への 0 始まりのインデックスです。
 
-- `OutputDraw::Line` は有限値を通る折れ線を描画します。
-- `OutputDraw::Histogram` はゼロ基準線から測る棒を描画します。
-- `OutputDraw::Circle` は有限値ごとにバー位置へ 1 つの点を描画します。
+- `OutputDraw::Line` は有限値を折れ線で結び、`OutputDraw::Step` は階段折れ線（水平線を先、垂直線を後）を描きます。NaN で分断され、`Line` の色解決を再利用して `IndicatorOutputStyle` の線幅・色上書きに対応します。
+- `OutputDraw::Histogram` はゼロ基準線から棒を描きます。
+- `OutputDraw::Circle` は有限値ごとにそのバー位置に点を描きます。
+- `OutputDraw::Band { other: OutputId }` は出力チャネル 2 つだけで使えます。自身が可視なら常に自身の境界を `Line`（自身のスタイル上書き付き）で描き、`other` が有効かつ可視で非密集ズーム（`bar_width >= INDICATOR_BAND_DENSE_BAR_WIDTH`、つまり `1.0`）なら、自身の境界と `other` の境界で囲まれた閉ポリゴンの塗りつぶしも追加します。塗り色は自身の解決色に `INDICATOR_BAND_FILL_ALPHA` を掛けた色で、ストロークは透明（`a = 0`、SVG は `<polygon>` と `fill-opacity`、`stroke-opacity="0"`）なので、両端の垂直な封じ線や `other` の線を隠すことはありません。`other` が `Step` なら逆辺も階段の角に正確に沿い、`other` が非表示なら自身の `Line` 境界だけを描きます。
+- `Band` は登録時とランタイム構築時の両方で検証されます。`other` は範囲内で自己参照ではなく（自身の `OutputId` と異なる）、参照先の `draw` は `Line` か `Step`（Histogram、Circle、入れ子の Band は不可）である必要があり、違反すると登録は `IndicatorDefinitionError`、構築は `IndicatorBuildError` になります。`build_indicator_step` / `_with_blocks` と `build_indicator_band` / `_with_blocks`（`theme` の前に `style: IndicatorOutputStyle`、band の `_with_blocks` は `self_blocks: &OutputBlocks` のみで `other_blocks` なし）と、既存の Line/Histogram/Circle 向け `_with_style` / `_with_blocks_and_style` バリアントも公開されています。
 
 `OutputColor` は表示レイヤーが現在のテーマに対して解決します：
 
@@ -67,6 +69,12 @@ description: KLineChartView でコンパイル時の Rust カスタムインジ�
 | `OutputColor::Sign` | 値が `>= 0` なら `theme.up`、そうでなければ `theme.down` を使用します。 |
 | `OutputColor::Midpoint` | 値がバーの `(high + low) / 2` 未満なら `theme.up`、そうでなければ `theme.down` を使用します。バーが欠損している場合は点をスキップします。 |
 | `OutputColor::Rising` | 値が前のバーの生の出力より大きければ `theme.up`、そうでなければ `theme.down` を使用します（欠損または非有限は負の無限大として扱います）。 |
+
+#### 出力ごとのスタイル上書き
+
+- `IndicatorOutputStyle { pub color: Option<Color>, pub line_width: Option<f64> }` の `Default` はすべて `None`（`is_default()`）です。`validate()` は `line_width` が `None` または `0.5..=8.0` の有限値（`MIN_INDICATOR_LINE_WIDTH` = `0.5`、`MAX_INDICATOR_LINE_WIDTH` = `8.0`）のみを許可します。
+- `color` は `Line`、`Step`、`Histogram`、`Circle`、`Band`（塗りの基色と自身の境界線）に効き、`None` なら従来の `OutputColor` セマンティクス（`Sign`/`Volume` のバーごとの色や `Histogram`/`Circle` のスキップ規則）を使います。`line_width` は `Line`/`Step`（Band 自身の境界線を含む）にだけ効き、`Histogram`、`Circle`、Band の塗りポリゴンでは無視されます。
+- View API：`set_indicator_output_style(id, output, style, cx) -> bool` は不正な線幅、不明な id/出力インデックス、同じ値のとき `false` を返し notify しません。成功時は `true` を返し、シーンキャッシュをクリアして notify します（追加の `ChartEvent` は出しません）。`clear_indicator_output_style(id, output, cx) -> bool` は `default()` を渡すのと同じで、未上書きなら `false` です。`indicator_output_style(id, output) -> Option<IndicatorOutputStyle>` は指標や出力がなければ `None`、未上書きなら `Some(default)` を返します。可視出力の凡例ラベル/値は上書き色を使い（非表示出力は `theme.axis_text` のまま）、`set_key`/`replace_runtime` でランタイムを置き換えるときは出力数が同じなら上書きを保持し、変われば初期値に戻します。
 
 ### パラメーター
 
@@ -247,10 +255,42 @@ impl IndicatorDefinition for HighLowChannelDef {
 | `create_registered_indicator_pane(key, insert: PaneInsert, cx)` | 新しいインジケーターペインと登録済みインスタンスをアトミックに作成し、`Result<(PaneId, IndicatorId), IndicatorBuildError>` を返します。未知の定義や不正なパラメーターは元の `IndicatorBuildError`（`UnknownDefinition` または `Invalid`）を保持し、未知の `PaneInsert::After` ターゲットやペイン/インジケーター id の枯渇は `Invalid` を返します。失敗時は部分的なペインやインスタンスを残さず、成功時はインジケーターが現在のシリーズに即座に同期します。 |
 | `set_registered_indicator_params(id, key, cx)` | 既存のカスタムインスタンスのパラメーターを置き換え、`Result<bool, IndicatorBuildError>` を返します。同じ定義のみを受け付け、同一のパラメーターは `Ok(false)` を返します。 |
 | `indicator_registry()` | ビューの `IndicatorRegistry` への参照を返し、ホストが `len`、`is_empty`、登録済み定義を確認できるようにします。 |
+| `set_indicator_catalog(catalog: Option<Arc<IndicatorCatalog>>)` | View 間で共有する読み取り専用の `IndicatorCatalog` を設定します。`bool` を返します。 |
 
 - 成功時、`set_registered_indicator_params` は現在のシリーズからランタイムを再構築し、増分状態をリセットし、ペイン、軸バインディング、出力の可視性を保持し、そのインスタンスのパラメーターダイアログを閉じて再描画を要求します。不正なパラメーター、異なる定義 id、未知のインジケーターはエラーを返し、古いインスタンスを変更しません。
 - 登録済みインスタンスは組み込みの凡例、出力切り替え、パラメーターダイアログの入口、Y 軸バインディングを再利用します。ダイアログの確認時、編集値はレジストリに渡され、`IndicatorParamSpec` メタデータ（有限性、整数制約、範囲）に対して検証されます。失敗時はダイアログを開いたままにしてエラーを表示し、古いインスタンスは変更されません。
 - レジストリは現在のビューのみに影響します。他のビューは独自の定義とインスタンスを保持します。
+
+### View 間で共有する読み取り専用カタログ
+
+- `IndicatorCatalog` は View をまたいで共有できる読み取り専用の定義ディレクトリです。`IndicatorCatalog::builder()` または `IndicatorCatalogBuilder::new()` で作り、`builder.register(definition: Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>` は `&mut self` を取り `Self` を連鎖させず `Result` を返します。`builder.build() -> IndicatorCatalog` で構築します。`catalog.get(&id)`、`catalog.len()`、`catalog.is_empty()`、`catalog.ids()` で参照し、`catalog.build(&CustomIndicatorKey)` でインスタンスを構築できます。
+- `view.set_indicator_catalog(Some(Arc<IndicatorCatalog>)) -> bool` で設定、`view.set_indicator_catalog(None)` で解除、`view.indicator_catalog() -> Option<&Arc<IndicatorCatalog>>` で参照します。`set_indicator_catalog` が `true` を返すのは `Arc` のポインタが以前と異なるときだけで、既存インスタンスの再構築・変更、シーンキャッシュのクリア、`notify()` は行いません。
+- 解決優先順位はローカルの `view.register_indicator(...)` の `IndicatorRegistry` > `IndicatorCatalog` です。ローカルに同じ id があるのにパラメーターがローカルで拒否された場合はローカルのエラーをそのまま返し、カタログへフォールバックしません。カタログは以後の新規作成（`create_registered_indicator(pane, CustomIndicatorKey::new(id, params), cx)`、`create_registered_indicator_pane(key, insert, cx)`）、パラメーター変更（`set_registered_indicator_params`）、パラメーターダイアログのメタデータ解決（ローカル優先、なければカタログ）に適用され、カタログ由来のインスタンスもダイアログ編集に対応します。
+
+```rust
+use std::sync::Arc;
+use klinegp_core::{
+    Color, CustomIndicatorKey, IndicatorCatalog, IndicatorOutputStyle, PaneId,
+};
+
+let mut builder = IndicatorCatalog::builder(); // or IndicatorCatalogBuilder::new()
+builder.register(Arc::new(HighLowChannelDef))?; // &mut self, not chainable
+let catalog = Arc::new(builder.build());
+view.set_indicator_catalog(Some(catalog)); // true only if the Arc pointer changed
+
+let id = view.create_registered_indicator(
+    PaneId(0), CustomIndicatorKey::new("example.high-low-channel", [20.0]), cx,
+)?;
+view.set_indicator_output_style(
+    id, 0,
+    IndicatorOutputStyle {
+        color: Some(Color { r: 51, g: 102, b: 204, a: 255 }),
+        line_width: Some(2.0),
+    },
+    cx,
+);
+let snapshots = view.indicator_snapshots(); // capture only; no notify or cache clear
+```
 
 ```rust
 use std::sync::Arc;
@@ -285,14 +325,33 @@ let indicator_id = chart.update(cx, |view, cx| {
 });
 ```
 
+### インジケータースナップショット（キャプチャのみ）
+
+`view.indicator_snapshots() -> Vec<IndicatorSnapshot>`（`IndicatorSet::snapshots()` も同様）は副作用なし（`notify`、revision、キャッシュ変更なし）の読み取り専用キャプチャをインジケーター追加順に返します。`IndicatorSnapshot { spec, pane, y_axis_id, outputs }` の内容：
+
+- `IndicatorSnapshotSpec`（`#[serde(tag = "type", rename_all = "snake_case")]`）：`Builtin { kind: IndicatorKind, params: Vec<f64> }`（`kind` は `"ma"` や `"macd"` など 27 個の小文字 snake_case 名の一つ）または `Custom { definition: IndicatorDefId, params: Vec<f64> }`（`IndicatorDefId` は `"acme.xxx"` のような透過文字列）。
+- `IndicatorOutputSnapshot { visible: bool, style: Option<IndicatorOutputStyle> }`：`visible` はデシリアライズ時に省略されると `true` になり、`style` が既定値のときは JSON に出力されません。
+- ヘルパー：`IndicatorSnapshotSpec::to_indicator_spec()`（逆方向は `From<&IndicatorSpec>`）と `builtin_key()`。`to_indicator_spec()` はパラメーター範囲を検証せず、範囲の妥当性は再構築時に検証されます。
+
+注意：現在のバージョンは**スナップショットのキャプチャのみ**を提供し、一括復元や View への適用 API はありません。`workspace_store` によるワークスペース永続化は後のバージョン（0.5）に延期されています。`params` は有限値である必要があります（`NaN`/`inf` は JSON で `null` になりデシリアライズに失敗します）。ホストが将来スナップショットからカスタム指標を再構築する際は、同じ `definition` を登録するか、それを含むカタログをマウントしておく必要があります。例：
+
+```json
+{
+  "spec": { "type": "builtin", "kind": "ma", "params": [10.0] },
+  "pane": 0,
+  "y_axis_id": null,
+  "outputs": [{ "visible": true }]
+}
+```
+
 ## 制限
 
 - 数値パラメーターのみで、文字列、真偽値、列挙型のパラメーター型はありません。
-- 出力は `OutputDraw::Line`、`OutputDraw::Histogram`、`OutputDraw::Circle` と既存の `OutputColor` の意味論に限られます。カスタム描画プリミティブはサポートされません。
+- 出力は `OutputDraw::Line`、`Step`、`Histogram`、`Circle`、`Band`（2 境界線と帯の塗りつぶし）を使えます。Band も線とポリゴンで構成され、任意の描画プリミティブやキャンバスコールバックは提供しません。
 - インジケーターは現在のチャートシリーズのみを読み取ります。銘柄や期間をまたぐ計算はできず、省略可能な売買代金サイドカーが唯一の追加入力です。
 - カスタムインジケーターはコンパイル時の Rust のみです：スクリプト言語、DSL、Python はなく、動的ライブラリ、ホットリロード、カスタムグラフィックプリミティブ、サードパーティのシリアライゼーションプロトコルもありません。
-- レジストリは `KLineChartView` ごとに分離されています。共有のグローバルレジストリはなく、ビュー同士は同期されません。
-- カスタムインジケーターは永続化されません。インジケーターレイアウト、パラメーター、可視性はメモリ内に残り、保存はホストの責務です。
+- ローカルの `IndicatorRegistry` は `KLineChartView` ごとに独立しており、`register_indicator` は他の View に影響しません。読み取り専用の `IndicatorCatalog` は `Arc` で明示的に共有できますが、暗黙のグローバル可変レジストリはありません。
+- 永続化はホストの責任です。`indicator_snapshots()` は仕様、軸 id、出力の表示状態とスタイルをメモリ上にキャプチャしますが、現在のバージョンでは View への復元はホストが実装します。
 
 ## 関連リンク
 

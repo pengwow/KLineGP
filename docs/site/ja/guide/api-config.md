@@ -24,14 +24,14 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 | `display` | `DisplayOptions` | `DisplayOptions::default()` | グローバルの価格・出来高精度、桁区切り、末尾ゼロ、タイムゾーン、tooltip 接尾辞。銘柄ごとの精度は実行時の上書きであり、`ChartConfig` のフィールドではありません。 |
 | `theme_toggle` | `bool` | `false` | `overlay_toolbar` も `true` のときテーマボタンを追加します。 |
 | `overlay_toolbar_groups` | `bool` | `false` | ツールバー表示時に 18 個の描画ツールを 4 つのグループ化メニューへ折り畳みます。 |
-| `overlay_style_editor` | `bool` | `false` | 選択した Overlay のスタイルパネルをチャート右上に表示します。 |
+| `overlay_style_editor` | `bool` | `false` | チャート右上に `316 × 166` の選択 Overlay スタイルパネルを表示します（8 色スウォッチ、Solid / Dashed / Dotted、線幅プリセット、hex カスタム色入力、塗りつぶし、ラベル、リセット、閉じる）。 |
 | `show_last_price_line` | `bool` | `false` | 最新終値に破線の水平線を描き、右軸に対応する価格タグを表示します。 |
 | `responsive_price_axis` | `bool` | `false` | ウィンドウビューポート幅によるレスポンシブな価格軸切り替えを有効にします。ビューポート幅が `COMPACT_PRICE_AXIS_BREAKPOINT`（1280 論理 px）未満の場合、価格軸はコンパクトスタイルを使用します：`COMPACT_PRICE_AXIS_WIDTH`（56 論理 px）、11px の価格目盛りとバブルテキスト、6px のラベル余白、18px のバブル高さ。それ以外は `layout.y_axis_width` と標準スタイル（12px/8px/20px）を維持します。変更されるのは価格目盛り、最新価格タグ、十字カーソルの価格バブルだけで、時間軸、OHLC tooltip、グリッド線、その他のプリミティブは変わりません。`layout.y_axis_width` は広い画面の基準値のままで、`axis_layout_options()` はコンパクト幅ではなく設定値を返します。 |
 | `locale` | `Locale` | `Locale::ZhCn` | UI 言語。 |
 | `tick_formatters` | `AxisTickFormatters` | 空 | 省略可能な価格軸と時間軸の目盛りラベルコールバック。 |
 | `tooltip_formatter` | `TooltipFormatter` | 空 | 省略可能な OHLC tooltip 行コールバック。 |
 | `theme_overrides` | `ThemeOverrides` | 空 | 基本テーマの上に適用する部分的なトークン上書き。 |
-| `hotkeys` | `HotkeyBindings` | 既定 | 組み込みのナビゲーションキーが有効で、カスタムバインディングなし。 |
+| `hotkeys` | `HotkeyBindings` | default | 組み込みナビゲーションキーが有効で、`with_binding` の上書きも `with_custom_binding` のアプリ独自ショートカットもありません。 |
 | `zoom_enabled` | `bool` | `true` | ユーザーのジェスチャーとショートカットによるズーム（ホイール、キーボードズーム、`ZoomIn`/`ZoomOut`）を許可します。プログラムによる `zoom_at_*` は常に利用できます。 |
 | `scroll_enabled` | `bool` | `true` | ユーザーのジェスチャーとショートカットによるパン（左ボタンドラッグ、キーボードナビゲーション、`Scroll*`）を許可します。プログラムによる `scroll_*` と `set_viewport` は常に利用できます。 |
 

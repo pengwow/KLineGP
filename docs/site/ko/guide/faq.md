@@ -15,7 +15,7 @@ description: 설치, 데이터, 지표, Overlay, 이벤트 마커, 웹 데모, �
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### 어떤 버전을 사용해야 하나요?
 
-현재 `0.2.0` 릴리스를 사용하세요. 읽기 전용 이벤트 마커 레이어를 추가했으며 문서의 기준선입니다. 버전 변경은 [버전과 호환성](migration.md)과 저장소 CHANGELOG에 나열되어 있습니다.
+crates.io에 게시된 최신 릴리스를 사용하세요. 위 설치 조각의 버전이 현재 릴리스이며 이 문서의 기준선입니다. `DataLoader::subscribe`와 `push_bar`를 통한 실시간 구독, 초·사용자 정의 주기와 `SymbolMeta`, 런타임 지표 패널, id로 Overlay 삭제 같은 0.3 기능이 포함됩니다. 버전 변경은 [버전과 호환성](migration.md)과 저장소 CHANGELOG에 나열되어 있습니다.
 
 **관련 링크:** [버전과 호환성](migration.md), [시작하기](getting-started.md).
 
@@ -77,7 +77,7 @@ gpui = "=0.3.0"
 
 ### `overlay_store` JSON 복원이 실패하는 이유는 무엇인가요?
 
-역직렬화는 알 수 없는 버전(현재 형식은 v1), 잘못된 Overlay 데이터, 중복 ID, 망가진 JSON을 거부합니다. 복원 전에 문서 버전과 각 Overlay를 검증하고 목록 내 ID를 고유하게 유지하세요.
+역직렬화는 형식 버전 `1`과 `2`(`1..=2`, 현재 형식은 v2)를 허용하고 그 범위 밖의 버전(`0` 또는 `2`보다 큰 값), 잘못된 Overlay 데이터, 중복 ID, 망가진 JSON을 거부합니다. v1의 `color_index`와 `"Solid"` / `"Dashed"`도 읽을 수 있으며 `serialize_overlays`로 저장하면 v2가 됩니다. 복원 전에 문서 버전과 각 Overlay를 검증하고 목록 내 ID를 고유하게 유지하세요.
 
 **관련 링크:** [드로잉과 오버레이](overlays.md), [핵심 데이터 타입](api-types.md).
 

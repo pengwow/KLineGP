@@ -28,6 +28,8 @@ use crate::theme::{Color, Theme};
 
 const DASH_ON: f64 = 6.0;
 const DASH_OFF: f64 = 4.0;
+const DOT_ON: f64 = 1.5;
+const DOT_OFF: f64 = 3.0;
 const LABEL_RIGHT_PADDING: f64 = 4.0;
 const PRICE_LABEL_PAD_X: f64 = 8.0;
 
@@ -48,6 +50,10 @@ fn dash_for(style: OverlayLineStyle) -> Option<Dash> {
         OverlayLineStyle::Dashed => Some(Dash {
             on: DASH_ON,
             off: DASH_OFF,
+        }),
+        OverlayLineStyle::Dotted => Some(Dash {
+            on: DOT_ON,
+            off: DOT_OFF,
         }),
     }
 }
@@ -287,7 +293,7 @@ impl Painter<'_> {
 
     /// 文本类：共享布局给出 plot 内文本盒；先画标签背景（仅标签），再画从锚点到
     /// 最近文本盒边的引线、锚点圆点与单行文本。
-    /// 标注文本用调色板色且无背景；标签用调色板色填充圆角盒，文字用 `theme.bg`。
+    /// 标注文本用样式解析色且无背景；标签用样式解析色填充圆角盒，文字用 `theme.bg`。
     /// 引线沿用 `style.line_width`/`line_style`，圆点半径与盒高固定；`fill` 与
     /// `show_labels` 均忽略。锚点离屏、文本盒放不下或数据非法时不产图元。
     fn draw_text_overlay(&mut self, overlay: &Overlay, points: &[Point], tag: bool) -> usize {
@@ -658,13 +664,7 @@ pub fn build_overlays_with_context(
         let Some(points) = project_anchors(series, viewport, plot, price_scale, overlay) else {
             continue;
         };
-        let Some(color) = theme
-            .series_palette
-            .get(usize::from(overlay.style.color_index))
-            .copied()
-        else {
-            continue;
-        };
+        let color = overlay.style.color.resolve(theme);
         let mut painter = Painter {
             builder,
             clip,

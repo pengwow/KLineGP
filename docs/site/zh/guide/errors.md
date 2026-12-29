@@ -18,8 +18,10 @@ description: 公开错误枚举、校验入口、可重试标记以及回调或�
 | `ChartMarker::validate()` 与 `validate_markers(&[ChartMarker])` | `MarkerError` |
 | `OverlayEnvelope::validate()`、`serialize_overlays`、`deserialize_overlays` | `OverlayEnvelopeError` |
 | `PriceScale::validate()` | `ScaleError` |
-| `IndicatorRegistry::register`；`IndicatorRegistry::build` 与 View 自定义指标创建或更新（`create_registered_indicator`、`set_registered_indicator_params`） | `IndicatorDefinitionError`；`IndicatorBuildError` |
+| `IndicatorRegistry::register`、`IndicatorCatalogBuilder::register`、`IndicatorRegistry::build` 以及 View 自定义指标创建或更新（`create_registered_indicator`、`set_registered_indicator_params`） | `IndicatorDefinitionError`；`IndicatorBuildError` |
 | `KLineChartView::export_svg` | `SvgExportError` |
+| `parse_hex_color(&str)`、`KLineChartView::set_selected_overlay_hex_color(hex, cx)` | `HexColorError` |
+| `CustomHotkeyBinding::new(id, key, modifiers)` | `HotkeyBindingError` |
 
 ## 按域划分的错误类型
 
@@ -43,10 +45,14 @@ description: 公开错误枚举、校验入口、可重试标记以及回调或�
 
 `InvalidRelation` 承载的关系约束包括 MACD `fast < slow`、SMA `weight <= period`、AO `short < long` 以及 SAR 起始因子不超过上限。调用 `IndicatorParamError::localized_message(locale)` 可获得适合在参数弹窗中展示的本地化文案。
 
+`Band` 校验在注册（`IndicatorRegistry` / `IndicatorCatalogBuilder`）和运行时构建两处都会执行：`other` 越界、自引用（`other` 等于该 Band 自身的 `OutputId`）或目标输出的 `draw` 不是 `Line` / `Step`，在注册时返回 `IndicatorDefinitionError::Invalid`，在运行时构建时返回 `IndicatorBuildError::Invalid`。`IndicatorOutputStyle::validate()` 返回 `bool`：校验 `line_width` 为 `None` 或 `0.5..=8.0` 内的有限值。
+
 ### Overlay 与持久化
 
-- `OverlayError::{WrongAnchorCount { kind, expected, got }, NonFiniteAnchor { index, field }, InvalidColorIndex { color_index }, InvalidLineWidth { line_width }, DuplicateId { index, id }, TooManyAnchors { kind, maximum, got }, InvalidText { kind }, TextTooLong { kind, maximum, length }, UnexpectedText { kind }, IdExhausted}`。`InvalidLineWidth` 拒绝 `0.5..=8.0` 之外的值，`InvalidColorIndex` 拒绝大于等于 8 的下标。
-- `OverlayEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidOverlay { index, source }, DuplicateId { index, id }}`，且 `OVERLAY_FORMAT_VERSION = 1`。`InvalidOverlay` 携带 0 基 `index` 与作为 `source` 的 core `OverlayError`；未知版本会明确报错，而不是静默升级。
+- `OverlayError::{WrongAnchorCount { kind, expected, got }, NonFiniteAnchor { index, field }, InvalidColorIndex { color_index }, InvalidLineWidth { line_width }, DuplicateId { index, id }, TooManyAnchors { kind, maximum, got }, InvalidText { kind }, TextTooLong { kind, maximum, length }, UnexpectedText { kind }, IdExhausted}`。`InvalidLineWidth` 拒绝 `0.5..=8.0` 之外的值。`InvalidColorIndex` 由 `OverlayColor::validate()` 在 `OverlayColor::Palette` 下标大于等于 8 时返回（错误变体字段名仍为 `color_index`）；`OverlayColor::Custom` 不会触发颜色校验失败。
+- `OverlayEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidOverlay { index, source }, DuplicateId { index, id }}`，`OVERLAY_FORMAT_VERSION = 2`。读取接受版本 `1..=2`（`1` 和 `2`）；`0` 或 `> 2` 返回 `UnsupportedVersion { found, expected: 2 }`。语义非法的 Overlay（锚点错误、调色板下标 >= 8、线宽超出 `0.5..=8.0`）返回 `InvalidOverlay { index, source }`（`source` 为底层 `OverlayError`），而不是 JSON 解析错误。
+- `HexColorError` 是由 `thiserror` 实现的错误枚举，目前只有 `HexColorError::InvalidFormat` 一个变体。`parse_hex_color` 对非 trim 后 `#RRGGBB` 或 `#RRGGBBAA` ASCII hex 的输入返回该错误；`set_selected_overlay_hex_color` 将其作为 `Err` 原样返回且不修改状态。
+- `HotkeyBindingError` 通过 `thiserror` 实现 `std::error::Error`：`CustomHotkeyBinding::new` 在 `id.trim()` 为空时返回 `HotkeyBindingError::EmptyId`，在 `id.len() > 128` 字节时返回 `HotkeyBindingError::IdTooLong`（恰好 128 字节合法）。`with_custom_binding` 直接接收已构造好的 `CustomHotkeyBinding`。
 
 ### 标记
 
@@ -65,7 +71,7 @@ description: 公开错误枚举、校验入口、可重试标记以及回调或�
 - **标记：** Bar 锚点未精确命中、Point 锚点越出绘图区、气泡宽于绘图区，或同侧没有避让空间时，仅本帧跳过该标记，宿主列表不变。失效的悬停或固定 id 会被自动清理。
 - **加载：** generation 不匹配时整包丢弃为 `LoadApply::Stale`；没有对应在途请求的重复或伪造响应为 `LoadApply::Ignored`，无副作用；`Failed { retryable }` 决定 `retry_load` 是否可以重试。
 - **坐标轴：** 非法的 `AxisRange::Fixed` 回退为 `Auto`；Log 下界非正或 Percent 缺少正基期时降级为 Linear 并给出 `ScaleWarning`。`add_y_axis` 对重复 id 或未知窗格返回 `false`；`create_indicator_on_axis` 将未知轴 id 归一为主轴；`convert_*_on_axis` 对未知轴返回 `None`，不回退。
-- **持久化：** `overlay_store` 拒绝未知版本、无效 Overlay、重复 id 与非法 JSON。`replace_overlays` 与 `replace_markers` 先全量校验，失败不会修改旧状态。
+- **持久化：** `overlay_store` 接受 `1..=2` 版本，拒绝 `1..=2` 之外的版本、非法 Overlay、重复 id 与非法 JSON。`replace_overlays` 和 `replace_markers` 先校验完整列表，失败时保留旧状态。
 - **非 `Result` 入口：** `set_overlay_style`、`set_overlay_text` 等 setter 返回 `bool`，失败时不改状态；`create_indicator` 对非法 key 或未知窗格返回 `None`。
 
 ## 宿主处理建议

@@ -24,14 +24,14 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 | `display` | `DisplayOptions` | `DisplayOptions::default()` | 全局价格与成交量精度、千分位、尾零、时区与 tooltip 后缀；按标的精度是运行时覆盖，不是 `ChartConfig` 字段。 |
 | `theme_toggle` | `bool` | `false` | `overlay_toolbar` 也为 `true` 时追加主题按钮。 |
 | `overlay_toolbar_groups` | `bool` | `false` | 显示工具栏时把 18 种画线工具折叠为四个分组菜单。 |
-| `overlay_style_editor` | `bool` | `false` | 在图表右上角显示选中 Overlay 的样式编辑面板。 |
+| `overlay_style_editor` | `bool` | `false` | 在图表右上角显示 `316 × 166` 的选中 Overlay 样式面板（8 个色板色块、Solid / Dashed / Dotted、线宽预设、hex 自定义颜色输入、填充、标签、重置、关闭）。 |
 | `show_last_price_line` | `bool` | `false` | 在最后一根收盘价处绘制横向虚线，并在右侧轴显示同色价格标签。 |
 | `responsive_price_axis` | `bool` | `false` | 按窗口视口宽度响应式切换价格轴。视口宽度小于 `COMPACT_PRICE_AXIS_BREAKPOINT`（1280 逻辑 px）时，价格轴使用紧凑样式：`COMPACT_PRICE_AXIS_WIDTH`（56 逻辑 px）、11px 价格刻度与气泡文本、6px 标签内缩、18px 气泡高度；否则保持 `layout.y_axis_width` 与标准样式（12px/8px/20px）。只影响价格轴刻度、最新价标签与十字光标价格气泡；时间轴、OHLC tooltip、网格与其它图元不变。`layout.y_axis_width` 仍为宽屏基准值，`axis_layout_options()` 返回配置值而非紧凑宽度。 |
 | `locale` | `Locale` | `Locale::ZhCn` | 界面语言。 |
 | `tick_formatters` | `AxisTickFormatters` | 空 | 可选的价格轴与时间轴刻度标签回调。 |
 | `tooltip_formatter` | `TooltipFormatter` | 空 | 可选的 OHLC tooltip 行回调。 |
 | `theme_overrides` | `ThemeOverrides` | 空 | 叠加在基主题之上的局部 token 覆盖。 |
-| `hotkeys` | `HotkeyBindings` | 默认 | 启用内置导航键且没有自定义绑定。 |
+| `hotkeys` | `HotkeyBindings` | default | 启用内置导航键，无 `with_binding` 覆盖绑定，也无 `with_custom_binding` 应用自定义快捷键。 |
 | `zoom_enabled` | `bool` | `true` | 允许用户手势与快捷键缩放（滚轮、键盘缩放与 `ZoomIn`/`ZoomOut`）；程序化 `zoom_at_*` 始终可用。 |
 | `scroll_enabled` | `bool` | `true` | 允许用户手势与快捷键平移（左键拖动、键盘导航与 `Scroll*`）；程序化 `scroll_*` 与 `set_viewport` 始终可用。 |
 

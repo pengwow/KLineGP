@@ -70,13 +70,13 @@ impl Render for ChartHost {
 
 ## 事件与标记
 
-`ChartEvent` 与 `ChartEventListener` 覆盖十二类状态变化，支持按注册顺序同步广播、按订阅 ID 移除，新监听器以当前状态为基线。事件变体、负载与派发顺序见[事件](events.md)。
+`ChartEvent` 共有 13 个变体：`ChartEvent` 与 `ChartEventListener` 覆盖十二类状态批次事件，外加单独派发的 `CustomHotkey` 事件，支持按注册顺序同步广播、按订阅 ID 移除，新监听器以当前状态为基线。事件变体、负载与派发顺序见[事件](events.md)。
 
 自 0.2.0 起，视图还接受主价格窗格上的只读事件标记层。用 `KLineChartView::replace_markers` 全量提交 `ChartMarker` 列表，用 `clear_markers` 撤回，并用 `markers()` 按宿主顺序读回。标记是展示数据，与 `Overlay`、画线工具栏和 `overlay_store` 分离；数据模型、布局与交互规则见[事件标记](markers.md)。
 
 ## Overlay 持久化
 
-`klinegp::overlay_store` 把 Overlay 列表转换为带版本号的 JSON。`serialize_overlays` 先校验再写出当前 `OVERLAY_FORMAT_VERSION`（1）；`deserialize_overlays` 拒绝未知版本、无效 Overlay 与重复 id。JSON 格式见[画线与覆盖物](overlays.md)。
+`klinegp::overlay_store` 把 Overlay 列表转换为带版本号的 JSON。`serialize_overlays` 先校验再写出当前 `OVERLAY_FORMAT_VERSION`（`2`）；`deserialize_overlays` 接受版本 `1` 与 `2`（`1..=2`），拒绝其它版本、无效 Overlay 与重复 id。JSON 格式见[画线与覆盖物](overlays.md)。
 
 ## 下一步
 

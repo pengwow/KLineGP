@@ -24,14 +24,14 @@ description: Chaque champ ChartConfig et sa valeur par défaut, ainsi que la dis
 | `display` | `DisplayOptions` | `DisplayOptions::default()` | Précision globale des prix et des volumes, regroupement, zéros finaux, fuseau horaire et suffixe d’infobulle ; la précision par symbole est une surcharge d’exécution et non un champ de `ChartConfig`. |
 | `theme_toggle` | `bool` | `false` | Ajoute un bouton de thème quand `overlay_toolbar` vaut aussi `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Replie les 18 outils de dessin dans quatre menus groupés quand la barre d’outils est affichée. |
-| `overlay_style_editor` | `bool` | `false` | Affiche le panneau de style de l’Overlay sélectionné en haut à droite du graphique. |
+| `overlay_style_editor` | `bool` | `false` | Affiche le panneau de style de l’Overlay sélectionné (`316 × 166`) en haut à droite du graphique (8 pastilles, Solid / Dashed / Dotted, préréglages d’épaisseur, saisie hex de couleur, remplissage, étiquettes, réinitialisation, fermeture). |
 | `show_last_price_line` | `bool` | `false` | Dessine une ligne horizontale en pointillés au dernier cours de clôture avec une étiquette de prix correspondante sur l’axe droit. |
 | `responsive_price_axis` | `bool` | `false` | Active le basculement réactif de l’axe des prix selon la largeur du viewport de la fenêtre. Quand la largeur du viewport est inférieure à `COMPACT_PRICE_AXIS_BREAKPOINT` (1280 px logiques), l’axe des prix utilise le style compact : `COMPACT_PRICE_AXIS_WIDTH` (56 px logiques), texte de graduation de prix et de bulle de 11 px, retrait des libellés de 6 px et hauteur de bulle de 18 px ; sinon `layout.y_axis_width` et le style standard (12 px/8 px/20 px) sont conservés. Seuls les graduations de prix, l’étiquette de dernier prix et la bulle de prix du réticule changent ; l’axe temporel, l’infobulle OHLC, les lignes de grille et les autres primitives sont inchangés. `layout.y_axis_width` reste la base grand écran, et `axis_layout_options()` renvoie la valeur configurée plutôt que la largeur compacte. |
 | `locale` | `Locale` | `Locale::ZhCn` | Langue de l’interface. |
 | `tick_formatters` | `AxisTickFormatters` | vide | Callbacks facultatifs de libellés de graduations des axes de prix et de temps. |
 | `tooltip_formatter` | `TooltipFormatter` | vide | Callback facultatif des lignes de l’infobulle OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vide | Surcharges partielles de jetons appliquées par-dessus le thème de base. |
-| `hotkeys` | `HotkeyBindings` | défaut | Touches de navigation intégrées activées et aucune liaison personnalisée. |
+| `hotkeys` | `HotkeyBindings` | default | Touches de navigation intégrées activées, sans remplacement `with_binding` ni raccourci applicatif `with_custom_binding`. |
 | `zoom_enabled` | `bool` | `true` | Autorise les gestes et raccourcis de l’utilisateur à zoomer (molette, zoom clavier et `ZoomIn`/`ZoomOut`) ; le `zoom_at_*` programmatique reste disponible. |
 | `scroll_enabled` | `bool` | `true` | Autorise les gestes et raccourcis de l’utilisateur à défiler (glissement gauche, navigation clavier et `Scroll*`) ; le `scroll_*` programmatique et `set_viewport` restent disponibles. |
 

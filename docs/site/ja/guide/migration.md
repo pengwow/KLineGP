@@ -1,22 +1,64 @@
 ---
 title: バージョンと互換性
-description: バージョン方針、0.2.0 における ChartEvent と Layer の破壊的変更、新しいイベントマーカー API、アップグレード手順を説明します。
+description: バージョン方針とホストのアップグレードガイド。0.3.0 と 0.2.0 の変更、互換性メモ、移行手順を説明します。
 ---
 
 # バージョンと互換性
 
-KLineGP はセマンティックバージョニングに従います。現在のリリースは `0.2.0`（2026-12-25）で、最初の公開リリースは `0.1.0`（2026-12-22）でした。バージョンがまだ 1.0 未満のため、マイナーリリースに破壊的な API 変更が含まれることがあります。このページでは `0.2.0` で変わった内容、どの変更がソースレベルで破壊的か、ホストをアップグレードする方法を説明します。
+KLineGP はセマンティックバージョニングに従います。現在のリリースは `0.3.0` で、最初の公開リリースは `0.1.0`（2026-12-22）でした。バージョンがまだ 1.0 未満のため、マイナーリリースに破壊的な API 変更が含まれることがあります。このページではバージョン方針と、最近のマイナーリリースで導入されたソースコードレベルの変更を説明します。
+
+現在のリリースのインストールピンは[はじめに](getting-started.md)に記載されており、ワークスペースの Cargo マニフェストと一致しています。以下の各節は永続的なリリースノートとして保持され、直前のマイナーリリースやそれより古いバージョンからのアップグレードに利用できます。
 
 ## バージョン方針
 
 - リリースは `SemVer` に従います。`1.0.0` より前はマイナーリリースに破壊的な API 変更が含まれることがあり、パッチリリースは修正用に予約されています。
-- 現在のバージョンは `0.2.0`（2026-12-25 リリース）、最初の公開バージョンは `0.1.0`（2026-12-22 リリース）です。
+- 現在のバージョンは `0.3.0` で、最初の公開バージョンは `0.1.0`（2026-12-22 リリース）です。
+- リリース `0.2.0`（2026-12-25 リリース）では読み取り専用のイベントマーカーレイヤーが追加されました。それより前のバージョンからアップグレードするホスト向けに、下記にその変更を残しています。
 - バージョン履歴とリリースごとの注記はリポジトリの [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) にあります。
 - リリース済みバージョンの API シグネチャは [docs.rs/klinegp](https://docs.rs/klinegp) と [docs.rs/klinegp-core](https://docs.rs/klinegp-core) に公開されています。
+- クレートのバージョンは `overlay_store` JSON 形式バージョンとは独立に SemVer に従います。形式バージョンが変わらない限り、保存済みオーバーレイの移行は不要です。
+- GPUI は正確に固定されています。KLineGP をアップグレードする際は、混在させるのではなく、はじめに記載された対応する GPUI ピンを使用してください。
 
-## 未リリースの 0.3 互換性
+以下の各リリース節は、変更を導入したバージョンごとにまとめた永続的な記録です。新しいバージョンが公開されても、公開済みのアップグレード注記は書き換えられません。
 
-次のマイナーリリース（0.3、未リリース）では、以下のソースコードレベルの変更が入ります。現在公開されているバージョンは引き続き `0.2.0` です。
+アップグレードで 1 つ以上のマイナーリリースを飛ばす場合は、依存関係、enum、構造体の移行手順を漏らさないよう、間にあるすべての節を順番に確認してください。
+
+## 0.4.0 の互換性の変更と追加
+
+`0.3.0` から `0.4.0` へのアップグレードでは、次のソースレベルおよびシリアライズの変更があります：
+
+1. **`OverlayStyle` の色フィールド：** `color_index: u8` が `color: OverlayColor` に置き換わります（パレットインデックス `0..8` は `OverlayColor::Palette(i)`、任意の RGBA は `OverlayColor::Custom(color)`。旧 `color_index: 0` は `OverlayColor::Palette(0)` に相当）。旧 JSON の `color_index` もデシリアライズでき、`Palette` にマッピングされます。
+2. **`OverlayLineStyle`：** `#[non_exhaustive]` と `Dotted` バリアントが追加され、クレート外の `match` には `_` アームが必要です。JSON 出力が `"Solid"`/`"Dashed"` から snake_case の `"solid"`/`"dashed"`（と `"dotted"`）に変わり、読み込みはエイリアスで両方の表記を受理します。
+3. **`overlay_store` のバージョン：** `OVERLAY_FORMAT_VERSION` と書き込まれる `"version"` が `2` になります（スタイルは `"color"` と snake_case の `line_style` を出力）。`deserialize_overlays` は引き続きバージョン `1` と `2`（`1..=2`）を読み込み、v1 データは次回の `serialize_overlays` 保存時に v2 へアップグレードされます。
+4. **`OutputDraw` のバリアント：** もともと `#[non_exhaustive]` だった列挙型に `Step` と `Band { other: OutputId }` が追加され、既存の `_` フォールバックはそのまま使えます。
+5. **`ChartEvent::CustomHotkey`：** もともと `#[non_exhaustive]` だった `ChartEvent` の末尾（`PaneDividerDragged` の後）に追加され、合計 13 バリアントになりました。外部の `match` には `_` を残してください。[イベント](events.md)の説明の通り、`CustomHotkey` は単独でディスパッチされ、12 イベントの状態スナップショットバッチには入りません。
+6. **スタイルパネルのレイアウト構造：** `OverlayStyleEditorLayout` に `hex_input_rect` が追加されます（全体リテラル/分解ではフィールド追加か `..` が必要）。固定高さは `132`→`166`（最小領域 `332×148`→`332×182`）。`controls` は 17→18 件に変わりインデックスが移動します（線種 `8..11`、線幅 `11..14`、塗り/ラベル/リセット/閉じる `14..18`）。`layout.control(...)` の使用を推奨します。
+7. **スタイルパネルの操作 enum：** `OverlayStyleEditorAction` は `#[non_exhaustive]` ではなく、`SetCustomColor(Color)` が追加されるため、外部の網羅的 `match` には腕の追加または `_` が必要です。`SetLineWidth` はプリセット限定ではなく、任意の有限値 `0.5..=8.0` を受け付けます（プリセットは `1.5`/`3.0`/`6.0` のまま）。
+
+```rust
+use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
+
+let style = OverlayStyle {
+    color: OverlayColor::Palette(3), // or OverlayColor::Custom(Color { r: 51, g: 102, b: 204, a: 255 })
+    line_style: OverlayLineStyle::Dotted,
+    ..OverlayStyle::default()
+};
+let name = match style.line_style {
+    OverlayLineStyle::Solid => "solid",
+    OverlayLineStyle::Dashed => "dashed",
+    OverlayLineStyle::Dotted => "dotted",
+    _ => "other", // required outside crate: OverlayLineStyle is now #[non_exhaustive]
+};
+let _ = name;
+```
+
+`0.4.0` の新機能（[カスタムインジケーター](custom-indicators.md)、[描画とオーバーレイ](overlays.md)、[インタラクション](interaction.md)、[軸とフォーマット](axes-and-formatting.md)を参照）：
+- カスタムインジケーター：共有読み取り専用 `IndicatorCatalog`、`Step`/`Band` 出力、出力ごとの `IndicatorOutputStyle` 上書き、`view.indicator_snapshots()` による `IndicatorSnapshot` のキャプチャ（キャプチャのみ。一括復元と `workspace_store` の永続化は 0.5 に延期）。
+- オーバーレイとホットキーなど：`OverlayColor::Custom` RGBA、`Dotted` 点線、hex 入力（`parse_hex_color`、`set_selected_overlay_hex_color`）、一括クエリと削除（`OverlayFilter`、`overlay_ids`、`remove_overlays`、`remove_overlays_matching`）、カスタムホットキー（`CustomHotkeyBinding`、`with_custom_binding` から `ChartEvent::CustomHotkey` を発行）、`BigNumberStyle` を使った `format_big_number` による大きな数のフォーマット。
+
+## 0.3.0 の破壊的変更と追加
+
+0.3.0 は 2026-12-28 にリリースされました。0.2.0 からアップグレードすると、以下のソースコードレベルの変更が発生します。
 
 - `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw`、`Period` が `#[non_exhaustive]` になりました。下流コードの網羅的な match にはワイルドカードの腕（`_`）を追加してください。
 - `Period` に `Second1`、`Second5`、`Second15`、`Second30`、`Year1`、`Custom(PeriodSpec)` が追加され、新しい公開型 `PeriodSpec { unit: PeriodUnit, span: u32 }` と `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }` が導入されます。`"Min1"` などの既存の期間 JSON は読み込めます。カスタム期間は外部タグ形式 `{"Custom":{"unit":"Minute","span":2}}` を使用します。`Custom(PeriodSpec)` がデータを持つため、`Period` はフィールドなしの列挙型ではなくなりました。`period as u8` のような整数キャストはコンパイルできなくなります。下の `tag` マッピングのような明示的な `match`、`label()`、または serde に置き換えてください。
@@ -85,13 +127,14 @@ let config = ChartConfig {
 
 ## アップグレード手順
 
-1. 依存バージョンを更新します。`klinegp = "0.2.0"` を使用し、`gpui = "=0.3.0"` を固定します。計算カーネルだけが必要なホストは `klinegp-core = "0.2.0"` に依存してもかまいません。
-2. `ChartEvent` の網羅的マッチに 2 つのマーカーバリアント（またはワイルドカードアーム）を追加して修正し、`Layer` の網羅的マッチがある場合は `Layer::Marker` 分岐を追加します。
-3. イベントマーカーを使用しない場合、他の変更は必要ありません。新しいイベントやシーンプリミティブは届かず、既存の `SimpleAnnotation` / `SimpleTag`、描画ツール、スタイルエディター、グループ化ツールバー、`overlay_store` v1 JSON、`TooltipFormatter` の動作は変わりません。
-4. マーカーを採用する場合は、[イベントマーカー](markers.md)と[イベント](events.md)を読み、`replace_markers` でデータを提出してください。マーカーは読み取り専用の表示データで、`overlay_store` には書き込まれないことに注意してください。
-5. 追加の完全なリストは CHANGELOG と docs.rs を確認してください。`overlay_store` v1 JSON に移行は不要です。
+1. 依存バージョンを更新します。`klinegp = "0.3.0"` を使用して `gpui = "=0.3.0"` を固定します。計算カーネルだけが必要なホストは `klinegp-core = "0.3.0"` にのみ依存できます。
+2. `#[non_exhaustive]` になった enum（`ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw`、`Period`）の下流の網羅的 match にワイルドカードアーム（`_`）を追加します。
+3. `period as u8` のような `Period` の整数キャストを、明示的な `match`、`label()`、serde に置き換えます。カスタム期間は `PeriodSpec`（`unit: PeriodUnit, span`）と外部タグ形式 JSON `{"Custom": ...}` を使い、`"Min1"` などの既存値は引き続き読み込めます。
+4. 完全な構造体リテラルと網羅的な分解を更新します。`DisplayOptions` には `volume_precision`、`ChartConfig` には `zoom_enabled` と `scroll_enabled` を追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの基点）とパターンの `..` を使います。新しい `SymbolMeta` とビューメソッドの採用は任意です。
+5. `0.2.0` より前（`0.1.0` など）からアップグレードする場合は、上の `0.2.0` の節も適用してください。`Layer` を明示的にマッチさせるときは `Layer::Marker` を処理し、`ChartEvent` の `MarkersChanged` と `MarkerInteractionChanged` をカバーします（明示的なアームまたはワイルドカードアーム）。`replace_markers` と読み取り専用マーカーのモデルは[イベントマーカー](markers.md)を参照してください。
+6. 新しい API を呼び出さないホストに動作変更は必要なく、`overlay_store` v1 JSON の移行も不要です。追加の完全なリスト（新しい `ChartEvent` バリアントやペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
 
-`ChartEvent` の網羅的マッチの修正は次のようになります：
+0.2.0 のマーカーイベントを明示的に扱いつつ、追加される `ChartEvent` バリアントにも対応させるには、次のようにワイルドカードアームを残します：
 
 ```rust
 match event {
@@ -104,7 +147,7 @@ match event {
 ## 互換性とプラットフォーム
 
 - ツールチェーン：Rust 1.100.0（edition 2024）。GPUI は `gpui = "=0.3.0"` に固定されています。
-- リリース環境の検証：macOS arm64 のみ。他のプラットフォームは検証されていません。
+- リリース環境の検証：リリース成果物は macOS arm64 で検証されます。CI は Linux x86_64 と Windows x86_64 でワークスペースのビルドと `klinegp-core`・GPUI のヘッドレステストを実行し、パフォーマンス予算のベースラインは macOS arm64 でのみ計測されます。
 - ライセンス：Apache-2.0。
 - 永続化：`overlay_store` v1 JSON は変わらず、移行は不要です。
 
@@ -114,7 +157,7 @@ match event {
 
 ## 関連リンク
 
-- [はじめに](getting-started.md) — `0.2.0` をインストールし、固定されたツールチェーンを揃える。
+- [はじめに](getting-started.md) — 現在のリリースをインストールし、固定されたツールチェーンを揃える。
 - [機能](capabilities.md) — 全機能面と既知の境界。
 - [イベントマーカー](markers.md) — マーカーのデータモデル、検証、インタラクション、制限。
 - [イベント](events.md) — `ChartEvent` のペイロード、ディスパッチ順、サブスクリプション。

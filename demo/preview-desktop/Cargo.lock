@@ -4033,6 +4033,8 @@ dependencies = [
  "async-channel",
  "gpui",
  "klinegp-core",
+ "smol_str",
+ "thiserror 2.0.21",
  "web-time",
 ]
 

@@ -45,7 +45,9 @@ pub use event::{
     mouse_up_core, pointer_button, pointer_modifiers, scroll_core, scroll_dy_spec,
     scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
 };
-pub use hotkeys::{HotkeyAction, HotkeyBinding, HotkeyBindings, HotkeyKey};
+pub use hotkeys::{
+    CustomHotkeyBinding, HotkeyAction, HotkeyBinding, HotkeyBindingError, HotkeyBindings, HotkeyKey,
+};
 pub use overlay_style::{
     OVERLAY_STYLE_BUTTON_HEIGHT, OVERLAY_STYLE_EDITOR_HEIGHT, OVERLAY_STYLE_EDITOR_MARGIN,
     OVERLAY_STYLE_EDITOR_WIDTH, OVERLAY_STYLE_LINE_WIDTH_PRESETS, OVERLAY_STYLE_SWATCH_SIZE,
@@ -58,6 +60,7 @@ pub use overlay_toolbar_groups::{
 };
 pub use painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 pub use realtime::RealtimeStatus;
+pub use smol_str::SmolStr;
 pub use text::{
     DEFAULT_TEXT_CACHE_CAPACITY, MAX_TEXT_CACHE_CAPACITY, TextCache, TextCacheStats, TextKey,
 };

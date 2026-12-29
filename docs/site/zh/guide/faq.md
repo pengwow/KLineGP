@@ -15,7 +15,7 @@ description: 常见安装、数据、指标、画线、事件标记、Web 演示
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### 应该使用哪个版本？
 
-使用当前 `0.2.0` 版本。它新增了只读事件标记层，也是文档的基线版本。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
+使用 crates.io 上当前最新发布的版本；上方安装片段中的版本即当前发布版本，也是本文档的基线。它包含实时订阅（`DataLoader::subscribe` 与 `push_bar`）、秒级与自定义周期及 `SymbolMeta`、运行时指标窗格、按 id 删除 Overlay 等 0.3 能力。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
 
 **相关链接：** [版本与兼容](migration.md)、[快速开始](getting-started.md)。
 
@@ -77,7 +77,7 @@ gpui = "=0.3.0"
 
 ### 为什么恢复 `overlay_store` JSON 失败？
 
-反序列化会拒绝未知版本（当前格式为 v1）、非法 Overlay 数据、重复 id 与非法 JSON。恢复前请校验文档版本与每个 Overlay，并确保列表内 id 唯一。
+反序列化接受格式版本 `1` 与 `2`（`1..=2`，当前格式为 v2），并拒绝超出该范围的版本（`0` 或大于 `2`）、非法 Overlay 数据、重复 id 与非法 JSON。v1 的 `color_index` 与 `"Solid"` / `"Dashed"` 仍可读取；用 `serialize_overlays` 保存时会写出 v2。恢复前请校验文档版本与每个 Overlay，并确保列表内 id 唯一。
 
 **相关链接：** [画线与覆盖物](overlays.md)、[核心数据类型](api-types.md)。
 

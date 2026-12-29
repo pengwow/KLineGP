@@ -1,6 +1,6 @@
 ---
 title: Premiers pas
-description: Installer KLineGP 0.2.0, aligner les versions de Rust et de GPUI épinglées, créer la première fenêtre et parcourir les exemples.
+description: Installer KLineGP, aligner les versions de Rust et de GPUI épinglées, créer la première fenêtre et parcourir les exemples.
 ---
 
 # Premiers pas
@@ -21,11 +21,11 @@ L’espace de travail contient trois crates :
 
 ## Installation
 
-KLineGP `0.2.0` est publié sur [crates.io](https://crates.io/crates/klinegp) sous licence Apache-2.0. Ajoutez la façade et la dépendance GPUI correspondante au fichier `Cargo.toml` de votre hôte :
+KLineGP est publié sur [crates.io](https://crates.io/crates/klinegp) sous licence Apache-2.0. Ajoutez la façade et la dépendance GPUI correspondante au fichier `Cargo.toml` de votre hôte :
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +33,7 @@ Pour utiliser uniquement les données, les indicateurs et la construction de sc�
 
 ```toml
 [dependencies]
-klinegp-core = "0.2.0"
+klinegp-core = "0.3.0"
 ```
 
 Référence de l’API : [docs.rs/klinegp](https://docs.rs/klinegp) et [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Historique des versions : [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

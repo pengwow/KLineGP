@@ -8,8 +8,8 @@ use gpui::{
     size,
 };
 use klinegp_core::{
-    Bar, Color, DataPoint, IndicatorId, Layer, Locale, OverlayId, OverlayKind, OverlayLineStyle,
-    OverlayStyle, Period, Prim, Scene, Series, SymbolId, Theme,
+    Bar, Color, DataPoint, IndicatorId, Layer, Locale, OverlayColor, OverlayId, OverlayKind,
+    OverlayLineStyle, OverlayStyle, Period, Prim, Scene, Series, SymbolId, Theme,
 };
 use klinegp_gpui::{
     ChartConfig, ChartEvent, ChartEventListener, KLineChartView, OVERLAY_STYLE_EDITOR_HEIGHT,
@@ -239,7 +239,7 @@ fn style_editor_clicks_update_scene_atomically_with_toolbar_and_preserve_selecti
         layout.rect.top(),
         toolbar.rect.bottom() + OVERLAY_STYLE_EDITOR_MARGIN
     );
-    assert_eq!(layout.controls.len(), 17);
+    assert_eq!(layout.controls.len(), 18);
     for control in &layout.controls {
         let should_enable = !matches!(
             control.action,
@@ -304,7 +304,7 @@ fn style_editor_clicks_update_scene_atomically_with_toolbar_and_preserve_selecti
     let palette = snapshot(cx, &view, |view| view.theme().series_palette);
     let viewport = snapshot(cx, &view, |view| view.viewport());
     let events = install_listener(cx, &view);
-    for index in [0usize, 8, 9, 15] {
+    for index in [0usize, 8, 10, 15] {
         let actual = cx.debug_bounds(format!("overlay-style-{index}").leak());
         let actual = actual.expect("style control rendered");
         let expected = layout.controls[index].rect;
@@ -339,7 +339,10 @@ fn style_editor_clicks_update_scene_atomically_with_toolbar_and_preserve_selecti
 
     // 真实 GPUI 点击：颜色、虚线、线宽、填充都立即反映到 scene。
     click_control(cx, &view, OverlayStyleEditorAction::SetColor(2));
-    assert_eq!(selected_style(cx, &view, id).color_index, 2);
+    assert_eq!(
+        selected_style(cx, &view, id).color,
+        OverlayColor::Palette(2)
+    );
     let mut lines = overlay_lines(&scene(cx, &view));
     assert!(!lines.is_empty(), "Rect renders clipped border lines");
     assert!(
@@ -349,7 +352,7 @@ fn style_editor_clicks_update_scene_atomically_with_toolbar_and_preserve_selecti
     );
     let changed = take_events(&events);
     assert!(
-        changed.iter().any(|event| matches!(event, ChartEvent::OverlaysChanged { overlays } if overlays.iter().any(|overlay| overlay.id == id && overlay.style.color_index == 2))),
+        changed.iter().any(|event| matches!(event, ChartEvent::OverlaysChanged { overlays } if overlays.iter().any(|overlay| overlay.id == id && overlay.style.color == OverlayColor::Palette(2)))),
         "style change emits updated overlays: {changed:?}"
     );
     assert!(changed.iter().all(|event| !matches!(
@@ -570,8 +573,12 @@ fn style_capabilities_and_atomic_rejections_cover_rect_fibonacci_and_non_fill_ki
         OverlayStyleEditorAction::SetColor(u8::MAX)
     ));
     assert!(
-        !apply(cx, &view, OverlayStyleEditorAction::SetLineWidth(2.0)),
-        "non-preset width rejected by editor API"
+        !apply(cx, &view, OverlayStyleEditorAction::SetLineWidth(0.4)),
+        "out-of-range width rejected by editor API"
+    );
+    assert!(
+        !apply(cx, &view, OverlayStyleEditorAction::SetLineWidth(9.0)),
+        "width above 8.0 rejected by editor API"
     );
     assert!(!apply(
         cx,
@@ -612,7 +619,7 @@ fn style_capabilities_and_atomic_rejections_cover_rect_fibonacci_and_non_fill_ki
         !apply(cx, &view, OverlayStyleEditorAction::Reset),
         "default reset is a no-op"
     );
-    // 已有宿主可直接用 set_overlay_style 设置任意合法线宽；面板只提供三个常用预设。
+    // 面板动作与 set_overlay_style 均接受 0.5..=8.0 内任意线宽；面板按钮只提供三个常用预设。
     let arbitrary = OverlayStyle {
         line_width: 2.0,
         ..OverlayStyle::default()
@@ -814,6 +821,7 @@ fn style_editor_layout_is_localized_and_hides_for_narrow_area_or_param_dialog(
             "Color 8",
             "Solid",
             "Dashed",
+            "Dotted",
             "1.5 px",
             "3 px",
             "6 px",
@@ -848,9 +856,27 @@ fn style_editor_layout_is_localized_and_hides_for_narrow_area_or_param_dialog(
         (
             layout.rect.left() + 8.0,
             layout.rect.top() + 64.0,
-            72.0,
+            48.0,
             26.0
         )
+    );
+    let dashed = layout
+        .control(OverlayStyleEditorAction::SetLineStyle(
+            OverlayLineStyle::Dashed,
+        ))
+        .unwrap();
+    assert_eq!(
+        (dashed.rect.left(), dashed.rect.width),
+        (layout.rect.left() + 60.0, 48.0)
+    );
+    let dotted = layout
+        .control(OverlayStyleEditorAction::SetLineStyle(
+            OverlayLineStyle::Dotted,
+        ))
+        .unwrap();
+    assert_eq!(
+        (dotted.rect.left(), dotted.rect.width, dotted.label),
+        (layout.rect.left() + 112.0, 48.0, "Dotted")
     );
     let six = layout
         .control(OverlayStyleEditorAction::SetLineWidth(6.0))
@@ -875,21 +901,21 @@ fn style_editor_layout_is_localized_and_hides_for_narrow_area_or_param_dialog(
         )
     );
 
-    // 最小宽度刚好容纳 316 + 2×8；再窄 1 px 或高度不足则整体隐藏，不挤压/裁剪。
-    cx.simulate_resize(size(px(332.0), px(148.0)));
+    // 最小尺寸刚好容纳面板 + 2×8 外边距（332×182）；再窄/矮 1 px 则整体隐藏，不挤压/裁剪。
+    cx.simulate_resize(size(px(332.0), px(182.0)));
     draw(cx);
     let exact = snapshot(cx, &view, |view| {
         view.overlay_style_editor_layout()
             .expect("exact minimum size fits")
     });
     assert_eq!((exact.rect.left(), exact.rect.top()), (8.0, 8.0));
-    cx.simulate_resize(size(px(331.0), px(148.0)));
+    cx.simulate_resize(size(px(331.0), px(182.0)));
     draw(cx);
     assert_eq!(
         snapshot(cx, &view, |view| view.overlay_style_editor_layout()),
         None
     );
-    cx.simulate_resize(size(px(332.0), px(147.0)));
+    cx.simulate_resize(size(px(332.0), px(181.0)));
     draw(cx);
     assert_eq!(
         snapshot(cx, &view, |view| view.overlay_style_editor_layout()),
@@ -991,7 +1017,7 @@ fn style_editor_close_button_clears_selection_without_deleting_overlay(cx: &mut 
         control.rect
     });
     assert_eq!(
-        cx.debug_bounds("overlay-style-16"),
+        cx.debug_bounds("overlay-style-17"),
         Some(gpui::Bounds {
             origin: point(px(close.left() as f32), px(close.top() as f32)),
             size: size(px(close.width as f32), px(close.height as f32)),

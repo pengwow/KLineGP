@@ -15,7 +15,7 @@ A host that depends on the chart library must use the same GPUI version as `klin
 
 ```toml
 [dependencies]
-klinegp = "0.2.0"
+klinegp = "0.3.0"
 gpui = "=0.3.0"
 ```
 
@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Which version should I use?
 
-Use the current `0.2.0` release. It adds the read-only event-marker layer and is the baseline for the documentation. Version changes are listed in [Versions & Compatibility](migration.md) and in the repository CHANGELOG.
+Use the latest release published on crates.io; the version in the install snippet above is the current release and the baseline for this documentation. It includes 0.3 capabilities such as real-time subscriptions (`DataLoader::subscribe` and `push_bar`), second and custom periods with `SymbolMeta`, runtime indicator panes, and removing an Overlay by id. Version changes are listed in [Versions & Compatibility](migration.md) and in the repository CHANGELOG.
 
 **Related:** [Versions & Compatibility](migration.md), [Getting Started](getting-started.md).
 
@@ -77,7 +77,7 @@ For custom indicators, update parameters with `set_registered_indicator_params`;
 
 ### Why does restoring `overlay_store` JSON fail?
 
-Deserialization rejects unknown versions (the current format is v1), invalid Overlay data, duplicate ids and malformed JSON. Validate the document version and each Overlay before restoring, and keep ids unique in the list.
+Deserialization accepts format versions `1` and `2` (`1..=2`, current format is v2) and rejects versions outside that range (`0` or greater than `2`), invalid Overlay data, duplicate ids and malformed JSON. Version 1 `color_index` and `"Solid"` / `"Dashed"` values are still read; saving with `serialize_overlays` writes v2. Validate the document version and each Overlay before restoring, and keep ids unique in the list.
 
 **Related:** [Overlays & Drawing](overlays.md), [Core Data Types](api-types.md).
 

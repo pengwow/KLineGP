@@ -152,7 +152,7 @@ See [Events](events.md) for payloads, dispatch order and subscription APIs. Host
 
 ## Related
 
-- [Events](events.md) — the twelve chart events and how marker events are dispatched.
+- [Events](events.md) — the 13 chart events and how marker events are dispatched.
 - [Overlays & Drawing](overlays.md) — user-drawn objects that are separate from read-only markers.
 - [Capabilities](capabilities.md) — the full feature surface and global boundaries.
 - [View API Reference](api-view.md) — the grouped marker methods on `KLineChartView`.

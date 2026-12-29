@@ -170,6 +170,23 @@ let tooltip_formatter = TooltipFormatter::new().with_lines(|context: TooltipCont
 view.set_tooltip_formatter(tooltip_formatter, cx);
 ```
 
+## 大数格式化
+
+`format_big_number(value: f64, decimals: u8, style: BigNumberStyle) -> String` 用 `BigNumberStyle::{International, Chinese}`（`Clone`、`Copy`、`Debug`、`PartialEq`、`Eq`）把大数值格式化为带后缀的短字符串；`format_decimal` 仍是可选千分位/去尾零的定点格式化函数。
+
+- `decimals` 夹到 `MAX_PRICE_PRECISION`（`12`）。`NaN`、`inf`、`-inf` 与 `format_decimal` 一致（`"NaN"`、`"inf"`、`"-inf"`）；零、`-0.0` 以及四舍五入到零的小负数输出不带负号的固定小数位数值（如 `"0.00"`）。不加千分位逗号。
+- 绝对值达到档位阈值才加后缀：`International` 为 `K`(1e3) / `M`(1e6) / `B`(1e9) / `T`(1e12)，`Chinese` 为 `万`(1e4) / `亿`(1e8) / `万亿`(1e12)。低于最小档原样输出固定小数位数值，如 `format_big_number(999.0, 2, BigNumberStyle::International) == "999.00"`。
+- 升档按**四舍五入后的显示值**判断（`International` 相邻比 1000、`Chinese` 相邻比 10000，可连跨多级），最高档不再升档：`99_999_996.0`（2 位小数、`Chinese`）得到 `"1.00亿"`，`1.5e16`（`Chinese`）得到 `"15000.00万亿"`；负数保留 `-` 并按绝对值升档（`-1234.5` -> `"-1.23K"`）。
+
+```rust
+use klinegp_core::{BigNumberStyle, format_big_number};
+
+assert_eq!(format_big_number(999_999.6, 2, BigNumberStyle::International), "1.00M");
+assert_eq!(format_big_number(99_999_996.0, 2, BigNumberStyle::Chinese), "1.00亿");
+assert_eq!(format_big_number(1.5e15, 2, BigNumberStyle::International), "1500.00T");
+assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K");
+```
+
 ## 限制
 
 - 时区仅支持固定 UTC 偏移，不支持 IANA 时区、夏令时或区域化日期格式。

@@ -18,8 +18,10 @@ description: 공개 오류 열거형, 검증 진입점, 재시도 플래그, 콜
 | `ChartMarker::validate()`와 `validate_markers(&[ChartMarker])` | `MarkerError` |
 | `OverlayEnvelope::validate()`, `serialize_overlays`, `deserialize_overlays` | `OverlayEnvelopeError` |
 | `PriceScale::validate()` | `ScaleError` |
-| `IndicatorRegistry::register`; `IndicatorRegistry::build`와 View의 사용자 정의 지표 생성/업데이트(`create_registered_indicator`, `set_registered_indicator_params`) | `IndicatorDefinitionError`; `IndicatorBuildError` |
+| `IndicatorRegistry::register`, `IndicatorCatalogBuilder::register`, `IndicatorRegistry::build` 및 View 사용자 지정 지표 생성·갱신(`create_registered_indicator`, `set_registered_indicator_params`) | `IndicatorDefinitionError`; `IndicatorBuildError` |
 | `KLineChartView::export_svg` | `SvgExportError` |
+| `parse_hex_color(&str)`, `KLineChartView::set_selected_overlay_hex_color(hex, cx)` | `HexColorError` |
+| `CustomHotkeyBinding::new(id, key, modifiers)` | `HotkeyBindingError` |
 
 ## 도메인별 오류 타입
 
@@ -43,10 +45,14 @@ description: 공개 오류 열거형, 검증 진입점, 재시도 플래그, 콜
 
 `InvalidRelation`이 담는 관계 제약에는 MACD의 `fast < slow`, SMA의 `weight <= period`, AO의 `short < long`, SAR의 start factor가 max factor를 넘지 않는다는 것이 있습니다. 매개변수 대화상자에 표시할 수 있는 지역화된 메시지를 얻으려면 `IndicatorParamError::localized_message(locale)`을 호출하세요.
 
+Band 검증은 등록 시(`IndicatorRegistry` / `IndicatorCatalogBuilder`)와 런타임 빌드 시 모두 수행됩니다. `other`가 범위를 벗어나거나 자기 참조(Band 자신의 `OutputId`와 같은 `other`)이거나 대상 출력의 `draw`가 `Line` 또는 `Step`이 아니면 등록 시 `IndicatorDefinitionError::Invalid`, 빌드 시 `IndicatorBuildError::Invalid`로 실패합니다. `IndicatorOutputStyle::validate()`는 `bool`을 반환하며 `line_width`가 `None` 또는 `0.5..=8.0` 범위의 유한 값인지 검사합니다.
+
 ### 오버레이와 영속화
 
-- `OverlayError::{WrongAnchorCount { kind, expected, got }, NonFiniteAnchor { index, field }, InvalidColorIndex { color_index }, InvalidLineWidth { line_width }, DuplicateId { index, id }, TooManyAnchors { kind, maximum, got }, InvalidText { kind }, TextTooLong { kind, maximum, length }, UnexpectedText { kind }, IdExhausted}`. `InvalidLineWidth`는 `0.5..=8.0` 범위를 벗어난 값을 거부하고 `InvalidColorIndex`는 8 이상의 인덱스를 거부합니다.
-- `OverlayEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidOverlay { index, source }, DuplicateId { index, id }}`, 그리고 `OVERLAY_FORMAT_VERSION = 1`. `InvalidOverlay`는 0 기반 `index`와 코어 `OverlayError`를 `source`로 담습니다. 알 수 없는 버전은 조용히 업그레이드되지 않고 보고됩니다.
+- `OverlayError::{WrongAnchorCount { kind, expected, got }, NonFiniteAnchor { index, field }, InvalidColorIndex { color_index }, InvalidLineWidth { line_width }, DuplicateId { index, id }, TooManyAnchors { kind, maximum, got }, InvalidText { kind }, TextTooLong { kind, maximum, length }, UnexpectedText { kind }, IdExhausted}`. `InvalidLineWidth`는 `0.5..=8.0` 밖의 값을 거부합니다. `InvalidColorIndex`는 `OverlayColor::validate()`가 `OverlayColor::Palette` 인덱스가 8 이상일 때 반환합니다(오류 필드명은 여전히 `color_index`). `OverlayColor::Custom`은 색상 검증에 실패하지 않습니다.
+- `OverlayEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidOverlay { index, source }, DuplicateId { index, id }}`이며 `OVERLAY_FORMAT_VERSION = 2`입니다. 읽기는 버전 `1..=2`(`1`과 `2`)를 허용하고 `0` 또는 `> 2`는 `UnsupportedVersion { found, expected: 2 }`를 반환합니다. 의미상 잘못된 Overlay(앵커 오류, 팔레트 인덱스 >= 8, 선 두께가 `0.5..=8.0` 밖)는 JSON 파싱 오류가 아니라 `source`에 코어 `OverlayError`를 담은 `InvalidOverlay { index, source }`를 반환합니다.
+- `HexColorError`는 `thiserror`로 구현된 오류 열거형으로 현재 `HexColorError::InvalidFormat` 하나만 있습니다. `parse_hex_color`는 trim 후 `#RRGGBB` 또는 `#RRGGBBAA` ASCII hex가 아닌 입력에 이 오류를 반환합니다. `set_selected_overlay_hex_color`는 상태를 바꾸지 않고 `Err`로 전달합니다.
+- `HotkeyBindingError`는 `thiserror`로 `std::error::Error`를 구현합니다. `CustomHotkeyBinding::new`는 `id.trim()`이 비면 `HotkeyBindingError::EmptyId`, `id.len() > 128` 바이트면 `HotkeyBindingError::IdTooLong`을 반환합니다(정확히 128바이트는 유효). `with_custom_binding`은 이미 생성된 `CustomHotkeyBinding`을 받습니다.
 
 ### 마커
 
@@ -65,7 +71,7 @@ description: 공개 오류 열거형, 검증 진입점, 재시도 플래그, 콜
 - **마커:** 정확히 히트하지 않은 Bar 앵커, 플롯 밖의 Point 앵커, 플롯보다 넓은 버블, 피할 공간이 없는 쪽은 해당 마커를 현재 프레임에서만 건너뛰게 합니다. 호스트 목록은 바뀌지 않습니다. 오래된 호버나 고정 id는 자동으로 정리됩니다.
 - **로딩:** generation 불일치는 응답 전체를 `LoadApply::Stale`로 버립니다. 일치하는 진행 중 요청이 없는 중복 또는 위조 응답은 부작용 없이 `LoadApply::Ignored`가 됩니다. `Failed { retryable }`이 `retry_load`로 재시도할 수 있는지 결정합니다.
 - **축:** 잘못된 `AxisRange::Fixed`는 `Auto`로 폴백합니다. 양수가 아닌 Log 하한이나 양수 기준이 없는 Percent 스케일은 `ScaleWarning`과 함께 Linear로 저하됩니다. `add_y_axis`는 중복 id나 알 수 없는 패널에 `false`를 반환합니다. `create_indicator_on_axis`는 알 수 없는 축 id를 기본 축으로 정규화합니다. `convert_*_on_axis`는 알 수 없는 축에 폴백 없이 `None`을 반환합니다.
-- **영속화:** `overlay_store`는 알 수 없는 버전, 잘못된 Overlay, 중복 id, 잘못된 JSON을 거부합니다. `replace_overlays`와 `replace_markers`는 먼저 목록 전체를 검증하므로 실패해도 이전 상태가 그대로 남습니다.
+- **영속성:** `overlay_store`는 `1..=2` 버전을 허용하고 `1..=2` 밖의 버전, 잘못된 Overlay, 중복 id, 망가진 JSON을 거부합니다. `replace_overlays`와 `replace_markers`는 전체 목록을 먼저 검증하므로 실패하면 기존 상태가 유지됩니다.
 - **`Result`가 아닌 진입점:** `set_overlay_style`, `set_overlay_text` 등의 setter는 `bool`을 반환하고 실패 시 상태를 바꾸지 않습니다. `create_indicator`는 잘못된 키나 알 수 없는 패널에 `None`을 반환합니다.
 
 ## 호스트 처리 지침

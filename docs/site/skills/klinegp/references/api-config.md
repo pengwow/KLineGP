@@ -19,14 +19,14 @@
 | `display` | `DisplayOptions` | `DisplayOptions::default()` | Global price and volume precision, grouping, trailing zeros, time zone and tooltip suffix; per-symbol precision is a runtime override, not a `ChartConfig` field. |
 | `theme_toggle` | `bool` | `false` | Appends a theme button when `overlay_toolbar` is also `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Folds the 18 drawing tools into four grouped menus when the toolbar is shown. |
-| `overlay_style_editor` | `bool` | `false` | Shows the selected-overlay style panel at the top-right of the chart. |
+| `overlay_style_editor` | `bool` | `false` | Shows the `316 × 166` selected-overlay style panel at the top-right of the chart (8 palette swatches, Solid / Dashed / Dotted, width presets, hex custom color input, fill, labels, reset, close). |
 | `show_last_price_line` | `bool` | `false` | Draws a dashed horizontal line at the last close with a matching price tag on the right axis. |
 | `responsive_price_axis` | `bool` | `false` | Enables responsive price-axis switching by window viewport width. When the viewport width is below `COMPACT_PRICE_AXIS_BREAKPOINT` (1280 logical px), the price axis uses the compact style: `COMPACT_PRICE_AXIS_WIDTH` (56 logical px), 11px price tick and bubble text, 6px label inset and 18px bubble height; otherwise `layout.y_axis_width` and the standard style (12px/8px/20px) are kept. Only price ticks, the last-price tag and the crosshair price bubble change; the time axis, OHLC tooltip, grid lines and other primitives are unchanged. `layout.y_axis_width` remains the wide-screen baseline, and `axis_layout_options()` returns the configured value rather than the compact width. |
 | `locale` | `Locale` | `Locale::ZhCn` | UI language. |
 | `tick_formatters` | `AxisTickFormatters` | empty | Optional price and time axis tick label callbacks. |
 | `tooltip_formatter` | `TooltipFormatter` | empty | Optional OHLC tooltip line callback. |
 | `theme_overrides` | `ThemeOverrides` | empty | Partial token overrides applied on top of the base theme. |
-| `hotkeys` | `HotkeyBindings` | default | Built-in navigation keys enabled and no custom bindings. |
+| `hotkeys` | `HotkeyBindings` | default | Built-in navigation keys enabled, with no `with_binding` overrides and no `with_custom_binding` application hotkeys. |
 | `zoom_enabled` | `bool` | `true` | Allows user gestures and shortcuts to zoom (wheel, keyboard zoom and `ZoomIn`/`ZoomOut`); programmatic `zoom_at_*` stays available. |
 | `scroll_enabled` | `bool` | `true` | Allows user gestures and shortcuts to pan (left-drag, keyboard navigation and `Scroll*`); programmatic `scroll_*` and `set_viewport` stay available. |
 

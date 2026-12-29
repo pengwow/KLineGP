@@ -36,19 +36,21 @@ pub use data::{
     SeriesError, SymbolId, SymbolMeta, Tick, TickError, TickOutcome,
 };
 pub use format::{
-    DisplayOptions, MAX_PRICE_PRECISION, TimeZoneOffset, format_change_percent_with_options,
-    format_decimal, format_price_with_options, format_time_label_in_zone,
-    format_tooltip_time_in_zone, format_volume_with_options,
+    BigNumberStyle, DisplayOptions, MAX_PRICE_PRECISION, TimeZoneOffset, format_big_number,
+    format_change_percent_with_options, format_decimal, format_price_with_options,
+    format_time_label_in_zone, format_tooltip_time_in_zone, format_volume_with_options,
 };
 pub use geometry::{Point, Rect};
 pub use i18n::Locale;
 pub use indicator::{
     CustomIndicatorKey, DialogKeyOutcome, Indicator, IndicatorBinding, IndicatorBuildError,
-    IndicatorDefId, IndicatorDefinition, IndicatorDefinitionError, IndicatorEntry, IndicatorId,
-    IndicatorKey, IndicatorKind, IndicatorParamError, IndicatorParamSpec, IndicatorParams,
-    IndicatorRegistry, IndicatorRuntime, IndicatorSet, IndicatorSpec, IndicatorState,
-    OUTPUT_BLOCK_SIZE, OutputBlocks, OutputColor, OutputDraw, OutputId, OutputSpec, ParamDialog,
-    SyncStats, create_indicator, default_analysis_indicators,
+    IndicatorCatalog, IndicatorCatalogBuilder, IndicatorDefId, IndicatorDefinition,
+    IndicatorDefinitionError, IndicatorEntry, IndicatorId, IndicatorKey, IndicatorKind,
+    IndicatorOutputSnapshot, IndicatorOutputStyle, IndicatorParamError, IndicatorParamSpec,
+    IndicatorParams, IndicatorRegistry, IndicatorRuntime, IndicatorSet, IndicatorSnapshot,
+    IndicatorSnapshotSpec, IndicatorSpec, IndicatorState, MAX_INDICATOR_LINE_WIDTH,
+    MIN_INDICATOR_LINE_WIDTH, OUTPUT_BLOCK_SIZE, OutputBlocks, OutputColor, OutputDraw, OutputId,
+    OutputSpec, ParamDialog, SyncStats, create_indicator, default_analysis_indicators,
 };
 pub use input::{
     Action, ChartState, CrosshairState, DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome,
@@ -78,13 +80,15 @@ pub use marker::{
     validate_markers,
 };
 pub use overlay::{
-    DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, OVERLAY_BRUSH_MAX_ANCHORS,
-    OVERLAY_DEFAULT_LINE_WIDTH, OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_HIT_RADIUS,
-    OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE, OVERLAY_LABEL_FONT_SIZE, OVERLAY_MAX_LINE_WIDTH,
-    OVERLAY_MIN_LINE_WIDTH, OVERLAY_SNAP_TOLERANCE_PX, OVERLAY_TEXT_FONT_SIZE,
-    OVERLAY_TEXT_MAX_CHARS, Overlay, OverlayError, OverlayHit, OverlayId, OverlayKind,
-    OverlayLineStyle, OverlayPart, OverlayStyle, SnapOptions, fib_levels, hit_test_overlay,
-    next_overlay_id, overlay_screen_points, snap_point, validate_overlays,
+    DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, HexColorError,
+    OVERLAY_BRUSH_MAX_ANCHORS, OVERLAY_DEFAULT_LINE_WIDTH, OVERLAY_FILL_ALPHA,
+    OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE,
+    OVERLAY_LABEL_FONT_SIZE, OVERLAY_MAX_LINE_WIDTH, OVERLAY_MIN_LINE_WIDTH,
+    OVERLAY_SNAP_TOLERANCE_PX, OVERLAY_TEXT_FONT_SIZE, OVERLAY_TEXT_MAX_CHARS, Overlay,
+    OverlayColor, OverlayError, OverlayFilter, OverlayHit, OverlayId, OverlayKind,
+    OverlayLineStyle, OverlayPart, OverlayRemoval, OverlayStyle, SnapOptions, fib_levels,
+    format_hex_color, hit_test_overlay, next_overlay_id, overlay_screen_points, parse_hex_color,
+    snap_point, validate_overlays,
 };
 pub use realtime::DirtyFlag;
 pub use scale::{
@@ -97,27 +101,34 @@ pub use scale::{
 pub use scene::{
     AREA_FILL_ALPHA, AREA_LINE_WIDTH, AREA_POINT_RADIUS, AXIS_BUBBLE_CORNER_RADIUS,
     AXIS_BUBBLE_HEIGHT, BuildStats, CROSSHAIR_TEXT_WIDTH_FACTOR, ChartStyle, ClipId, DIALOG_WIDTH,
-    Dash, DialogLayout, INDICATOR_CIRCLE_RADIUS, INDICATOR_LINE_WIDTH, LEGEND_FONT_SIZE,
-    LEGEND_HIT_HEIGHT, LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT, LEGEND_PAD_LEFT,
-    LEGEND_PAD_RIGHT, LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LOAD_BANNER_FONT_SIZE,
-    LOAD_BANNER_HEIGHT, LOAD_BANNER_MARGIN, Layer, LegendAction, LegendHit, LoadBannerLayout,
-    LodLevel, OverlayRenderContext, PriceAxisStyle, Prim, Scene, SceneBuilder, ScenePrim,
+    Dash, DialogLayout, INDICATOR_BAND_DENSE_BAR_WIDTH, INDICATOR_BAND_FILL_ALPHA,
+    INDICATOR_CIRCLE_RADIUS, INDICATOR_LINE_WIDTH, LEGEND_FONT_SIZE, LEGEND_HIT_HEIGHT,
+    LEGEND_HIT_PAD_X, LEGEND_ITEM_GAP, LEGEND_LINE_HEIGHT, LEGEND_PAD_LEFT, LEGEND_PAD_RIGHT,
+    LEGEND_PAD_TOP, LEGEND_TEXT_WIDTH_FACTOR, LOAD_BANNER_FONT_SIZE, LOAD_BANNER_HEIGHT,
+    LOAD_BANNER_MARGIN, Layer, LegendAction, LegendHit, LoadBannerLayout, LodLevel,
+    OverlayRenderContext, PriceAxisStyle, Prim, Scene, SceneBuilder, ScenePrim,
     TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP,
     TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, TextAlign, TextBaseline, build_background,
     build_candles, build_candles_with_style, build_crosshair, build_crosshair_with_options,
-    build_crosshair_with_options_and_tooltip_formatter, build_grid, build_indicator_circles,
-    build_indicator_circles_with_blocks, build_indicator_histogram,
-    build_indicator_histogram_with_blocks, build_indicator_lines,
-    build_indicator_lines_with_blocks, build_last_price_line, build_last_price_line_with_style,
-    build_legends, build_legends_with_locale, build_legends_with_locale_and_crosshair,
-    build_load_banner, build_load_banner_with_locale, build_markers, build_overlays,
-    build_overlays_with_context, build_pane_axes, build_pane_axes_with_y_axis_ticks,
-    build_pane_axes_with_y_axis_ticks_with_style, build_pane_background, build_pane_crosshair,
-    build_pane_crosshair_with_options, build_pane_crosshair_with_options_and_tooltip_formatter,
+    build_crosshair_with_options_and_tooltip_formatter, build_grid, build_indicator_band,
+    build_indicator_band_with_blocks, build_indicator_circles, build_indicator_circles_with_blocks,
+    build_indicator_circles_with_blocks_and_style, build_indicator_circles_with_style,
+    build_indicator_histogram, build_indicator_histogram_with_blocks,
+    build_indicator_histogram_with_blocks_and_style, build_indicator_histogram_with_style,
+    build_indicator_lines, build_indicator_lines_with_blocks,
+    build_indicator_lines_with_blocks_and_style, build_indicator_lines_with_style,
+    build_indicator_step, build_indicator_step_with_blocks, build_last_price_line,
+    build_last_price_line_with_style, build_legends, build_legends_with_locale,
+    build_legends_with_locale_and_crosshair, build_load_banner, build_load_banner_with_locale,
+    build_markers, build_overlays, build_overlays_with_context, build_pane_axes,
+    build_pane_axes_with_y_axis_ticks, build_pane_axes_with_y_axis_ticks_with_style,
+    build_pane_background, build_pane_crosshair, build_pane_crosshair_with_options,
+    build_pane_crosshair_with_options_and_tooltip_formatter,
     build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
     build_param_dialog, build_price_axis, build_time_axis, decide_lod, last_price_tag_geometry,
     last_price_tag_geometry_with_style, layout_param_dialog, legend_hit,
     price_tick_text_overlaps_bubble, price_tick_text_overlaps_bubble_with_font_size,
+    resolved_indicator_color,
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme, ThemeOverrides};

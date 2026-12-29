@@ -73,6 +73,10 @@ jobs:
         working-directory: docs/site
         run: npm ci
 
+      - name: Run docs unit tests
+        working-directory: docs/site
+        run: npm run test:unit
+
       - name: Build docs
         working-directory: docs/site
         env:

@@ -5,7 +5,7 @@ description: Gruppierte Kurzreferenz der KLineChartView-Methoden, vom Laden der 
 
 # View-API-Referenz
 
-Diese Seite ist eine gruppierte Kurzreferenz der öffentlichen Methoden von `KLineChartView` auf Basis `0.2.0`. Jede Tabelle listet einen Methodennamen mit einer einzeiligen Verhaltensnotiz; vollständige Parametertypen, Rückgabetypen und Dokumentationskommentare stehen auf [docs.rs/klinegp](https://docs.rs/klinegp). Die Methoden sind nach Funktionsbereichen statt nach Quellreihenfolge gruppiert, und jede hier aufgeführte Methode ist aus Host-Code aufrufbar. Für Durchläufe siehe [Datenanbindung](data-integration.md), [Indikatoren](indicators.md), [Zeichnen & Overlays](overlays.md) und [Funktionen](capabilities.md).
+Diese Seite ist eine gruppierte Kurzreferenz der öffentlichen Methoden von `KLineChartView` im aktuellen Release. Jede Tabelle listet einen Methodennamen mit einer einzeiligen Verhaltensnotiz; vollständige Parametertypen, Rückgabetypen und Dokumentationskommentare stehen auf [docs.rs/klinegp](https://docs.rs/klinegp). Die Methoden sind nach Funktionsbereichen statt nach Quellreihenfolge gruppiert, und jede hier aufgeführte Methode ist aus Host-Code aufrufbar. Für Durchläufe siehe [Datenanbindung](data-integration.md), [Indikatoren](indicators.md), [Zeichnen & Overlays](overlays.md) und [Funktionen](capabilities.md).
 
 Eine typische Host-Sequenz berührt mehrere Gruppen nacheinander:
 
@@ -132,6 +132,9 @@ Jede `scroll_*`- / `zoom_at_*`-Methode löst eine `ViewportAction` nach `Visible
 | `create_registered_indicator(pane, key, cx)` | Erstellt eine Instanz aus einer registrierten Definition auf der primären Achse des Bereichs. |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | Erstellt eine registrierte Instanz gebunden an eine bestimmte Y-Achse (unbekannte Achsen-ID fällt auf die primäre Achse zurück). |
 | `set_registered_indicator_params(id, key, cx)` | Ersetzt die Parameter einer registrierten Instanz (nur gleiche Definition); ein Fehler behält die alte Instanz. |
+| `set_indicator_catalog(Option<Arc<IndicatorCatalog>>) -> bool` / `indicator_catalog()` | Geteilten Nur-Lese-Katalog einhängen/entfernen (`true` nur bei anderem `Arc`, kein Rebuild oder `notify`) oder lesen. |
+| `set_indicator_output_style(id, output, style, cx) -> bool` / `clear_indicator_output_style(id, output, cx) -> bool` / `indicator_output_style(id, output)` | `IndicatorOutputStyle` je Ausgabe setzen/löschen/lesen; ungültig oder gleich liefert `false` ohne Notify, Änderungen leeren den Szenen-Cache und benachrichtigen. |
+| `indicator_snapshots() -> Vec<IndicatorSnapshot>` | Nur-Lese-Erfassung von `IndicatorSnapshot { spec, pane, y_axis_id, outputs }` in Einfügereihenfolge ohne `notify`/Cache-Effekte (nur Erfassung). |
 
 ## Y-Achsen
 
@@ -159,6 +162,10 @@ Jede `scroll_*`- / `zoom_at_*`-Methode löst eine `ViewportAction` nach `Visible
 | `select_overlay(id, cx)` | Wählt ein sichtbares Overlay aus. |
 | `delete_selected_overlay(cx)` | Löscht das ausgewählte Overlay, sofern es nicht gesperrt ist. |
 | `remove_overlay(id, cx)` | Löscht das Overlay mit dieser ID, sofern es nicht gesperrt ist; eine unbekannte ID oder ein gesperrtes Objekt liefert `false` ohne Nebenwirkungen. Das Löschen des ausgewählten Overlays hebt die Auswahl auf; das aktive Zeichenwerkzeug bleibt erhalten, ein Zeichenentwurf wird verworfen und Zeiger-Transienten sowie das Fadenkreuz werden zurückgesetzt. Anders als diese Methode löscht `clear_overlays` weiterhin gesperrte Objekte und setzt das aktive Werkzeug zurück. |
+| `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | Passende IDs auflisten oder deduplizierte IDs entfernen; gesperrte landen in `skipped_locked` (nie erzwungen), unbekannte in `skipped_unknown`. Nur bei nicht leerem Entfernen genau ein `OverlaysChanged` und höchstens ein `SelectionChanged`, sonst keine Nebenwirkungen. |
+| `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | Sucht und entfernt; mit `locked: Some(false)` gesperrte ausschließen. Anders als `clear_overlays` wird nie erzwungen gelöscht. |
+| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | Setzt `#RRGGBB`/`#RRGGBBAA` am gewählten ungesperrten Overlay (`Err` bei Formatfehler, `Ok(false)` bei fehlender Auswahl/gesperrt/unverändert). |
+| `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | Nur-Lese `Option<Rect>` und `Option<(&str, bool)>` für das Hex-Feld (`None` bei verborgenem Panel). |
 | `set_overlay_locked(id, locked, cx)` | Setzt den Sperrzustand. |
 | `set_overlay_visible(id, visible, cx)` | Setzt die Sichtbarkeit; das Ausblenden des ausgewählten Objekts hebt auch die Auswahl auf. |
 | `clear_overlays(cx)` | Entfernt jedes Overlay (einschließlich gesperrter) und setzt Auswahl und aktives Werkzeug zurück. |
@@ -243,7 +250,7 @@ Markierungen sind reine Anzeigedaten und getrennt von Overlays; Semantik und Gre
 
 - Diese Seite deckt nur `KLineChartView` ab. Typen und Methoden des Crates `klinegp-core` (Daten, Indikatoren, Overlays, Layout, Szene) sind auf [docs.rs/klinegp-core](https://docs.rs/klinegp-core) und in den unten verlinkten Leitfäden dokumentiert.
 - Test-Helfer `*_for_tests` werden hinter einem Test-Feature kompiliert und hier absichtlich weggelassen.
-- Signaturen werden nicht inline ausgeschrieben; wenn ein Parametertyp unklar ist, prüfen Sie auf docs.rs die genaue Signatur für `0.2.0`.
+- Signaturen werden nicht inline ausgeschrieben; wenn ein Parametertyp unklar ist, prüfen Sie auf docs.rs die genaue Signatur im aktuellen Release.
 - Die Konfiguration erfolgt normalerweise beim Erstellen über `ChartConfig`; Laufzeit-Setter (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) liefern `false`, wenn sich der Wert nicht tatsächlich ändert.
 - `push_tick`, `push_bar` und `set_hotkeys` fordern selbst kein Neuzeichnen an; der Host plant den nächsten Frame für Echtzeit-Ticks oder vollständige Balken und konfiguriert die Tastenabgleichung für Hotkeys.
 
