@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Bump the KLineGP workspace version in lockstep.
 
-KLineGP publishes three crates at one workspace version. The version lives in
+KLineGP workspace crates share one version (the publish list is separate from
+the workspace membership). The version lives in
 Cargo.toml's [workspace.package] table and is repeated in the internal path
 dependency pins, the current-version references in the READMEs, Cargo.lock,
 the CHANGELOG, and the docs-site install pins / SKILL version facts.
@@ -26,10 +27,21 @@ import sys
 from pathlib import Path
 
 REPOSITORY_URL = "https://github.com/pengwow/KLineGP"
-CRATES = ("klinegp-core", "klinegp-gpui", "klinegp")
+CRATES = (
+    "klinegp-core",
+    "klinegp-gpui",
+    "klinegp",
+    "klinegp-tui",
+    "klinegp-cli",
+)
 DEPENDENCY_PINS = {
     "crates/klinegp-gpui/Cargo.toml": {"klinegp-core"},
     "crates/klinegp/Cargo.toml": {"klinegp-core", "klinegp-gpui"},
+    "crates/klinegp-tui/Cargo.toml": {"klinegp-core"},
+    "crates/klinegp-cli/Cargo.toml": {
+        "klinegp-core",
+        "klinegp-tui",
+    },
 }
 README_FILES = (
     "README.md",
@@ -40,7 +52,7 @@ README_FILES = (
 )
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 DEPENDENCY_PIN = re.compile(
-    r'^(?P<name>klinegp(?:-core|-gpui)?) = \{ version = "(?P<version>[^"]+)", path = "[^"]+" \}$',
+    r'^(?P<name>klinegp(?:-core|-gpui|-tui|-cli)?) = \{ version = "(?P<version>[^"]+)", path = "[^"]+"(?:, [^}]*)? \}$',
     re.MULTILINE,
 )
 HISTORY_MARKERS = ("verification record", "验证记录")

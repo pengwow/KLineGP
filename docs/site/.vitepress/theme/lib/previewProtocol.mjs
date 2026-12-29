@@ -14,7 +14,10 @@
 
 export const PROTOCOL = 'klinegp-preview';
 export const VERSION = 1;
+export const TUI_PROTOCOL = 'klinegp-tui';
+export const TUI_VERSION = 1;
 export const ERROR_CODES = Object.freeze(['graphics', 'wasm', 'network', 'boot']);
+export const TUI_ERROR_CODES = Object.freeze(['wasm', 'network', 'boot', 'timeout']);
 
 export const THEMES = Object.freeze(['dark', 'light']);
 export const PERIODS = Object.freeze([
@@ -38,6 +41,8 @@ const ERROR_KEYS = ['protocol', 'version', 'type', 'code', 'message'];
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 
 const MAX_REQUEST_ID = 4294967295;
+const TUI_QUIT_KEYS = ['protocol', 'version', 'type'];
+const TUI_ERROR_KEYS = ['protocol', 'version', 'type', 'code', 'message'];
 
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -120,6 +125,52 @@ export function parseFrameMessage(data) {
   return null;
 }
 
+/**
+ * Validate a message from the browser TUI page. This is a deliberately small
+ * protocol: the page owns its keyboard and tick loops, while the host sends
+ * the same four-field target commands as the GPUI preview and receives the
+ * authoritative state snapshot after each command.
+ *
+ * @param {unknown} data structured-cloned message payload
+ * @returns {{type: 'ready', state: object} | {type: 'state', state: object, requestId?: number} | {type: 'quit'} | {type: 'error', code: string, message: string} | null}
+ */
+export function parseTuiFrameMessage(data) {
+  if (!isRecord(data)) return null;
+  if (data.protocol !== TUI_PROTOCOL || data.version !== TUI_VERSION) return null;
+
+  if (data.type === 'ready') {
+    if (!hasExactKeys(data, READY_KEYS)) return null;
+    const state = parseSnapshot(data.state);
+    if (!state) return null;
+    return { type: 'ready', state };
+  }
+
+  if (data.type === 'state') {
+    const withRequestId = Object.prototype.hasOwnProperty.call(data, 'requestId');
+    if (!hasExactKeys(data, withRequestId ? STATE_WITH_REQUEST_KEYS : STATE_KEYS)) return null;
+    const state = parseSnapshot(data.state);
+    if (!state) return null;
+    if (!withRequestId) return { type: 'state', state };
+    if (!isValidRequestId(data.requestId)) return null;
+    return { type: 'state', requestId: data.requestId, state };
+  }
+
+  if (data.type === 'quit') {
+    if (!hasExactKeys(data, TUI_QUIT_KEYS)) return null;
+    return { type: 'quit' };
+  }
+
+  if (data.type === 'error') {
+    if (!hasExactKeys(data, TUI_ERROR_KEYS)) return null;
+    if (!TUI_ERROR_CODES.includes(data.code)) return null;
+    if (typeof data.message !== 'string' || data.message.length === 0) return null;
+    if (data.message.length > MAX_ERROR_MESSAGE_LENGTH) return null;
+    return { type: 'error', code: data.code, message: data.message };
+  }
+
+  return null;
+}
+
 function requireExactPayload(payload, expectedKeys) {
   if (!isRecord(payload)) {
     throw new TypeError('Command payload must be an object');
@@ -134,11 +185,23 @@ function requireExactPayload(payload, expectedKeys) {
  * TypeError; incoming invalid data is handled as null by parseFrameMessage.
  */
 export function buildCommand(type, requestId, payload = {}) {
+  return buildEnvelope(PROTOCOL, VERSION, type, requestId, payload);
+}
+
+/**
+ * Build a host -> TUI iframe command using the same target-value schema as
+ * the GPUI preview, under the distinct `klinegp-tui` protocol.
+ */
+export function buildTuiCommand(type, requestId, payload = {}) {
+  return buildEnvelope(TUI_PROTOCOL, TUI_VERSION, type, requestId, payload);
+}
+
+function buildEnvelope(protocol, version, type, requestId, payload) {
   if (!isValidRequestId(requestId)) {
     throw new TypeError('requestId must be a positive integer up to 4294967295');
   }
 
-  const command = { protocol: PROTOCOL, version: VERSION, type, requestId };
+  const command = { protocol, version, type, requestId };
 
   switch (type) {
     case 'setPlaying':

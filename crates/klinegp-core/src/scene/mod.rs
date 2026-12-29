@@ -4,6 +4,7 @@ mod builder;
 mod candle;
 mod chart_style;
 mod chrome;
+pub mod compose;
 mod crosshair;
 pub mod dialog;
 pub mod indicator;
@@ -23,6 +24,9 @@ pub use candle::{
 };
 pub use chart_style::ChartStyle;
 pub use chrome::{build_background, build_grid, build_price_axis, build_time_axis};
+pub use compose::{
+    BuiltScene, ChartSceneInput, SceneMetrics, compose_chart_scene, hide_ticks_under_price_bubble,
+};
 pub use crosshair::{
     AXIS_BUBBLE_CORNER_RADIUS, AXIS_BUBBLE_HEIGHT, CROSSHAIR_TEXT_WIDTH_FACTOR,
     TOOLTIP_CORNER_RADIUS, TOOLTIP_EDGE_MARGIN, TOOLTIP_FONT_SIZE, TOOLTIP_GAP,

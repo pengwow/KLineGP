@@ -5,16 +5,20 @@ import {
   PERIODS,
   SPEEDS,
   buildCommand,
+  buildTuiCommand,
   nextIn,
-  parseFrameMessage
+  parseFrameMessage,
+  parseTuiFrameMessage
 } from '../lib/previewProtocol.mjs';
 import { UI } from '../i18n/index.mjs';
 
 type Phase = 'off' | 'loading' | 'live' | 'unavailable';
+type Mode = 'gpui' | 'tui';
 type ThemeId = 'dark' | 'light';
 type Snapshot = { playing: boolean; theme: ThemeId; period: string; speed: string };
 type PendingCommand = { id: number; timer: ReturnType<typeof setTimeout> };
 type FrameMessage = NonNullable<ReturnType<typeof parseFrameMessage>>;
+type TuiFrameMessage = NonNullable<ReturnType<typeof parseTuiFrameMessage>>;
 
 const FRAME_WIDTH = 1280;
 // The first load fetches the multi-megabyte WASM bundle. Mobile browsers and
@@ -30,6 +34,8 @@ type LocaleCode = 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt-br';
 const props = defineProps<{ locale: LocaleCode }>();
 
 const phase = ref<Phase>('off');
+const mode = ref<Mode>('gpui');
+const showModes = ref(false);
 const errorCode = ref<string | null>(null);
 const canEmbed = ref(false);
 const desktopLayout = ref(false);
@@ -53,9 +59,49 @@ const copy = computed(() => UI[props.locale].terminal);
 // The embedded WASM preview and full Demo currently ship EN/ZH only.
 const embedLang = computed(() => (props.locale === 'zh' ? 'zh' : 'en'));
 
-const fullDemoHref = withBase('/preview-web/');
-const posterSrc = withBase('/deep-tape-poster.png');
-const frameSrc = computed(() => withBase('/preview-web/') + '?embed=1&lang=' + embedLang.value);
+const isTui = computed(() => mode.value === 'tui');
+const fullDemoHref = computed(() => withBase(isTui.value ? '/preview-tui/' : '/preview-web/'));
+const posterSrc = computed(() =>
+  withBase(isTui.value ? '/deep-tape-tui-poster.png' : '/deep-tape-poster.png')
+);
+const frameSrc = computed(() =>
+  isTui.value
+    ? withBase('/preview-tui/') + '?embed=1'
+    : withBase('/preview-web/') + '?embed=1&lang=' + embedLang.value
+);
+const frameTitle = computed(() =>
+  isTui.value ? copy.value.tuiFrameTitle : copy.value.frameTitle
+);
+const posterAlt = computed(() =>
+  isTui.value ? copy.value.tuiPosterAlt : copy.value.posterAlt
+);
+const fullDemoLabel = computed(() =>
+  isTui.value ? copy.value.tuiFullDemo : copy.value.fullDemo
+);
+const fullDemoAria = computed(() =>
+  isTui.value ? copy.value.tuiFullDemoAria : copy.value.fullDemoAria
+);
+const fullDemoTouchLabel = computed(() =>
+  isTui.value ? copy.value.tuiFullDemo : copy.value.fullDemoTouch
+);
+const fullDemoTouchAria = computed(() =>
+  isTui.value ? copy.value.tuiFullDemoAria : copy.value.fullDemoTouchAria
+);
+const stageLeft = computed(() =>
+  isTui.value ? copy.value.tuiStageLeft : copy.value.stageLeft
+);
+const stageRight = computed(() =>
+  isTui.value ? copy.value.tuiStageRight : copy.value.stageRight
+);
+const railLeft = computed(() =>
+  isTui.value ? copy.value.tuiRailLeft : copy.value.railLeft
+);
+const launchLabel = computed(() =>
+  isTui.value ? copy.value.tuiLaunch : copy.value.launch
+);
+const launchHint = computed(() =>
+  isTui.value ? copy.value.tuiLaunchHint : copy.value.launchHint
+);
 
 const isLive = computed(() => phase.value === 'live');
 const isPlaying = computed(() => snapshot.value?.playing === true);
@@ -92,7 +138,9 @@ const displaySpeed = computed(() =>
 const stateTone = computed(() => {
   if (phase.value === 'unavailable') return 'error';
   if (phase.value === 'loading') return 'loading';
-  if (phase.value === 'live') return snapshot.value?.playing ? 'playing' : 'paused';
+  if (phase.value === 'live') {
+    return snapshot.value?.playing ? 'playing' : 'paused';
+  }
   return 'standby';
 });
 
@@ -100,11 +148,12 @@ const telemetryText = computed(() => statusText.value + ' — ' + metaText.value
 
 const noteText = computed(() => {
   if (phase.value === 'live') {
+    if (isTui.value) return copy.value.tuiNoteLive;
     return snapshot.value?.playing ? copy.value.notePlaying : copy.value.notePaused;
   }
   if (phase.value === 'loading') return copy.value.noteLoading;
   if (phase.value === 'unavailable') return copy.value.noteUnavailable;
-  return copy.value.noteOff;
+  return isTui.value ? copy.value.tuiNoteOff : copy.value.noteOff;
 });
 
 const unavailableHint = computed(() => {
@@ -230,7 +279,9 @@ function postHostCommand(type: string, payload: Record<string, unknown> = {}) {
   const id = requestId + 1;
   let command: Record<string, unknown>;
   try {
-    command = buildCommand(type, id, payload);
+    command = isTui.value
+      ? buildTuiCommand(type, id, payload)
+      : buildCommand(type, id, payload);
   } catch {
     fail('command-invalid');
     return false;
@@ -256,7 +307,21 @@ function postHostCommand(type: string, payload: Record<string, unknown> = {}) {
   return true;
 }
 
-function handleLoadingMessage(message: FrameMessage) {
+function focusTuiFrame() {
+  if (!isTui.value) return;
+  void nextTick(() => {
+    if (desktopLayout.value) frameRef.value?.focus();
+  });
+}
+
+function markLive(state: Snapshot) {
+  snapshot.value = state;
+  phase.value = 'live';
+  focusTuiFrame();
+}
+
+function handleLoadingMessage(message: FrameMessage | TuiFrameMessage) {
+  if (message.type === 'quit') return;
   if (message.type === 'error') {
     console.warn('[KLineGP preview] startup failed:', message.code, message.message);
     fail(message.code);
@@ -269,7 +334,7 @@ function handleLoadingMessage(message: FrameMessage) {
     clearStartupTimer();
     snapshot.value = message.state;
     if (message.state.playing) {
-      phase.value = 'live';
+      markLive(message.state);
     } else {
       // The real app booted paused. Ask it to play once and wait for the
       // matching authoritative reply before exposing the iframe as live.
@@ -284,11 +349,19 @@ function handleLoadingMessage(message: FrameMessage) {
   if (!currentPending) return;
   if (message.requestId !== currentPending.id) return;
   clearPending();
-  snapshot.value = message.state;
-  phase.value = 'live';
+  markLive(message.state);
 }
 
-function handleLiveMessage(message: FrameMessage) {
+function handleLiveMessage(message: FrameMessage | TuiFrameMessage) {
+  if (message.type === 'quit') {
+    shutdown();
+    return;
+  }
+  if (message.type === 'error') {
+    console.warn('[KLineGP preview] live session failed:', message.code, message.message);
+    fail(message.code);
+    return;
+  }
   if (message.type !== 'state') return;
   const currentPending = pending.value;
 
@@ -309,6 +382,17 @@ function onFrameMessage(event: MessageEvent) {
   if (phase.value !== 'loading' && phase.value !== 'live') return;
   const frameWindow = frameRef.value?.contentWindow;
   if (!frameWindow || event.source !== frameWindow) return;
+
+  if (isTui.value) {
+    const tuiMessage = parseTuiFrameMessage(event.data);
+    if (!tuiMessage) return;
+    if (phase.value === 'loading') {
+      handleLoadingMessage(tuiMessage);
+    } else {
+      handleLiveMessage(tuiMessage);
+    }
+    return;
+  }
 
   const message = parseFrameMessage(event.data);
   if (!message) return;
@@ -360,6 +444,16 @@ function resetPreview() {
   postHostCommand('reset');
 }
 
+function switchMode(next: Mode) {
+  if (!showModes.value || next === mode.value) return;
+  const resume = phase.value === 'live' || phase.value === 'loading';
+  shutdown();
+  mode.value = next;
+  if (resume) {
+    void nextTick(() => start());
+  }
+}
+
 function onPower() {
   if (phase.value === 'off') {
     start();
@@ -393,6 +487,10 @@ function handleLayoutChange(event: MediaQueryListEvent) {
 
 onMounted(() => {
   window.addEventListener('message', onFrameMessage);
+
+  const params = new URLSearchParams(window.location.search);
+  showModes.value = params.has('tui-demo');
+  if (showModes.value && params.get('mode') === 'tui') mode.value = 'tui';
 
   mediaQuery = window.matchMedia(DESKTOP_LAYOUT_MEDIA);
   desktopLayout.value = mediaQuery.matches;
@@ -443,6 +541,7 @@ onBeforeUnmount(() => {
     ref="terminalRef"
     class="market-terminal"
     :data-phase="phase"
+    :data-mode="mode"
     :data-error-code="errorCode || undefined"
     :data-can-embed="canEmbed ? 'true' : 'false'"
     :data-layout="canEmbed ? (desktopLayout ? 'desktop' : 'touch') : undefined"
@@ -480,9 +579,31 @@ onBeforeUnmount(() => {
       </defs>
     </svg>
 
+    <div v-if="showModes" class="mt-modebar">
+      <span class="mt-modebar__label">{{ copy.modeLabel }}</span>
+      <div class="mt-mode-switch" role="group" :aria-label="copy.modeAria">
+        <button
+          id="terminal-mode-gpui"
+          type="button"
+          class="mt-mode-switch__btn"
+          :class="{ 'is-active': mode === 'gpui' }"
+          :aria-pressed="mode === 'gpui'"
+          @click="switchMode('gpui')"
+        >GPUI</button>
+        <button
+          id="terminal-mode-tui"
+          type="button"
+          class="mt-mode-switch__btn"
+          :class="{ 'is-active': mode === 'tui' }"
+          :aria-pressed="mode === 'tui'"
+          @click="switchMode('tui')"
+        >TUI</button>
+      </div>
+    </div>
+
     <div class="mt-topline">
-      <span class="mt-topline__left">{{ copy.stageLeft }}</span>
-      <span class="mt-topline__right">{{ copy.stageRight }}</span>
+      <span class="mt-topline__left">{{ stageLeft }}</span>
+      <span class="mt-topline__right">{{ stageRight }}</span>
     </div>
 
     <div class="mt-chassis">
@@ -491,7 +612,7 @@ onBeforeUnmount(() => {
           <span class="mt-pulse" aria-hidden="true"></span>
           <span class="mt-rail__brand">KLINE</span>
           <span class="mt-rail__sep" aria-hidden="true">/</span>
-          <span class="mt-rail__descriptor">{{ copy.railLeft }}</span>
+          <span class="mt-rail__descriptor">{{ railLeft }}</span>
         </div>
         <div class="mt-rail__right">
           <span class="mt-rail__runtime"><b>RUST</b> → WASM</span>
@@ -505,7 +626,7 @@ onBeforeUnmount(() => {
           :src="posterSrc"
           width="1280"
           height="596"
-          :alt="copy.posterAlt"
+          :alt="posterAlt"
           :aria-hidden="phase === 'live' ? 'true' : undefined"
           loading="eager"
           decoding="async"
@@ -513,12 +634,13 @@ onBeforeUnmount(() => {
         />
         <iframe
           v-if="canEmbed && (phase === 'loading' || phase === 'live')"
+          :key="mode"
           id="preview-frame"
           ref="frameRef"
           class="mt-frame"
           :class="{ 'mt-frame--live': phase === 'live' }"
           :src="frameSrc"
-          :title="copy.frameTitle"
+          :title="frameTitle"
           :style="{ transform: 'scale(' + scale + ')' }"
           :tabindex="desktopLayout && phase === 'live' ? 0 : -1"
           :aria-hidden="desktopLayout && phase === 'live' ? undefined : 'true'"
@@ -575,7 +697,7 @@ onBeforeUnmount(() => {
                 id="terminal-launch"
                 type="button"
                 class="mt-launch"
-                :aria-label="copy.launchAria"
+                :aria-label="launchLabel"
                 @click="start"
               >
                 <span class="mt-launch__icon" aria-hidden="true">
@@ -584,8 +706,8 @@ onBeforeUnmount(() => {
                   </svg>
                 </span>
                 <span class="mt-launch__copy">
-                  <span class="mt-launch__label">{{ copy.launch }}</span>
-                  <span class="mt-launch__hint">{{ copy.launchHint }}</span>
+                  <span class="mt-launch__label">{{ launchLabel }}</span>
+                  <span class="mt-launch__hint">{{ launchHint }}</span>
                 </span>
               </button>
               <button
@@ -593,7 +715,7 @@ onBeforeUnmount(() => {
                 id="terminal-launch"
                 type="button"
                 class="mt-launch mt-launch--touch"
-                :aria-label="copy.launchTouch"
+                :aria-label="launchLabel"
                 @click="start"
               >
                 <span class="mt-launch__icon" aria-hidden="true">
@@ -602,8 +724,8 @@ onBeforeUnmount(() => {
                   </svg>
                 </span>
                 <span class="mt-launch__copy">
-                  <span class="mt-launch__label">{{ copy.launchTouch }}</span>
-                  <span class="mt-launch__hint">{{ copy.launchHintTouch }}</span>
+                  <span class="mt-launch__label">{{ launchLabel }}</span>
+                  <span class="mt-launch__hint">{{ launchHint }}</span>
                 </span>
               </button>
             </template>
@@ -624,7 +746,7 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="mt-launch__copy">
                   <span class="mt-launch__label">{{ copy.starting }}</span>
-                  <span class="mt-launch__hint">{{ copy.launchHint }}</span>
+                  <span class="mt-launch__hint">{{ launchHint }}</span>
                 </span>
               </button>
               <div v-else class="mt-touch-gate-card">
@@ -747,16 +869,17 @@ onBeforeUnmount(() => {
             :href="fullDemoHref"
             target="_blank"
             rel="noopener"
-            :aria-label="copy.fullDemoAria"
+            :aria-label="fullDemoAria"
           >
             <span class="mt-key__icon" aria-hidden="true">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
                 <use href="#mt-icon-arrow" />
               </svg>
             </span>
-            <span class="mt-key__cap">{{ copy.fullDemo }}</span>
+            <span class="mt-key__cap">{{ fullDemoLabel }}</span>
           </a>
         </div>
+
       </div>
 
       <div v-else-if="canEmbed && phase === 'live'" class="mt-touch-deck">
@@ -778,6 +901,7 @@ onBeforeUnmount(() => {
           >{{ copy.touchClose }}</button>
         </div>
 
+        <p v-if="isTui" class="mt-tui-touch-hint">{{ copy.tuiTouchHint }}</p>
         <div
           id="terminal-keys"
           class="mt-touch-controls"
@@ -867,9 +991,9 @@ onBeforeUnmount(() => {
             :href="fullDemoHref"
             target="_blank"
             rel="noopener"
-            :aria-label="copy.fullDemoTouchAria"
+            :aria-label="fullDemoTouchAria"
           >
-            <span class="mt-touch-key__label">{{ copy.fullDemoTouch }}</span>
+            <span class="mt-touch-key__label">{{ fullDemoTouchLabel }}</span>
             <span class="mt-touch-key__icon" aria-hidden="true">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
                 <use href="#mt-icon-arrow" />
@@ -886,14 +1010,14 @@ onBeforeUnmount(() => {
           :href="fullDemoHref"
           target="_blank"
           rel="noopener"
-          :aria-label="copy.fullDemoAria"
+          :aria-label="fullDemoAria"
         >
           <span class="mt-key__icon" aria-hidden="true">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
               <use href="#mt-icon-arrow" />
             </svg>
           </span>
-          <span class="mt-key__cap">{{ copy.fullDemo }}</span>
+          <span class="mt-key__cap">{{ fullDemoLabel }}</span>
         </a>
       </div>
 
@@ -904,14 +1028,14 @@ onBeforeUnmount(() => {
           :href="fullDemoHref"
           target="_blank"
           rel="noopener"
-          :aria-label="copy.fullDemoAria"
+          :aria-label="fullDemoAria"
         >
           <span class="mt-key__icon" aria-hidden="true">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
               <use href="#mt-icon-arrow" />
             </svg>
           </span>
-          <span class="mt-key__cap">{{ copy.fullDemo }}</span>
+          <span class="mt-key__cap">{{ fullDemoLabel }}</span>
         </a>
       </div>
     </div>

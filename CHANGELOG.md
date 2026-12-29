@@ -2,6 +2,22 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.5.0] - 2026-12-29
+
+### Changes
+
+-- feat(tui): add `klinegp-tui` (ratatui scene rasterizer plus an optional `app` feature with platform-neutral state, input and synthetic tick playback) and the `klinegp-cli` terminal chart binary
+- feat(core): share chart scene composition between GPUI and terminal hosts
+- feat(demo): add the browser TUI demo and homepage TV TUI console with play/pause, 1x/4x/16x speed, theme, period and reset controls
+- feat(tui): support truecolor/256/16/mono palettes, CJK-aware text, mono shape redundancy and Braille sub-cell rendering
+- fix(tui): restore the 6/4 current-price dash rhythm and keep grid colour at Braille cell crossings
+
+### Compatibility
+
+-- New workspace crate `klinegp-tui` (public) with a default-off `app` feature; `klinegp-cli` is a binary crate (`publish = false`).
+- The historical `demo/preview-tui` feasibility spike was removed in favour of `klinegp-cli`; its sample CSV moved to `crates/klinegp-cli/examples/sample.csv` and its snapshots to `docs/research/assets/`.
+- `klinegp-core` now owns the shared scene composition used by the GPUI adapter; GPUI rendering and events are unchanged.
+
 ## [0.4.0] - 2026-12-29
 
 ### Changes
@@ -218,3 +234,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 [0.2.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.2.0
 [0.3.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.3.0
 [0.4.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.4.0
+[0.5.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.5.0

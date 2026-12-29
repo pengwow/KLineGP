@@ -1,6 +1,6 @@
 # KLineGP 发布流程
 
-`klinegp-core`、`klinegp-gpui`、`klinegp` 三个 crate 共用同一个 workspace 版本，由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 手动触发发布：GitHub → Actions → **Release** → **Run workflow**。
+workspace 内的所有 crate 共用同一个版本；当前 crates.io 发布清单仍是 `klinegp-core`、`klinegp-gpui`、`klinegp` 三个 crate（见 [`scripts/publish_crates.sh`](../scripts/publish_crates.sh)）。发布由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 手动触发：GitHub → Actions → **Release** → **Run workflow**。
 
 ## 一次性准备：crates.io Trusted Publishing
 
@@ -66,6 +66,6 @@ python3 scripts/bump_version.py minor --dry-run --notes-file /tmp/notes.md
 python3 scripts/bump_version.py minor --notes-file /tmp/notes.md
 ```
 
-`--dry-run` 只校验并输出下一个版本，不写文件。脚本会拒绝以下情况：workspace 与内部依赖 pin 版本不一致、Cargo.lock 中找不到唯一的三个 workspace package、除历史验证记录之外仍有未处理的旧版本引用。
+`--dry-run` 只校验并输出下一个版本，不写文件。脚本会拒绝以下情况：workspace 与内部依赖 pin 版本不一致、Cargo.lock 中找不到每个 workspace package 的唯一一条记录、除历史验证记录之外仍有未处理的旧版本引用。
 
 测试：`python3 -m unittest scripts/test_bump_version.py`（`ci.yml` 中也会运行）。

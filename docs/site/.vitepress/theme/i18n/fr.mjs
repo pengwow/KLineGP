@@ -1,6 +1,6 @@
 export default {
   site: {
-    description: 'Documentation et démo Web interactive de KLineGP, moteur de graphiques en chandeliers natif en Rust pour GPUI.',
+    description: 'Documentation et démo Web interactive de KLineGP, moteur de graphiques financiers natif en Rust haute performance pour bureau GPUI et terminal TUI.',
     nav: { docs: 'Documentation', demo: 'Démo' },
     projectLabel: 'Projet',
     guideTopics: [
@@ -78,11 +78,11 @@ export default {
     }
   },
   home: {
-    eyebrow: 'RUST × GPUI / MOTEUR DE GRAPHIQUES DE MARCHÉ',
+    eyebrow: 'RUST × GPUI / TUI · MOTEUR DE GRAPHIQUES FINANCIERS',
     h1: ['Le marché,', 'rendu en Rust.'],
-    leadBefore: 'KLineGP est un moteur de graphiques en chandeliers natif en Rust pour GPUI. ',
+    leadBefore: 'KLineGP est un moteur de graphiques financiers natif Rust performant. ',
     leadStrong: 'Vous fournissez l’hôte et les données ;',
-    leadAfter: ' il gère la scène, les indicateurs, le dessin et l’interaction.',
+    leadAfter: ' GPUI et TUI partagent scène, indicateurs, dessin et interaction.',
     cta: 'Lire la documentation →',
     installAria: 'Installer KLineGP',
     installCommand: 'cargo add klinegp',
@@ -94,8 +94,8 @@ export default {
     copiedAnnouncement: 'Commande cargo add klinegp copiée dans le presse-papiers.',
     quickstart: 'OUVRIR LES PREMIERS PAS →',
     specs: [
-      { index: '01', title: 'Cœur sans interface', description: 'Cœur de calcul pur sans dépendance à GPUI' },
-      { index: '02', title: 'Surface native GPUI', description: 'Graphiques, texte, thèmes et HiDPI' },
+      { index: '01', title: 'Cœur sans interface', description: 'Cœur de calcul pur sans dépendance à un moteur de rendu' },
+      { index: '02', title: 'Rendus GPUI + TUI', description: 'La même scène sur bureau et dans le terminal' },
       { index: '03', title: 'Primitives de marché', description: 'Indicateurs, Overlays, rejeu des ticks et profondeur de marché' },
       { index: '04', title: 'Indicateurs définis à la compilation', description: 'Intégrez votre propre logique d’indicateur en Rust' }
     ],
@@ -112,6 +112,20 @@ export default {
   },
   terminal: {
     terminalAria: 'Aperçu du terminal de marché KLineGP',
+    modeAria: 'Mode d’affichage',
+    modeLabel: 'AFFICHAGE',
+    tuiStageLeft: 'AFFICHAGE TERMINAL / WEB',
+    tuiStageRight: '01 — KLINE-DEMO',
+    tuiRailLeft: 'TAMPON DE CELLULES · FLUX SYNTHÉTIQUE',
+    tuiPosterAlt: 'Aperçu KLineGP TUI : graphique en chandeliers dans le terminal, indicateurs et volume',
+    tuiFrameTitle: 'Démo TUI interactive KLineGP',
+    tuiLaunch: 'Lancer la démo TUI',
+    tuiLaunchHint: 'WASM · CLAVIER · DONNÉES SYNTHÉTIQUES',
+    tuiNoteOff: 'LANCER POUR OUVRIR LE TERMINAL',
+    tuiNoteLive: 'CLAVIER ACTIF · ESPACE LECTURE · S VITESSE · P PÉRIODE · T THÈME · H/L DÉPLACER · R RÉINITIALISER',
+    tuiTouchHint: 'Les boutons de lecture fonctionnent ici ; le déplacement et le zoom nécessitent un clavier physique.',
+    tuiFullDemo: 'TUI COMPLÈTE',
+    tuiFullDemoAria: 'Ouvrir la démo TUI complète KLineGP dans un nouvel onglet',
     stageLeft: 'AFFICHAGE DE MARCHÉ / WEB',
     stageRight: '01 — KLINE-DEMO',
     railLeft: 'SURFACE DE PRIX · FLUX SYNTHÉTIQUE',

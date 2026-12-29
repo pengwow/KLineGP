@@ -1,12 +1,14 @@
 # Getting Started
 
-KLineGP is a Rust-native K-line chart engine for desktop applications built with GPUI. It is a library that you embed in your own app: the host owns the window, the data, and the layout, while KLineGP supplies the chart view, indicators, drawing tools, and scene construction.
+KLineGP is a high-performance, Rust-native financial charting engine with GPUI and terminal TUI renderers. It is a library that you embed in your own app: the host owns the window or terminal, the data, and the layout, while KLineGP supplies the chart view, indicators, drawing tools, and scene construction.
 
-The workspace contains three crates:
+The workspace contains five crates:
 
 - `klinegp` — the unified facade. It re-exports the core and GPUI layers and provides versioned Overlay JSON persistence.
 - `klinegp-core` — the pure computation kernel: data, coordinates, indicators, drawing tools, and scene construction. It has no GPUI dependency and can be used on its own for data, indicators, and scene work.
 - `klinegp-gpui` — the GPUI 0.3 adapter: offscreen preparation, painting, text caching, and input adaptation.
+- `klinegp-tui` — the ratatui rasterizer for shared core scenes (truecolor/256/16/mono palettes and Braille sub-cell geometry), plus an optional `app` feature with platform-neutral terminal state, keyboard actions, and synthetic tick playback shared by the native CLI and browser demo.
+- `klinegp-cli` — the native terminal loop installed as the `klinegp` binary, with CSV/synthetic input and `--once` / `--ansi` snapshots.
 
 ## Requirements
 
@@ -20,7 +22,7 @@ KLineGP is published on [crates.io](https://crates.io/crates/klinegp) under Apac
 
 ```toml
 [dependencies]
-klinegp = "0.4.0"
+klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 
@@ -28,7 +30,7 @@ For data, indicators, and scene construction without GPUI, depend on `klinegp-co
 
 ```toml
 [dependencies]
-klinegp-core = "0.4.0"
+klinegp-core = "0.5.0"
 ```
 
 API reference: [docs.rs/klinegp](https://docs.rs/klinegp) and [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Version history: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

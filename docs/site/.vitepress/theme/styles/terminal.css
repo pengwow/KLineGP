@@ -1096,6 +1096,74 @@
 }
 
 /* --------------------------------------------------------------------------
+ * Display mode switch (outside the chassis) and TUI deck
+ * ------------------------------------------------------------------------ */
+
+.mt-modebar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 0 3px 8px;
+  color: var(--dt-text-3);
+  font-family: var(--mt-mono);
+  font-size: 9px;
+  line-height: 1.4;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.mt-modebar__label {
+  color: var(--dt-text-2);
+}
+
+.mt-mode-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--mt-line-strong);
+  border-radius: 7px;
+  background: rgba(5, 9, 13, 0.78);
+  box-shadow: 0 0 22px rgba(78, 239, 205, 0.06);
+}
+
+.mt-mode-switch__btn {
+  appearance: none;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 5px;
+  color: #91a5a9;
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.mt-mode-switch__btn:hover {
+  color: #e4efec;
+}
+
+.mt-mode-switch__btn.is-active {
+  color: #05090d;
+  background: var(--mt-mint);
+  box-shadow: 0 0 16px rgba(120, 244, 210, 0.32);
+}
+
+.market-terminal .mt-mode-switch__btn:focus-visible {
+  outline: 2px solid var(--mt-blue);
+  outline-offset: 2px;
+}
+
+.mt-tui-touch-hint {
+  margin: 12px 4px 0;
+  color: var(--mt-muted);
+  font-family: var(--mt-mono);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* --------------------------------------------------------------------------
  * Honest footer notes
  * ------------------------------------------------------------------------ */
 

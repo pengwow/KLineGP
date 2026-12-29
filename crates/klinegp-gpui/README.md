@@ -8,7 +8,7 @@ Most applications should depend on the `klinegp` facade, which re-exports this c
 
 ```toml
 [dependencies]
-klinegp = "0.4.0"
+klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 

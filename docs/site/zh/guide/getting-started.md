@@ -1,17 +1,19 @@
 ---
 title: 快速开始
-description: 安装 KLineGP，匹配固定的 Rust 与 GPUI 版本，运行第一个窗口并浏览示例。
+description: 安装 KLineGP，匹配固定的 Rust 与 GPUI 版本，运行第一个窗口或终端图表并浏览示例。
 ---
 
 # 快速开始
 
-KLineGP 是面向 GPUI 桌面应用的 Rust 原生 K 线图表引擎。它是一个嵌入宿主应用的库：窗口、数据和布局由宿主负责，KLineGP 提供图表视图、指标、画线工具与场景构建。
+KLineGP 是高性能的 Rust 原生金融图表引擎，提供 GPUI 与终端 TUI 两种渲染端。它是一个嵌入宿主应用的库：窗口或终端、数据和布局由宿主负责，KLineGP 提供图表视图、指标、画线工具与场景构建。
 
-工作区包含三个 crate：
+工作区包含五个 crate：
 
 - `klinegp`：统一门面，重导出 core 与 GPUI 适配层，并提供带版本号的 Overlay JSON 持久化。
 - `klinegp-core`：纯计算内核，负责数据、坐标、指标、画线工具与场景构建；不依赖 GPUI，可单独用于数据、指标或场景工作。
 - `klinegp-gpui`：GPUI 0.3 适配层，负责离屏准备、绘制、文本缓存与输入适配。
+- `klinegp-tui`：面向共享 core 场景的 ratatui 栅格化库，支持 truecolor/256/16/mono 调色板与盲文子格几何；可选的 `app` feature 提供平台无关的终端应用状态、键盘动作与合成 Tick 播放，供原生 CLI 与浏览器演示共用。
+- `klinegp-cli`：原生终端事件循环，安装为 `klinegp` 二进制；支持 CSV/合成数据与 `--once` / `--ansi` 单帧输出。
 
 ## 环境要求
 
@@ -25,7 +27,7 @@ KLineGP 以 Apache-2.0 许可证发布在 [crates.io](https://crates.io/crates/k
 
 ```toml
 [dependencies]
-klinegp = "0.4.0"
+klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +35,7 @@ gpui = "=0.3.0"
 
 ```toml
 [dependencies]
-klinegp-core = "0.4.0"
+klinegp-core = "0.5.0"
 ```
 
 API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) 与 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。版本历史见 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。

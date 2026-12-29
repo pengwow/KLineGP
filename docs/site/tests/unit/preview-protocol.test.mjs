@@ -10,7 +10,11 @@ import {
   SPEEDS,
   ERROR_CODES,
   parseFrameMessage,
+  parseTuiFrameMessage,
+  TUI_PROTOCOL,
+  TUI_VERSION,
   buildCommand,
+  buildTuiCommand,
   nextIn
 } from '../../.vitepress/theme/lib/previewProtocol.mjs';
 
@@ -368,4 +372,127 @@ test('nextIn cycles through the fixed list and falls back to the first item', ()
   assert.equal(nextIn(THEMES, 'dark'), 'light');
   assert.equal(nextIn(THEMES, 'light'), 'dark');
   assert.equal(nextIn(THEMES, 'neon'), 'dark');
+});
+
+test('parseTuiFrameMessage accepts strict snapshots, quit and error envelopes', () => {
+  const base = { protocol: TUI_PROTOCOL, version: TUI_VERSION };
+  assert.equal(TUI_PROTOCOL, 'klinegp-tui');
+  assert.equal(TUI_VERSION, 1);
+  assert.deepEqual(
+    parseTuiFrameMessage({ ...base, type: 'ready', state: { ...READY_STATE } }),
+    { type: 'ready', state: { ...READY_STATE } }
+  );
+  assert.deepEqual(
+    parseTuiFrameMessage({
+      ...base,
+      type: 'state',
+      state: { ...READY_STATE, playing: true, speed: '4x' }
+    }),
+    { type: 'state', state: { ...READY_STATE, playing: true, speed: '4x' } }
+  );
+  assert.deepEqual(
+    parseTuiFrameMessage({
+      ...base,
+      type: 'state',
+      requestId: 7,
+      state: { ...READY_STATE, theme: 'light', period: '1M' }
+    }),
+    {
+      type: 'state',
+      requestId: 7,
+      state: { ...READY_STATE, theme: 'light', period: '1M' }
+    }
+  );
+  assert.deepEqual(parseTuiFrameMessage({ ...base, type: 'quit' }), { type: 'quit' });
+  assert.deepEqual(
+    parseTuiFrameMessage({
+      ...base,
+      type: 'error',
+      code: 'network',
+      message: 'The bundle failed to load'
+    }),
+    { type: 'error', code: 'network', message: 'The bundle failed to load' }
+  );
+  for (const code of ['wasm', 'network', 'boot', 'timeout']) {
+    assert.equal(parseTuiFrameMessage({ ...base, type: 'error', code, message: 'x' })?.code, code);
+  }
+
+  assert.equal(parseTuiFrameMessage(null), null);
+  assert.equal(parseTuiFrameMessage('ready'), null);
+  assert.equal(parseTuiFrameMessage({ ...base, type: 'ready' }), null);
+  assert.equal(
+    parseTuiFrameMessage({ ...base, type: 'state', requestId: 0, state: { ...READY_STATE } }),
+    null
+  );
+  assert.equal(
+    parseTuiFrameMessage({ ...base, type: 'state', requestId: 7 }),
+    null
+  );
+  assert.equal(
+    parseTuiFrameMessage({ ...base, type: 'state', state: { ...READY_STATE, extra: 1 } }),
+    null
+  );
+  assert.equal(parseTuiFrameMessage({ ...base, type: 'state', state: {} }), null);
+  assert.equal(parseTuiFrameMessage({ ...base, type: 'ready', extra: 1 }), null);
+  assert.equal(parseTuiFrameMessage({ protocol: 'klinegp-preview', version: 1, type: 'ready' }), null);
+  assert.equal(parseTuiFrameMessage({ ...base, version: 2, type: 'ready' }), null);
+  assert.equal(
+    parseTuiFrameMessage({ ...base, type: 'error', code: 'graphics', message: 'x' }),
+    null
+  );
+  assert.equal(parseTuiFrameMessage({ ...base, type: 'error', code: 'boot', message: '' }), null);
+  assert.equal(
+    parseTuiFrameMessage({ ...base, type: 'error', code: 'boot', message: 'x'.repeat(501) }),
+    null
+  );
+  assert.equal(
+    parseTuiFrameMessage({ ...base, type: 'error', code: 'boot', message: 'x', extra: 1 }),
+    null
+  );
+});
+
+test('buildTuiCommand emits the TUI protocol envelope and validates payloads', () => {
+  assert.deepEqual(buildTuiCommand('setPlaying', 1, { playing: true }), {
+    protocol: 'klinegp-tui',
+    version: 1,
+    type: 'setPlaying',
+    requestId: 1,
+    playing: true
+  });
+  assert.deepEqual(buildTuiCommand('setTheme', 2, { theme: 'light' }), {
+    protocol: 'klinegp-tui',
+    version: 1,
+    type: 'setTheme',
+    requestId: 2,
+    theme: 'light'
+  });
+  assert.deepEqual(buildTuiCommand('setPeriod', 3, { period: '1M' }), {
+    protocol: 'klinegp-tui',
+    version: 1,
+    type: 'setPeriod',
+    requestId: 3,
+    period: '1M'
+  });
+  assert.deepEqual(buildTuiCommand('setSpeed', 4, { speed: '16x' }), {
+    protocol: 'klinegp-tui',
+    version: 1,
+    type: 'setSpeed',
+    requestId: 4,
+    speed: '16x'
+  });
+  assert.deepEqual(buildTuiCommand('reset', 5), {
+    protocol: 'klinegp-tui',
+    version: 1,
+    type: 'reset',
+    requestId: 5
+  });
+  for (const requestId of [0, -1, 1.5, '1', NaN, Infinity, 4294967296, true, null, undefined]) {
+    assert.throws(() => buildTuiCommand('reset', requestId), TypeError);
+  }
+  assert.throws(() => buildTuiCommand('setPlaying', 1, { playing: 1 }), TypeError);
+  assert.throws(() => buildTuiCommand('setTheme', 1, { theme: 'neon' }), TypeError);
+  assert.throws(() => buildTuiCommand('setPeriod', 1, { period: '2m' }), TypeError);
+  assert.throws(() => buildTuiCommand('setSpeed', 1, { speed: '2x' }), TypeError);
+  assert.throws(() => buildTuiCommand('reset', 1, { extra: true }), TypeError);
+  assert.throws(() => buildTuiCommand('unknown', 1), TypeError);
 });

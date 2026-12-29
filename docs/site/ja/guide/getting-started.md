@@ -1,17 +1,19 @@
 ---
 title: はじめに
-description: KLineGP をインストールし、固定された Rust と GPUI のバージョンに合わせて、最初のウィンドウを表示し、サンプルを確認します。
+description: KLineGP をインストールし、固定された Rust と GPUI のバージョンに合わせて、最初のウィンドウまたは端末チャートを表示し、サンプルを確認します。
 ---
 
 # はじめに
 
-KLineGP は、GPUI で構築するデスクトップアプリケーション向けの Rust ネイティブ K 線チャートエンジンです。アプリケーションに組み込んで使うライブラリであり、ウィンドウ、データ、レイアウトはホストが担当し、KLineGP がチャートビュー、インジケーター、描画ツール、シーン構築を提供します。
+KLineGP は GPUI とターミナル TUI の描画に対応した高性能な Rust ネイティブ金融チャートエンジンです。アプリケーションに組み込んで使うライブラリであり、ウィンドウまたは端末、データ、レイアウトはホストが担当し、KLineGP がチャートビュー、インジケーター、描画ツール、シーン構築を提供します。
 
-ワークスペースには 3 つのクレートがあります：
+ワークスペースには 5 つのクレートがあります：
 
 - `klinegp` — 統合ファサード。コア層と GPUI 層を再エクスポートし、バージョン付きのオーバーレイ JSON 永続化を提供します。
 - `klinegp-core` — 純粋な計算カーネル。データ、座標、インジケーター、描画ツール、シーン構築を担います。GPUI に依存せず、データ、インジケーター、シーンに関する処理だけでも単独で利用できます。
 - `klinegp-gpui` — GPUI 0.3 アダプター。オフスクリーン準備、描画、テキストキャッシュ、入力アダプテーションを担当します。
+- `klinegp-tui` — 共有 core シーンを端末向けにラスタライズする ratatui レンダラー。truecolor/256/16/mono パレットと点字サブセル幾何に対応し、オプションの `app` feature でプラットフォーム非依存の端末状態、キーボード操作、合成 Tick 再生をネイティブ CLI とブラウザデモに共有します。
+- `klinegp-cli` — `klinegp` バイナリとしてインストールされるネイティブ端末ループ。CSV／合成データと `--once` / `--ansi` スナップショットに対応します。
 
 ## 要件
 
@@ -25,7 +27,7 @@ KLineGP は Apache-2.0 ライセンスで [crates.io](https://crates.io/crates/k
 
 ```toml
 [dependencies]
-klinegp = "0.4.0"
+klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +35,7 @@ GPUI を使わずにデータ、インジケーター、シーン構築のみを
 
 ```toml
 [dependencies]
-klinegp-core = "0.4.0"
+klinegp-core = "0.5.0"
 ```
 
 API リファレンス：[docs.rs/klinegp](https://docs.rs/klinegp) と [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。バージョン履歴：[CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。

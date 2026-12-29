@@ -177,11 +177,14 @@ class EndToEndTests(unittest.TestCase):
 
             manifest = (root / "Cargo.toml").read_text(encoding="utf-8")
             self.assertEqual(bump_version.workspace_version(manifest), new)
-            facade = (root / "crates/klinegp/Cargo.toml").read_text(encoding="utf-8")
-            for dependency in ("klinegp-core", "klinegp-gpui"):
-                self.assertIn(f'{dependency} = {{ version = "{new}"', facade)
-            gpui = (root / "crates/klinegp-gpui/Cargo.toml").read_text(encoding="utf-8")
-            self.assertIn(f'klinegp-core = {{ version = "{new}"', gpui)
+            for manifest, dependencies in bump_version.DEPENDENCY_PINS.items():
+                text = (root / manifest).read_text(encoding="utf-8")
+                for dependency in dependencies:
+                    self.assertIn(
+                        f'{dependency} = {{ version = "{new}"',
+                        text,
+                        f"{manifest}: {dependency} pin not bumped",
+                    )
 
             readme = (root / "README.md").read_text(encoding="utf-8")
             self.assertIn(f"The current release is `{new}`", readme)

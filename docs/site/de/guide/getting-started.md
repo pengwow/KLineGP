@@ -1,17 +1,19 @@
 ---
 title: Erste Schritte
-description: KLineGP installieren, die festgelegten Rust- und GPUI-Versionen abstimmen, das erste Fenster erstellen und die Beispiele ansehen.
+description: KLineGP installieren, die festgelegten Rust- und GPUI-Versionen abstimmen, das erste Fenster oder Terminal-Chart erstellen und die Beispiele ansehen.
 ---
 
 # Erste Schritte
 
-KLineGP ist eine Rust-native K-Linien-Chart-Engine für Desktopanwendungen, die mit GPUI entwickelt werden. Sie ist eine Bibliothek, die Sie in Ihre eigene Anwendung einbetten: Der Host besitzt Fenster, Daten und Layout, während KLineGP die Chart-Ansicht, Indikatoren, Zeichenwerkzeuge und den Szenenaufbau liefert.
+KLineGP ist eine hochleistungsfähige Rust-native Finanz-Chart-Engine mit GPUI- und Terminal-TUI-Renderern. Sie ist eine Bibliothek, die Sie in Ihre eigene Anwendung einbetten: Der Host besitzt Fenster oder Terminal, Daten und Layout, während KLineGP die Chart-Ansicht, Indikatoren, Zeichenwerkzeuge und den Szenenaufbau liefert.
 
-Der Workspace enthält drei Crates:
+Der Workspace enthält fünf Crates:
 
 - `klinegp` — die einheitliche Fassade. Sie exportiert die Kern- und GPUI-Schichten erneut und bietet versionierte JSON-Persistenz für Overlays.
 - `klinegp-core` — der reine Rechenkern: Daten, Koordinaten, Indikatoren, Zeichenwerkzeuge und Szenenaufbau. Er hat keine GPUI-Abhängigkeit und lässt sich eigenständig für Daten, Indikatoren und Szenenarbeit nutzen.
 - `klinegp-gpui` — der Adapter für GPUI 0.3: Offscreen-Vorbereitung, Zeichnen (Painting), Text-Caching und Eingabeanpassung.
+- `klinegp-tui` — der ratatui-Rasterizer für gemeinsame Core-Szenen, mit truecolor/256/16/mono-Paletten und Braille-Subzell-Geometrie; das optionale `app`-Feature liefert plattformneutralen Terminalzustand, Tastaturaktionen und synthetische Tick-Wiedergabe für natives CLI und Browser-Demo.
+- `klinegp-cli` — die native Terminal-Schleife, installiert als `klinegp`-Binary, mit CSV-/Synthetic-Eingabe und `--once` / `--ansi`-Snapshots.
 
 ## Voraussetzungen
 
@@ -25,7 +27,7 @@ KLineGP ist unter Apache-2.0 auf [crates.io](https://crates.io/crates/klinegp) v
 
 ```toml
 [dependencies]
-klinegp = "0.4.0"
+klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +35,7 @@ Wenn Sie Daten, Indikatoren und Szenenaufbau ohne GPUI benötigen, hängen Sie a
 
 ```toml
 [dependencies]
-klinegp-core = "0.4.0"
+klinegp-core = "0.5.0"
 ```
 
 API-Referenz: [docs.rs/klinegp](https://docs.rs/klinegp) und [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Versionshistorie: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

@@ -1,17 +1,19 @@
 ---
 title: Primeros pasos
-description: Instala KLineGP, usa las versiones fijadas de Rust y GPUI, crea la primera ventana y explora los ejemplos.
+description: Instala KLineGP, usa las versiones fijadas de Rust y GPUI, crea la primera ventana o gráfico de terminal y explora los ejemplos.
 ---
 
 # Primeros pasos
 
-KLineGP es un motor de gráficos de velas K nativo de Rust para aplicaciones de escritorio creadas con GPUI. Es una biblioteca que se integra en tu propia aplicación: el anfitrión posee la ventana, los datos y el diseño, mientras que KLineGP proporciona la vista del gráfico, los indicadores, las herramientas de dibujo y la construcción de la escena.
+KLineGP es un motor de gráficos financieros nativo de Rust de alto rendimiento, con renderizado para GPUI y terminal TUI. Es una biblioteca que se integra en tu propia aplicación: el anfitrión posee la ventana o terminal, los datos y el diseño, mientras que KLineGP proporciona la vista del gráfico, los indicadores, las herramientas de dibujo y la construcción de la escena.
 
-El espacio de trabajo contiene tres crates:
+El espacio de trabajo contiene cinco crates:
 
 - `klinegp`: la fachada unificada. Reexporta las capas core y GPUI y ofrece persistencia de Overlay en JSON con versiones.
 - `klinegp-core`: el núcleo de cálculo puro: datos, coordenadas, indicadores, herramientas de dibujo y construcción de escenas. No depende de GPUI y puede usarse por sí solo para datos, indicadores y escenas.
 - `klinegp-gpui`: el adaptador de GPUI 0.3: preparación fuera de pantalla, pintura, caché de texto y adaptación de entrada.
+- `klinegp-tui`: el rasterizador ratatui para las escenas core compartidas, con paletas truecolor/256/16/mono y geometría de subceldas Braille; la característica opcional `app` ofrece el estado de terminal independiente de la plataforma, las acciones de teclado y la reproducción de ticks sintéticos al CLI nativo y a la demo del navegador.
+- `klinegp-cli`: el bucle de terminal nativo instalado como binario `klinegp`, con entrada CSV/sintética e instantáneas `--once` / `--ansi`.
 
 ## Requisitos
 
@@ -25,7 +27,7 @@ KLineGP está publicado en [crates.io](https://crates.io/crates/klinegp) con lic
 
 ```toml
 [dependencies]
-klinegp = "0.4.0"
+klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +35,7 @@ Para trabajar con datos, indicadores y construcción de escenas sin GPUI, depend
 
 ```toml
 [dependencies]
-klinegp-core = "0.4.0"
+klinegp-core = "0.5.0"
 ```
 
 Referencia de la API: [docs.rs/klinegp](https://docs.rs/klinegp) y [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Historial de versiones: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

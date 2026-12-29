@@ -1,6 +1,6 @@
 export default {
   site: {
-    description: 'GPUI 向けの Rust ネイティブ K 線チャートエンジン KLineGP のドキュメントとライブ Web デモ。',
+    description: '高性能な Rust ネイティブ金融チャートエンジン KLineGP（GPUI デスクトップとターミナル TUI に対応）のドキュメントとライブ Web デモ。',
     nav: { docs: 'ドキュメント', demo: 'デモ' },
     projectLabel: 'プロジェクト',
     guideTopics: [
@@ -78,9 +78,9 @@ export default {
     }
   },
   home: {
-    eyebrow: 'RUST × GPUI / マーケットチャートエンジン',
+    eyebrow: 'RUST × GPUI / TUI · 金融チャートエンジン',
     h1: ['マーケットを、', 'Rust で描く。'],
-    leadBefore: 'KLineGP は GPUI 向けの Rust ネイティブ K 線チャートエンジンです。',
+    leadBefore: 'KLineGP は GPUI とターミナル TUI に対応した高性能な Rust ネイティブ金融チャートエンジンです。',
     leadStrong: 'ホストがウィンドウとデータを管理し、',
     leadAfter: 'シーン、インジケーター、描画、インタラクションは KLineGP が担当します。',
     cta: 'ドキュメントを読む →',
@@ -94,8 +94,8 @@ export default {
     copiedAnnouncement: 'cargo add klinegp をクリップボードにコピーしました。',
     quickstart: 'クイックスタートを開く →',
     specs: [
-      { index: '01', title: 'UI なしの計算コア', description: 'GPUI に依存しない純粋な計算コア' },
-      { index: '02', title: 'GPUI ネイティブの描画面', description: 'チャート、テキスト、テーマ、HiDPI' },
+      { index: '01', title: 'UI なしの計算コア', description: '描画バックエンドに依存しない純粋な計算コア' },
+      { index: '02', title: 'GPUI とターミナル TUI の描画', description: '同じシーンをデスクトップとターミナルで表示' },
       { index: '03', title: 'マーケットプリミティブ', description: 'インジケーター、オーバーレイ、ティック再生、板情報' },
       { index: '04', title: 'コンパイル時インジケーター', description: 'オリジナルのインジケーターロジックを Rust で実装' }
     ],
@@ -112,6 +112,20 @@ export default {
   },
   terminal: {
     terminalAria: 'KLineGP マーケットターミナルのプレビュー',
+    modeAria: '表示モード',
+    modeLabel: '表示',
+    tuiStageLeft: 'ターミナル表示 / WEB',
+    tuiStageRight: '01 — KLINE-DEMO',
+    tuiRailLeft: 'セルバッファ · 合成フィード',
+    tuiPosterAlt: 'KLineGP TUI プレビュー：ターミナルのローソク足、指標、出来高',
+    tuiFrameTitle: 'KLineGP インタラクティブ TUI デモ',
+    tuiLaunch: 'TUI デモを起動',
+    tuiLaunchHint: 'WASM · キーボード操作 · 合成データ',
+    tuiNoteOff: '起動するとターミナル画面が開きます',
+    tuiNoteLive: 'キーボード有効 · Space 再生 · S 速度 · P 期間 · T テーマ · H/L パン · R リセット',
+    tuiTouchHint: '再生ボタンはここで操作できます。パンとズームには物理キーボードが必要です。',
+    tuiFullDemo: '完全な TUI',
+    tuiFullDemoAria: '新しいタブで完全な KLineGP TUI デモを開く',
     stageLeft: 'マーケット表示 / WEB',
     stageRight: '01 — KLINE-DEMO',
     railLeft: '価格表示 · 合成フィード',

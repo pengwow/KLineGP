@@ -1,6 +1,6 @@
 export default {
   site: {
-    description: 'GPUI용 Rust 네이티브 K라인 차트 엔진 KLineGP의 문서와 실시간 웹 데모.',
+    description: 'GPUI 데스크톱과 터미널 TUI를 지원하는 고성능 Rust 네이티브 금융 차트 엔진 KLineGP의 문서와 실시간 웹 데모.',
     nav: { docs: '문서', demo: '데모' },
     projectLabel: '프로젝트',
     guideTopics: [
@@ -78,9 +78,9 @@ export default {
     }
   },
   home: {
-    eyebrow: 'RUST × GPUI / 마켓 차트 엔진',
+    eyebrow: 'RUST × GPUI / TUI · 금융 차트 엔진',
     h1: ['시장을,', 'Rust로 렌더링하다.'],
-    leadBefore: 'KLineGP는 GPUI용 Rust 네이티브 K라인 차트 엔진입니다. ',
+    leadBefore: 'KLineGP는 GPUI와 터미널 TUI를 지원하는 고성능 Rust 네이티브 금융 차트 엔진입니다. ',
     leadStrong: '호스트와 데이터는 직접 소유하고,',
     leadAfter: ' 씬, 지표, 그리기와 상호작용은 KLineGP가 담당합니다.',
     cta: '문서 읽기 →',
@@ -94,8 +94,8 @@ export default {
     copiedAnnouncement: 'cargo add klinegp를 클립보드에 복사했습니다.',
     quickstart: '빠른 시작 열기 →',
     specs: [
-      { index: '01', title: 'UI 없는 코어', description: 'GPUI 의존성이 없는 순수 연산 코어' },
-      { index: '02', title: 'GPUI 네이티브 렌더링 계층', description: '차트, 텍스트, 테마와 HiDPI' },
+      { index: '01', title: 'UI 없는 코어', description: '렌더링 백엔드 의존성이 없는 순수 연산 코어' },
+      { index: '02', title: 'GPUI + 터미널 TUI 렌더링', description: '같은 씬을 데스크톱과 터미널에 렌더링' },
       { index: '03', title: '마켓 기본 요소', description: '지표, Overlay, 틱 재생과 시장 깊이' },
       { index: '04', title: '컴파일 타임 지표', description: '사용자 정의 지표 로직을 Rust로 작성' }
     ],
@@ -112,6 +112,20 @@ export default {
   },
   terminal: {
     terminalAria: 'KLineGP 마켓 터미널 미리보기',
+    modeAria: '표시 모드',
+    modeLabel: '표시',
+    tuiStageLeft: '터미널 표시 / WEB',
+    tuiStageRight: '01 — KLINE-DEMO',
+    tuiRailLeft: '셀 버퍼 · 합성 피드',
+    tuiPosterAlt: 'KLineGP TUI 미리보기: 터미널 캔들 차트, 지표 및 거래량',
+    tuiFrameTitle: 'KLineGP 대화형 TUI 데모',
+    tuiLaunch: 'TUI 데모 시작',
+    tuiLaunchHint: 'WASM · 키보드 조작 · 합성 데이터',
+    tuiNoteOff: '시작하면 터미널 화면이 열립니다',
+    tuiNoteLive: '키보드 활성 · Space 재생 · S 속도 · P 주기 · T 테마 · H/L 이동 · R 초기화',
+    tuiTouchHint: '재생 버튼은 여기서 작동합니다. 이동과 확대/축소에는 물리 키보드가 필요합니다.',
+    tuiFullDemo: '전체 TUI',
+    tuiFullDemoAria: '새 탭에서 전체 KLineGP TUI 데모 열기',
     stageLeft: '마켓 디스플레이 / 웹',
     stageRight: '01 — KLINE-DEMO',
     railLeft: '가격 화면 · 합성 피드',

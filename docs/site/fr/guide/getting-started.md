@@ -1,17 +1,19 @@
 ---
 title: Premiers pas
-description: Installer KLineGP, aligner les versions de Rust et de GPUI épinglées, créer la première fenêtre et parcourir les exemples.
+description: Installer KLineGP, aligner les versions de Rust et de GPUI épinglées, créer la première fenêtre ou un graphique terminal et parcourir les exemples.
 ---
 
 # Premiers pas
 
-KLineGP est un moteur de graphiques en chandeliers natif en Rust pour les applications de bureau construites avec GPUI. C’est une bibliothèque que vous intégrez à votre propre application : l’hôte possède la fenêtre, les données et la disposition, tandis que KLineGP fournit la vue graphique, les indicateurs, les outils de dessin et la construction de scène.
+KLineGP est un moteur de graphiques financiers natif en Rust haute performance, avec des rendus GPUI et terminal TUI. C’est une bibliothèque que vous intégrez à votre propre application : l’hôte possède la fenêtre ou le terminal, les données et la disposition, tandis que KLineGP fournit la vue graphique, les indicateurs, les outils de dessin et la construction de scène.
 
-L’espace de travail contient trois crates :
+L’espace de travail contient cinq crates :
 
 - `klinegp` — la façade unifiée. Elle réexporte les couches core et GPUI et fournit la persistance versionnée des Overlays au format JSON.
 - `klinegp-core` — le noyau de calcul pur : données, coordonnées, indicateurs, outils de dessin et construction de scène. Il ne dépend pas de GPUI et peut être utilisé seul pour les données, les indicateurs et le travail de scène.
 - `klinegp-gpui` — l’adaptateur GPUI 0.3 : préparation hors écran, dessin, mise en cache du texte et adaptation des entrées.
+- `klinegp-tui` — le rastériseur ratatui des scènes core partagées, avec palettes truecolor/256/16/mono et géométrie en sous-cellules Braille ; la fonctionnalité optionnelle `app` fournit l’état terminal indépendant de la plateforme, les actions clavier et la lecture de ticks synthétiques au CLI natif et à la démo navigateur.
+- `klinegp-cli` — la boucle terminal native installée sous le binaire `klinegp`, avec entrées CSV/synthétiques et instantanés `--once` / `--ansi`.
 
 ## Prérequis
 
@@ -25,7 +27,7 @@ KLineGP est publié sur [crates.io](https://crates.io/crates/klinegp) sous licen
 
 ```toml
 [dependencies]
-klinegp = "0.4.0"
+klinegp = "0.5.0"
 gpui = "=0.3.0"
 ```
 
@@ -33,7 +35,7 @@ Pour utiliser uniquement les données, les indicateurs et la construction de sc�
 
 ```toml
 [dependencies]
-klinegp-core = "0.4.0"
+klinegp-core = "0.5.0"
 ```
 
 Référence de l’API : [docs.rs/klinegp](https://docs.rs/klinegp) et [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Historique des versions : [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
