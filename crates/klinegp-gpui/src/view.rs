@@ -65,6 +65,8 @@ use klinegp_core::{
     x_to_index, y_to_price, zoom_at,
 };
 
+use smol_str::SmolStr;
+
 use crate::chart_events::{
     ChartEvent, ChartEventListener, ChartEventSubscriptionId, ViewportActionKind,
 };
@@ -5184,6 +5186,17 @@ impl KLineChartView {
                     cx.stop_propagation();
                 }
                 return consumed;
+            }
+            if let Some(id) = self
+                .config
+                .hotkeys
+                .custom_action_for(key, modifiers)
+                .map(SmolStr::to_owned)
+            {
+                // 自定义动作事件本身就是处理结果，始终消费该键；先复制 id 避免与 &mut self 借用冲突。
+                cx.stop_propagation();
+                self.emit_chart_events_with(vec![ChartEvent::CustomHotkey { id }]);
+                return true;
             }
         }
         if !self.config.hotkeys.builtin_enabled() {

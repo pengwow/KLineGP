@@ -14,6 +14,7 @@ use klinegp_core::{
     Bar, ChartMarker, CrosshairState, MarkerId, Overlay, OverlayId, OverlayKind, Pane, PaneId,
     Viewport,
 };
+use smol_str::SmolStr;
 
 use crate::realtime::RealtimeStatus;
 
@@ -28,12 +29,14 @@ pub enum ViewportActionKind {
 
 /// 图表公开状态变化事件；只携带变化后的值，不携带 Entity 或可变引用。
 ///
-/// 单次操作可能同时产生多个事件（例如新增 Overlay 同时改变对象列表与选择）；
+/// 单次状态操作可能同时产生多个事件（例如新增 Overlay 同时改变对象列表与选择）；
 /// View 按 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、
 /// `SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、
 /// `MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、
-/// `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` 的固定顺序派发。
-/// 同一次操作同时产生状态事件与动作事件时，状态事件在前、动作事件在后。
+/// `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` 的固定顺序派发状态批次。
+/// `CustomHotkey`（枚举顺序位于 `PaneDividerDragged` 之后）在自定义热键命中时单独派发，
+/// 不参与状态快照批次。
+/// 同一次状态操作同时产生状态事件与动作事件时，状态事件在前、动作事件在后。
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ChartEvent {
@@ -125,6 +128,11 @@ pub enum ChartEvent {
         left: PaneId,
         /// 分隔条右侧（下方）的 pane。
         right: PaneId,
+    },
+    /// 用户按下已注册的自定义快捷键组合且未被模态或显式内置绑定消费时。
+    CustomHotkey {
+        /// 应用自定义动作标识。
+        id: SmolStr,
     },
 }
 

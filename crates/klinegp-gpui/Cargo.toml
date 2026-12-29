@@ -27,6 +27,8 @@ p17-present-probe = ["gpui/profiler"]
 klinegp-core = { version = "0.3.0", path = "../klinegp-core" }
 gpui = "=0.3.0"
 async-channel = "2"
+smol_str = "0.3"
+thiserror = "2"
 
 # wasm32-unknown-unknown 的 std::time::Instant 在浏览器中会 panic（"time not implemented on this
 # platform"）；Web 预览改用 web-time（浏览器 performance.now），原生平台仍用 std。

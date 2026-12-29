@@ -1,9 +1,24 @@
 //! 门面 crate 重导出检查：事件类型与 `ViewportActionKind` 可从 `klinegp` 直接导入。
 
-use klinegp::{Bar, ChartEvent, ChartLayout, PaneId, Viewport, ViewportActionKind};
+use klinegp::{
+    Bar, ChartEvent, ChartLayout, CustomHotkeyBinding, HotkeyBindingError, PaneId, Viewport,
+    ViewportActionKind,
+};
 
 #[test]
 fn facade_exposes_new_event_variants_and_viewport_action_kind() {
+    let key = klinegp::HotkeyKey::Character('k');
+    let modifiers = klinegp::Modifiers::default();
+    let custom_binding = CustomHotkeyBinding::new("my-action", key, modifiers)
+        .expect("non-empty custom hotkey id is valid");
+    assert_eq!(custom_binding.id.as_str(), "my-action");
+    assert_eq!(custom_binding.key, key);
+    assert_eq!(custom_binding.modifiers, modifiers);
+    assert_eq!(
+        CustomHotkeyBinding::new("  ", key, modifiers),
+        Err(HotkeyBindingError::EmptyId)
+    );
+
     let layout = ChartLayout::single_main();
     let bar = Bar {
         ts: 1_704_067_200_000,
@@ -37,6 +52,9 @@ fn facade_exposes_new_event_variants_and_viewport_action_kind() {
             divider_index: 0,
             left: PaneId(0),
             right: PaneId(1),
+        },
+        ChartEvent::CustomHotkey {
+            id: "my-action".into(),
         },
     ];
 
