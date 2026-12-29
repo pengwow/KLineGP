@@ -4,7 +4,7 @@
 
 全部行情（K 线、Tick、盘口、最近成交）均为离线合成数据，不是实时行情或真实撮合；不联网、不需要 API Key、不写远程状态。
 
-单图工作台在创建 `KLineChartView` 后始终注册共享的编译期 Rust 自定义指标定义 `CHANNEL`（最高最低通道，默认窗口 20），初始勾选时创建实例；指标面板可在运行时开关它和全部内置指标，不再重建图表。
+单图工作台在创建 `KLineChartView` 后挂载共享的只读指标目录（`preview-data::build_demo_catalog`，含 `CHANNEL` 最高最低通道与 0.4 的 `STEPBAND` 阶梯+带状通道，默认窗口均为 20），初始勾选时创建实例；指标面板可在运行时开关它们和全部内置指标，不再重建图表。0.4 的演示控制（逐输出样式、hex 颜色、清除未锁定画线、画线保存/加载与 v1 升级）与自定义热键（`b` / `Ctrl+L`）集中在指标浮层底部。
 
 标题栏右上角还有第二个视图「**性能矩阵**」：一屏放入 N 张相互独立的 `KLineChartView`（默认 4×4 × 20,000 根 × 轻量剖面 × 同步脉冲），由同一个帧时钟一起推进，并用顶部 HUD 显示真实帧统计；详见下文「性能矩阵」。
 
@@ -24,7 +24,7 @@ cd demo/preview-desktop && cargo run
 
 首次构建会拉取 `gpui-kit 1.0.0` 及其依赖，耗时明显长于后续构建。可执行文件名为 `klinegp-preview-desktop`。启动后是 1440×900 的窗口，最小 1120×720；实际高度受桌面可用工作区限制（本轮 driver 会话为 849 逻辑像素）。
 
-`gpui-kit 1.0.0` 依赖的 `gpui` 为 `=0.3.0`，与 `klinegp-gpui` 当前版本一致，因此 `Entity<KLineChartView>` 可以直接作为 gpui-kit 壳中的子元素，无需适配层、复制图表或引入 WebView。
+`gpui-kit 1.0.0` 依赖的 `gpui` 为 `=0.3.0`，与 KLineGP 的 `gpui` 依赖 pin 一致（`gpui` 版本独立于 KLineGP 版本递增），因此 `Entity<KLineChartView>` 可以直接作为 gpui-kit 壳中的子元素，无需适配层、复制图表或引入 WebView。
 
 ## 界面与操作
 
@@ -34,13 +34,19 @@ cd demo/preview-desktop && cargo run
 | 侧栏（`Sidebar`，238px，可折叠） | 自选列表：`KLINE-DEMO`、`ALPHA`、`BETA`，每项显示最新价与相对前收的涨跌；点击切换标的。下方“查看”：指标、图表设置、关于。底部为版本与离线说明。左上按钮折叠为图标栏，再点展开。 |
 | 工作区标题 | 当前标的、描述、最新价与相对前收的涨跌（红跌绿涨）；右侧：指标、设置、导出 SVG 三个按钮。 |
 | 周期与回放 | 9 个周期：`1m 5m 15m 30m 1H 4H D W M`（`TabBar::segmented`）。右侧播放条：播放 Tick / 暂停、重置、速度 `1× 4× 16×`。 |
-| 图表 | `KLineChartView`：主图 MA(5/10/30/60) + CHANNEL(20)（Rust 自定义，UPPER / LOWER / MID）+ VOL + MACD(12,26,9) + RSI(6,12,24)。保留库自带的分组 Overlay 工具栏、样式面板、指标参数弹窗、十字光标、缩放和平移。 |
+| 图表 | `KLineChartView`：主图 MA(5/10/30/60) + CHANNEL(20)（UPPER / LOWER / MID）+ STEPBAND(20)（0.4：UPPER 阶梯线 + BAND 带状填充）+ VOL + MACD(12,26,9) + RSI(6,12,24)。保留库自带的分组 Overlay 工具栏、0.4 样式面板 v2（Solid/Dashed/Dotted、任意 0.5–8.0 线宽、hex 输入框）、指标参数弹窗、十字光标、缩放和平移；启动时预置一条 `OverlayColor::Custom` + `Dotted` 的演示画线（自动选中，样式面板可见）和一条锁定画线。 |
 | 盘口 | 右侧可拖拽分栏（默认 292px，范围 252–380px），`h_resizable` + `resizable_panel`。显示最新价、涨跌、买一/卖一/价差、买卖盘力量条、5 或 8 档订单簿（价格/数量/累计/深度条）与最近 3 笔成交。 |
 | 状态栏（`StatusBar`） | 左：待播放/播放中/已暂停 · Tick 数 · K 线数 · 最新价。中：导出成功/失败提示。右：`合成数据 · 离线 · GPUI + gpui-kit`。 |
 
 ### 设置与指标
 
-- **指标浮层**：主图 MA / EMA / BOLL / 最高最低通道（CHANNEL，Rust 自定义），副图 VOL / MACD / RSI / KDJ / WR。用 gpui-kit `Checkbox`；勾选/取消走 0.3 运行时指标与窗格 API（`create_indicator` / `remove_indicator` / `create_indicator_pane` / `remove_pane` / `create_registered_indicator`），主图指标增删不重建图表，副图增删后用 `set_pane_height_ratio` 按与初始布局相同的高度公式重新平衡主图/副图比例；保留回放进度、画线、缩放与视口，浮层保持打开，`完成` 关闭。默认勾选 MA、CHANNEL、VOL、MACD、RSI。若任一运行时操作失败，选择状态保持不变，回退到原有 `rebuild_chart` 并在状态栏显示错误提示。CHANNEL 的定义由 `preview-data` 的 `custom_indicator.rs` 提供，始终注册；初始勾选时创建，运行时取消/重新勾选只增删实例，不重建图表。主图图例中 CHANNEL 的「参数」可修改「窗口 / Window」（2–240 的整数），确认后按新窗口重算并更新图例参数，例如 `CHANNEL(20)` → `CHANNEL(30)`。矩阵不接入 CHANNEL。
+- **指标浮层**：主图 MA / EMA / BOLL / 最高最低通道（CHANNEL）/ 阶梯 + 带状（STEPBAND，0.4），副图 VOL / MACD / RSI / KDJ / WR。用 gpui-kit `Checkbox`；勾选/取消走运行时指标与窗格 API（`create_indicator` / `remove_indicator` / `create_indicator_pane` / `remove_pane` / `create_registered_indicator`），主图指标增删不重建图表，副图增删后用 `set_pane_height_ratio` 按与初始布局相同的高度公式重新平衡主图/副图比例；保留回放进度、画线、缩放与视口，浮层保持打开，`完成` 关闭。默认勾选 MA、CHANNEL、STEPBAND、VOL、MACD、RSI。若任一运行时操作失败，选择状态保持不变，回退到原有 `rebuild_chart` 并在状态栏显示错误提示。CHANNEL 与 STEPBAND 的定义由 `preview-data` 的共享目录（`catalog.rs`，分别来自 `custom_indicator.rs` / `step_band.rs`）提供：每次建图/重建挂载同一 `Arc<IndicatorCatalog>`（`set_indicator_catalog`），取消/重新勾选按 `IndicatorSpec::Custom` 的定义 id 精确增删实例，不重建图表。主图图例中两个自定义指标的「参数」可修改「窗口 / Window」（2–240 的整数），确认后按新窗口重算并更新图例参数，例如 `CHANNEL(20)` → `CHANNEL(30)`。
+- **0.4 演示控制（指标浮层底部）**：
+  - `UPPER 样式` / `BAND 样式`：对 STEPBAND 输出 0/1 循环 `默认 → 强调色 → 粗线 → 默认`（`set_indicator_output_style` / `clear_indicator_output_style`，`indicator_output_style` 回读并显示在状态栏）；`color` 覆盖同时作用于图例与 Band 填充基色，`line_width` 只影响线条与 Band 自身边界线。
+  - `应用 #7C4DFF`：调用 `set_selected_overlay_hex_color` 给当前选中未锁定画线应用自定义颜色（未选中/锁定提示 `Ok(false)`，格式错误提示 `HexColorError`）。
+  - `清除未锁定`：`remove_overlays_matching(&OverlayFilter { locked: Some(false), .. })`，状态栏显示 `removed` / `skipped_locked` / `skipped_unknown` 计数，预置锁定画线保留。
+  - `保存画线` / `加载画线`：用 `overlay_store` v2（`serialize_overlays` / `deserialize_overlays`）读写 `KLINE_OVERLAY_PATH` 或当前目录 `klinegp-overlays-demo.json`（写出 `"version": 2`、`"color"`、snake_case 线型；读取兼容 v1）；`v1 示例` 加载内置 0.3 格式示例（`color_index` + `"Solid"/"Dashed"`），加载后自动映射为 `OverlayColor::Palette`，再次保存即为 v2。
+  - 自定义热键（`HotkeyBindings::with_custom_binding` + `ChartEvent::CustomHotkey`）：`b` 切换 STEPBAND UPPER 样式（同 `UPPER 样式` 按钮），`Ctrl+L` 清除未锁定画线；参数弹窗 / hex 输入 / 分组菜单等模态优先，内置方向键与缩放不受影响。矩阵不接入 CHANNEL / STEPBAND 与演示画线。
 - **设置浮层**：主题（深色/浅色，壳与图表同步）、语言（中文/English，宿主与 `set_locale` 同步）、6 种蜡烛形态（全实心/全空心/涨空心/跌空心/OHLC/面积图）、价格轴（线性/百分比/对数）、时区（UTC、UTC−8、UTC−5、UTC+1、UTC+8、UTC+9）、交互（`Zoom gestures` / 缩放手势与 `Pan gestures` / 平移手势，默认开启）、盘口面板开关、5/8 档、最近成交开关。
 - 主题、语言、蜡烛形态、交互手势开关与盘口显示项即时生效且不重建图表（手势开关经 `set_zoom_enabled` / `set_scroll_enabled` 写入当前图表，仅门控用户手势/快捷键，程序化缩放/平移不受影响）；**价格轴切换、恢复默认**会重建图表并停止/重置回放。重置回放也会重置盘口与最近成交。
 - **恢复默认**：深色、全实心、线性轴、UTC、手势开关恢复开启、默认盘口（显示、8 档、最近成交开）、中文；保留当前标的、周期与指标选择，浮层不关闭。清空或重置会丢掉当前画线/缩放。
@@ -179,10 +185,10 @@ KLINE_MATRIX_BENCH_DELAY_MS=3500 \
 demo/preview-desktop/
   Cargo.toml / Cargo.lock       # 独立 workspace；gpui-kit = "=1.0.0"、klinegp、klinegp-preview-data
   src/main.rs                   # application / init / 主题 / open_window + TitleBar options
-  src/app.rs                    # DesktopApp 状态、动作、播放循环、重建与导出
+  src/app.rs                    # DesktopApp 状态、动作、播放循环、重建与导出；共享目录挂载、预置画线、自定义热键与 overlay_store 演示
   src/shell.rs                  # TitleBar（含 单图/性能矩阵 切换）/ Sidebar / 工作区标题 / 周期与回放 / h_resizable / StatusBar
-  src/panels.rs                 # 盘口与最近成交、指标/设置/关于浮层
-  src/indicators.rs             # IndicatorSelection 与 build_layout_and_indicators
+  src/panels.rs                 # 盘口与最近成交、指标（含 0.4 演示控制）/设置/关于浮层
+  src/indicators.rs             # IndicatorSelection、build_layout_and_indicators 与自定义指标定义 id 映射
   src/playback.rs               # PlaybackSpeed / PlaybackState
   src/matrix.rs                 # 性能矩阵：配置、多实例网格、HUD/控制条、帧时钟、JSON 报告、自动基准入口
   src/format.rs                 # 价格、百分比、计数、时区、蜡烛样式标签、导出文件名
@@ -191,16 +197,18 @@ demo/preview-desktop/
   README.md
 demo/preview-data/src/matrix_metrics.rs  # 共享纯统计：FrameSample/Dist/nearest-rank/summarize/health（无 GPUI 依赖，5 项单测）
 demo/preview-data/src/custom_indicator.rs # 共享 CHANNEL 自定义指标：元数据、参数校验、状态机与单测
-demo/preview-data/              # 共享合成行情 crate（独立 workspace；含矩阵 36 标的序列/tick feed、纯统计与 CHANNEL 定义）
+demo/preview-data/src/step_band.rs        # 0.4 STEPBAND 自定义指标：OutputDraw::Step + Band { other } 输出与单测
+demo/preview-data/src/catalog.rs          # 0.4 共享只读 IndicatorCatalog：一次构建 CHANNEL + STEPBAND，跨 View 共享
+demo/preview-data/              # 共享合成行情 crate（独立 workspace；含矩阵 36 标的序列/tick feed、纯统计与自定义指标定义）
 demo/preview-web/               # 既有 GPUI Web 预览，改为依赖 klinegp-preview-data
 ```
 
-`src/app.rs` 是唯一可变状态所有者；`shell.rs`/`panels.rs` 是渲染方法，读取 `&DesktopApp` 并通过 `cx.listener` 派发动作。`matrix.rs` 是第二个屏幕的独立视图实体（含自己的帧时钟与导出）；统计口径由共享 crate `klinegp-preview-data::matrix_metrics` 提供。`indicators.rs`/`playback.rs`/`format.rs` 为纯逻辑并有单测。壳色使用 gpui-kit `cx.theme()` 语义色；行情涨跌及盘口使用市场配色；图表主题由 `KLineChartView::set_theme` 控制。`app.rs` 的 `new_workbench_chart` 是单图工作台唯一创建入口（始终注册 CHANNEL 定义，初始勾选时创建自定义实例），矩阵不使用它；`preview-data::custom_indicator` 提供共享定义、输出、状态机与单测。
+`src/app.rs` 是唯一可变状态所有者；`shell.rs`/`panels.rs` 是渲染方法，读取 `&DesktopApp` 并通过 `cx.listener` 派发动作。`matrix.rs` 是第二个屏幕的独立视图实体（含自己的帧时钟与导出）；统计口径由共享 crate `klinegp-preview-data::matrix_metrics` 提供。`indicators.rs`/`playback.rs`/`format.rs` 为纯逻辑并有单测。壳色使用 gpui-kit `cx.theme()` 语义色；行情涨跌及盘口使用市场配色；图表主题由 `KLineChartView::set_theme` 控制。`app.rs` 的 `new_workbench_chart` 是单图工作台唯一创建入口（挂载共享目录、按选择创建 CHANNEL/STEPBAND、安装自定义热键与事件订阅并预置 0.4 演示画线），矩阵不使用它；`preview-data::custom_indicator` 与 `preview-data::step_band` 提供共享定义、输出、状态机与单测。
 
 ## 验证
 
 ```sh
-# 单测（共享数据 13 项：含 CHANNEL 2 项、矩阵统计 5 项与 36 标的序列/tick feed；桌面 13 项：含 CHANNEL 选择 1 项、矩阵配置 4 项、pane_ratios 与 indicator key 映射 2 项、4→5 副图比例更新 1 项）
+# 单测（共享数据 16 项：含 CHANNEL 2 项、STEPBAND 2 项、共享目录 1 项、矩阵统计 5 项与 36 标的序列/tick feed；桌面 16 项：含 CHANNEL/STEPBAND 选择与映射、矩阵配置 4 项、pane_ratios 与 4→5 副图比例更新、0.4 样式循环/热键路由/v1→v2 升级 3 项）
 cargo test --manifest-path demo/preview-data/Cargo.toml
 cargo test --manifest-path demo/preview-desktop/Cargo.toml --locked
 
@@ -216,6 +224,8 @@ cargo check --manifest-path demo/preview-web/Cargo.toml --target wasm32-unknown-
 **2026-12-22 本地验证（CHANNEL 预览接入）**：`cargo test --manifest-path demo/preview-data/Cargo.toml` 13 项与 `cargo test --manifest-path demo/preview-desktop/Cargo.toml` 10 项通过；桌面 `cargo check`、Web 的 `cargo check --target wasm32-unknown-unknown`、三个 preview workspace 的 `cargo fmt --all -- --check` 和 `git diff --check` 通过。driver 实测默认图例 `CHANNEL(20) UPPER LOWER MID`、指标浮层取消/重新勾选 CHANNEL、参数 20→30 生效；`cargo clippy` 仍报告本文件无关代码上的既有 warning，本轮没有清理。Web 未做浏览器点击实测（本机没有 Trunk / wasm-bindgen CLI）。
 
 **2026-12-28 本地验证（0.3 运行时指标 / 交互开关 / SymbolMeta）**：同步刷新 `demo/preview-desktop/Cargo.lock`（path crate 版本更新为 0.3.0，并为 `klinegp-gpui` 补上 `async-channel` 依赖）后，`cargo test --manifest-path demo/preview-desktop/Cargo.toml --locked` 13 项通过（新增 `pane_ratios_matches_the_layout_formula`、`indicator_key_mapping_matches_the_layout` 与 `fifth_sub_pane_skips_panes_already_at_the_target_ratio`），`cargo check --locked` 与 `cargo fmt --all -- --check` 通过。`cargo clippy --locked --all-targets -- -D warnings` 仍因既有 lint（`field_reassign_with_default`、`manual_is_multiple_of`、`too_many_arguments`、`redundant_closure`、测试中的 `bool_comparison`）失败，新增代码未引入新的 warning。未做真实窗口目检/点击验证：运行时指标切换、交互开关与失败回退仅通过编译与单测覆盖。
+
+**2026-12-29 本地验证（0.4 Demo 适配：共享目录 / STEPBAND / 逐输出样式 / 样式面板 v2 / 热键 / 批量删除 / overlay_store v2）**：`cargo test --manifest-path demo/preview-data/Cargo.toml` 16 项通过（新增 `step_band` 2 项与 `catalog` 1 项）；`cargo test --locked --manifest-path demo/preview-desktop/Cargo.toml` 16 项通过（新增 `next_output_style_cycles_default_accent_alternate`、`demo_hotkeys_route_custom_actions`、`legacy_v1_overlays_fixture_upgrades_to_v2`，并更新指标选择/映射断言）；`cargo check --locked` 与 `cargo fmt --all -- --check` 通过；`cargo clippy --locked --all-targets` 零警告。未做真实窗口目检/点击验证：目录创建与参数弹窗、STEPBAND 渲染与隐藏 `other` 降级、逐输出样式与图例联动、预置画线与样式面板 v2、hex 应用、批量清理、保存/加载与 v1 升级、自定义热键均只通过编译与单测覆盖，待后续 driver 会话补充截图验证。
 
 ### gpui-kit 官方 driver（本地自动化验证）
 
@@ -238,7 +248,7 @@ driver 从 stdin 读 JSONL 命令、向 stdout 写 JSONL 结果；支持 `window
 ## 已知边界
 
 - 本轮只在 **macOS arm64 + Rust 1.100.0** 上编译和运行；Linux/Windows、打包签名与应用分发不在范围。窗口标题与布局未持久化，重启回到默认。
-- 所有状态只保存在内存；不接真实行情、账户、交易、新闻、搜索或服务器。订单簿与最近成交是确定性合成结果，不是撮合输出；最近成交方向不是主动买卖统计。时区是固定 UTC 偏移，不含夏令时/IANA 时区。
+- 行情、设置、指标、回放等状态只保存在内存；只有 `保存画线` / `加载画线` 会读写本地 JSON 文件（`KLINE_OVERLAY_PATH` 或当前目录 `klinegp-overlays-demo.json`），用于演示 `overlay_store` v2。不接真实行情、账户、交易、新闻、搜索或服务器。订单簿与最近成交是确定性合成结果，不是撮合输出；最近成交方向不是主动买卖统计。时区是固定 UTC 偏移，不含夏令时/IANA 时区。
 - 导出只有图表 Scene 的 SVG（库当前能力），没有 PNG/JPEG；不追求与屏幕逐像素一致；不包含壳/盘口。保存对话框的“取消”路径没有自动化断言，只验证了默认走 `prompt_for_new_path` 的代码路径及环境变量覆盖路径。
 - 侧栏折叠后只余图标；图标按钮是否有可见 tooltip/键盘焦点未做系统化的键盘遍历验证。图表内部交互沿用库的既有行为与快捷键。
 - 最小窗口 1120×720 下已验证无溢出；更小窗口被系统约束拒绝。driver 会话窗口高 849（受桌面高度限制），不据此声称 900 高度下做了验证；同一布局下 849 与 720 都通过。

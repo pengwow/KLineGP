@@ -1,9 +1,10 @@
 //! Indicator selection and the explicit pane layout handed to `KLineChartView`.
 
 use klinegp::{
-    ChartLayout, IndicatorBinding, IndicatorId, IndicatorKey, IndicatorKind, Locale, Pane, PaneId,
-    PaneKind, YAxis,
+    ChartLayout, CustomIndicatorKey, IndicatorBinding, IndicatorId, IndicatorKey, IndicatorKind,
+    Locale, Pane, PaneId, PaneKind, YAxis,
 };
+use klinegp_preview_data as data;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IndicatorChoice {
@@ -16,10 +17,17 @@ pub(crate) enum IndicatorChoice {
     Kdj,
     Wr,
     Channel,
+    StepBand,
 }
 
 impl IndicatorChoice {
-    pub(crate) const MAIN: [Self; 4] = [Self::Ma, Self::Ema, Self::Boll, Self::Channel];
+    pub(crate) const MAIN: [Self; 5] = [
+        Self::Ma,
+        Self::Ema,
+        Self::Boll,
+        Self::Channel,
+        Self::StepBand,
+    ];
     pub(crate) const SUB: [Self; 5] = [Self::Vol, Self::Macd, Self::Rsi, Self::Kdj, Self::Wr];
 
     pub(crate) fn label(self, locale: Locale) -> &'static str {
@@ -82,10 +90,17 @@ impl IndicatorChoice {
                     "最高最低通道 · Rust 自定义 (20)"
                 }
             }
+            Self::StepBand => {
+                if en {
+                    "Step + Band · catalog custom (20)"
+                } else {
+                    "阶梯 + 带状 · 目录自定义 (20)"
+                }
+            }
         }
     }
 
-    /// 内置指标种类；`CHANNEL` 是 Rust 自定义指标，没有内置种类。
+    /// 内置指标种类；`CHANNEL` / `STEPBAND` 是自定义指标，没有内置种类。
     pub(crate) fn builtin_kind(self) -> Option<IndicatorKind> {
         match self {
             Self::Ma => Some(IndicatorKind::Ma),
@@ -96,7 +111,26 @@ impl IndicatorChoice {
             Self::Rsi => Some(IndicatorKind::Rsi),
             Self::Kdj => Some(IndicatorKind::Kdj),
             Self::Wr => Some(IndicatorKind::Wr),
-            Self::Channel => None,
+            Self::Channel | Self::StepBand => None,
+        }
+    }
+
+    /// 自定义指标的定义 id；内置指标返回 `None`。用于运行时按 `IndicatorSpec::Custom` 精确匹配实例，
+    /// 避免同一主图上有多个自定义指标时只按 `builtin_key().is_none()` 误删其它实例。
+    pub(crate) fn custom_definition_id(self) -> Option<&'static str> {
+        match self {
+            Self::Channel => Some(data::custom_indicator::CHANNEL_DEFINITION_ID),
+            Self::StepBand => Some(data::step_band::STEP_BAND_DEFINITION_ID),
+            _ => None,
+        }
+    }
+
+    /// 勾选自定义指标时用于 `create_registered_indicator` 的键。
+    pub(crate) fn custom_key(self) -> Option<CustomIndicatorKey> {
+        match self {
+            Self::Channel => Some(data::custom_indicator::channel_key()),
+            Self::StepBand => Some(data::step_band::step_band_key()),
+            _ => None,
         }
     }
 
@@ -116,7 +150,7 @@ impl IndicatorChoice {
             Self::Rsi => vec![IndicatorKey::rsi(&[6, 12, 24])],
             Self::Kdj => vec![IndicatorKey::kdj(9, 3, 3)],
             Self::Wr => vec![IndicatorKey::wr(&[6, 10, 14])],
-            Self::Channel => Vec::new(),
+            Self::Channel | Self::StepBand => Vec::new(),
         }
     }
 
@@ -130,7 +164,7 @@ impl IndicatorChoice {
     }
 
     pub(crate) fn is_custom(self) -> bool {
-        matches!(self, Self::Channel)
+        matches!(self, Self::Channel | Self::StepBand)
     }
 
     pub(crate) fn checked(self, selection: &IndicatorSelection) -> bool {
@@ -144,6 +178,7 @@ impl IndicatorChoice {
             Self::Kdj => selection.kdj,
             Self::Wr => selection.wr,
             Self::Channel => selection.channel,
+            Self::StepBand => selection.step_band,
         }
     }
 
@@ -158,6 +193,7 @@ impl IndicatorChoice {
             Self::Kdj => &mut selection.kdj,
             Self::Wr => &mut selection.wr,
             Self::Channel => &mut selection.channel,
+            Self::StepBand => &mut selection.step_band,
         };
         *slot = checked;
     }
@@ -173,8 +209,10 @@ pub(crate) struct IndicatorSelection {
     pub(crate) rsi: bool,
     pub(crate) kdj: bool,
     pub(crate) wr: bool,
-    /// 编译期 Rust 自定义指标；构建 ChartConfig 后由 View 注册并创建。
+    /// 编译期 Rust 自定义指标；通过共享目录创建。
     pub(crate) channel: bool,
+    /// 0.4 新输出类型演示指标（Step + Band），同样由共享目录提供定义。
+    pub(crate) step_band: bool,
 }
 
 impl Default for IndicatorSelection {
@@ -189,6 +227,7 @@ impl Default for IndicatorSelection {
             kdj: false,
             wr: false,
             channel: true,
+            step_band: true,
         }
     }
 }
@@ -394,10 +433,18 @@ mod tests {
     #[test]
     fn main_choices_include_the_custom_channel_and_toggle_its_selection() {
         assert!(IndicatorChoice::MAIN.contains(&IndicatorChoice::Channel));
+        assert!(IndicatorChoice::MAIN.contains(&IndicatorChoice::StepBand));
         let mut selection = IndicatorSelection::default();
         assert!(IndicatorChoice::Channel.checked(&selection));
+        assert!(IndicatorChoice::StepBand.checked(&selection));
         IndicatorChoice::Channel.set(&mut selection, false);
         assert!(!IndicatorChoice::Channel.checked(&selection));
+        assert!(
+            selection.step_band,
+            "toggling CHANNEL keeps STEPBAND selected"
+        );
+        IndicatorChoice::StepBand.set(&mut selection, false);
+        assert!(!IndicatorChoice::StepBand.checked(&selection));
         assert!(selection.ma && selection.vol && selection.macd && selection.rsi);
     }
 
@@ -481,11 +528,27 @@ mod tests {
 
     #[test]
     fn indicator_key_mapping_matches_the_layout() {
-        assert_eq!(IndicatorChoice::MAIN.len(), 4);
+        assert_eq!(IndicatorChoice::MAIN.len(), 5);
         assert_eq!(IndicatorChoice::SUB.len(), 5);
         assert!(IndicatorChoice::Channel.is_custom());
         assert!(IndicatorChoice::Channel.builtin_kind().is_none());
         assert!(IndicatorChoice::Channel.builtin_keys().is_empty());
+        assert!(IndicatorChoice::StepBand.is_custom());
+        assert!(IndicatorChoice::StepBand.builtin_kind().is_none());
+        assert!(IndicatorChoice::StepBand.builtin_keys().is_empty());
+        assert_eq!(
+            IndicatorChoice::Channel.custom_definition_id(),
+            Some(data::custom_indicator::CHANNEL_DEFINITION_ID)
+        );
+        assert_eq!(
+            IndicatorChoice::StepBand.custom_definition_id(),
+            Some(data::step_band::STEP_BAND_DEFINITION_ID)
+        );
+        assert!(IndicatorChoice::Ma.custom_definition_id().is_none());
+        assert_eq!(
+            IndicatorChoice::StepBand.custom_key(),
+            Some(data::step_band::step_band_key())
+        );
 
         for choice in IndicatorChoice::MAIN {
             assert!(!choice.is_sub());
