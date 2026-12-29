@@ -7,13 +7,12 @@ description: Instale o KLineGP, use as versões fixadas de Rust e GPUI, crie a p
 
 O KLineGP é um motor de gráficos financeiros nativo em Rust de alto desempenho, com renderização para GPUI e terminal TUI. É uma biblioteca que você incorpora à sua própria aplicação: o host é responsável pela janela ou terminal, pelos dados e pelo layout, enquanto o KLineGP fornece a visualização do gráfico, os indicadores, as ferramentas de desenho e a construção da cena.
 
-O workspace contém seis crates:
+O workspace contém cinco crates:
 
 - `klinegp` — a fachada unificada. Reexporta as camadas core e GPUI e oferece persistência JSON versionada de Overlays.
 - `klinegp-core` — o núcleo de computação pura: dados, coordenadas, indicadores, ferramentas de desenho e construção de cena. Não depende do GPUI e pode ser usado isoladamente para dados, indicadores e cenas.
 - `klinegp-gpui` — o adaptador para GPUI 0.3: preparação offscreen, pintura, cache de texto e adaptação de entrada.
-- `klinegp-tui` — o rasterizador ratatui para as cenas core compartilhadas, com paletas truecolor/256/16/mono e geometria de subcélulas Braille.
-- `klinegp-tui-app` — o estado de terminal independente da plataforma, as ações de teclado e a reprodução de ticks sintéticos, compartilhados pelo CLI nativo e pela demo no navegador.
+- `klinegp-tui` — o rasterizador ratatui para as cenas core compartilhadas, com paletas truecolor/256/16/mono e geometria de subcélulas Braille; o recurso opcional `app` fornece o estado de terminal independente da plataforma, as ações de teclado e a reprodução de ticks sintéticos ao CLI nativo e à demo no navegador.
 - `klinegp-cli` — o loop de terminal nativo instalado como binário `klinegp`, com entrada CSV/sintética e instantâneas `--once` / `--ansi`.
 
 ## Requisitos

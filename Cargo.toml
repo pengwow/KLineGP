@@ -4,7 +4,6 @@ members = [
     "crates/klinegp-core",
     "crates/klinegp-gpui",
     "crates/klinegp-tui",
-    "crates/klinegp-tui-app",
     "crates/klinegp-cli",
     "crates/klinegp",
 ]

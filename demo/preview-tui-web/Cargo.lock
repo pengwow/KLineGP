@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "klinegp-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -267,27 +267,16 @@ version = "0.1.0"
 dependencies = [
  "klinegp-core",
  "klinegp-tui",
- "klinegp-tui-app",
  "ratatui",
  "wasm-bindgen",
 ]
 
 [[package]]
 name = "klinegp-tui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "klinegp-core",
  "ratatui-core",
- "unicode-width",
-]
-
-[[package]]
-name = "klinegp-tui-app"
-version = "0.4.0"
-dependencies = [
- "klinegp-core",
- "klinegp-tui",
- "ratatui",
  "unicode-width",
  "web-time",
 ]

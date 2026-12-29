@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-KLineGP is a high-performance, Rust-native financial charting library with two rendering targets: GPUI for desktop applications and a TUI for terminals. `klinegp-core` handles data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` provides offscreen preparation, painting, text caching, and input adaptation for GPUI 0.3; `klinegp` is the unified facade with versioned Overlay JSON persistence; `klinegp-tui` rasterizes the same core scenes for terminals; `klinegp-tui-app` holds the platform-neutral terminal state and input shared by the native `klinegp-cli` binary and the browser demo.
+KLineGP is a high-performance, Rust-native financial charting library with two rendering targets: GPUI for desktop applications and a TUI for terminals. `klinegp-core` handles data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` provides offscreen preparation, painting, text caching, and input adaptation for GPUI 0.3; `klinegp` is the unified facade with versioned Overlay JSON persistence; `klinegp-tui` rasterizes the same core scenes for terminals and, with its optional `app` feature, holds the platform-neutral terminal state and input shared by the native `klinegp-cli` binary and the browser demo.
 
 The library is embedded in a host application that owns the window or terminal and supplies market data through `Series`, `DataLoader`, and `Tick`. The in-repo Web, desktop, and terminal previews render the same Rust chart semantics with deterministic synthetic data; none of them connects to a market feed or includes a full trading terminal.
 
@@ -43,15 +43,15 @@ For data, indicators, and scene construction without GPUI, depend on `klinegp-co
 
 ## Terminal charts
 
-`klinegp-tui` is a `ratatui-core` rasterizer for shared core scenes; `klinegp-tui-app` owns the platform-neutral terminal application state and input, and `klinegp-cli` adds the native crossterm loop installed as `klinegp`. The first stage covers CSV and deterministic synthetic data, main + volume panes, MA(20)/MA(60)/VOL, keyboard pan/zoom/follow/reset, and `--once` / `--ansi` single-frame output. The same state and renderer also run in a browser through WASM in the [browser TUI demo](demo/preview-tui-web/README.md), which adds synthetic tick playback (play/pause, 1×/4×/16×), dark/light theme, and nine-period switching. Mouse input, overlays, markers, dialogs, runtime symbol changes, and real-time data are not included yet.
+`klinegp-tui` is a `ratatui-core` rasterizer for shared core scenes; its optional `app` feature owns the platform-neutral terminal application state, input, and deterministic data, and `klinegp-cli` adds the native crossterm loop installed as `klinegp`. The first stage covers CSV and deterministic synthetic data, main + volume panes, MA(20)/MA(60)/VOL, keyboard pan/zoom/follow/reset, and `--once` / `--ansi` single-frame output. The same state and renderer also run in a browser through WASM in the [browser TUI demo](demo/preview-tui-web/README.md), which adds synthetic tick playback (play/pause, 1×/4×/16×), dark/light theme, and nine-period switching. Mouse input, overlays, markers, dialogs, runtime symbol changes, and real-time data are not included yet.
 
 ```sh
 cargo run -p klinegp-cli --release -- --once --stats --cols 110 --rows 34
-cargo run -p klinegp-cli --release -- --csv demo/preview-tui/examples/sample.csv --once
+cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.csv --once
 cargo run -p klinegp-cli --release --
 ```
 
-See [klinegp-cli/README.md](crates/klinegp-cli/README.md), [klinegp-tui-app/README.md](crates/klinegp-tui-app/README.md), and [klinegp-tui/README.md](crates/klinegp-tui/README.md). The isolated [demo/preview-tui](demo/preview-tui/README.md) is the historical feasibility spike, not the production entry point. The interactive [browser TUI demo](demo/preview-tui-web/README.md) runs the same application in WebAssembly; it is demo-gated in the docs site for now.
+See [klinegp-cli/README.md](crates/klinegp-cli/README.md) and [klinegp-tui/README.md](crates/klinegp-tui/README.md). The interactive [browser TUI demo](demo/preview-tui-web/README.md) runs the same application in WebAssembly; it is demo-gated in the docs site for now.
 
 ## Documentation
 

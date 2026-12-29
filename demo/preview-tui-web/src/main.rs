@@ -5,9 +5,9 @@
 //! renderer, compiled to WebAssembly for the browser page in `index.html`.
 
 use klinegp_core::Period;
+use klinegp_tui::app::{Input, PlaybackSpeed, ThemeMode, TuiApp};
+use klinegp_tui::data::{period_from_id, period_id};
 use klinegp_tui::{ColorMode, to_ansi};
-use klinegp_tui_app::app::{Input, PlaybackSpeed, ThemeMode, TuiApp};
-use klinegp_tui_app::data::{period_from_id, period_id};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use wasm_bindgen::prelude::*;

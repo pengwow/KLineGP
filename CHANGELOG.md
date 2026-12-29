@@ -6,7 +6,7 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 
 ### Changes
 
-- feat(tui): add `klinegp-tui` (ratatui scene rasterizer), `klinegp-tui-app` (platform-neutral state, input and synthetic tick playback) and the `klinegp-cli` terminal chart binary
+-- feat(tui): add `klinegp-tui` (ratatui scene rasterizer plus an optional `app` feature with platform-neutral state, input and synthetic tick playback) and the `klinegp-cli` terminal chart binary
 - feat(core): share chart scene composition between GPUI and terminal hosts
 - feat(demo): add the browser TUI demo and homepage TV TUI console with play/pause, 1x/4x/16x speed, theme, period and reset controls
 - feat(tui): support truecolor/256/16/mono palettes, CJK-aware text, mono shape redundancy and Braille sub-cell rendering
@@ -14,7 +14,8 @@ Notable changes for the KLineGP crates are listed here. Versions follow Semantic
 
 ### Compatibility
 
-- New workspace crates `klinegp-tui` (public) and `klinegp-tui-app` (public); `klinegp-cli` is a binary crate (`publish = false`).
+-- New workspace crate `klinegp-tui` (public) with a default-off `app` feature; `klinegp-cli` is a binary crate (`publish = false`).
+- The historical `demo/preview-tui` feasibility spike was removed in favour of `klinegp-cli`; its sample CSV moved to `crates/klinegp-cli/examples/sample.csv` and its snapshots to `docs/research/assets/`.
 - `klinegp-core` now owns the shared scene composition used by the GPUI adapter; GPUI rendering and events are unchanged.
 
 ## [0.4.0] - 2026-12-29

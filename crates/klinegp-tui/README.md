@@ -1,12 +1,14 @@
 # klinegp-tui
 
-Terminal rasterizer for `klinegp-core` scenes. It maps renderer-independent `Scene` primitives into a `ratatui_core::buffer::Buffer` and never creates a terminal, reads events, or touches files. Hosts can embed it in their own ratatui application.
+Terminal rasterizer for `klinegp-core` scenes, with an optional platform-neutral terminal application layer. The default build maps renderer-independent `Scene` primitives into a `ratatui_core::buffer::Buffer` and never creates a terminal, reads events, or touches files. Hosts can embed it in their own ratatui application.
 
 ## Dependencies
 
 - `klinegp-core` (scene semantics)
 - `ratatui-core = 0.1.2` (buffer/layout/style only; no crossterm backend)
 - `unicode-width`
+
+The optional `app` feature adds `web-time` on WebAssembly targets only.
 
 The crate does **not** depend on GPUI, crossterm, or the full `ratatui` crate.
 
@@ -27,7 +29,19 @@ fn draw(scene: &Scene, area: ratatui_core::layout::Rect, buffer: &mut ratatui_co
 
 `CellMetrics` are expressed as virtual logical pixels per cell (`RenderOptions::cell_width` / `cell_height`); they define the conversion ratio, not real font metrics. Scenes are produced by `klinegp_core::compose_chart_scene`, so GPUI and terminal hosts share axes, indicators, legends, clipping and LOD semantics.
 
-Exports: `render_scene`, `fill_buffer`, `to_plain_text`, `to_ansi`, `composite`, `quantize_color`, `ColorMode` (`truecolor`, `256`, `16`, `mono`), `RenderOptions`, `RenderStats`.
+Exports: `render_scene`, `fill_buffer`, `to_plain_text`, `to_ansi`, `composite`, `quantize_color`, `ColorMode` (`truecolor`, `256`, `16`, `mono`), `RenderOptions`, `RenderStats`. With the `app` feature also `app`, `data`, `TuiApp`, `Input`, `PlaybackSpeed`, `ThemeMode`, `terminal_layout`, `terminal_scene`, `CELL_WIDTH`, `CELL_HEIGHT`, `MIN_BAR_CELLS`, and `DEFAULT_BAR_CELLS`.
+
+## Application state (`app` feature)
+
+Enable `features = ["app"]` to share the native CLI's platform-neutral state with another host. It stays backend-free: no crossterm, no timer, no terminal setup.
+
+- `TuiApp`: synthetic/CSV data, indicators, `ChartState` viewport transitions, and synthetic tick playback.
+- `Input`: semantic keyboard actions independent of crossterm or DOM events.
+- `terminal_layout` / `terminal_scene`: the two-pane terminal layout and title/footer adaptation.
+- `data`: deterministic synthetic series, the tick feed matching the GPUI preview's synthetic semantics, and the native CSV loader.
+- `TuiApp` exposes play/pause, `PlaybackSpeed` (1×/4×/16×), `ThemeMode`, period rebuilds, and `reset_session`. Reset and period changes restart the data and feed while preserving play state, speed, and theme. Hosts call `advance_tick` on their own timer (using `PlaybackSpeed::interval_ms`) and render when it reports a change.
+
+Native CLI playback controls live in `klinegp-cli`; the browser host lives in `demo/preview-tui-web`. The default build remains a pure `ratatui-core` rasterizer.
 
 ## Fidelity and known limits
 
@@ -42,8 +56,11 @@ Exports: `render_scene`, `fill_buffer`, `to_plain_text`, `to_ansi`, `composite`,
 
 ```sh
 cargo test -p klinegp-tui
+cargo test -p klinegp-tui --features app
 cargo clippy -p klinegp-tui --all-targets -- -D warnings
+cargo clippy -p klinegp-tui --features app --all-targets -- -D warnings
+cargo check -p klinegp-tui --features app --target wasm32-unknown-unknown
 cargo fmt -p klinegp-tui -- --check
 ```
 
-Unit tests cover quad/line/text rasterization, clipping and alpha, narrow-quad cell snapping without shared columns, dash rhythm and Braille cell colour ownership, colour quantization, invalid options, CJK width/truncation, mono redundant glyphs (including wick-over-body preservation), area offsets, and plain/ANSI output.
+Unit tests cover quad/line/text rasterization, clipping and alpha, narrow-quad cell snapping without shared columns, dash rhythm and Braille cell colour ownership, colour quantization, invalid options, CJK width/truncation, mono redundant glyphs (including wick-over-body preservation), area offsets, and plain/ANSI output. With `--features app` they also cover synthetic/CSV data, keyboard input, playback, theme, period switching, layout, and small-terminal safety.

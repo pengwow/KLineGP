@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-KLineGP 是高性能的 Rust 原生金融图表库，提供 GPUI 桌面与终端 TUI 两套渲染端。`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算；`klinegp-gpui` 基于 GPUI 0.3 提供离屏准备、绘制、文本缓存与输入适配；`klinegp` 是统一门面，并提供带版本号的 Overlay JSON 持久化；`klinegp-tui` 将同一套 core 场景栅格化到终端；`klinegp-tui-app` 保存平台无关的终端状态与输入，供原生 `klinegp-cli` 命令和浏览器演示共用。
+KLineGP 是高性能的 Rust 原生金融图表库，提供 GPUI 桌面与终端 TUI 两套渲染端。`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算；`klinegp-gpui` 基于 GPUI 0.3 提供离屏准备、绘制、文本缓存与输入适配；`klinegp` 是统一门面，并提供带版本号的 Overlay JSON 持久化；`klinegp-tui` 将同一套 core 场景栅格化到终端，其可选的 `app` feature 提供平台无关的终端状态与输入，供原生 `klinegp-cli` 命令和浏览器演示共用。
 
 这个库用于嵌入宿主应用：窗口或终端由宿主创建，行情通过 `Series`、`DataLoader` 与 `Tick` 注入。仓库内的 Web、桌面与终端预览使用确定性合成数据渲染同一套 Rust 图表语义；它们都不连接行情源，也不包含完整交易终端。
 
@@ -43,15 +43,15 @@ gpui = "=0.3.0"
 
 ## 终端图表
 
-`klinegp-tui` 是共享 core 场景的 `ratatui-core` 栅格化库；`klinegp-tui-app` 保存平台无关的终端应用状态与输入，`klinegp-cli` 再补上原生 crossterm 循环，安装的二进制名为 `klinegp`。首期范围：CSV 与确定性合成数据、主图 + 成交量两窗格、MA(20)/MA(60)/VOL、键盘平移/缩放/跟随/重置，以及 `--once`/`--ansi` 单帧输出。同一套状态与渲染器也通过 WASM 运行在[浏览器 TUI 演示](demo/preview-tui-web/README.md)中，并额外提供合成 Tick 播放（播放/暂停、1×/4×/16×）、深/浅主题与九周期切换。鼠标、Overlay、Marker、弹窗、运行时换标的与实时数据尚未包含。
+`klinegp-tui` 是共享 core 场景的 `ratatui-core` 栅格化库；可选的 `app` feature 提供平台无关的终端应用状态、输入与确定性数据，`klinegp-cli` 再补上原生 crossterm 循环，安装的二进制名为 `klinegp`。首期范围：CSV 与确定性合成数据、主图 + 成交量两窗格、MA(20)/MA(60)/VOL、键盘平移/缩放/跟随/重置，以及 `--once`/`--ansi` 单帧输出。同一套状态与渲染器也通过 WASM 运行在[浏览器 TUI 演示](demo/preview-tui-web/README.md)中，并额外提供合成 Tick 播放（播放/暂停、1×/4×/16×）、深/浅主题与九周期切换。鼠标、Overlay、Marker、弹窗、运行时换标的与实时数据尚未包含。
 
 ```sh
 cargo run -p klinegp-cli --release -- --once --stats --cols 110 --rows 34
-cargo run -p klinegp-cli --release -- --csv demo/preview-tui/examples/sample.csv --once
+cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.csv --once
 cargo run -p klinegp-cli --release --
 ```
 
-详见 [klinegp-cli/README.md](crates/klinegp-cli/README.md)、[klinegp-tui-app/README.md](crates/klinegp-tui-app/README.md) 与 [klinegp-tui/README.md](crates/klinegp-tui/README.md)。隔离的 [demo/preview-tui](demo/preview-tui/README.md) 是历史可行性 spike，不是生产入口。可交互的[浏览器 TUI 演示](demo/preview-tui-web/README.md) 用 WebAssembly 运行同一套应用；目前文档站中通过演示开关开启。
+详见 [klinegp-cli/README.md](crates/klinegp-cli/README.md) 与 [klinegp-tui/README.md](crates/klinegp-tui/README.md)。可交互的[浏览器 TUI 演示](demo/preview-tui-web/README.md) 用 WebAssembly 运行同一套应用；目前文档站中通过演示开关开启。
 
 ## 文档
 

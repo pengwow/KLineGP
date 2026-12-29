@@ -32,18 +32,15 @@ CRATES = (
     "klinegp-gpui",
     "klinegp",
     "klinegp-tui",
-    "klinegp-tui-app",
     "klinegp-cli",
 )
 DEPENDENCY_PINS = {
     "crates/klinegp-gpui/Cargo.toml": {"klinegp-core"},
     "crates/klinegp/Cargo.toml": {"klinegp-core", "klinegp-gpui"},
     "crates/klinegp-tui/Cargo.toml": {"klinegp-core"},
-    "crates/klinegp-tui-app/Cargo.toml": {"klinegp-core", "klinegp-tui"},
     "crates/klinegp-cli/Cargo.toml": {
         "klinegp-core",
         "klinegp-tui",
-        "klinegp-tui-app",
     },
 }
 README_FILES = (
@@ -55,7 +52,7 @@ README_FILES = (
 )
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 DEPENDENCY_PIN = re.compile(
-    r'^(?P<name>klinegp(?:-core|-gpui|-tui-app|-tui|-cli)?) = \{ version = "(?P<version>[^"]+)", path = "[^"]+" \}$',
+    r'^(?P<name>klinegp(?:-core|-gpui|-tui|-cli)?) = \{ version = "(?P<version>[^"]+)", path = "[^"]+"(?:, [^}]*)? \}$',
     re.MULTILINE,
 )
 HISTORY_MARKERS = ("verification record", "验证记录")

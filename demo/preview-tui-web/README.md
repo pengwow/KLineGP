@@ -1,6 +1,6 @@
 # KLineGP Browser TUI Demo
 
-This demo runs the existing terminal chart application in a browser through WebAssembly. It reuses `klinegp-tui-app` (the platform-neutral `TuiApp` state and `Input` semantics extracted from the native CLI) and `klinegp-tui` (Scene → ratatui Buffer → ANSI). The browser page owns the canvas and keyboard adapter; no native terminal, crossterm, or backend is involved.
+This demo runs the existing terminal chart application in a browser through WebAssembly. It reuses `klinegp-tui` with its `app` feature (the platform-neutral `TuiApp` state, `Input` semantics, and data extracted from the native CLI) plus its rasterizer (Scene → ratatui Buffer → ANSI). The browser page owns the canvas and keyboard adapter; no native terminal, crossterm, or backend is involved.
 
 The page renders the ANSI frame into a fixed character grid on a Canvas. Braille cells are drawn as 2×4 dots instead of relying on browser font fallback. The WASM bundle is about 577 KB (release, `data-wasm-opt="0"`); the native CLI binary and GPUI Web preview are untouched.
 

@@ -1,6 +1,6 @@
 # klinegp-cli
 
-Command-line terminal chart for KLineGP, installed as the `klinegp` binary. It composes scenes with `klinegp-core::compose_chart_scene`, renders them through `klinegp-tui`, and owns the native terminal lifecycle, argument parsing, and crossterm keyboard loop. The platform-neutral state, input semantics, and data live in `klinegp-tui-app`, which is also used by the browser WASM demo.
+Command-line terminal chart for KLineGP, installed as the `klinegp` binary. It composes scenes with `klinegp-core::compose_chart_scene`, renders them through `klinegp-tui`, and owns the native terminal lifecycle, argument parsing, and crossterm keyboard loop. The platform-neutral state, input semantics, and data live in `klinegp-tui`'s optional `app` feature, which is also used by the browser WASM demo.
 
 ## Run
 
@@ -20,7 +20,7 @@ cargo run -p klinegp-cli --release -- --ansi --cols 110 --rows 34
 cargo run -p klinegp-cli --release -- --symbol ALPHA --period 4H --once
 
 # CSV: ts,open,high,low,close[,volume] (ts in Unix milliseconds)
-cargo run -p klinegp-cli --release -- --csv demo/preview-tui/examples/sample.csv --once
+cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.csv --once
 ```
 
 Binary path after building: `target/release/klinegp`.

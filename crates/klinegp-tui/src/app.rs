@@ -2,12 +2,17 @@
 //!
 //! All viewport changes go through `klinegp_core::ChartState::apply`; the
 //! scene is produced by core's shared composer, not by a terminal-specific copy.
+//! The module is available with the crate's `app` feature and never creates a
+//! terminal or binds a backend.
 
 #[cfg(not(target_family = "wasm"))]
 use std::time::Instant;
 #[cfg(target_family = "wasm")]
 use web_time::Instant;
 
+use crate::{
+    ColorMode, RenderOptions, RenderStats, composite, fill_buffer, quantize_color, render_scene,
+};
 use klinegp_core::{
     Action, AxisTickFormatters, ChartLayout, ChartSceneInput, ChartState, ChartStyle,
     DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions, IndicatorBinding, IndicatorId, IndicatorSet,
@@ -17,10 +22,7 @@ use klinegp_core::{
     compute_axis_scales, default_analysis_indicators, format_price_with_options, solve_layout,
     visible_range, zoom_at,
 };
-use klinegp_tui::{
-    ColorMode, RenderOptions, RenderStats, composite, fill_buffer, quantize_color, render_scene,
-};
-use ratatui::{
+use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
     style::{Color, Style},
@@ -30,9 +32,9 @@ use unicode_width::UnicodeWidthStr;
 use crate::data::{SYMBOLS, TickFeed, build_synthetic_series, period_label};
 
 /// Virtual logical pixels per terminal cell.
-pub const CELL_WIDTH: f64 = klinegp_tui::DEFAULT_CELL_WIDTH;
+pub const CELL_WIDTH: f64 = crate::DEFAULT_CELL_WIDTH;
 /// Virtual logical pixels per terminal cell.
-pub const CELL_HEIGHT: f64 = klinegp_tui::DEFAULT_CELL_HEIGHT;
+pub const CELL_HEIGHT: f64 = crate::DEFAULT_CELL_HEIGHT;
 /// Minimum bar pitch in terminal cells. Two cells leave a one-cell gap between
 /// neighbours so candle bodies and volume bars stay visually separate.
 pub const MIN_BAR_CELLS: f64 = 2.0;
@@ -869,7 +871,7 @@ fn align_to_cell_centres(mut viewport: Viewport, series_len: usize, plot: SceneR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use klinegp_tui::to_plain_text;
+    use crate::to_plain_text;
 
     fn render_text(app: &mut TuiApp, width: u16, height: u16) -> (String, RenderStats) {
         let area = Rect::new(0, 0, width, height);
@@ -1199,7 +1201,7 @@ mod tests {
         let area = Rect::new(0, 0, 80, 24);
         let mut buffer = Buffer::empty(area);
         let _ = app.render(area, &mut buffer);
-        let ansi = klinegp_tui::to_ansi(&buffer, area);
+        let ansi = crate::to_ansi(&buffer, area);
         assert!(ansi.contains("\x1b["));
         assert!(ansi.contains("KLINE-DEMO"));
     }
