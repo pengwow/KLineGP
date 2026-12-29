@@ -2,9 +2,9 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-KLineGP 是面向 GPUI 桌面应用的 Rust 原生金融 K 线图表库。`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算；`klinegp-gpui` 基于 GPUI 0.3 提供离屏准备、绘制、文本缓存与输入适配；`klinegp` 是统一门面，并提供带版本号的 Overlay JSON 持久化；`klinegp-tui` 将同一套 core 场景栅格化到终端；`klinegp-tui-app` 保存平台无关的终端状态与输入，供原生 `klinegp-cli` 命令和浏览器演示共用。
+KLineGP 是高性能的 Rust 原生金融图表库，提供 GPUI 桌面与终端 TUI 两套渲染端。`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算；`klinegp-gpui` 基于 GPUI 0.3 提供离屏准备、绘制、文本缓存与输入适配；`klinegp` 是统一门面，并提供带版本号的 Overlay JSON 持久化；`klinegp-tui` 将同一套 core 场景栅格化到终端；`klinegp-tui-app` 保存平台无关的终端状态与输入，供原生 `klinegp-cli` 命令和浏览器演示共用。
 
-这个库用于嵌入宿主应用：窗口由宿主创建，行情通过 `Series`、`DataLoader` 与 `Tick` 注入。仓库内的 Web 与桌面预览渲染同一套 Rust/GPUI 图表代码，只使用确定性合成数据；两者都不连接行情源，也不包含完整交易终端。
+这个库用于嵌入宿主应用：窗口或终端由宿主创建，行情通过 `Series`、`DataLoader` 与 `Tick` 注入。仓库内的 Web、桌面与终端预览使用确定性合成数据渲染同一套 Rust 图表语义；它们都不连接行情源，也不包含完整交易终端。
 
 当前发布版本为 `0.5.0`，以 Apache-2.0 许可发布。
 

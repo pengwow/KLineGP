@@ -1,6 +1,6 @@
 export default {
   site: {
-    description: 'KLineGP 文档中心与实时 Web 演示：面向 GPUI 的 Rust 原生 K 线图表引擎。',
+    description: 'KLineGP 文档中心与实时 Web 演示：高性能 Rust 原生金融图表引擎，支持 GPUI 桌面与终端 TUI 渲染。',
     nav: { docs: '文档', demo: '演示' },
     projectLabel: '项目',
     guideTopics: [
@@ -78,11 +78,11 @@ export default {
     }
   },
   home: {
-    eyebrow: 'RUST × GPUI / 行情图表引擎',
+    eyebrow: 'RUST × GPUI / TUI · 金融图表引擎',
     h1: ['行情，', '用 Rust 渲染。'],
-    leadBefore: 'KLineGP 是面向 GPUI 的 Rust 原生 K 线图表引擎。',
+    leadBefore: 'KLineGP 是高性能的 Rust 原生金融图表引擎。',
     leadStrong: '宿主掌握窗口与数据；',
-    leadAfter: '场景、指标、绘制和交互由 KLineGP 负责。',
+    leadAfter: 'GPUI 与终端 TUI 共享场景、指标、绘制和交互。',
     cta: '阅读文档 →',
     installAria: '安装 KLineGP',
     installCommand: 'cargo add klinegp',
@@ -94,8 +94,8 @@ export default {
     copiedAnnouncement: '已复制 cargo add klinegp 到剪贴板。',
     quickstart: '打开快速开始 →',
     specs: [
-      { index: '01', title: '无 UI 的纯计算核心', description: '纯计算核心，不依赖 GPUI' },
-      { index: '02', title: 'GPUI 原生渲染面', description: '图表、文本、主题与 HiDPI' },
+      { index: '01', title: '无 UI 的纯计算核心', description: '纯计算核心，不依赖渲染端' },
+      { index: '02', title: 'GPUI 与终端 TUI 渲染', description: '同一场景，桌面与终端双端呈现' },
       { index: '03', title: '行情基础原语', description: '指标、覆盖层、Tick 回放与盘口' },
       { index: '04', title: '编译期自定义指标', description: '用 Rust 提供自己的指标逻辑' }
     ],

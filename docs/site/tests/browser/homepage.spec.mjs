@@ -15,15 +15,15 @@ const TABLET = { width: 1024, height: 800 };
 const MOBILE = { width: 390, height: 844 };
 
 const EN_SPECS = [
-  ['01', 'Core without UI', 'Pure computation core with no GPUI dependency'],
-  ['02', 'GPUI native surface', 'Charts, text, themes and HiDPI'],
+  ['01', 'Core without UI', 'Pure computation core with no renderer dependency'],
+  ['02', 'GPUI + TUI renderers', 'The same scene on desktop and in the terminal'],
   ['03', 'Market primitives', 'Indicators, overlays, tick replay and market depth'],
   ['04', 'Compile-time indicators', 'Bring custom indicator logic in Rust']
 ];
 
 const ZH_SPECS = [
-  ['01', '无 UI 的纯计算核心', '纯计算核心，不依赖 GPUI'],
-  ['02', 'GPUI 原生渲染面', '图表、文本、主题与 HiDPI'],
+  ['01', '无 UI 的纯计算核心', '纯计算核心，不依赖渲染端'],
+  ['02', 'GPUI 与终端 TUI 渲染', '同一场景，桌面与终端双端呈现'],
   ['03', '行情基础原语', '指标、覆盖层、Tick 回放与盘口'],
   ['04', '编译期自定义指标', '用 Rust 提供自己的指标逻辑']
 ];
@@ -201,14 +201,14 @@ test('English home renders the Deep Tape copy, poster and docs rail without load
   browser
 }) => {
   await withHome(browser, {}, async ({ page, requests }) => {
-    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / MARKET CHART ENGINE');
+    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / TUI · MARKET CHART ENGINE');
 
     const heading = page.getByRole('heading', { level: 1 });
     await expect(heading).toHaveText(/The market,\s+rendered in Rust\./);
     await expect(page.locator('.dt-hero__line--accent')).toHaveText('rendered in Rust.');
 
     await expect(page.locator('.dt-lead')).toHaveText(
-      'KLineGP is a Rust-native K-line chart engine for GPUI. You own the host and the data; it handles the scene, indicators, drawing and interaction.'
+      'KLineGP is a high-performance, Rust-native financial charting engine. You own the host and the data; GPUI and TUI share the scene, indicators, drawing and interaction.'
     );
     await expect(page.locator('.dt-lead strong')).toHaveText('You own the host and the data;');
 
@@ -329,11 +329,11 @@ test('Chinese home localizes every functional label and links to the Chinese gui
   browser
 }) => {
   await withHome(browser, { path: ZH_HOME }, async ({ page, requests }) => {
-    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / 行情图表引擎');
+    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / TUI · 金融图表引擎');
     const heading = page.getByRole('heading', { level: 1 });
     await expect(heading).toHaveText(/行情，\s+用 Rust 渲染。/);
     await expect(page.locator('.dt-lead')).toHaveText(
-      'KLineGP 是面向 GPUI 的 Rust 原生 K 线图表引擎。宿主掌握窗口与数据；场景、指标、绘制和交互由 KLineGP 负责。'
+      'KLineGP 是高性能的 Rust 原生金融图表引擎。宿主掌握窗口与数据；GPUI 与终端 TUI 共享场景、指标、绘制和交互。'
     );
     await expect(page.locator('.dt-lead strong')).toHaveText('宿主掌握窗口与数据；');
 
@@ -541,7 +541,7 @@ test('with JavaScript disabled the server-rendered home still has copy, poster a
   page.on('request', (request) => requests.push(request.url()));
   try {
     await page.goto(EN_HOME, { waitUntil: 'load' });
-    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / MARKET CHART ENGINE');
+    await expect(page.locator('.dt-eyebrow')).toHaveText('RUST × GPUI / TUI · MARKET CHART ENGINE');
     await expect(page.locator('.dt-hero__title')).toHaveText(/The market,\s+rendered in Rust\./);
     await expect(page.locator('.dt-lead strong')).toHaveText('You own the host and the data;');
     await expect(page.getByRole('link', { name: /Read the docs/ })).toHaveAttribute(

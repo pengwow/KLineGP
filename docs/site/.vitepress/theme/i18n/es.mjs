@@ -1,6 +1,6 @@
 export default {
   site: {
-    description: 'Documentación y demo web en vivo de KLineGP, un motor de gráficos de velas K nativo de Rust para GPUI.',
+    description: 'Documentación y demo web en vivo de KLineGP, un motor de gráficos financieros nativo de Rust de alto rendimiento para escritorio GPUI y terminal TUI.',
     nav: { docs: 'Documentación', demo: 'Demo' },
     projectLabel: 'Proyecto',
     guideTopics: [
@@ -78,11 +78,11 @@ export default {
     }
   },
   home: {
-    eyebrow: 'RUST × GPUI / MOTOR DE GRÁFICOS DE MERCADO',
+    eyebrow: 'RUST × GPUI / TUI · MOTOR DE GRÁFICOS FINANCIEROS',
     h1: ['El mercado,', 'renderizado en Rust.'],
-    leadBefore: 'KLineGP es un motor de gráficos de velas K nativo de Rust para GPUI. ',
+    leadBefore: 'KLineGP es un motor de gráficos financieros nativo de Rust de alto rendimiento. ',
     leadStrong: 'Tú controlas el anfitrión y los datos;',
-    leadAfter: ' KLineGP se encarga de la escena, los indicadores, el dibujo y la interacción.',
+    leadAfter: ' GPUI y la terminal TUI comparten la escena, los indicadores, el dibujo y la interacción.',
     cta: 'Leer la documentación →',
     installAria: 'Instalar KLineGP',
     installCommand: 'cargo add klinegp',
@@ -94,8 +94,8 @@ export default {
     copiedAnnouncement: 'Se copió cargo add klinegp al portapapeles.',
     quickstart: 'ABRIR LA GUÍA DE INICIO →',
     specs: [
-      { index: '01', title: 'Núcleo sin interfaz', description: 'Núcleo de cálculo puro sin dependencia de GPUI' },
-      { index: '02', title: 'Superficie nativa de GPUI', description: 'Gráficos, texto, temas y HiDPI' },
+      { index: '01', title: 'Núcleo sin interfaz', description: 'Núcleo de cálculo puro sin dependencia de un renderizador' },
+      { index: '02', title: 'Renderizado GPUI + TUI', description: 'La misma escena en escritorio y terminal' },
       { index: '03', title: 'Primitivas de mercado', description: 'Indicadores, Overlays, reproducción de ticks y profundidad de mercado' },
       { index: '04', title: 'Indicadores en tiempo de compilación', description: 'Aporta tu propia lógica de indicadores en Rust' }
     ],

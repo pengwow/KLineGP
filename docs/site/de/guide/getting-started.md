@@ -1,17 +1,20 @@
 ---
 title: Erste Schritte
-description: KLineGP installieren, die festgelegten Rust- und GPUI-Versionen abstimmen, das erste Fenster erstellen und die Beispiele ansehen.
+description: KLineGP installieren, die festgelegten Rust- und GPUI-Versionen abstimmen, das erste Fenster oder Terminal-Chart erstellen und die Beispiele ansehen.
 ---
 
 # Erste Schritte
 
-KLineGP ist eine Rust-native K-Linien-Chart-Engine für Desktopanwendungen, die mit GPUI entwickelt werden. Sie ist eine Bibliothek, die Sie in Ihre eigene Anwendung einbetten: Der Host besitzt Fenster, Daten und Layout, während KLineGP die Chart-Ansicht, Indikatoren, Zeichenwerkzeuge und den Szenenaufbau liefert.
+KLineGP ist eine hochleistungsfähige Rust-native Finanz-Chart-Engine mit GPUI- und Terminal-TUI-Renderern. Sie ist eine Bibliothek, die Sie in Ihre eigene Anwendung einbetten: Der Host besitzt Fenster oder Terminal, Daten und Layout, während KLineGP die Chart-Ansicht, Indikatoren, Zeichenwerkzeuge und den Szenenaufbau liefert.
 
-Der Workspace enthält drei Crates:
+Der Workspace enthält sechs Crates:
 
 - `klinegp` — die einheitliche Fassade. Sie exportiert die Kern- und GPUI-Schichten erneut und bietet versionierte JSON-Persistenz für Overlays.
 - `klinegp-core` — der reine Rechenkern: Daten, Koordinaten, Indikatoren, Zeichenwerkzeuge und Szenenaufbau. Er hat keine GPUI-Abhängigkeit und lässt sich eigenständig für Daten, Indikatoren und Szenenarbeit nutzen.
 - `klinegp-gpui` — der Adapter für GPUI 0.3: Offscreen-Vorbereitung, Zeichnen (Painting), Text-Caching und Eingabeanpassung.
+- `klinegp-tui` — der ratatui-Rasterizer für gemeinsame Core-Szenen, mit truecolor/256/16/mono-Paletten und Braille-Subzell-Geometrie.
+- `klinegp-tui-app` — plattformneutraler Terminalzustand, Tastaturaktionen und synthetische Tick-Wiedergabe, gemeinsam genutzt von nativem CLI und Browser-Demo.
+- `klinegp-cli` — die native Terminal-Schleife, installiert als `klinegp`-Binary, mit CSV-/Synthetic-Eingabe und `--once` / `--ansi`-Snapshots.
 
 ## Voraussetzungen
 

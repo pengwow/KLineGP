@@ -1,6 +1,6 @@
 export default {
   site: {
-    description: 'Dokumentation und Live-Web-Demo für KLineGP, eine Rust-native K-Linien-Chart-Engine für GPUI.',
+    description: 'Dokumentation und Live-Web-Demo für KLineGP, eine hochleistungsfähige Rust-native Finanz-Chart-Engine für GPUI-Desktop und Terminal-TUI.',
     nav: { docs: 'Dokumentation', demo: 'Demo' },
     projectLabel: 'Projekt',
     guideTopics: [
@@ -78,11 +78,11 @@ export default {
     }
   },
   home: {
-    eyebrow: 'RUST × GPUI / MARKTCHART-ENGINE',
+    eyebrow: 'RUST × GPUI / TUI · FINANZ-CHART-ENGINE',
     h1: ['Der Markt,', 'in Rust gerendert.'],
-    leadBefore: 'KLineGP ist eine Rust-native K-Linien-Chart-Engine für GPUI. ',
+    leadBefore: 'KLineGP ist eine leistungsstarke Rust-native Finanz-Chart-Engine. ',
     leadStrong: 'Sie verantworten Host und Daten;',
-    leadAfter: ' Szenenaufbau, Indikatoren, Zeichnen und Interaktion übernimmt KLineGP.',
+    leadAfter: ' GPUI und TUI teilen sich Szene, Indikatoren, Zeichnen und Interaktion.',
     cta: 'Dokumentation lesen →',
     installAria: 'KLineGP installieren',
     installCommand: 'cargo add klinegp',
@@ -94,8 +94,8 @@ export default {
     copiedAnnouncement: 'cargo add klinegp wurde in die Zwischenablage kopiert.',
     quickstart: 'SCHNELLSTART ÖFFNEN →',
     specs: [
-      { index: '01', title: 'Kern ohne UI', description: 'Reiner Rechenkern ohne GPUI-Abhängigkeit' },
-      { index: '02', title: 'GPUI-native Oberfläche', description: 'Charts, Text, Designs und HiDPI' },
+      { index: '01', title: 'Kern ohne UI', description: 'Reiner Rechenkern ohne Renderer-Abhängigkeit' },
+      { index: '02', title: 'GPUI- und Terminal-TUI-Renderer', description: 'Dieselbe Szene auf Desktop und im Terminal' },
       { index: '03', title: 'Marktbausteine', description: 'Indikatoren, Overlays, Tick-Wiedergabe und Markttiefe' },
       { index: '04', title: 'Indikatoren zur Kompilierzeit', description: 'Eigene Indikatorlogik in Rust einbringen' }
     ],

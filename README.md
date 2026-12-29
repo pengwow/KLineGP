@@ -2,9 +2,9 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-KLineGP is a Rust-native financial candlestick charting library for desktop applications built with GPUI. `klinegp-core` handles data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` provides offscreen preparation, painting, text caching, and input adaptation for GPUI 0.3; `klinegp` is the unified facade with versioned Overlay JSON persistence. `klinegp-tui` rasterizes the same core scenes for terminals; `klinegp-tui-app` holds the platform-neutral terminal state and input shared by the native `klinegp-cli` binary and the browser demo.
+KLineGP is a high-performance, Rust-native financial charting library with two rendering targets: GPUI for desktop applications and a TUI for terminals. `klinegp-core` handles data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` provides offscreen preparation, painting, text caching, and input adaptation for GPUI 0.3; `klinegp` is the unified facade with versioned Overlay JSON persistence; `klinegp-tui` rasterizes the same core scenes for terminals; `klinegp-tui-app` holds the platform-neutral terminal state and input shared by the native `klinegp-cli` binary and the browser demo.
 
-The library is embedded in a host application that owns the window and supplies market data through `Series`, `DataLoader`, and `Tick`. The in-repo Web and desktop previews render the same Rust/GPUI chart code with deterministic synthetic data; neither connects to a market feed or includes a full trading terminal.
+The library is embedded in a host application that owns the window or terminal and supplies market data through `Series`, `DataLoader`, and `Tick`. The in-repo Web, desktop, and terminal previews render the same Rust chart semantics with deterministic synthetic data; none of them connects to a market feed or includes a full trading terminal.
 
 The current release is `0.5.0`, licensed under Apache-2.0.
 

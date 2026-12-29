@@ -1,6 +1,6 @@
 export default {
   site: {
-    description: 'Documentation and live Web demo for KLineGP, a Rust-native K-line chart engine for GPUI.',
+    description: 'Documentation and live Web demo for KLineGP, a high-performance Rust-native financial charting engine for GPUI desktop and terminal TUI.',
     nav: { docs: 'Documentation', demo: 'Demo' },
     projectLabel: 'Project',
     guideTopics: [
@@ -78,11 +78,11 @@ export default {
     }
   },
   home: {
-    eyebrow: 'RUST × GPUI / MARKET CHART ENGINE',
+    eyebrow: 'RUST × GPUI / TUI · MARKET CHART ENGINE',
     h1: ['The market,', 'rendered in Rust.'],
-    leadBefore: 'KLineGP is a Rust-native K-line chart engine for GPUI. ',
+    leadBefore: 'KLineGP is a high-performance, Rust-native financial charting engine. ',
     leadStrong: 'You own the host and the data;',
-    leadAfter: ' it handles the scene, indicators, drawing and interaction.',
+    leadAfter: ' GPUI and TUI share the scene, indicators, drawing and interaction.',
     cta: 'Read the docs →',
     installAria: 'Install KLineGP',
     installCommand: 'cargo add klinegp',
@@ -94,8 +94,8 @@ export default {
     copiedAnnouncement: 'Copied cargo add klinegp to the clipboard.',
     quickstart: 'OPEN THE QUICKSTART →',
     specs: [
-      { index: '01', title: 'Core without UI', description: 'Pure computation core with no GPUI dependency' },
-      { index: '02', title: 'GPUI native surface', description: 'Charts, text, themes and HiDPI' },
+      { index: '01', title: 'Core without UI', description: 'Pure computation core with no renderer dependency' },
+      { index: '02', title: 'GPUI + TUI renderers', description: 'The same scene on desktop and in the terminal' },
       { index: '03', title: 'Market primitives', description: 'Indicators, overlays, tick replay and market depth' },
       { index: '04', title: 'Compile-time indicators', description: 'Bring custom indicator logic in Rust' }
     ],
