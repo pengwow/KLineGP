@@ -11,7 +11,7 @@ description: 常见安装、数据、指标、画线、事件标记、Web 演示
 
 ### 为什么编译时报 GPUI 版本不匹配？
 
-直接依赖图表库的宿主必须使用与 `klinegp-gpui` 相同的 GPUI 版本。请精确固定 `gpui = "=0.3.0"`，并使用 Rust 1.100 与 edition 2024。仓库固定了工具链，使用其他 GPUI 版本会导致类型与 trait 不匹配。
+直接依赖图表库的宿主必须使用与 `klinegp-gpui` 相同的 GPUI 版本。请精确固定 `gpui = "=0.3.0"`，并使用 Rust 1.101 与 edition 2024。仓库固定了工具链，使用其他 GPUI 版本会导致类型与 trait 不匹配。
 
 ```toml
 [dependencies]

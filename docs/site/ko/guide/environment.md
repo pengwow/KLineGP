@@ -9,7 +9,7 @@ description: 도구 체인과 GPUI 버전 요구 사항, 검증된 플랫폼, fe
 
 ## 도구 체인과 의존성 버전
 
-- Rust `1.100.0`은 `rust-toolchain.toml`로 고정되며 edition 2024와 rustfmt, clippy 컴포넌트가 포함됩니다.
+- Rust `1.101.0`은 `rust-toolchain.toml`로 고정되며 edition 2024와 rustfmt, clippy 컴포넌트가 포함됩니다.
 - GPUI는 정확히 고정됩니다: `gpui = "=0.3.0"`. 차트 라이브러리에 직접 의존하는 호스트는 같은 GPUI 버전을 사용해야 합니다.
 - 네이티브 창 호스트는 저장소 예제와 같은 feature 세트로 `gpui_platform`을 `=0.3.0`에 고정해야 합니다: `default-features = false`와 features `["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"]`.
 - CI 의존성 가드는 `klinegp-core` 의존성 트리에 gpui가 없고, `gpui 0.3.0`이 단일이며, 중복된 gpui 버전이 없도록 강제합니다.

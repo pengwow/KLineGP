@@ -17,7 +17,7 @@ KLineGP 是高性能的 Rust 原生金融图表引擎，提供 GPUI 与终端 TU
 
 ## 环境要求
 
-- **Rust 1.100.0**：仓库通过 [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml) 固定工具链，使用 edition 2024，并包含 rustfmt 与 clippy。
+- **Rust 1.101.0**：仓库通过 [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml) 固定工具链，使用 edition 2024，并包含 rustfmt 与 clippy。
 - **GPUI 恰好为 0.3.0**：直接依赖图表库的宿主必须使用与 `klinegp-gpui` 一致的 `gpui 0.3.0`，以 `gpui = "=0.3.0"` 固定版本。
 - **可用的桌面会话**：真实窗口示例需要可用的桌面会话。
 

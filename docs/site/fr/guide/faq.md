@@ -11,7 +11,7 @@ Réponses aux questions courantes sur l’installation, les données, les indica
 
 ### Pourquoi la compilation échoue-t-elle avec une incompatibilité de version GPUI ?
 
-Un hôte qui dépend de la bibliothèque de graphique doit utiliser la même version de GPUI que `klinegp-gpui`. Fixez-la exactement à `gpui = "=0.3.0"` et utilisez Rust 1.100 avec edition 2024. Le dépôt fixe la chaîne d’outils, et une autre version de GPUI produit des incompatibilités de types et de traits.
+Un hôte qui dépend de la bibliothèque de graphique doit utiliser la même version de GPUI que `klinegp-gpui`. Fixez-la exactement à `gpui = "=0.3.0"` et utilisez Rust 1.101 avec edition 2024. Le dépôt fixe la chaîne d’outils, et une autre version de GPUI produit des incompatibilités de types et de traits.
 
 ```toml
 [dependencies]

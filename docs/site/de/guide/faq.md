@@ -11,7 +11,7 @@ Antworten auf häufige Fragen zu Einrichtung, Daten, Indikatoren, Overlays, Mark
 
 ### Warum schlägt die Kompilierung mit einer GPUI-Versionsabweichung fehl?
 
-Ein Host, der von der Chart-Bibliothek abhängt, muss dieselbe GPUI-Version wie `klinegp-gpui` verwenden. Fixieren Sie sie exakt als `gpui = "=0.3.0"` und verwenden Sie Rust 1.100 mit edition 2024. Das Repository fixiert die Toolchain, und eine andere GPUI-Version erzeugt Typ- und Trait-Abweichungen.
+Ein Host, der von der Chart-Bibliothek abhängt, muss dieselbe GPUI-Version wie `klinegp-gpui` verwenden. Fixieren Sie sie exakt als `gpui = "=0.3.0"` und verwenden Sie Rust 1.101 mit edition 2024. Das Repository fixiert die Toolchain, und eine andere GPUI-Version erzeugt Typ- und Trait-Abweichungen.
 
 ```toml
 [dependencies]

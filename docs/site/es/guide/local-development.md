@@ -69,7 +69,7 @@ Para agregar una página al sitio de documentación:
 ## Compilaciones de vistas previas
 
 - Vista previa de escritorio: `cargo run --manifest-path demo/preview-desktop/Cargo.toml`.
-- Desarrollo independiente de las vistas previas web y TUI: `cd demo/preview-web && trunk serve` o `cd demo/preview-tui-web && trunk serve`, que necesitan Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, el objetivo `wasm32-unknown-unknown` y Rust `1.100.0`. Las compilaciones de release son `trunk build --release --public-url /KLineGP/preview-web/` y `trunk build --release --public-url /KLineGP/preview-tui/`, con salidas en el `dist/` de cada demo (no se confirman).
+- Desarrollo independiente de las vistas previas web y TUI: `cd demo/preview-web && trunk serve` o `cd demo/preview-tui-web && trunk serve`, que necesitan Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, el objetivo `wasm32-unknown-unknown` y Rust `1.101.0`. Las compilaciones de release son `trunk build --release --public-url /KLineGP/preview-web/` y `trunk build --release --public-url /KLineGP/preview-tui/`, con salidas en el `dist/` de cada demo (no se confirman).
 - Para verificar la página de inicio de la documentación y el iframe del mismo origen, use el flujo de fusión unificado `_site`; no ejecute los servidores de desarrollo de VitePress y Trunk al mismo tiempo.
 
 ## Puertas de rendimiento

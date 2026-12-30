@@ -2,7 +2,7 @@
 
 `klinegp` is the facade for **KLineGP**, an embeddable desktop candlestick chart component for Rust applications built on [GPUI 0.3](https://crates.io/crates/gpui). It re-exports the pure-computation `klinegp-core` API and the `klinegp-gpui` rendering adapter, and adds versioned Overlay JSON persistence through `overlay_store`.
 
-> Pre-1.0: the API may change in minor releases. This release is tested with Rust 1.100.0 and GPUI 0.3.0 on macOS arm64.
+> Pre-1.0: the API may change in minor releases. This release is tested with Rust 1.101.0 and GPUI 0.3.0 on macOS arm64.
 
 ## Installation
 

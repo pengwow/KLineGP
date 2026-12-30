@@ -6,7 +6,7 @@ Answers to common setup, data, indicator, overlay, marker, Web demo and performa
 
 ### Why does compilation fail with a GPUI version mismatch?
 
-A host that depends on the chart library must use the same GPUI version as `klinegp-gpui`. Pin it exactly as `gpui = "=0.3.0"` and use Rust 1.100 with edition 2024. The repository pins the toolchain, and a different GPUI release produces type and trait mismatches.
+A host that depends on the chart library must use the same GPUI version as `klinegp-gpui`. Pin it exactly as `gpui = "=0.3.0"` and use Rust 1.101 with edition 2024. The repository pins the toolchain, and a different GPUI release produces type and trait mismatches.
 
 ```toml
 [dependencies]

@@ -9,7 +9,7 @@ description: ツールチェーンと GPUI バージョンの要件、検証済�
 
 ## ツールチェーンと依存バージョン
 
-- Rust `1.100.0` は `rust-toolchain.toml` で固定され、edition 2024 と rustfmt、clippy コンポーネントが含まれます。
+- Rust `1.101.0` は `rust-toolchain.toml` で固定され、edition 2024 と rustfmt、clippy コンポーネントが含まれます。
 - GPUI は正確に固定されます：`gpui = "=0.3.0"`。チャートライブラリに直接依存するホストは同じ GPUI バージョンを使う必要があります。
 - ネイティブウィンドウのホストはさらに、リポジトリのサンプルと同じ feature セットで `gpui_platform` を `=0.3.0` に固定する必要があります：`default-features = false` と features `["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"]`。
 - CI の依存ガードは、`klinegp-core` の依存ツリーに gpui が含まれないこと、`gpui 0.3.0` が単一であること、重複した gpui バージョンが存在しないことを強制します。

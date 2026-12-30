@@ -295,7 +295,7 @@ const PAGES = {
       'pt-br': 'Perguntas frequentes'
     },
     tokens: [
-      'gpui = "=0.3.0"', '1.100', 'edition 2024', 'Series', 'Bar', 'push_tick', 'cx.notify',
+      'gpui = "=0.3.0"', '1.101', 'edition 2024', 'Series', 'Bar', 'push_tick', 'cx.notify',
       'set_loader', 'load_latest', 'load_older', 'TimeZoneOffset', 'DisplayOptions',
       'register_indicator', 'create_registered_indicator', 'IndicatorBuildError',
       'set_registered_indicator_params', 'open_param_dialog', 'overlay_toolbar',
@@ -320,7 +320,7 @@ const PAGES = {
       'MarkerId', 'MarkerAnchor', 'MarkerSide', 'MarkerStyle', 'MarkerDetail', 'MarkerError',
       'validate_markers', 'markers', 'replace_markers', 'clear_markers', 'hovered_marker',
       'active_marker', 'dismiss_marker_detail', 'overlay_store', 'gpui = "=0.3.0"',
-      '1.100', 'edition 2024', 'Apache-2.0', 'macOS arm64', 'non_exhaustive',
+      '1.101', 'edition 2024', 'Apache-2.0', 'macOS arm64', 'non_exhaustive',
       'volume_precision', 'PeriodSpec', 'PeriodUnit', 'set_symbol_meta',
       'ChartConfig', 'zoom_enabled', 'scroll_enabled',
       'PanesChanged', 'ViewportAction', 'ViewportActionKind', 'CandleBarClicked',
@@ -461,7 +461,7 @@ const PAGES = {
       'pt-br': 'Ambiente e plataformas'
     },
     tokens: [
-      '1.100.0', 'edition 2024', 'rust-toolchain.toml', 'gpui = "=0.3.0"',
+      '1.101.0', 'edition 2024', 'rust-toolchain.toml', 'gpui = "=0.3.0"',
       'gpui_platform', 'font-kit', 'wayland', 'runtime_shaders', 'x11', 'multithreaded',
       'wasm32-unknown-unknown', 'gpui-test-support', 'p17-present-probe',
       'TestAppContext', 'gpui/profiler', 'WebGPU', 'WebGL2', 'Node 22', 'VitePress',

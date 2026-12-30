@@ -11,7 +11,7 @@ Respostas para perguntas comuns de instalação, dados, indicadores, Overlays, m
 
 ### Por que a compilação falha com incompatibilidade de versão do GPUI?
 
-Um host que depende da biblioteca de gráficos deve usar a mesma versão do GPUI que `klinegp-gpui`. Fixe-a exatamente como `gpui = "=0.3.0"` e use Rust 1.100 com edition 2024. O repositório fixa o conjunto de ferramentas, e uma versão diferente do GPUI produz incompatibilidades de tipos e traits.
+Um host que depende da biblioteca de gráficos deve usar a mesma versão do GPUI que `klinegp-gpui`. Fixe-a exatamente como `gpui = "=0.3.0"` e use Rust 1.101 com edition 2024. O repositório fixa o conjunto de ferramentas, e uma versão diferente do GPUI produz incompatibilidades de tipos e traits.
 
 ```toml
 [dependencies]

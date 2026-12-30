@@ -17,7 +17,7 @@ L’espace de travail contient cinq crates :
 
 ## Prérequis
 
-- **Rust 1.100.0** — le dépôt épingle la chaîne d’outils dans [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml), utilise l’édition 2024 et inclut rustfmt ainsi que clippy.
+- **Rust 1.101.0** — le dépôt épingle la chaîne d’outils dans [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml), utilise l’édition 2024 et inclut rustfmt ainsi que clippy.
 - **GPUI 0.3.0, exactement** — un hôte qui dépend directement de la bibliothèque de graphiques doit utiliser le même `gpui 0.3.0` que `klinegp-gpui` ; épinglez-le avec `gpui = "=0.3.0"`.
 - **Une session de bureau** — les exemples à fenêtre réelle nécessitent une session de bureau disponible.
 

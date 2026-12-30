@@ -14,7 +14,7 @@
 
 ## 运行
 
-在 macOS arm64、Rust 1.100.0（仓库根 `rust-toolchain.toml`）下验证。在仓库根目录：
+在 macOS arm64、Rust 1.101.0（仓库根 `rust-toolchain.toml`）下验证。在仓库根目录：
 
 ```sh
 cargo run --manifest-path demo/preview-desktop/Cargo.toml
@@ -253,7 +253,7 @@ driver 从 stdin 读 JSONL 命令、向 stdout 写 JSONL 结果；支持 `window
 
 ## 已知边界
 
-- 本轮只在 **macOS arm64 + Rust 1.100.0** 上编译和运行；Linux/Windows、打包签名与应用分发不在范围。窗口标题与布局未持久化，重启回到默认。
+- 本轮只在 **macOS arm64 + Rust 1.101.0** 上编译和运行；Linux/Windows、打包签名与应用分发不在范围。窗口标题与布局未持久化，重启回到默认。
 - 行情、设置、指标、回放等状态只保存在内存；只有 `保存画线` / `加载画线` 与 `导出指标快照` 会读写本地 JSON 文件（画线走 `KLINE_OVERLAY_PATH` 或当前目录 `klinegp-overlays-demo.json`，快照走 `KLINE_SNAPSHOT_EXPORT_PATH` 或当前目录 `klinegp-indicator-snapshots-demo.json`），分别用于演示 `overlay_store` v2 与只读 `indicator_snapshots()` 捕获。不接真实行情、账户、交易、新闻、搜索或服务器。订单簿与最近成交是确定性合成结果，不是撮合输出；最近成交方向不是主动买卖统计。时区是固定 UTC 偏移，不含夏令时/IANA 时区。
 - 导出只有图表 Scene 的 SVG（库当前能力），没有 PNG/JPEG；不追求与屏幕逐像素一致；不包含壳/盘口。保存对话框的“取消”路径没有自动化断言，只验证了默认走 `prompt_for_new_path` 的代码路径及环境变量覆盖路径。
 - 侧栏折叠后只余图标；图标按钮是否有可见 tooltip/键盘焦点未做系统化的键盘遍历验证。图表内部交互沿用库的既有行为与快捷键。

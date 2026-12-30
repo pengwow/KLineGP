@@ -393,7 +393,7 @@ test('build-preview-web builds the pinned Trunk bundle and uploads preview-web-d
 
   const rust = stepsByUses(job, 'dtolnay/rust-toolchain@master');
   assert.equal(rust.length, 1, 'build-preview-web installs the Rust toolchain');
-  assert.equal(withField(rust[0], 'toolchain'), '1.100.0');
+  assert.equal(withField(rust[0], 'toolchain'), '1.101.0');
   assert.equal(withField(rust[0], 'targets'), 'wasm32-unknown-unknown');
 
   const cache = stepsByUses(job, 'Swatinem/rust-cache@v2');
@@ -450,7 +450,7 @@ test('build-preview-tui builds the pinned Trunk TUI bundle and uploads preview-t
 
   const rust = stepsByUses(job, 'dtolnay/rust-toolchain@master');
   assert.equal(rust.length, 1, 'build-preview-tui installs the Rust toolchain');
-  assert.equal(withField(rust[0], 'toolchain'), '1.100.0');
+  assert.equal(withField(rust[0], 'toolchain'), '1.101.0');
   assert.equal(withField(rust[0], 'targets'), 'wasm32-unknown-unknown');
 
   const cache = stepsByUses(job, 'Swatinem/rust-cache@v2');

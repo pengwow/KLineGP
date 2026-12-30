@@ -227,8 +227,8 @@ test('Getting Started documents the install, toolchain, commands and examples', 
     }
     const facts =
       entry.locale.prefix === '' || entry.locale.prefix === 'zh/'
-        ? ['1.100.0', 'rust-toolchain.toml', 'edition 2024', '0.3.0', 'crates.io']
-        : ['1.100.0', 'rust-toolchain.toml', '0.3.0', 'crates.io'];
+        ? ['1.101.0', 'rust-toolchain.toml', 'edition 2024', '0.3.0', 'crates.io']
+        : ['1.101.0', 'rust-toolchain.toml', '0.3.0', 'crates.io'];
     for (const fact of facts) {
       expect(text, entry.path + ' fact: ' + fact).toContain(fact);
     }

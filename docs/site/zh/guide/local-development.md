@@ -69,7 +69,7 @@ npm --prefix docs/site run check:site
 ## 预览构建
 
 - 桌面预览：`cargo run --manifest-path demo/preview-desktop/Cargo.toml`。
-- Web 与 TUI 预览单独开发：`cd demo/preview-web && trunk serve` 或 `cd demo/preview-tui-web && trunk serve`，需要 Trunk `0.22.2`、`wasm-bindgen-cli 0.2.130`、`wasm32-unknown-unknown` 目标与 Rust `1.100.0`。发布构建分别为 `trunk build --release --public-url /KLineGP/preview-web/` 与 `trunk build --release --public-url /KLineGP/preview-tui/`，产物位于各自 demo 的 `dist/`（不提交）。
+- Web 与 TUI 预览单独开发：`cd demo/preview-web && trunk serve` 或 `cd demo/preview-tui-web && trunk serve`，需要 Trunk `0.22.2`、`wasm-bindgen-cli 0.2.130`、`wasm32-unknown-unknown` 目标与 Rust `1.101.0`。发布构建分别为 `trunk build --release --public-url /KLineGP/preview-web/` 与 `trunk build --release --public-url /KLineGP/preview-tui/`，产物位于各自 demo 的 `dist/`（不提交）。
 - 验证文档首页与同源 iframe 时使用统一的 `_site` 合并流程；不要同时运行 VitePress 与 Trunk 开发服务器。
 
 ## 性能门禁

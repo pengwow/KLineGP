@@ -17,7 +17,7 @@ KLineGP は GPUI とターミナル TUI の描画に対応した高性能な Rus
 
 ## 要件
 
-- **Rust 1.100.0** — リポジトリは [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml) でツールチェーンを固定し、edition 2024 を使用し、rustfmt と clippy を含みます。
+- **Rust 1.101.0** — リポジトリは [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml) でツールチェーンを固定し、edition 2024 を使用し、rustfmt と clippy を含みます。
 - **GPUI は正確に 0.3.0** — チャートライブラリに直接依存するホストは、`klinegp-gpui` と同じ `gpui 0.3.0` を使用する必要があります。`gpui = "=0.3.0"` で固定してください。
 - **デスクトップセッション** — 実ウィンドウのサンプルには、利用可能なデスクトップセッションが必要です。
 
