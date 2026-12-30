@@ -15,9 +15,9 @@ use crate::{
 };
 use klinegp_core::{
     Action, AxisTickFormatters, ChartLayout, ChartSceneInput, ChartState, ChartStyle,
-    ChartMarker, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions, IndicatorBinding, IndicatorId,
-    IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError, MarkerId, Overlay, OverlayError,
-    OverlayId, Pane, PaneId, PaneKind, Period, PriceAxisStyle, PriceScaleMode, Prim,
+    ChartMarker, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions, IndicatorBinding,
+    IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError, MarkerId, Overlay,
+    OverlayError, OverlayId, Pane, PaneId, PaneKind, Period, PriceAxisStyle, PriceScaleMode, Prim,
     Rect as SceneRect, Scene, SceneMetrics, Series, Theme, TickOutcome, TooltipFormatter,
     Viewport, YAxis, auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
     default_analysis_indicators, format_price_with_options, solve_layout, validate_markers,
@@ -158,6 +158,7 @@ struct PlaybackState {
 
 /// Semantic input actions, independent of the terminal event backend.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Input {
     PanLeft,
     PanRight,
@@ -165,6 +166,16 @@ pub enum Input {
     ZoomOut,
     Follow,
     Reset,
+    /// Move the keyboard crosshair one visible bar to the left.
+    CursorLeft,
+    /// Move the keyboard crosshair one visible bar to the right.
+    CursorRight,
+    /// Move the keyboard crosshair up by one terminal cell.
+    CursorUp,
+    /// Move the keyboard crosshair down by one terminal cell.
+    CursorDown,
+    /// Clear the keyboard crosshair.
+    ClearCursor,
     Quit,
 }
 
@@ -370,6 +381,37 @@ impl TuiApp {
         self.hovered_marker
     }
 
+    /// Current keyboard crosshair from the core chart state.
+    pub fn crosshair(&self) -> Option<CrosshairState> {
+        self.state.crosshair()
+    }
+
+    /// Set the crosshair for a bar index and scene-local y coordinate.
+    /// Returns false until a main plot has been rendered; the index is clamped
+    /// to the series and y to the main plot.
+    pub fn set_crosshair(&mut self, index: usize, y: f64) -> bool {
+        let Some(plot) = self.last_plot else {
+            return false;
+        };
+        let len = self.series.len();
+        if len == 0 || !plot.is_valid() {
+            return false;
+        }
+        let index = index.min(len - 1);
+        let y = if y.is_finite() {
+            y.clamp(plot.top(), plot.bottom())
+        } else {
+            plot.y + plot.height * 0.5
+        };
+        self.state
+            .apply(Action::SetCrosshair(Some(CrosshairState { index, y })))
+    }
+
+    /// Clear the crosshair through the core state.
+    pub fn clear_crosshair(&mut self) -> bool {
+        self.state.apply(Action::SetCrosshair(None))
+    }
+
     /// Active colour mode.
     pub fn color_mode(&self) -> ColorMode {
         self.color_mode
@@ -556,6 +598,7 @@ impl TuiApp {
         }
         self.playback.ticks = self.playback.ticks.saturating_add(1);
         let _ = self.indicators.sync_all(&self.series);
+        self.clear_transient_focus();
         true
     }
 
@@ -607,7 +650,45 @@ impl TuiApp {
             right_padding_ratio: DEFAULT_RIGHT_PADDING_RATIO,
         }));
         let follow_changed = self.state.apply(Action::SetAutoFollow(true));
+        self.clear_transient_focus();
         changed || follow_changed
+    }
+
+    fn clear_transient_focus(&mut self) {
+        let _ = self.clear_crosshair();
+        self.hovered_marker = None;
+    }
+
+    fn step_crosshair(&mut self, dx: isize, dy: f64) {
+        let Some(plot) = self.last_plot else {
+            return;
+        };
+        let len = self.series.len();
+        if len == 0 || !plot.is_valid() {
+            return;
+        }
+        let range = visible_range(&self.state.viewport(), plot, len);
+        if range.is_empty() {
+            return;
+        }
+        let base = self.state.crosshair().unwrap_or(CrosshairState {
+            index: range.end - 1,
+            y: plot.y + plot.height * 0.5,
+        });
+        let mut index = base.index.clamp(range.start, range.end - 1);
+        if dx != 0 {
+            index = index
+                .saturating_add_signed(dx)
+                .clamp(range.start, range.end - 1);
+        }
+        let mut y = base.y.clamp(plot.top(), plot.bottom());
+        if dy != 0.0 {
+            y = (y + dy).clamp(plot.top(), plot.bottom());
+        }
+        self.hovered_marker = None;
+        let _ = self
+            .state
+            .apply(Action::SetCrosshair(Some(CrosshairState { index, y })));
     }
 
     /// Rasterizer stats from the last frame.
@@ -639,6 +720,22 @@ impl TuiApp {
             }
             Input::Follow => {
                 let _ = self.state.apply(Action::SetAutoFollow(true));
+            }
+            Input::CursorLeft | Input::CursorRight | Input::CursorUp | Input::CursorDown => {
+                let dx = match input {
+                    Input::CursorLeft => -1,
+                    Input::CursorRight => 1,
+                    _ => 0,
+                };
+                let dy = match input {
+                    Input::CursorUp => -CELL_HEIGHT,
+                    Input::CursorDown => CELL_HEIGHT,
+                    _ => 0.0,
+                };
+                self.step_crosshair(dx, dy);
+            }
+            Input::ClearCursor => {
+                let _ = self.clear_crosshair();
             }
             Input::PanLeft | Input::PanRight | Input::ZoomIn | Input::ZoomOut => {
                 let Some(plot) = self.last_plot else {
@@ -686,6 +783,7 @@ impl TuiApp {
                 let viewport_changed = self.state.apply(Action::SetViewport(next));
                 let follow_changed = self.state.apply(Action::SetAutoFollow(false));
                 let _ = viewport_changed || follow_changed;
+                self.clear_transient_focus();
             }
         }
         false
@@ -783,7 +881,7 @@ impl TuiApp {
             indicators: &self.indicators,
             overlays: self.state.overlays(),
             selected_overlay: self.state.selected_overlay(),
-            crosshair: None,
+            crosshair: self.state.crosshair(),
             dialog: None,
             load_status: &load_status,
             display_options: &self.display,
@@ -1377,5 +1475,100 @@ mod tests {
         let _ = render_text(&mut app, 100, 30);
         assert!(!app.set_selected_overlay(Some(OverlayId(99))));
         assert_eq!(app.selected_overlay(), Some(OverlayId(3)));
+    }
+
+    #[test]
+    fn keyboard_crosshair_initializes_and_clamps() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+        let plot = app.last_plot.expect("rendered frame records the plot");
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        assert!(app.crosshair().is_none());
+
+        assert!(!app.handle_input(Input::CursorLeft));
+        let cursor = app.crosshair().expect("crosshair after CursorLeft");
+        assert!(range.contains(&cursor.index), "index {} outside {range:?}", cursor.index);
+        assert!(cursor.y >= plot.y && cursor.y <= plot.y + plot.height);
+
+        for _ in 0..5 {
+            assert!(!app.handle_input(Input::CursorUp));
+        }
+        let raised = app.crosshair().expect("crosshair after CursorUp");
+        assert!(raised.y < cursor.y);
+        assert!(raised.y >= plot.y && raised.y <= plot.y + plot.height);
+
+        for _ in 0..1000 {
+            assert!(!app.handle_input(Input::CursorLeft));
+        }
+        let leftmost = app.crosshair().expect("crosshair after more CursorLeft");
+        assert_eq!(leftmost.index, range.start);
+        assert!(leftmost.y >= plot.y && leftmost.y <= plot.y + plot.height);
+
+        assert!(!app.handle_input(Input::ClearCursor));
+        assert!(app.crosshair().is_none());
+    }
+
+    #[test]
+    fn pan_and_reset_clear_crosshair() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+
+        assert!(!app.handle_input(Input::CursorLeft));
+        assert!(app.crosshair().is_some());
+        assert!(!app.handle_input(Input::PanLeft));
+        assert!(app.crosshair().is_none());
+
+        let _ = render_text(&mut app, 100, 30);
+        assert!(!app.handle_input(Input::CursorLeft));
+        assert!(app.crosshair().is_some());
+        assert!(!app.handle_input(Input::ZoomIn));
+        assert!(app.crosshair().is_none());
+
+        let _ = render_text(&mut app, 100, 30);
+        assert!(!app.handle_input(Input::CursorLeft));
+        assert!(app.crosshair().is_some());
+        assert!(!app.handle_input(Input::Reset));
+        assert!(app.crosshair().is_none());
+
+        let _ = render_text(&mut app, 100, 30);
+        assert!(!app.handle_input(Input::CursorLeft));
+        assert!(app.crosshair().is_some());
+        assert!(!app.handle_input(Input::Follow));
+        assert!(app.crosshair().is_some());
+
+        assert!(app.set_period(Period::Min5));
+        assert!(app.crosshair().is_none());
+    }
+
+    #[test]
+    fn crosshair_scene_includes_legend_values() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let (without, _) = render_text(&mut app, 110, 34);
+        let baseline_prims = app.last_scene_prims();
+        assert!(app.crosshair().is_none());
+
+        assert!(!app.handle_input(Input::CursorLeft));
+        let (with, _) = render_text(&mut app, 110, 34);
+        assert!(
+            app.last_scene_prims() > baseline_prims,
+            "crosshair added no scene primitives"
+        );
+        assert_ne!(with, without, "crosshair did not change the rendered frame");
+    }
+
+    #[test]
+    fn crosshair_setter_clamps_and_requires_a_rendered_plot() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert!(!app.set_crosshair(5, 10.0));
+        assert!(app.crosshair().is_none());
+        let _ = render_text(&mut app, 100, 30);
+        let plot = app.last_plot.expect("rendered frame records the plot");
+        assert!(app.set_crosshair(usize::MAX, 1e9));
+        let cursor = app.crosshair().expect("crosshair after set_crosshair");
+        assert_eq!(cursor.index, app.series().len() - 1);
+        assert!(cursor.y >= plot.y && cursor.y <= plot.y + plot.height);
+        assert!(app.clear_crosshair());
+        assert!(app.crosshair().is_none());
+        assert!(!app.clear_crosshair());
     }
 }

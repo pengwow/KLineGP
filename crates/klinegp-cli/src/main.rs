@@ -146,6 +146,11 @@ fn map_key(code: KeyCode, modifiers: KeyModifiers) -> Option<Input> {
         KeyCode::Char('-') | KeyCode::Char('_') => Some(Input::ZoomOut),
         KeyCode::Char('f') => Some(Input::Follow),
         KeyCode::Char('r') => Some(Input::Reset),
+        KeyCode::Char('H') => Some(Input::CursorLeft),
+        KeyCode::Char('L') => Some(Input::CursorRight),
+        KeyCode::Char('K') => Some(Input::CursorUp),
+        KeyCode::Char('J') => Some(Input::CursorDown),
+        KeyCode::Char('c') => Some(Input::ClearCursor),
         _ => None,
     }
 }
@@ -314,6 +319,30 @@ mod tests {
             Some(Input::Quit)
         );
         assert_eq!(map_key(KeyCode::Char('x'), KeyModifiers::NONE), None);
+    }
+
+    #[test]
+    fn cursor_keys_map_to_crosshair_inputs() {
+        assert_eq!(
+            map_key(KeyCode::Char('H'), KeyModifiers::SHIFT),
+            Some(Input::CursorLeft)
+        );
+        assert_eq!(
+            map_key(KeyCode::Char('L'), KeyModifiers::SHIFT),
+            Some(Input::CursorRight)
+        );
+        assert_eq!(
+            map_key(KeyCode::Char('K'), KeyModifiers::SHIFT),
+            Some(Input::CursorUp)
+        );
+        assert_eq!(
+            map_key(KeyCode::Char('J'), KeyModifiers::SHIFT),
+            Some(Input::CursorDown)
+        );
+        assert_eq!(
+            map_key(KeyCode::Char('c'), KeyModifiers::NONE),
+            Some(Input::ClearCursor)
+        );
     }
 
     #[test]
