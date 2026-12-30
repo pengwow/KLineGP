@@ -142,7 +142,18 @@ export default defineConfig({
   description: defaultUi.site.description,
   appearance: 'dark',
   // VitePress renders head attrs verbatim (no automatic base prefix), so use the normalized base here.
-  head: [['link', { rel: 'icon', href: `${base}favicon.svg` }]],
+  head: [
+    ['link', { rel: 'icon', href: `${base}favicon.svg` }],
+    // GoatCounter 访问统计：首屏由 count.js 自动上报，SPA 路由切换由 theme/index.ts 补报。
+    [
+      'script',
+      {
+        'data-goatcounter': 'https://stats.quantcell.top/count',
+        async: '',
+        src: 'https://stats.quantcell.top/count.js'
+      }
+    ]
+  ],
   locales: Object.fromEntries(
     LOCALES.map((locale) => [
       locale.key,
