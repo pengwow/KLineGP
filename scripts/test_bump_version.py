@@ -470,6 +470,12 @@ export function syncSkillReferences({ siteDir }) {
             text.index("- name: Tag current version") : text.index("- name: Package crates")
         ]
         self.assertIn("if: inputs.bump == 'keep'", tag_step)
+        self.assertIn('git config user.name "github-actions[bot]"', tag_step)
+        self.assertIn(
+            'git config user.email "41898282+github-actions[bot]@users.noreply.github.com"',
+            tag_step,
+        )
+        self.assertLess(tag_step.index("git config user.name"), tag_step.index("git tag -a"))
         self.assertIn("git tag -a", tag_step)
         push_step = text[
             text.index("- name: Push release commit and tag") : text.index(
