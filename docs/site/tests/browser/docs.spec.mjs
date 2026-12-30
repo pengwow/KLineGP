@@ -382,11 +382,12 @@ test('Capabilities maps every capability area, the host split and the global bou
     '64-bar', 'overlay_store', 'AxisLayoutOptions', 'DisplayOptions',
     'AxisTickFormatters', 'TooltipFormatter', 'ChartEvent', 'ChartEventListener',
     'ChartMarker', 'Theme', 'ThemeOverrides', 'Locale', 'export_svg',
-    'accessibility_summary', 'P95', '27', '18', '7', '9', '6'
+    'accessibility_summary', 'P95', 'klinegp-tui', '27', '18', '7', '9', '6'
   ];
   const codeTokens = [
     'DataLoader', 'ChartMarker', 'overlay_store', 'AxisLayoutOptions',
-    'AxisTickFormatters', 'ThemeOverrides', 'export_svg', 'LOD'
+    'AxisTickFormatters', 'ThemeOverrides', 'export_svg', 'LOD',
+    'klinegp-tui'
   ];
   const boundaries = {
     '': [
@@ -409,6 +410,8 @@ test('Capabilities maps every capability area, the host split and the global bou
       'per-marker keyboard navigation',
       'dense markers may be skipped',
       'synchronously in registration order',
+      'Terminal TUI',
+      'read-only analysis renderer',
       'macOS arm64'
     ],
     'zh/': [
@@ -431,6 +434,8 @@ test('Capabilities maps every capability area, the host split and the global bou
       '标记级键盘导航',
       '高密度标记在主图边缘可能被跳过',
       '同步广播',
+      '终端 TUI',
+      '只读分析渲染端',
       'macOS arm64'
     ]
   };
@@ -457,7 +462,7 @@ test('Capabilities maps every capability area, the host split and the global bou
       for (const heading of actualHeadings) expect(heading.length).toBeGreaterThan(0);
     }
     await expect(doc.locator('pre'), entry.path + ' has no code blocks').toHaveCount(0);
-    await expect(doc.locator('table tbody tr'), entry.path + ' capability map rows').toHaveCount(9);
+    await expect(doc.locator('table tbody tr'), entry.path + ' capability map rows').toHaveCount(10);
     const codes = new Set((await doc.locator('code').allInnerTexts()).map((value) => value.trim()));
     for (const name of codeTokens) {
       expect(codes.has(name), entry.path + ' code: ' + name).toBe(true);

@@ -51,7 +51,18 @@ For data, indicators, and scene construction without GPUI, depend on `klinegp-co
 cargo add klinegp-core
 ```
 
-API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core). [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
+For terminal rendering without GPUI, depend on `klinegp-tui = "0.5.0"`. Its default build is a pure `ratatui-core` rasterizer; enable `app` for the platform-neutral terminal state, keyboard actions, and synthetic tick playback:
+
+```sh
+cargo add klinegp-tui
+```
+
+```toml
+[dependencies]
+klinegp-tui = { version = "0.5.0", features = ["app"] }
+```
+
+API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui). [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
 
 ### Terminal CLI
 
