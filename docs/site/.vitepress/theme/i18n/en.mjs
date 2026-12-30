@@ -20,6 +20,7 @@ export default {
       { slug: 'markers', label: 'Event Markers' },
       { slug: 'theming', label: 'Theming' },
       { slug: 'interaction', label: 'Interaction & Hotkeys' },
+      { slug: 'terminal', label: 'Terminal TUI' },
       { slug: 'api-view', label: 'View API Reference' },
       { slug: 'api-config', label: 'Configuration & Layout' },
       { slug: 'api-types', label: 'Core Data Types' },

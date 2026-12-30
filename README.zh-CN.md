@@ -26,7 +26,7 @@ Web 预览是基于 GPUI Web/WebAssembly 的静态构建，面向支持 WebGPU �
 - **事件标记：** 主价格窗格上只读、由宿主拥有的标记层——`ChartMarker` 气泡支持 bar/point 锚点、悬停与固定详情卡片，以及独立的 `MarkersChanged` / `MarkerInteractionChanged` 图表事件。不属于 `Overlay` 或 `overlay_store`；行为与限制见能力指南。
 - **宿主集成：** 多条独立 Y 轴、中英文界面、深/浅主题、可注入的刻度与 tooltip 格式化器、图表事件、快捷键，以及已求解场景的 SVG 导出。
 - **数据与规模：** 已收盘与正在形成的 bar、经 `DataLoader` 的异步历史加载、经 `push_tick` 的 tick 合并、四档 LOD 与 64-bar 块摘要，支撑大序列。
-- **终端图表（首期）：** `klinegp-tui` 把共享的 core 场景映射到 `ratatui-core` 缓冲，支持 truecolor/256/16/mono、CJK 宽度文本与 mono 形状冗余；`klinegp-cli` 提供两窗格图表、合成/CSV 输入、键盘平移/缩放/跟随/重置与 `--once`/`--ansi` 快照。浏览器演示还提供合成 Tick 播放（播放/暂停、1×/4×/16×）、主题与周期控制。鼠标、Overlay、Marker、弹窗与实时数据尚未包含。
+- **终端图表：** `klinegp-tui` 把共享的 core 场景映射到 `ratatui-core` 缓冲，支持 truecolor/256/16/mono、CJK 宽度文本与 mono 形状冗余；`klinegp-cli` 提供两窗格图表、合成/CSV 输入、键盘平移/缩放/跟随/重置、带图例数值与 tooltip 的键盘十字光标、只读鼠标悬停/Overlay 选择、播放/速度/主题/周期/重置控制与 `--once`/`--ansi` 快照。宿主可通过 `replace_overlays`/`replace_markers` 提供只读 Overlay 与 Marker，并用 `apply_tick`/`apply_bar` 推送更新。Overlay 与 Marker 仍归宿主所有：不支持编辑、参数弹窗、固定 Marker 详情卡或内置实时行情。
 - **持久化：** 带版本号的 `overlay_store` JSON，拒绝未知版本与重复 id。
 
 ## 安装
@@ -82,11 +82,12 @@ Cargo 会把 `klinegp` 二进制安装到其 bin 目录（`$CARGO_HOME/bin`，�
 
 ## 终端图表
 
-`klinegp-tui` 是共享 core 场景的 `ratatui-core` 栅格化库；可选的 `app` feature 提供平台无关的终端应用状态、输入与确定性数据，`klinegp-cli` 再补上原生 crossterm 循环，安装的二进制名为 `klinegp`。首期范围：CSV 与确定性合成数据、主图 + 成交量两窗格、MA(20)/MA(60)/VOL、键盘平移/缩放/跟随/重置，以及 `--once`/`--ansi` 单帧输出。同一套状态与渲染器也通过 WASM 运行在[浏览器 TUI 演示](demo/preview-tui-web/README.md)中，并额外提供合成 Tick 播放（播放/暂停、1×/4×/16×）、深/浅主题与九周期切换。鼠标、Overlay、Marker、弹窗、运行时换标的与实时数据尚未包含。
+`klinegp-tui` 是共享 core 场景的 `ratatui-core` 栅格化库；可选的 `app` feature 提供平台无关的终端应用状态、输入与确定性数据，`klinegp-cli` 再补上原生 crossterm 循环，安装的二进制名为 `klinegp`。当前覆盖 CSV 与确定性合成数据、主图 + 成交量两窗格、MA(20)/MA(60)/VOL、键盘平移/缩放/跟随/重置、带图例数值与 tooltip 的键盘十字光标、只读鼠标悬停与 Overlay 选择、播放/速度/主题/周期/重置控制、宿主驱动的 `apply_tick`/`apply_bar` 更新，以及默认字节保持稳定的 `--once`/`--ansi` 单帧输出。同一套状态与渲染器也通过 WASM 运行在[浏览器 TUI 演示](demo/preview-tui-web/README.md)中，并由其宿主桥接提供 Overlay 与 Marker。TUI 是只读分析渲染端：Overlay 与 Marker 归宿主所有，不支持 Overlay/Marker 编辑、参数弹窗、固定 Marker 详情卡、运行时换标的、内置实时行情流与持久化设置。
 
 ```sh
 cargo run -p klinegp-cli --release -- --once --stats --cols 110 --rows 34
 cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.csv --once
+cargo run -p klinegp-cli --release -- --play --speed 4x --theme light
 cargo run -p klinegp-cli --release --
 ```
 

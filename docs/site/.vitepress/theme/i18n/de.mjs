@@ -20,6 +20,7 @@ export default {
       { slug: 'markers', label: 'Ereignismarkierungen' },
       { slug: 'theming', label: 'Design & Darstellung' },
       { slug: 'interaction', label: 'Interaktion & Tastenkürzel' },
+      { slug: 'terminal', label: 'Terminal-TUI' },
       { slug: 'api-view', label: 'View-API-Referenz' },
       { slug: 'api-config', label: 'Konfiguration & Layout' },
       { slug: 'api-types', label: 'Kern-Datentypen' },

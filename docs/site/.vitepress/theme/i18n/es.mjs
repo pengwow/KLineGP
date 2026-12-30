@@ -20,6 +20,7 @@ export default {
       { slug: 'markers', label: 'Marcadores de eventos' },
       { slug: 'theming', label: 'Temas y apariencia' },
       { slug: 'interaction', label: 'Interacción y atajos' },
+      { slug: 'terminal', label: 'TUI de terminal' },
       { slug: 'api-view', label: 'Referencia de la API de View' },
       { slug: 'api-config', label: 'Configuración y diseño' },
       { slug: 'api-types', label: 'Tipos de datos base' },

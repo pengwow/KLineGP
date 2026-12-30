@@ -472,6 +472,23 @@ const PAGES = {
       'cargo test -p klinegp-gpui --features gpui-test-support'
     ]
   },
+  terminal: {
+    title: {
+      en: 'Terminal TUI',
+      zh: '终端 TUI',
+      ja: 'ターミナル TUI',
+      ko: '터미널 TUI',
+      de: 'Terminal-TUI',
+      fr: 'TUI terminal',
+      es: 'TUI de terminal',
+      'pt-br': 'TUI de terminal'
+    },
+    tokens: [
+      'TuiApp', 'Input', 'PointerInput', 'replace_overlays', 'replace_markers',
+      'apply_tick', 'apply_bar', 'non_exhaustive', 'CursorLeft', 'TogglePlayback',
+      '--play', '--speed', '--theme', '--once', '--ansi', '30x12'
+    ]
+  },
   'local-development': {
     title: {
       en: 'Local Development',
