@@ -14,15 +14,16 @@ use crate::{
     ColorMode, RenderOptions, RenderStats, composite, fill_buffer, quantize_color, render_scene,
 };
 use klinegp_core::{
-    Action, AxisTickFormatters, ChartLayout, ChartSceneInput, ChartState, ChartStyle,
-    ChartMarker, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions, IndicatorBinding,
-    IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError, MarkerId, Overlay,
-    OverlayError, OverlayId, Pane, PaneId, PaneKind, Period, Point, PriceAxisStyle, PriceScale,
-    PriceScaleMode, Prim, Rect as SceneRect, Scene, SceneMetrics, Series, Theme, TickOutcome,
-    TooltipFormatter, Viewport, YAxis, auto_follow_right, clamp_viewport, compose_chart_scene,
-    compute_axis_scales, default_analysis_indicators, format_price_with_options,
-    hit_marker_bubble, hit_test_overlay, layout_marker_frame, MarkerFrameLayout, solve_layout,
-    validate_markers, visible_range, x_to_index, zoom_at,
+    Action, AxisTickFormatters, Bar, BarOutcome, ChartLayout, ChartSceneInput, ChartState,
+    ChartStyle, ChartMarker, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions,
+    IndicatorBinding, IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError,
+    MarkerId, Overlay, OverlayError, OverlayId, Pane, PaneId, PaneKind, Period, Point,
+    PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect as SceneRect, Scene, SceneMetrics,
+    Series, SeriesError, Theme, Tick, TickOutcome, TooltipFormatter, Viewport, YAxis,
+    auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
+    default_analysis_indicators, format_price_with_options, hit_marker_bubble, hit_test_overlay,
+    layout_marker_frame, MarkerFrameLayout, solve_layout, validate_markers, visible_range,
+    x_to_index, zoom_at,
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -762,6 +763,37 @@ impl TuiApp {
         let _ = self.indicators.sync_all(&self.series);
         self.clear_transient_focus();
         true
+    }
+
+    /// Apply a host-driven tick (already bucket-aligned to a bar start). A real
+    /// change pauses synthetic playback, re-syncs indicators and clears the
+    /// crosshair and marker hover. Errors and dropped ticks leave all state
+    /// untouched; host overlays, markers, speed, theme and period are preserved.
+    pub fn apply_tick(&mut self, tick: Tick) -> Result<TickOutcome, SeriesError> {
+        let outcome = self.series.apply_tick(tick)?;
+        if !matches!(outcome, TickOutcome::Dropped(_)) {
+            self.finish_host_update();
+        }
+        Ok(outcome)
+    }
+
+    /// Apply a host-driven complete bar. Same contract as [`Self::apply_tick`].
+    pub fn apply_bar(
+        &mut self,
+        bar: Bar,
+        turnover: Option<f64>,
+    ) -> Result<BarOutcome, SeriesError> {
+        let outcome = self.series.apply_bar(bar, turnover)?;
+        if !matches!(outcome, BarOutcome::Dropped(_)) {
+            self.finish_host_update();
+        }
+        Ok(outcome)
+    }
+
+    fn finish_host_update(&mut self) {
+        let _ = self.set_playing(false);
+        let _ = self.indicators.sync_all(&self.series);
+        self.clear_transient_focus();
     }
 
     fn replace_series(&mut self, series: Series) {
@@ -1580,8 +1612,8 @@ mod tests {
     }
 
     use klinegp_core::{
-        ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
-        Overlay, OverlayId, OverlayKind, Point, y_to_price,
+        Bar, BarOutcome, ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide,
+        MarkerStyle, Overlay, OverlayId, OverlayKind, Point, Tick, y_to_price,
     };
 
     fn horizontal_overlay(id: u32, time_ms: f64, price: f64) -> Overlay {
@@ -1971,5 +2003,154 @@ mod tests {
         assert_eq!(app.period(), Period::Hour4);
         assert!(!app.handle_input(Input::TogglePlayback));
         assert!(!app.is_playing());
+    }
+
+    #[test]
+    fn host_tick_updates_series_and_pauses_playback() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 110, 34);
+        assert!(!app.handle_input(Input::CursorLeft));
+        app.hovered_marker = Some(MarkerId(1));
+        assert!(app.set_playing(true));
+        let last = app.series().last().expect("synthetic bar");
+        let before_values = app
+            .indicators
+            .entries()
+            .first()
+            .and_then(|entry| entry.values(0))
+            .map(<[f64]>::to_vec);
+        let tick = Tick {
+            ts: last.ts + 3_600_000,
+            price: last.close + 1.0,
+            volume_delta: 2.0,
+        };
+        let outcome = app.apply_tick(tick).expect("valid host tick");
+        assert!(
+            !matches!(outcome, TickOutcome::Dropped(_)),
+            "host tick must be a real change"
+        );
+        let forming = app.series().last().expect("forming bar");
+        assert_eq!(forming.ts, tick.ts);
+        assert_eq!(forming.close, tick.price);
+        assert!(!app.is_playing(), "host update must pause synthetic playback");
+        assert_eq!(app.ticks(), 0);
+        assert_eq!(app.rolled_bars(), 0);
+        assert!(app.crosshair().is_none());
+        assert_eq!(app.hovered_marker(), None);
+        let after_values = app
+            .indicators
+            .entries()
+            .first()
+            .and_then(|entry| entry.values(0))
+            .map(<[f64]>::to_vec);
+        assert_ne!(before_values, after_values, "indicators were not re-synced");
+    }
+
+    #[test]
+    fn host_bar_replaces_forming_atomically() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+        assert!(app.set_playing(true));
+        let last = app.series().last().expect("synthetic bar");
+        let ts = last.ts + 3_600_000;
+        let outcome = app
+            .apply_tick(Tick {
+                ts,
+                price: last.close,
+                volume_delta: 1.0,
+            })
+            .expect("valid host tick");
+        assert!(matches!(outcome, TickOutcome::StartedForming));
+        assert!(app.set_playing(true));
+        let replacement = Bar {
+            ts,
+            open: 10.0,
+            high: 12.0,
+            low: 9.0,
+            close: 11.0,
+            volume: 7.0,
+        };
+        let outcome = app.apply_bar(replacement, None).expect("valid host bar");
+        assert!(matches!(outcome, BarOutcome::UpdatedForming));
+        let forming = app.series().last().expect("forming bar");
+        assert_eq!(
+            (
+                forming.ts,
+                forming.open,
+                forming.high,
+                forming.low,
+                forming.close,
+                forming.volume
+            ),
+            (ts, 10.0, 12.0, 9.0, 11.0, 7.0)
+        );
+        assert!(!app.is_playing());
+
+        assert!(app.set_playing(true));
+        assert!(!app.handle_input(Input::CursorLeft));
+        let cursor = app.crosshair().expect("crosshair");
+        let revision = app.series().revision();
+        let invalid = Bar {
+            ts,
+            open: 10.0,
+            high: 8.0,
+            low: 9.0,
+            close: 11.0,
+            volume: 7.0,
+        };
+        assert!(app.apply_bar(invalid, None).is_err());
+        assert_eq!(app.series().revision(), revision);
+        assert_eq!(app.crosshair(), Some(cursor));
+        assert!(app.is_playing());
+    }
+
+    #[test]
+    fn dropped_host_tick_keeps_state() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+        assert!(app.set_playing(true));
+        assert!(!app.handle_input(Input::CursorLeft));
+        let cursor = app.crosshair().expect("crosshair");
+        let revision = app.series().revision();
+        let last = app.series().last().expect("synthetic bar");
+        let stale = Tick {
+            ts: last.ts,
+            price: last.close,
+            volume_delta: 1.0,
+        };
+        let outcome = app.apply_tick(stale).expect("stale tick is not an error");
+        assert!(matches!(outcome, TickOutcome::Dropped(_)));
+        assert_eq!(app.series().revision(), revision);
+        assert_eq!(app.crosshair(), Some(cursor));
+        assert!(app.is_playing());
+    }
+
+    #[test]
+    fn host_update_preserves_host_overlays_and_markers() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let plot = app.last_plot.expect("plot");
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        let bar = app.series().get(range.end - 1).expect("visible bar");
+        let overlay = horizontal_overlay(9, bar.ts as f64, bar.close);
+        app.replace_overlays(vec![overlay.clone()]).unwrap();
+        app.replace_markers(vec![cpi_marker(4, bar.ts as f64)])
+            .unwrap();
+        let markers_before = app.markers().to_vec();
+        assert!(app.set_selected_overlay(Some(OverlayId(9))));
+        let _ = render_text(&mut app, 120, 36);
+        let last = app.series().last().expect("synthetic bar");
+        let outcome = app
+            .apply_tick(Tick {
+                ts: last.ts + 3_600_000,
+                price: last.close + 0.5,
+                volume_delta: 1.0,
+            })
+            .expect("valid host tick");
+        assert!(!matches!(outcome, TickOutcome::Dropped(_)));
+        assert_eq!(app.overlays().to_vec(), vec![overlay]);
+        assert_eq!(app.markers(), markers_before.as_slice());
+        assert_eq!(app.selected_overlay(), Some(OverlayId(9)));
+        let _ = render_text(&mut app, 120, 36);
     }
 }
