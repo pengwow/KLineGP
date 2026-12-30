@@ -177,6 +177,14 @@ pub enum Input {
     CursorDown,
     /// Clear the keyboard crosshair.
     ClearCursor,
+    /// Toggle synthetic playback play/pause.
+    TogglePlayback,
+    /// Cycle playback speed 1x → 4x → 16x → 1x.
+    CycleSpeed,
+    /// Toggle the dark/light chart theme.
+    ToggleTheme,
+    /// Cycle the chart period in display order.
+    CyclePeriod,
     Quit,
 }
 
@@ -890,6 +898,18 @@ impl TuiApp {
             }
             Input::ClearCursor => {
                 let _ = self.clear_crosshair();
+            }
+            Input::TogglePlayback => {
+                let _ = self.toggle_playing();
+            }
+            Input::CycleSpeed => {
+                let _ = self.cycle_speed();
+            }
+            Input::ToggleTheme => {
+                let _ = self.toggle_theme();
+            }
+            Input::CyclePeriod => {
+                let _ = self.cycle_period();
             }
             Input::PanLeft | Input::PanRight | Input::ZoomIn | Input::ZoomOut => {
                 let Some(plot) = self.last_plot else {
@@ -1935,5 +1955,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn control_inputs_delegate_to_playback_theme_and_period() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert!(!app.is_playing());
+        assert!(!app.handle_input(Input::TogglePlayback));
+        assert!(app.is_playing());
+        assert!(!app.handle_input(Input::CycleSpeed));
+        assert_eq!(app.speed(), PlaybackSpeed::Four);
+        assert!(!app.handle_input(Input::ToggleTheme));
+        assert_eq!(app.theme_mode(), ThemeMode::Light);
+        assert!(!app.handle_input(Input::CyclePeriod));
+        assert_eq!(app.period(), Period::Hour4);
+        assert!(!app.handle_input(Input::TogglePlayback));
+        assert!(!app.is_playing());
     }
 }
