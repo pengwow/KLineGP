@@ -347,7 +347,7 @@ fn price_to_y_and_y_to_price_invalid_inputs_return_nan() {
 // ---------------------------------------------------------------- autoscale
 
 #[test]
-#[allow(clippy::reversed_empty_ranges)] // 有意覆盖 start > end 的空可见区间
+#[expect(clippy::reversed_empty_ranges)] // 有意覆盖 start > end 的空可见区间
 fn autoscale_linear_uses_visible_extremes_and_extras() {
     let bars = [
         mkbar(0, 100.0, 110.0, 90.0, 105.0),

@@ -549,7 +549,7 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
 /// 构建单个 `Band` 输出的场景图元：始终画自身边界线，仅在 `other` 非自引用、未越界、
 /// 可见且有数值时叠加填充；否则降级只画自身线（`other` 边界线由它自己的输出项按可见性绘制）。
 /// 降级路径同样传入 `self` 的样式覆盖，避免隐藏 `other` 时自身线丢失覆盖色/线宽。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_band_output_prims(
     builder: &mut SceneBuilder,
     viewport: &Viewport,

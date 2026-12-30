@@ -6240,7 +6240,7 @@ impl KLineChartView {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_scene_data(
     series: &Series,
     viewport: &Viewport,

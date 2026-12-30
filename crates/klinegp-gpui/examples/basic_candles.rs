@@ -100,7 +100,7 @@ fn frame_bench_overlays(series: &core::Series) -> Vec<core::Overlay> {
             price: bar.close + offset,
         })
     };
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity)]
     let spec: [(u32, core::OverlayKind, usize, f64, usize, f64, u8, bool); 7] = [
         (
             1,

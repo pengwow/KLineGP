@@ -814,7 +814,7 @@ fn solved_without_second_pane() -> SolvedLayout {
 }
 
 #[test]
-#[allow(clippy::type_complexity)]
+#[expect(clippy::type_complexity)]
 fn public_layout_api_signatures_are_stable() {
     let _: fn(&ChartLayout, Rect) -> SolvedLayout = solve_layout;
     let _: fn(&[f64]) -> Vec<f64> = normalize_ratios;

@@ -132,7 +132,7 @@ pub fn build_crosshair(
 /// `Vol` 使用 [`format_volume_with_options`]，tooltip 时间含可选时区后缀，时间轴
 /// 气泡使用 [`format_time_label_in_zone`] 的带时区标签。宽度估算基于新文本；
 /// 未提供格式化器时 tooltip 仍固定 7 行。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_crosshair_with_options(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -162,7 +162,7 @@ pub fn build_crosshair_with_options(
 /// tooltip 的行内容与行数由 `tooltip_formatter` 决定：未设置回调为内置七行，空内容
 /// 隐藏 tooltip，自定义行按实际行数计算宽高/绘制位置，放不下则跳过。返回本次 push
 /// 的图元数。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_crosshair_with_options_and_tooltip_formatter(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -187,7 +187,7 @@ pub fn build_crosshair_with_options_and_tooltip_formatter(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_crosshair_inner(
     builder: &mut SceneBuilder,
     series: &Series,

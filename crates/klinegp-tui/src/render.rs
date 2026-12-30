@@ -434,7 +434,6 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn line(
         &mut self,
         from: Point,
@@ -668,7 +667,7 @@ impl<'a> Renderer<'a> {
         self.stats.braille_dots += 1;
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn text(
         &mut self,
         pos: Point,
@@ -744,7 +743,7 @@ impl<'a> Renderer<'a> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn clip_segment(
     x0: f64,
     y0: f64,

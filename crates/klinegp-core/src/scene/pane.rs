@@ -720,7 +720,7 @@ pub fn build_last_price_line(
 
 /// 与 [`build_last_price_line`] 相同，但标签气泡的几何、文本字号与最低轴高按
 /// `style` 计算；虚线本身不变。返回的图元计数与旧函数一致。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_last_price_line_with_style(
     builder: &mut SceneBuilder,
     plot: Rect,
@@ -832,7 +832,7 @@ pub fn build_pane_crosshair(
 /// 使用 [`format_volume_with_options`]，tooltip 时间含可选时区后缀，时间轴气泡
 /// 使用 [`format_time_label_in_zone`]；宽度估算基于新文本。未提供格式化器时 tooltip
 /// 固定 7 行。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_pane_crosshair_with_options(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -863,7 +863,7 @@ pub fn build_pane_crosshair_with_options(
 /// pane 的 OHLC tooltip 行内容与行数由 `tooltip_formatter` 决定：未设置回调为内置七行，
 /// 空内容隐藏 tooltip，自定义行按实际行数计算宽高/绘制位置，放不下则跳过。返回本次
 /// push 的图元数。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_pane_crosshair_with_options_and_tooltip_formatter(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -892,7 +892,7 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter(
 /// 与 [`build_pane_crosshair_with_options_and_tooltip_formatter`] 相同，但命中 pane
 /// 的价格轴气泡字号、内边距、高度与可容纳宽度按 `style` 计算；时间轴气泡与 OHLC
 /// tooltip 仍使用标准 [`TOOLTIP_FONT_SIZE`] / [`AXIS_BUBBLE_HEIGHT`] 等常量。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -919,7 +919,7 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_pane_crosshair_inner(
     builder: &mut SceneBuilder,
     series: &Series,

@@ -128,7 +128,7 @@ pub fn build_legends_with_locale(
 /// `crosshair_index` 为 `Some(index)` 时，可见输出的图例标签后追加 `: 数值`（按
 /// `display_options` 格式化）；该输出在该 bar 缺失（NaN/Inf）、下标越界或输出被隐藏时
 /// 仅显示原标签。成交量语义输出用成交量格式，其余用价格/小数格式。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_legends_with_locale_and_crosshair(
     builder: &mut SceneBuilder,
     solved: &SolvedLayout,

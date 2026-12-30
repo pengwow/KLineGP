@@ -190,7 +190,7 @@ fn direction_color(bar: &Bar, theme: &Theme) -> Color {
 }
 
 /// 按形态追加一根 Full LOD 的空心/OHLC 蜡烛；调用方负责已通过有限性检查。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn push_full_styled_candle(
     builder: &mut SceneBuilder,
     clip: ClipId,
