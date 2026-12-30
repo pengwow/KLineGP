@@ -2,6 +2,12 @@
 
 Terminal rasterizer for `klinegp-core` scenes, with an optional platform-neutral terminal application layer. The default build maps renderer-independent `Scene` primitives into a `ratatui_core::buffer::Buffer` and never creates a terminal, reads events, or touches files. Hosts can embed it in their own ratatui application.
 
+## Installation
+
+```sh
+cargo add klinegp-tui
+```
+
 ## Dependencies
 
 - `klinegp-core` (scene semantics)

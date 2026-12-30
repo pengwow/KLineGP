@@ -190,6 +190,7 @@ class EndToEndTests(unittest.TestCase):
             self.assertIn(f"The current release is `{new}`", readme)
             self.assertIn(f'klinegp = "{new}"', readme)
             self.assertIn(f'`klinegp-core = "{new}"`', readme)
+            self.assertIn(f'klinegp-tui = {{ version = "{new}"', readme)
             self.assertIn(f"(`{new}`):", readme)
             self.assertEqual(
                 [line for line in readme.splitlines() if "verification record" in line],
@@ -198,6 +199,7 @@ class EndToEndTests(unittest.TestCase):
             zh = (root / "README.zh-CN.md").read_text(encoding="utf-8")
             self.assertIn(f"当前发布版本为 `{new}`", zh)
             self.assertIn(f'klinegp = "{new}"', zh)
+            self.assertIn(f'klinegp-tui = {{ version = "{new}"', zh)
 
             changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
             self.assertIn(f"## [{new}] - 2026-12-23", changelog)
@@ -476,6 +478,25 @@ export function syncSkillReferences({ siteDir }) {
         ]
         self.assertIn("if: inputs.dry_run == false", push_step)
         self.assertNotIn("inputs.bump != 'keep'", push_step)
+
+
+class PublishCratesTests(unittest.TestCase):
+    def test_publish_script_lists_every_public_crate_in_dependency_order(self) -> None:
+        text = (ROOT / "scripts/publish_crates.sh").read_text(encoding="utf-8")
+        match = re.search(r"for crate in ([^;\n]+); do", text)
+        self.assertIsNotNone(match)
+        assert match is not None
+        self.assertEqual(
+            match.group(1).split(),
+            ["klinegp-core", "klinegp-gpui", "klinegp", "klinegp-tui"],
+        )
+
+    def test_release_workflow_documents_tui_initial_publish(self) -> None:
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        header = text.split("name: Release", 1)[0]
+        self.assertIn("klinegp-tui", header)
+        self.assertIn("首次发布", header)
+        self.assertIn("cargo publish -p klinegp-tui --locked", header)
 
 
 if __name__ == "__main__":

@@ -51,7 +51,18 @@ gpui = "=0.3.0"
 cargo add klinegp-core
 ```
 
-API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
+只使用终端渲染而不使用 GPUI 时，可依赖 `klinegp-tui = "0.5.0"`。默认构建是纯 `ratatui-core` 栅格化库；启用 `app` 可额外获得平台无关的终端状态、键盘动作与合成 Tick 播放：
+
+```sh
+cargo add klinegp-tui
+```
+
+```toml
+[dependencies]
+klinegp-tui = { version = "0.5.0", features = ["app"] }
+```
+
+API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui)。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.100.0`（edition 2024，含 rustfmt 与 clippy）。
 
 ### 终端命令行（CLI）
 
