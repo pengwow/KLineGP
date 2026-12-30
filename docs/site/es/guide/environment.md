@@ -29,7 +29,7 @@ Los anfitriones que solo necesitan datos, indicadores y construcción de escenas
 
 ## Plataformas y sesiones de escritorio
 
-- La verificación de la versión sigue limitada a `macOS arm64`; las demás plataformas no están verificadas para la versión.
+- Las comprobaciones de lanzamiento y la publicación en crates.io se ejecutan en Linux x86_64 (`ubuntu-latest`) con las mismas comprobaciones de formato, clippy, pruebas del workspace, pruebas headless de GPUI, guardias de dependencias y documentación que la puerta principal de CI; la verificación de ventanas reales y las líneas base de rendimiento siguen limitadas a `macOS arm64`.
 - La compuerta principal de CI (`fmt-clippy-tests-deps`) se ejecuta en Linux x86_64 (`ubuntu-latest`): `cargo fmt --all -- --check`, clippy para el workspace y para `klinegp-gpui` con `gpui-test-support`, `cargo test --workspace --all-targets`, los objetivos de prueba headless de GPUI con `gpui-test-support`, las guardas de dependencias y las pruebas unitarias del script de release.
 - La CI incluye además una matriz multiplataforma para Linux x86_64 (`ubuntu-latest`) y Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` y pruebas headless con `cargo test -p klinegp-gpui --features gpui-test-support` (el mismo conjunto de objetivos headless de GPUI que la compuerta principal).
 - El ejecutor de Linux instala las dependencias de compilación de GPUI `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` y `mesa-vulkan-drivers`; el ejecutor de Windows usa las herramientas MSVC C++ y el SDK de Windows preinstalados.
@@ -65,7 +65,7 @@ Las puertas de regresión usan una máquina de línea base fija `macOS arm64` (`
 
 ## Límites
 
-- Solo `macOS arm64` está verificado para la versión; la CI de Linux/Windows ejecuta la compilación, las pruebas de `klinegp-core` y las pruebas headless de `gpui-test-support`, y no representa verificación de versión, ventana real o rendimiento.
+- Las comprobaciones de lanzamiento se ejecutan en Linux x86_64 (`ubuntu-latest`); la verificación de ventanas reales y rendimiento sigue limitada a `macOS arm64`, y la CI de Linux/Windows no representa verificación de ventanas reales ni rendimiento.
 - La vista previa web se dirige a navegadores de escritorio y no promete ningún SLA móvil o táctil.
 - La primera carga del WASM es relativamente grande, por lo que una red lenta puede tardar un tiempo notable.
 

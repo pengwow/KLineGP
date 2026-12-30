@@ -29,7 +29,7 @@ Les hôtes qui n’ont besoin que des données, des indicateurs et de la constru
 
 ## Plateformes et sessions de bureau
 
-- La vérification de version reste limitée à `macOS arm64` ; les autres plateformes ne sont pas vérifiées pour la version.
+- Les contrôles de publication et la publication sur crates.io s’exécutent sur Linux x86_64 (`ubuntu-latest`) avec les mêmes vérifications de format, clippy, tests de l’espace de travail, tests headless GPUI, garde-fous de dépendances et documentation que la porte CI principale ; la vérification des fenêtres réelles et les références de performance restent limitées à `macOS arm64`.
 - La porte CI principale (`fmt-clippy-tests-deps`) s’exécute sur Linux x86_64 (`ubuntu-latest`) : `cargo fmt --all -- --check`, clippy pour le workspace et pour `klinegp-gpui` avec `gpui-test-support`, `cargo test --workspace --all-targets`, les cibles de test headless GPUI avec `gpui-test-support`, les gardes de dépendances et les tests unitaires du script de release.
 - La CI comporte aussi une matrice multiplateforme pour Linux x86_64 (`ubuntu-latest`) et Windows x86_64 (`windows-latest`) : `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets`, et des tests headless via `cargo test -p klinegp-gpui --features gpui-test-support` (même ensemble de cibles headless GPUI que la porte principale).
 - L’exécuteur Linux installe les dépendances de construction GPUI `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` et `mesa-vulkan-drivers` ; l’exécuteur Windows utilise les outils C++ MSVC et le SDK Windows préinstallés.
@@ -65,7 +65,7 @@ Les portes de régression utilisent une machine de référence fixe `macOS arm64
 
 ## Limites
 
-- Seul `macOS arm64` est vérifié pour la version ; la CI Linux/Windows exécute la compilation, les tests `klinegp-core` et les tests headless `gpui-test-support`, et ne représente pas une vérification de version, de fenêtre réelle ou de performance.
+- Les contrôles de publication s’exécutent sur Linux x86_64 (`ubuntu-latest`) ; la vérification des fenêtres réelles et des performances reste limitée à `macOS arm64`, et la CI Linux/Windows ne représente pas une vérification des fenêtres réelles ou des performances.
 - L’aperçu Web cible les navigateurs de bureau et ne promet aucun SLA mobile ou tactile.
 - Le premier chargement WASM est relativement volumineux, de sorte qu’un réseau lent peut prendre un temps notable.
 

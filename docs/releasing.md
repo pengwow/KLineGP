@@ -43,6 +43,7 @@ workspace 内的所有 crate 共用同一个版本；crates.io 发布清单是 `
 ## 一次成功运行会做什么
 
 1. 运行与 `ci.yml` 对应的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试（使用 `--tests` 跑全部测试目标）、依赖守卫、发布脚本单测与文档站单元测试（`npm ci && npm run test:unit`）。
+   发布任务运行在 `ubuntu-latest`，并安装与主 CI 相同的 Linux 系统依赖；真实窗口与性能门禁仍只在固定的 macOS arm64 基线机上执行。
 2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` / `klinegp-tui` / `klinegp-cli` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`、可选 `extra_notes`，并追加 release link），以及文档站的当前版本槽位（8 语种 `getting-started` / `environment` / `faq` / `migration` 的 `klinegp` / `klinegp-core` 安装 pin、`migration` 前 25 行当前版本 `` `x.y.z` ``、`skills/klinegp/SKILL.md` 的版本行与安装 pin，并通过 `node --input-type=module -e` 直接导入 `docs/site/scripts/ai-assets.mjs` 调用 `syncSkillReferences({ siteDir })` 重新生成提交的 `references/`）。若写盘或同步步骤失败，脚本会回滚所有已修改的版本、文档与 `skills/klinegp` 文件，不留下半递增状态。
 3. `cargo metadata --locked` 校验锁文件，并在**版本递增之后**再次运行文档站 `npm run test:unit` 校验新 pin 与 `references/` 一致性（因为推送使用 `GITHUB_TOKEN` 不会触发后续 CI）。
 4. `patch` / `minor` / `major` 提交 `chore(release): vX.Y.Z` 并打 annotated tag `vX.Y.Z`；`keep` 不递增、不提交，缺少 tag 时为当前 HEAD 补打 tag。

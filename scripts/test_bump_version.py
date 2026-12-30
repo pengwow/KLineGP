@@ -498,6 +498,28 @@ class PublishCratesTests(unittest.TestCase):
         self.assertIn("首次发布", header)
         self.assertIn("cargo publish -p klinegp-tui --locked", header)
 
+    def test_release_workflow_runs_on_linux_with_ci_dependencies(self) -> None:
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("runs-on: ubuntu-latest", text)
+        install = text[
+            text.index("- name: Install Linux system dependencies") : text.index(
+                "- name: Require main branch"
+            )
+        ]
+        for dependency in (
+            "libfontconfig-dev",
+            "libwayland-dev",
+            "libxkbcommon-dev",
+            "libxcb1-dev",
+            "libxkbcommon-x11-dev",
+            "libx11-xcb-dev",
+            "libxcb-randr0-dev",
+            "libxcb-xfixes0-dev",
+            "libvulkan1",
+            "mesa-vulkan-drivers",
+        ):
+            self.assertIn(dependency, install)
+
 
 if __name__ == "__main__":
     unittest.main()

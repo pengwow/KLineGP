@@ -32,7 +32,7 @@ This page maps what KLineGP offers, area by area, and points to the guide that c
 - **Export:** `export_svg` returns a scene-level SVG string only; there is no PNG/JPEG/BMP bitmap export; see [View API Reference](https://pengwow.github.io/KLineGP/guide/api-view.html).
 - **Events:** `ChartEvent` has 13 variants: `ChartEventListener` covers twelve kinds of state events (the fixed-order state batch) plus the standalone `CustomHotkey` action event, with no extra event domains, priority, filtering or asynchronous queue, and listeners broadcast synchronously in registration order; see [Events](https://pengwow.github.io/KLineGP/guide/events.html).
 - **Event markers:** the marker layer is read-only and draws on the main price pane only. It offers no per-marker keyboard navigation or Tab focus, dense markers may be skipped at the plot edge, and markers never enter `overlay_store`; see [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html).
-- **Platform:** release artifacts are verified on macOS arm64; CI runs workspace builds along with `klinegp-core` and GPUI headless tests on Linux x86_64 and Windows x86_64; performance budget baselines are measured only on macOS arm64.
+- **Platform:** release checks and publication run on Linux x86_64 (`ubuntu-latest`); CI runs workspace builds along with `klinegp-core` and GPUI headless tests on Linux x86_64 and Windows x86_64; real-window verification and performance budget baselines remain macOS arm64 only.
 
 ## Next steps
 
