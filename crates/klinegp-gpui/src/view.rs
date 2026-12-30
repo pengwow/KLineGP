@@ -3885,14 +3885,13 @@ impl KLineChartView {
         let trailing =
             if self.event_listener.has_handler() && before_viewport != self.state.viewport() {
                 self.viewport_action_for_input(event, &solved)
-                    .map(|(pane, kind)| {
+                    .map_or_default(|(pane, kind)| {
                         vec![ChartEvent::ViewportAction {
                             pane,
                             kind,
                             viewport: self.state.viewport(),
                         }]
                     })
-                    .unwrap_or_default()
             } else {
                 Vec::new()
             };
@@ -4042,15 +4041,13 @@ impl KLineChartView {
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
         let after = self.state.viewport();
         let trailing = if after != before && self.event_listener.has_handler() {
-            action
-                .map(|(pane, kind)| {
-                    vec![ChartEvent::ViewportAction {
-                        pane,
-                        kind,
-                        viewport: after,
-                    }]
-                })
-                .unwrap_or_default()
+            action.map_or_default(|(pane, kind)| {
+                vec![ChartEvent::ViewportAction {
+                    pane,
+                    kind,
+                    viewport: after,
+                }]
+            })
         } else {
             Vec::new()
         };
@@ -6243,7 +6240,7 @@ impl KLineChartView {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_scene_data(
     series: &Series,
     viewport: &Viewport,

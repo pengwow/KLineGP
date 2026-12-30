@@ -17,7 +17,7 @@ KLineGP는 GPUI와 터미널 TUI 렌더링을 지원하는 고성능 Rust 네이
 
 ## 요구 사항
 
-- **Rust 1.100.0** — 리포지토리는 [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml)에서 툴체인을 고정하고 edition 2024를 사용하며 rustfmt와 clippy를 포함합니다.
+- **Rust 1.101.0** — 리포지토리는 [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml)에서 툴체인을 고정하고 edition 2024를 사용하며 rustfmt와 clippy를 포함합니다.
 - **GPUI 0.3.0, 정확히 이 버전** — 차트 라이브러리에 직접 의존하는 호스트는 `klinegp-gpui`와 동일한 `gpui 0.3.0`을 사용해야 하며 `gpui = "=0.3.0"`으로 고정합니다.
 - **데스크톱 세션** — 실제 창 예제를 실행하려면 사용 가능한 데스크톱 세션이 필요합니다.
 

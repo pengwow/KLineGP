@@ -603,7 +603,7 @@ fn draw_handles(
 /// 返回实际 push 的图元数。viewport/plot/价格轴非法或没有可见合法对象时返回 0。
 /// 本入口不传价格轴上下文，因此 `PriceLine` 只绘制横跨线，不绘制价格轴标签；
 /// 完整宿主渲染请使用 [`build_overlays_with_context`]。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_overlays(
     builder: &mut SceneBuilder,
     overlays: &[Overlay],
@@ -633,7 +633,7 @@ pub fn build_overlays(
 /// （tooltip 背景色圆角气泡 + 按 `DisplayOptions` 格式化的文本）；标签整体夹在
 /// `price_axis` 内，轴宽不足以容纳文本或轴高不足时跳过标签，不溢出、不 panic。
 /// 非法/零宽 `price_axis` 或非有限坐标同样只跳过标签。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_overlays_with_context(
     builder: &mut SceneBuilder,
     overlays: &[Overlay],

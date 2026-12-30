@@ -9,7 +9,7 @@ Cette page rassemble les exigences d’environnement pour utiliser et construire
 
 ## Chaîne d’outils et versions des dépendances
 
-- Rust `1.100.0` est épinglé par `rust-toolchain.toml`, avec edition 2024 et les composants rustfmt et clippy inclus.
+- Rust `1.101.0` est épinglé par `rust-toolchain.toml`, avec edition 2024 et les composants rustfmt et clippy inclus.
 - GPUI est épinglé exactement : `gpui = "=0.3.0"`. Un hôte qui dépend directement de la bibliothèque de graphiques doit utiliser la même version de GPUI.
 - Un hôte en fenêtre native a aussi besoin de `gpui_platform` épinglé à `=0.3.0` avec le même ensemble de fonctionnalités que les exemples du dépôt : `default-features = false` et les fonctionnalités `["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"]`.
 - Les gardes de dépendances CI imposent que l’arbre de dépendances de `klinegp-core` ne contienne aucun gpui, qu’il y ait un seul `gpui 0.3.0` et qu’aucune version gpui en double n’existe.

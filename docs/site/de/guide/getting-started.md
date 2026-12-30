@@ -17,7 +17,7 @@ Der Workspace enthält fünf Crates:
 
 ## Voraussetzungen
 
-- **Rust 1.100.0** — Das Repository legt die Toolchain in [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml) fest, verwendet edition 2024 und enthält rustfmt und clippy.
+- **Rust 1.101.0** — Das Repository legt die Toolchain in [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml) fest, verwendet edition 2024 und enthält rustfmt und clippy.
 - **GPUI exakt 0.3.0** — Ein Host, der die Chart-Bibliothek direkt verwendet, muss dasselbe `gpui 0.3.0` wie `klinegp-gpui` verwenden; legen Sie es mit `gpui = "=0.3.0"` fest.
 - **Eine Desktop-Sitzung** — Die Beispiele mit echtem Fenster setzen eine verfügbare Desktop-Sitzung voraus.
 

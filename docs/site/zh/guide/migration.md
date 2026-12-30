@@ -146,7 +146,7 @@ match event {
 
 ## 兼容性与平台
 
-- 工具链：Rust 1.100.0 与 edition 2024；GPUI 固定为 `gpui = "=0.3.0"`。
+- 工具链：Rust 1.101.0 与 edition 2024；GPUI 固定为 `gpui = "=0.3.0"`。
 - 发布环境验证：发布检查与发布在 Linux x86_64（`ubuntu-latest`）上运行；CI 在 Linux x86_64 与 Windows x86_64 上执行工作区构建以及 `klinegp-core` 与 GPUI headless 测试；真实窗口验证与性能预算基线仍仅在 macOS arm64 上度量。
 - 许可证：Apache-2.0。
 - 持久化：`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2；0.4 写出格式版本 `2`。

@@ -715,7 +715,7 @@ impl DesktopApp {
                     .text_size(px(10.)
                     )
                     .text_color(muted)
-                    .child("v0.1.0 · Rust 1.100 · GPUI 0.3 · 2026-12-20"),
+                    .child("v0.1.0 · Rust 1.101 · GPUI 0.3 · 2026-12-20"),
             )
             .child(
                 h_flex().justify_end().child(

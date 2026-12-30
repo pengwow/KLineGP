@@ -9,7 +9,7 @@ Esta página reúne os requisitos de ambiente para usar e construir o KLineGP: a
 
 ## Cadeia de ferramentas e versões de dependências
 
-- Rust `1.100.0` é fixado por `rust-toolchain.toml`, com edition 2024 e os componentes rustfmt e clippy incluídos.
+- Rust `1.101.0` é fixado por `rust-toolchain.toml`, com edition 2024 e os componentes rustfmt e clippy incluídos.
 - O GPUI é fixado exatamente: `gpui = "=0.3.0"`. Um host que depende diretamente da biblioteca de gráficos deve usar a mesma versão do GPUI.
 - Um host de janela nativa também precisa de `gpui_platform` fixado em `=0.3.0` com o mesmo conjunto de recursos dos exemplos do repositório: `default-features = false` e recursos `["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"]`.
 - As guardas de dependências de CI impõem que a árvore de dependências de `klinegp-core` não contenha gpui, que haja um único `gpui 0.3.0` e que não exista versão duplicada de gpui.

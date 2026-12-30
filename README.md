@@ -62,7 +62,7 @@ cargo add klinegp-tui
 klinegp-tui = { version = "0.5.0", features = ["app"] }
 ```
 
-API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui). [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.100.0` (edition 2024, including rustfmt and clippy).
+API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui). [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.101.0` (edition 2024, including rustfmt and clippy).
 
 ### Terminal CLI
 

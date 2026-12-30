@@ -146,7 +146,7 @@ match event {
 
 ## Compatibilité et plateforme
 
-- Chaîne d’outils : Rust 1.100.0 avec edition 2024. GPUI est fixé à `gpui = "=0.3.0"`.
+- Chaîne d’outils : Rust 1.101.0 avec edition 2024. GPUI est fixé à `gpui = "=0.3.0"`.
 - Vérification de l’environnement de publication : les contrôles de publication et la publication s’exécutent sur Linux x86_64 (`ubuntu-latest`) ; la CI exécute les builds de l’espace de travail ainsi que les tests headless de `klinegp-core` et de GPUI sur Linux x86_64 et Windows x86_64 ; la vérification des fenêtres réelles et les références de budgets de performance restent limitées à `macOS arm64`.
 - Licence : Apache-2.0.
 - Persistance : le JSON `overlay_store` v1 reste lisible et est converti en v2 lors de la prochaine sauvegarde ; la version 0.4 écrit le format `2`.

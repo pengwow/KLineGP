@@ -2225,7 +2225,7 @@ fn hit_skips_hidden_invalid_and_nonfinite_overlays() {
 }
 
 #[test]
-#[allow(clippy::type_complexity)]
+#[expect(clippy::type_complexity)]
 fn public_overlay_exports_and_scene_path_are_available() {
     let _: fn(
         &mut SceneBuilder,

@@ -11,7 +11,7 @@ Respuestas a preguntas comunes de instalación, datos, indicadores, Overlays, ma
 
 ### ¿Por qué falla la compilación con un desajuste de versión de GPUI?
 
-Un anfitrión que depende de la biblioteca de gráficos debe usar la misma versión de GPUI que `klinegp-gpui`. Fíjela exactamente como `gpui = "=0.3.0"` y use Rust 1.100 con edition 2024. El repositorio fija el conjunto de herramientas, y una versión distinta de GPUI produce desajustes de tipos y traits.
+Un anfitrión que depende de la biblioteca de gráficos debe usar la misma versión de GPUI que `klinegp-gpui`. Fíjela exactamente como `gpui = "=0.3.0"` y use Rust 1.101 con edition 2024. El repositorio fija el conjunto de herramientas, y una versión distinta de GPUI produce desajustes de tipos y traits.
 
 ```toml
 [dependencies]

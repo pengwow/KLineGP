@@ -69,7 +69,7 @@ npm --prefix docs/site run check:site
 ## 미리보기 빌드
 
 - 데스크톱 미리보기: `cargo run --manifest-path demo/preview-desktop/Cargo.toml`.
-- 웹 및 TUI 미리보기 단독 개발: `cd demo/preview-web && trunk serve` 또는 `cd demo/preview-tui-web && trunk serve`. Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, `wasm32-unknown-unknown` 대상, Rust `1.100.0`이 필요합니다. 릴리스 빌드는 `trunk build --release --public-url /KLineGP/preview-web/`와 `trunk build --release --public-url /KLineGP/preview-tui/`이며 출력은 각 demo의 `dist/`에 놓입니다(커밋되지 않음).
+- 웹 및 TUI 미리보기 단독 개발: `cd demo/preview-web && trunk serve` 또는 `cd demo/preview-tui-web && trunk serve`. Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, `wasm32-unknown-unknown` 대상, Rust `1.101.0`이 필요합니다. 릴리스 빌드는 `trunk build --release --public-url /KLineGP/preview-web/`와 `trunk build --release --public-url /KLineGP/preview-tui/`이며 출력은 각 demo의 `dist/`에 놓입니다(커밋되지 않음).
 - 문서 홈페이지와 동일 출처 iframe을 검증하려면 통합 `_site` 병합 흐름을 사용하세요. VitePress와 Trunk 개발 서버를 동시에 실행하지 마세요.
 
 ## 성능 게이트

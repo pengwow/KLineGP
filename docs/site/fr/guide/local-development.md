@@ -69,7 +69,7 @@ Pour ajouter une page au site de documentation :
 ## Constructions des aperçus
 
 - Aperçu de bureau : `cargo run --manifest-path demo/preview-desktop/Cargo.toml`.
-- Développement autonome des aperçus Web et TUI : `cd demo/preview-web && trunk serve` ou `cd demo/preview-tui-web && trunk serve`, qui nécessitent Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, la cible `wasm32-unknown-unknown` et Rust `1.100.0`. Les constructions de release sont `trunk build --release --public-url /KLineGP/preview-web/` et `trunk build --release --public-url /KLineGP/preview-tui/`, avec des sorties dans le `dist/` de chaque démo (non versionné).
+- Développement autonome des aperçus Web et TUI : `cd demo/preview-web && trunk serve` ou `cd demo/preview-tui-web && trunk serve`, qui nécessitent Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, la cible `wasm32-unknown-unknown` et Rust `1.101.0`. Les constructions de release sont `trunk build --release --public-url /KLineGP/preview-web/` et `trunk build --release --public-url /KLineGP/preview-tui/`, avec des sorties dans le `dist/` de chaque démo (non versionné).
 - Pour vérifier la page d’accueil de la documentation et l’iframe de même origine, utilisez le flux de fusion unifié `_site` ; ne lancez pas en même temps les serveurs de développement VitePress et Trunk.
 
 ## Portes de performance

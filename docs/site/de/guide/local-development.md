@@ -69,7 +69,7 @@ Um eine Seite zur Dokumentationssite hinzuzufügen:
 ## Vorschau-Builds
 
 - Desktop-Vorschau: `cargo run --manifest-path demo/preview-desktop/Cargo.toml`.
-- Eigenständige Entwicklung der Web- und TUI-Vorschau: `cd demo/preview-web && trunk serve` oder `cd demo/preview-tui-web && trunk serve`, was Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, das Ziel `wasm32-unknown-unknown` und Rust `1.100.0` benötigt. Die Release-Builds sind `trunk build --release --public-url /KLineGP/preview-web/` und `trunk build --release --public-url /KLineGP/preview-tui/`; ihre Ausgaben landen im jeweiligen `dist/`-Verzeichnis (nicht eingecheckt).
+- Eigenständige Entwicklung der Web- und TUI-Vorschau: `cd demo/preview-web && trunk serve` oder `cd demo/preview-tui-web && trunk serve`, was Trunk `0.22.2`, `wasm-bindgen-cli 0.2.130`, das Ziel `wasm32-unknown-unknown` und Rust `1.101.0` benötigt. Die Release-Builds sind `trunk build --release --public-url /KLineGP/preview-web/` und `trunk build --release --public-url /KLineGP/preview-tui/`; ihre Ausgaben landen im jeweiligen `dist/`-Verzeichnis (nicht eingecheckt).
 - Um die Startseite der Dokumentation und das gleichursprüngliche iframe zu prüfen, nutzen Sie den einheitlichen `_site`-Zusammenführungsablauf; starten Sie die VitePress- und Trunk-Entwicklungsserver nicht gleichzeitig.
 
 ## Leistungsgates

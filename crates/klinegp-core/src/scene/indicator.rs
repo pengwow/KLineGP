@@ -304,7 +304,7 @@ pub fn build_indicator_lines(
 /// `blocks` 可以只覆盖已提交 closed 的完整块（forming 行与不足 64 的尾部由
 /// 查询方法逐值扫描）。若区间所有有限值无法保证映射到有限 y（例如 Log 域或
 /// 极端溢出），自动回退逐值精确路径。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_lines_with_blocks(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -333,7 +333,7 @@ pub fn build_indicator_lines_with_blocks(
 ///
 /// `style.color` 为 `None` 时沿用 `spec.color` 的折线颜色语义，`style.line_width` 为 `None`
 /// 时沿用 [`INDICATOR_LINE_WIDTH`]；参数顺序与旧入口一致，仅多一个 `style`。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_lines_with_style(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -351,7 +351,7 @@ pub fn build_indicator_lines_with_style(
 
 /// 与 [`build_indicator_lines_with_style`] 相同并支持 `OutputBlocks` 摘要加速；
 /// `style` 插在 `spec` 之后、`theme` 之前，几何与摘要精确语义不变。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_lines_with_blocks_and_style(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -382,7 +382,7 @@ pub fn build_indicator_lines_with_blocks_and_style(
 /// 值保持到下一个有限值（相邻顶点先水平后垂直），NaN/非有限值处断开，单点段不绘制。
 /// 非密集区每个有限点参与展开；密集区（`bar_width < 1.0`）沿用折线的像素列代表聚合。
 /// `style` 插在 `spec` 之后、`theme` 之前，用于覆盖折线颜色与线宽（`None` 沿用默认）。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_step(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -401,7 +401,7 @@ pub fn build_indicator_step(
 /// 与 [`build_indicator_step`] 语义相同，但使用 `output` 对应的 `OutputBlocks`
 /// 摘要加速密集区像素列聚合，结果与逐值精确路径逐位一致。
 /// `style` 插在 `spec` 之后、`theme` 之前。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_step_with_blocks(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -427,7 +427,7 @@ pub fn build_indicator_step_with_blocks(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_indicator_lines_impl(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -743,7 +743,7 @@ fn flush_band_segment(
 /// 先推填充再推边界线使边界线位于填充之上；`style.line_width` 作用于自身边界线。
 /// `style` 插在 `other_spec` 之后、`theme` 之前。
 /// 当 `other_spec.draw` 为 `OutputDraw::Step` 时填充的反向边按阶梯逆序展开与 `other` 阶梯线重合。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_band(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -776,7 +776,7 @@ pub fn build_indicator_band(
 /// `self_blocks` 只作用于 `values` 自身边界线的 `Line` 构建；填充只在非密集区生成，逐值配对即可，
 /// `other_spec` 用于判断 `other` 边界是否为 `Step`（决定填充反向边是否补阶梯拐角）。
 /// `style` 插在 `other_spec` 之后、`theme` 之前。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_band_with_blocks(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -805,7 +805,7 @@ pub fn build_indicator_band_with_blocks(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_indicator_band_impl(
     builder: &mut SceneBuilder,
     viewport: &Viewport,
@@ -919,7 +919,7 @@ fn histogram_rect(center_x: f64, width: f64, y: f64, base_y: f64) -> Rect {
 ///
 /// 此入口没有块摘要，极端密度下也逐值精确聚合（O(visible)）；性能敏感的调用方
 /// 应使用 [`build_indicator_histogram_with_blocks`]。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_histogram(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -947,7 +947,7 @@ pub fn build_indicator_histogram(
 /// 与 [`build_indicator_histogram`] 语义相同，但使用 `output` 对应的
 /// `OutputBlocks` 摘要做精确像素列聚合：每列只查询最后有限值（及 Volume 对应
 /// 的代表 bar 下标），复杂度 O(columns + 块边界扫描)，结果与逐值路径逐位一致。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_histogram_with_blocks(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -977,7 +977,7 @@ pub fn build_indicator_histogram_with_blocks(
 ///
 /// 仅 `style.color` 生效（固定覆盖柱色），`style.line_width` 忽略；`Volume`/`Midpoint` 在
 /// `series` 越界时仍按原 `value_color` 的 `None` 语义跳过该柱。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_histogram_with_style(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -996,7 +996,7 @@ pub fn build_indicator_histogram_with_style(
 
 /// 与 [`build_indicator_histogram_with_style`] 相同并支持 `OutputBlocks` 摘要加速；
 /// `style` 插在 `spec` 之后、`theme` 之前，其余参数顺序与 `build_indicator_histogram_with_blocks` 一致。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_histogram_with_blocks_and_style(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -1023,7 +1023,7 @@ pub fn build_indicator_histogram_with_blocks_and_style(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_indicator_histogram_impl(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -1214,7 +1214,7 @@ fn push_circle(
 ///
 /// 此入口没有块摘要，极端密度下也逐值精确聚合（O(visible)）；性能敏感的调用方
 /// 应使用 [`build_indicator_circles_with_blocks`]。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_circles(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -1242,7 +1242,7 @@ pub fn build_indicator_circles(
 /// 与 [`build_indicator_circles`] 语义相同，但使用 `output` 对应的 `OutputBlocks`
 /// 摘要做精确像素列聚合（每列取最后一个有限值及其下标），复杂度
 /// O(columns + 块边界扫描)，结果与逐值路径逐位一致。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_circles_with_blocks(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -1272,7 +1272,7 @@ pub fn build_indicator_circles_with_blocks(
 ///
 /// 仅 `style.color` 生效（固定覆盖圆点色），`style.line_width` 忽略；`Volume`/`Midpoint` 在
 /// `series` 越界时仍跳过该点。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_circles_with_style(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -1291,7 +1291,7 @@ pub fn build_indicator_circles_with_style(
 
 /// 与 [`build_indicator_circles_with_style`] 相同并支持 `OutputBlocks` 摘要加速；
 /// `style` 插在 `spec` 之后、`theme` 之前。
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn build_indicator_circles_with_blocks_and_style(
     builder: &mut SceneBuilder,
     series: &Series,
@@ -1318,7 +1318,7 @@ pub fn build_indicator_circles_with_blocks_and_style(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_indicator_circles_impl(
     builder: &mut SceneBuilder,
     series: &Series,

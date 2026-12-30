@@ -146,7 +146,7 @@ match event {
 
 ## 호환성과 플랫폼
 
-- 툴체인: Rust 1.100.0(edition 2024). GPUI는 `gpui = "=0.3.0"`으로 고정됩니다.
+- 툴체인: Rust 1.101.0(edition 2024). GPUI는 `gpui = "=0.3.0"`으로 고정됩니다.
 - 릴리스 환경 검증: 릴리스 검사와 게시는 Linux x86_64(`ubuntu-latest`)에서 실행됩니다. CI는 Linux x86_64와 Windows x86_64에서 워크스페이스 빌드와 `klinegp-core` 및 GPUI 헤드리스 테스트를 실행합니다. 실제 창 검증과 성능 예산 기준선은 계속 `macOS arm64`만 대상으로 합니다.
 - 라이선스: Apache-2.0.
 - 영속화: `overlay_store` v1 JSON은 계속 읽을 수 있고 다음 저장 시 v2로 업그레이드됩니다. 0.4는 형식 버전 `2`를 기록합니다.

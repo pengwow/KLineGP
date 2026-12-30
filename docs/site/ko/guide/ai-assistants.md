@@ -32,7 +32,7 @@ https://pengwow.github.io/KLineGP/llms/getting-started.md
 
 - Skill의 동작 계층은 <a href="../../ai/skills/klinegp/SKILL.md">SKILL.md</a>입니다: 트리거 조건, 철칙, 작업 라우팅, 최소 패턴, 반례, 검증 단계를 담고 있습니다. `references/` 폴더에는 오프라인 영어 기술 문서 24편이 있습니다. 스크립트 없는 순수 Markdown입니다.
 - 설치 방법: 디렉터리를 어시스턴트의 skills 폴더(`~/.claude/skills/klinegp` 또는 프로젝트의 `.claude/skills/klinegp`)로 복사하거나 사이트 경로 `ai/skills/klinegp`에서 다운로드합니다. 다른 어시스턴트는 프로젝트 규칙이나 스킬로 불러올 수 있습니다.
-- 버전 정보: SKILL.md와 llms.txt는 워크스페이스 Cargo 매니페스트에서 정확한 KLineGP 버전을 파생하며, 문서와 skill은 해당 릴리스에 대응합니다. 툴체인 고정은 `gpui = "=0.3.0"`과 Rust `1.100.0`(edition 2024)입니다.
+- 버전 정보: SKILL.md와 llms.txt는 워크스페이스 Cargo 매니페스트에서 정확한 KLineGP 버전을 파생하며, 문서와 skill은 해당 릴리스에 대응합니다. 툴체인 고정은 `gpui = "=0.3.0"`과 Rust `1.101.0`(edition 2024)입니다.
 
 ```sh
 mkdir -p ~/.claude/skills
@@ -44,7 +44,7 @@ cp -R docs/site/skills/klinegp ~/.claude/skills/klinegp
 아래 프롬프트를 채팅 또는 코딩 어시스턴트에 복사하면 코드를 쓰기 전에 인덱스나 skill을 먼저 읽도록 지시할 수 있습니다:
 
 ```text
-Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP uses the version listed in SKILL.md and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
+Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP uses the version listed in SKILL.md and requires gpui = "=0.3.0" with Rust 1.101.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
 ```
 
 ## 버전과 신뢰 경계

@@ -9,7 +9,7 @@ description: 工具链与 GPUI 版本要求、已验证平台、feature 开关�
 
 ## 工具链与依赖版本
 
-- Rust `1.100.0` 由 `rust-toolchain.toml` 固定，使用 edition 2024，并包含 rustfmt 与 clippy 组件。
+- Rust `1.101.0` 由 `rust-toolchain.toml` 固定，使用 edition 2024，并包含 rustfmt 与 clippy 组件。
 - GPUI 精确固定：`gpui = "=0.3.0"`。直接依赖图表库的宿主必须使用同一 GPUI 版本。
 - 原生窗口宿主还需要把 `gpui_platform` 固定到 `=0.3.0`，并使用与仓库示例相同的 feature 集：`default-features = false`，features 为 `["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"]`。
 - CI 依赖守卫要求 `klinegp-core` 的依赖树不含 gpui、只允许单一 `gpui 0.3.0`，且禁止重复的 gpui 版本。

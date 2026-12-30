@@ -16,7 +16,7 @@ Every KLineGP type, method, field, enum variant, default and error variant in co
 ## Version facts
 
 - KLineGP version: `0.5.0`
-- Toolchain: `Rust 1.100.0`, `edition 2024` (pinned in `rust-toolchain.toml`)
+- Toolchain: `Rust 1.101.0`, `edition 2024` (pinned in `rust-toolchain.toml`)
 - GPUI: `gpui = "=0.3.0"` — exact pin, must match `klinegp-gpui`
 - Crates: `klinegp` (facade), `klinegp-core` (no GPUI dependency), `klinegp-gpui` (GPUI adapter), `klinegp-tui` (terminal renderer), `klinegp-cli` (`klinegp` terminal binary)
 
@@ -161,7 +161,7 @@ Before claiming a KLineGP task is done:
 2. Run relevant tests:
    - `cargo test --workspace --all-targets`
    - `cargo test -p klinegp-gpui --features gpui-test-support --tests`
-3. Confirm the host manifest pins `gpui = "=0.3.0"` and the toolchain matches `1.100.0` (`rust-toolchain.toml`).
+3. Confirm the host manifest pins `gpui = "=0.3.0"` and the toolchain matches `1.101.0` (`rust-toolchain.toml`).
 4. Map any remaining validation or build errors to `references/errors.md`.
 
 ## Boundaries

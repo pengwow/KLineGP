@@ -57,7 +57,7 @@ fn series_from(bars: &[Bar]) -> Series {
 }
 
 #[test]
-#[allow(clippy::reversed_empty_ranges)]
+#[expect(clippy::reversed_empty_ranges)]
 fn autoscale_outputs_scans_only_visible_finite_values() {
     let template = linear(0.0, 1.0);
     let a = [10.0, 20.0, f64::NAN, 99.0, 100.0];
@@ -112,7 +112,7 @@ fn autoscale_outputs_scans_only_visible_finite_values() {
 }
 
 #[test]
-#[allow(clippy::reversed_empty_ranges)]
+#[expect(clippy::reversed_empty_ranges)]
 fn autoscale_outputs_without_finite_values_matches_autoscale_price_no_data() {
     let empty = Series::new("E", Period::Min1);
     let templates = [
@@ -331,7 +331,7 @@ fn autoscale_outputs_log_and_percent_mode_degrade() {
 }
 
 #[test]
-#[allow(clippy::reversed_empty_ranges)]
+#[expect(clippy::reversed_empty_ranges)]
 fn autoscale_outputs_never_panics_and_always_valid_for_extreme_values() {
     let datasets: [Vec<f64>; 9] = [
         vec![f64::MAX],

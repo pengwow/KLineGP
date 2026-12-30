@@ -32,7 +32,7 @@ https://pengwow.github.io/KLineGP/llms/getting-started.md
 
 - Skill の振る舞いを定義するのは <a href="../../ai/skills/klinegp/SKILL.md">SKILL.md</a> です：トリガー条件、鉄則、タスクのルーティング、最小パターン、反例、検証手順を含みます。`references/` ディレクトリにはオフラインの英語技術ページが 24 本あります。スクリプトを含まない純粋な Markdown です。
 - インストールは、ディレクトリをアシスタントの skills フォルダ（`~/.claude/skills/klinegp` またはプロジェクトの `.claude/skills/klinegp`）へコピーするか、サイトのパス `ai/skills/klinegp` からダウンロードします。他のアシスタントではプロジェクトルールまたはスキルとして読み込めます。
-- バージョン情報：SKILL.md と llms.txt はワークスペースの Cargo マニフェストから正確な KLineGP バージョンを導出し、ドキュメントと skill はそのリリースに対応します。ツールチェーンの固定は `gpui = "=0.3.0"` と Rust `1.100.0`（edition 2024）です。
+- バージョン情報：SKILL.md と llms.txt はワークスペースの Cargo マニフェストから正確な KLineGP バージョンを導出し、ドキュメントと skill はそのリリースに対応します。ツールチェーンの固定は `gpui = "=0.3.0"` と Rust `1.101.0`（edition 2024）です。
 
 ```sh
 mkdir -p ~/.claude/skills
@@ -44,7 +44,7 @@ cp -R docs/site/skills/klinegp ~/.claude/skills/klinegp
 以下のプロンプトをチャットまたはコーディングアシスタントにコピーすると、コードを書く前にインデックスまたは skill を読むよう指示できます：
 
 ```text
-Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP uses the version listed in SKILL.md and requires gpui = "=0.3.0" with Rust 1.100.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
+Before writing or changing any KLineGP code, read https://pengwow.github.io/KLineGP/llms.txt (or the local skill at skills/klinegp/SKILL.md and its references/). Do not invent KLineGP types, signatures or configuration fields; use only what those files document. KLineGP uses the version listed in SKILL.md and requires gpui = "=0.3.0" with Rust 1.101.0. After editing, run cargo check and the relevant tests, and report any remaining errors.
 ```
 
 ## バージョンと信頼境界

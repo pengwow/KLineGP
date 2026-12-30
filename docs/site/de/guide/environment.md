@@ -9,7 +9,7 @@ Diese Seite sammelt die Umgebungsanforderungen für die Nutzung und den Build vo
 
 ## Toolchain und Abhängigkeitsversionen
 
-- Rust `1.100.0` wird durch `rust-toolchain.toml` festgelegt, mit edition 2024 sowie rustfmt und clippy.
+- Rust `1.101.0` wird durch `rust-toolchain.toml` festgelegt, mit edition 2024 sowie rustfmt und clippy.
 - GPUI wird exakt festgelegt: `gpui = "=0.3.0"`. Ein Host, der direkt von der Chart-Bibliothek abhängt, muss dieselbe GPUI-Version verwenden.
 - Ein natives Fenster-Host braucht außerdem `gpui_platform`, festgelegt auf `=0.3.0` mit derselben Feature-Menge wie die Repository-Beispiele: `default-features = false` und Features `["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"]`.
 - CI-Abhängigkeitswächter erzwingen, dass der Abhängigkeitsbaum von `klinegp-core` kein gpui enthält, dass es genau ein `gpui 0.3.0` gibt und dass keine doppelte gpui-Version existiert.

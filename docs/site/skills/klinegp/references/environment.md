@@ -4,7 +4,7 @@ This page collects the environment requirements for using and building KLineGP: 
 
 ## Toolchain and dependency versions
 
-- Rust `1.100.0` is pinned by `rust-toolchain.toml`, with edition 2024 and the rustfmt and clippy components included.
+- Rust `1.101.0` is pinned by `rust-toolchain.toml`, with edition 2024 and the rustfmt and clippy components included.
 - GPUI is pinned exactly: `gpui = "=0.3.0"`. A host that depends on the chart library directly must use the same GPUI version.
 - A native window host also needs `gpui_platform` pinned to `=0.3.0` with the same feature set as the repository examples: `default-features = false` and features `["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"]`.
 - CI dependency guards enforce that the `klinegp-core` dependency tree contains no gpui, that there is a single `gpui 0.3.0`, and that no duplicate gpui version exists.

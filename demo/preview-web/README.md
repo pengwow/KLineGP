@@ -16,7 +16,7 @@
 
 ## 技术栈
 
-- Rust `1.100.0`（继承仓库根 `rust-toolchain.toml`）
+- Rust `1.101.0`（继承仓库根 `rust-toolchain.toml`）
 - GPUI `=0.3.0`，GPUI Web 后端，稳定版**单线程**路径：`gpui_platform` 关闭默认特性并使用 `gpui_platform::single_threaded_web()`
 - Trunk `0.22.2` + `wasm-bindgen-cli 0.2.130`（与 `Cargo.lock` 对齐）
 - 独立 Cargo workspace 与独立 `Cargo.lock`，不在根 workspace 内；通过 path 依赖使用 `../../crates/klinegp`
@@ -44,7 +44,7 @@ demo/preview-web/
 
 ```sh
 # 在仓库根目录：安装 wasm 目标与构建工具
-rustup target add wasm32-unknown-unknown --toolchain 1.100.0
+rustup target add wasm32-unknown-unknown --toolchain 1.101.0
 cargo install trunk --version 0.22.2 --locked
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
@@ -217,7 +217,7 @@ HUD 只展示以下真实观测，不做通过/失败判定，也不与 native �
 
 - 触发：`push` 到 `main`、相关路径的 `pull_request`，以及 `workflow_dispatch`。
 - `base` job 规范化唯一的站点 base（`SITE_BASE_PATH`，默认 `/KLineGP/`，可由同名仓库变量覆盖）并输出给后续 job；预览 public URL 由它派生为 `<base>preview-web/`。
-- `build-docs`（Node 22，在 `docs/site` 中 `npm ci` 后 `npm run docs:build`）与 `build-preview-web`（Rust `1.100.0`、`wasm32-unknown-unknown`、固定 Trunk `0.22.2` 与 wasm-bindgen-cli `0.2.130`、release 构建）在 `base` 之后并行执行，并各自上传普通 Actions artifact。
+- `build-docs`（Node 22，在 `docs/site` 中 `npm ci` 后 `npm run docs:build`）与 `build-preview-web`（Rust `1.101.0`、`wasm32-unknown-unknown`、固定 Trunk `0.22.2` 与 wasm-bindgen-cli `0.2.130`、release 构建）在 `base` 之后并行执行，并各自上传普通 Actions artifact。
 - `bundle` 校验并合并两个产物：文档在 `_site` 根，预览在 `_site/preview-web/`。
 - 只有 `main` 的 `push` 或 `main` 上的手动 `workflow_dispatch` 才上传唯一的 Pages artifact 并运行唯一的 `deploy` job；`pull_request` 只构建与校验，不部署。
 - 首次启用：仓库 Settings → Pages → Build and deployment → Source 选 **GitHub Actions**（`pengwow/KLineGP` 已完成；fork 或重建仓库时需自行设置）。

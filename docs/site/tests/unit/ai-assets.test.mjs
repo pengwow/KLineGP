@@ -71,7 +71,7 @@ test('readProjectFacts matches the repository manifests and the Getting Started 
     version: workspaceVersion,
     edition: '2024',
     gpuiPin: '=0.3.0',
-    rustChannel: '1.100.0'
+    rustChannel: '1.101.0'
   });
   const gettingStarted = readFileSync(join(SITE_DIR, 'guide/getting-started.md'), 'utf8');
   for (const value of [

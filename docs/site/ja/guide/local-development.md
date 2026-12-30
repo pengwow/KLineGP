@@ -69,7 +69,7 @@ npm --prefix docs/site run check:site
 ## プレビュービルド
 
 - デスクトッププレビュー：`cargo run --manifest-path demo/preview-desktop/Cargo.toml`。
-- Web と TUI プレビューの単体開発：`cd demo/preview-web && trunk serve` または `cd demo/preview-tui-web && trunk serve`。Trunk `0.22.2`、`wasm-bindgen-cli 0.2.130`、`wasm32-unknown-unknown` ターゲット、Rust `1.100.0` が必要です。リリースビルドは `trunk build --release --public-url /KLineGP/preview-web/` と `trunk build --release --public-url /KLineGP/preview-tui/` で、出力は各デモの `dist/` に置かれます（コミットされません）。
+- Web と TUI プレビューの単体開発：`cd demo/preview-web && trunk serve` または `cd demo/preview-tui-web && trunk serve`。Trunk `0.22.2`、`wasm-bindgen-cli 0.2.130`、`wasm32-unknown-unknown` ターゲット、Rust `1.101.0` が必要です。リリースビルドは `trunk build --release --public-url /KLineGP/preview-web/` と `trunk build --release --public-url /KLineGP/preview-tui/` で、出力は各デモの `dist/` に置かれます（コミットされません）。
 - ドキュメントのホームページと同一オリジンの iframe を検証するには、統合された `_site` マージフローを使用してください。VitePress と Trunk の開発サーバーを同時に起動しないでください。
 
 ## パフォーマンスゲート

@@ -17,7 +17,7 @@ O workspace contém cinco crates:
 
 ## Requisitos
 
-- **Rust 1.100.0** — o repositório fixa o toolchain em [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml), usa a edição 2024 e inclui rustfmt e clippy.
+- **Rust 1.101.0** — o repositório fixa o toolchain em [`rust-toolchain.toml`](https://github.com/pengwow/KLineGP/blob/main/rust-toolchain.toml), usa a edição 2024 e inclui rustfmt e clippy.
 - **GPUI 0.3.0, exatamente** — um host que depende diretamente da biblioteca de gráficos deve usar o mesmo `gpui 0.3.0` que o `klinegp-gpui`; fixe a versão com `gpui = "=0.3.0"`.
 - **Uma sessão de desktop** — os exemplos com janela real exigem uma sessão de desktop disponível.
 
