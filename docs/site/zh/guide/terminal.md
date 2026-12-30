@@ -1,6 +1,6 @@
 ---
 title: 终端 TUI
-description: 终端只读分析指南：klinegp-tui 与 klinegp CLI 的安装、键位与鼠标、宿主提供的 Overlay 与 Marker、tick/bar 更新、兼容性与边界。
+description: "终端只读分析指南：klinegp-tui 与 klinegp CLI 的安装、键位与鼠标、宿主提供的 Overlay 与 Marker、tick/bar 更新、兼容性与边界。"
 ---
 
 # 终端 TUI

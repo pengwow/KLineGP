@@ -1,6 +1,6 @@
 ---
 title: Terminal-TUI
-description: Nur-Lese-Terminalanalyse mit klinegp-tui und der klinegp CLI: Installation, Bedienung, hostseitige Overlays und Marker, Tick-/Bar-Updates, Kompatibilität und Grenzen.
+description: "Nur-Lese-Terminalanalyse mit klinegp-tui und der klinegp CLI: Installation, Bedienung, hostseitige Overlays und Marker, Tick-/Bar-Updates, Kompatibilität und Grenzen."
 ---
 
 # Terminal-TUI

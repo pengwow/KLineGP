@@ -1,6 +1,6 @@
 ---
 title: TUI de terminal
-description: Análisis de terminal en solo lectura con klinegp-tui y la CLI klinegp: instalación, controles, Overlays y Marker aportados por el host, actualizaciones tick/bar, compatibilidad y límites.
+description: "Análisis de terminal en solo lectura con klinegp-tui y la CLI klinegp: instalación, controles, Overlays y Marker aportados por el host, actualizaciones tick/bar, compatibilidad y límites."
 ---
 
 # TUI de terminal

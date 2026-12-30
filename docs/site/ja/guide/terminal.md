@@ -1,6 +1,6 @@
 ---
 title: ターミナル TUI
-description: klinegp-tui と klinegp CLI による読み取り専用の端末分析ガイド。インストール、操作、ホスト提供の Overlay と Marker、tick/bar 更新、互換性と限界を説明します。
+description: "klinegp-tui と klinegp CLI による読み取り専用の端末分析ガイド。インストール、操作、ホスト提供の Overlay と Marker、tick/bar 更新、互換性と限界を説明します。"
 ---
 
 # ターミナル TUI

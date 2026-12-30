@@ -1,6 +1,6 @@
 ---
 title: 터미널 TUI
-description: klinegp-tui와 klinegp CLI로 읽기 전용 터미널 분석: 설치, 조작, 호스트 제공 Overlay와 Marker, tick/bar 업데이트, 호환성과 한계.
+description: "klinegp-tui와 klinegp CLI로 읽기 전용 터미널 분석: 설치, 조작, 호스트 제공 Overlay와 Marker, tick/bar 업데이트, 호환성과 한계."
 ---
 
 # 터미널 TUI

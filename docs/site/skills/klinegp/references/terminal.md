@@ -48,7 +48,7 @@ use klinegp_tui::{ColorMode, Input, PointerInput, TuiApp};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor)?;
-    let bar = *app.series().last().expect("synthetic bars");
+    let bar = app.series().last().expect("synthetic bars");
     let overlay = Overlay::new(
         OverlayId(1),
         OverlayKind::HorizontalLine,
@@ -79,7 +79,7 @@ use klinegp_tui::{ColorMode, TuiApp};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor)?;
-    let bar = *app.series().last().expect("synthetic bars");
+    let bar = app.series().last().expect("synthetic bars");
     let outcome = app.apply_tick(Tick { ts: bar.ts + 3_600_000, price: bar.close + 0.5, volume_delta: 1.0 })?;
     let _ = outcome;
     let outcome = app.apply_bar(

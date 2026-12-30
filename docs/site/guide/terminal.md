@@ -1,6 +1,6 @@
 ---
 title: Terminal TUI
-description: Read-only terminal analysis with klinegp-tui and the klinegp CLI: installation, controls, host-provided overlays, markers, tick and bar updates, compatibility and limits.
+description: "Read-only terminal analysis with klinegp-tui and the klinegp CLI: installation, controls, host-provided overlays, markers, tick and bar updates, compatibility and limits."
 ---
 
 # Terminal TUI
