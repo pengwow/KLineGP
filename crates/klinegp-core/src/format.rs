@@ -160,10 +160,8 @@ pub fn format_decimal(
     let decimals = decimals.min(MAX_PRICE_PRECISION);
     let normalized = if value == 0.0 { 0.0 } else { value };
     let raw = format!("{normalized:.decimals$}");
-    let (negative, unsigned) = match raw.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, raw.as_str()),
-    };
+    let negative = raw.starts_with('-');
+    let unsigned = raw.trim_prefix('-');
     let (integer_part, fraction_part) = match unsigned.split_once('.') {
         Some((integer, fraction)) => (integer, fraction),
         None => (unsigned, ""),

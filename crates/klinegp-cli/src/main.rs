@@ -220,10 +220,11 @@ fn run_event_loop(
         if event::poll(clock.poll_timeout(now))? {
             let event = event::read()?;
             match event {
-                Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    if let Some(input) = map_key(key.code, key.modifiers)
-                        && app.handle_input(input)
-                    {
+                Event::Key(key)
+                    if key.kind == KeyEventKind::Press
+                        && let Some(input) = map_key(key.code, key.modifiers) =>
+                {
+                    if app.handle_input(input) {
                         break;
                     }
                 }

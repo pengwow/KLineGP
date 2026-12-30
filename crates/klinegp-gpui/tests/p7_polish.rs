@@ -112,7 +112,7 @@ fn overlays(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> Vec<Ov
 }
 
 fn is_numeric_price_label(text: &str) -> bool {
-    let body = text.strip_suffix('%').unwrap_or(text);
+    let body = text.trim_suffix('%');
     body.chars().any(|c| c.is_ascii_digit())
         && body
             .chars()
