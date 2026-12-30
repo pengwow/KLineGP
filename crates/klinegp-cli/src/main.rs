@@ -533,7 +533,12 @@ mod tests {
         assert!(parse_args(["--theme", "neon"].into_iter().map(String::from)).is_err());
         assert!(parse_args(["--theme"].into_iter().map(String::from)).is_err());
         assert!(
-            parse_args(["--csv", "data.csv", "--play"].into_iter().map(String::from)).is_err()
+            parse_args(
+                ["--csv", "data.csv", "--play"]
+                    .into_iter()
+                    .map(String::from)
+            )
+            .is_err()
         );
         assert!(
             parse_args(
@@ -638,10 +643,7 @@ mod tests {
         clock.sync(true, PlaybackSpeed::One, base);
         let before_tick = base + Duration::from_millis(100);
         clock.sync(true, PlaybackSpeed::One, before_tick);
-        assert_eq!(
-            clock.poll_timeout(before_tick),
-            Duration::from_millis(250)
-        );
+        assert_eq!(clock.poll_timeout(before_tick), Duration::from_millis(250));
         assert!(!clock.take_due(before_tick));
         assert!(!clock.take_due(base + Duration::from_millis(499)));
         assert!(clock.take_due(base + Duration::from_millis(500)));
@@ -757,8 +759,8 @@ mod tests {
             "default --once output bytes drifted from the 0.5.0 baseline"
         );
         let ansi = snapshot_for(&[
-            "--symbol", "0", "--period", "1h", "--cols", "80", "--rows", "24", "--ansi",
-            "--color", "mono",
+            "--symbol", "0", "--period", "1h", "--cols", "80", "--rows", "24", "--ansi", "--color",
+            "mono",
         ]);
         assert_eq!(
             ansi.len(),

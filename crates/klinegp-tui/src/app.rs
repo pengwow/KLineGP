@@ -14,16 +14,15 @@ use crate::{
     ColorMode, RenderOptions, RenderStats, composite, fill_buffer, quantize_color, render_scene,
 };
 use klinegp_core::{
-    Action, AxisTickFormatters, Bar, BarOutcome, ChartLayout, ChartSceneInput, ChartState,
-    ChartStyle, ChartMarker, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions,
+    Action, AxisTickFormatters, Bar, BarOutcome, ChartLayout, ChartMarker, ChartSceneInput,
+    ChartState, ChartStyle, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions,
     IndicatorBinding, IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError,
-    MarkerId, Overlay, OverlayError, OverlayId, Pane, PaneId, PaneKind, Period, Point,
-    PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect as SceneRect, Scene, SceneMetrics,
-    Series, SeriesError, Theme, Tick, TickOutcome, TooltipFormatter, Viewport, YAxis,
+    MarkerFrameLayout, MarkerId, Overlay, OverlayError, OverlayId, Pane, PaneId, PaneKind, Period,
+    Point, PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect as SceneRect, Scene,
+    SceneMetrics, Series, SeriesError, Theme, Tick, TickOutcome, TooltipFormatter, Viewport, YAxis,
     auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
     default_analysis_indicators, format_price_with_options, hit_marker_bubble, hit_test_overlay,
-    layout_marker_frame, MarkerFrameLayout, solve_layout, validate_markers, visible_range,
-    x_to_index, zoom_at,
+    layout_marker_frame, solve_layout, validate_markers, visible_range, x_to_index, zoom_at,
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -510,8 +509,7 @@ impl TuiApp {
                     } else {
                         let raw = x_to_index(&self.state.viewport(), point.x, plot).round();
                         let index = if raw.is_finite() {
-                            (raw as isize)
-                                .clamp(range.start as isize, range.end as isize - 1)
+                            (raw as isize).clamp(range.start as isize, range.end as isize - 1)
                                 as usize
                         } else {
                             range.end - 1
@@ -1682,7 +1680,10 @@ mod tests {
         app.hovered_marker = Some(MarkerId(1));
         let prims = app.last_scene_prims();
 
-        assert!(app.replace_markers(vec![valid.clone(), valid.clone()]).is_err());
+        assert!(
+            app.replace_markers(vec![valid.clone(), valid.clone()])
+                .is_err()
+        );
         assert_eq!(app.markers(), &[valid]);
         assert_eq!(app.hovered_marker(), Some(MarkerId(1)));
         assert_eq!(app.last_scene_prims(), prims);
@@ -1727,7 +1728,11 @@ mod tests {
 
         assert!(!app.handle_input(Input::CursorLeft));
         let cursor = app.crosshair().expect("crosshair after CursorLeft");
-        assert!(range.contains(&cursor.index), "index {} outside {range:?}", cursor.index);
+        assert!(
+            range.contains(&cursor.index),
+            "index {} outside {range:?}",
+            cursor.index
+        );
         assert!(cursor.y >= plot.y && cursor.y <= plot.y + plot.height);
 
         for _ in 0..5 {
@@ -1871,7 +1876,10 @@ mod tests {
             .unwrap();
         let _ = render_text(&mut app, 120, 36);
 
-        let layout = app.last_marker_layout.clone().expect("marker layout cached");
+        let layout = app
+            .last_marker_layout
+            .clone()
+            .expect("marker layout cached");
         let bubble = layout
             .bubbles
             .iter()
@@ -1883,8 +1891,14 @@ mod tests {
         assert!(app.crosshair().is_none());
 
         let _ = render_text(&mut app, 120, 36);
-        let layout = app.last_marker_layout.clone().expect("marker layout cached");
-        assert!(layout.card.is_none(), "TUI must not show a marker detail card");
+        let layout = app
+            .last_marker_layout
+            .clone()
+            .expect("marker layout cached");
+        assert!(
+            layout.card.is_none(),
+            "TUI must not show a marker detail card"
+        );
 
         assert!(app.handle_pointer(PointerInput::Leave));
         assert!(app.crosshair().is_none());
@@ -1917,7 +1931,10 @@ mod tests {
 
         let empty_row = inner.y + ((plot.y + plot.height * 0.25) / CELL_HEIGHT).floor() as u16;
         assert!(empty_row < row);
-        assert!(app.handle_pointer(PointerInput::Click { column, row: empty_row }));
+        assert!(app.handle_pointer(PointerInput::Click {
+            column,
+            row: empty_row
+        }));
         assert_eq!(app.selected_overlay(), None);
         assert_eq!(app.overlays(), overlays_before.as_slice());
     }
@@ -1929,7 +1946,8 @@ mod tests {
         let plot = app.last_plot.unwrap();
         let range = visible_range(&app.viewport(), plot, app.series().len());
         let bar = app.series().get(range.end - 1).unwrap();
-        app.replace_markers(vec![cpi_marker(3, bar.ts as f64)]).unwrap();
+        app.replace_markers(vec![cpi_marker(3, bar.ts as f64)])
+            .unwrap();
         let _ = render_text(&mut app, 120, 36);
         let layout = app.last_marker_layout.clone().unwrap();
         let bubble = layout.bubbles.iter().find(|b| b.id == MarkerId(3)).unwrap();
@@ -1967,7 +1985,8 @@ mod tests {
             let bar = app.series().last().expect("synthetic bar");
             app.replace_overlays(vec![horizontal_overlay(1, bar.ts as f64, bar.close)])
                 .unwrap();
-            app.replace_markers(vec![cpi_marker(1, bar.ts as f64)]).unwrap();
+            app.replace_markers(vec![cpi_marker(1, bar.ts as f64)])
+                .unwrap();
             assert!(!app.handle_input(Input::CursorLeft));
 
             for (width, height) in [(30u16, 12u16), (29, 12), (80, 24)] {
@@ -2032,7 +2051,10 @@ mod tests {
         let forming = app.series().last().expect("forming bar");
         assert_eq!(forming.ts, tick.ts);
         assert_eq!(forming.close, tick.price);
-        assert!(!app.is_playing(), "host update must pause synthetic playback");
+        assert!(
+            !app.is_playing(),
+            "host update must pause synthetic playback"
+        );
         assert_eq!(app.ticks(), 0);
         assert_eq!(app.rolled_bars(), 0);
         assert!(app.crosshair().is_none());
