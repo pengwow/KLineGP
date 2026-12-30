@@ -29,7 +29,7 @@ Hosts, die nur Daten, Indikatoren und Szenenkonstruktion brauchen, können von `
 
 ## Plattformen und Desktop-Sitzungen
 
-- Die Release-Verifizierung bleibt auf `macOS arm64` beschränkt; andere Plattformen sind nicht release-verifiziert.
+- Release-Prüfungen und die Veröffentlichung auf crates.io laufen auf Linux x86_64 (`ubuntu-latest`) mit denselben Format-, Clippy-, Workspace-Test-, GPUI-Headless-Test-, Abhängigkeits- und Dokumentationsprüfungen wie das primäre CI-Gate; Echtfenster-Verifizierung und Leistungsbaselines bleiben auf `macOS arm64` beschränkt.
 - Das primäre CI-Gate (`fmt-clippy-tests-deps`) läuft auf Linux x86_64 (`ubuntu-latest`): `cargo fmt --all -- --check`, Clippy für den Workspace und für `klinegp-gpui` mit `gpui-test-support`, `cargo test --workspace --all-targets`, die GPUI-Headless-Testziele mit `gpui-test-support`, die Abhängigkeitsprüfungen und die Unit-Tests des Release-Skripts.
 - CI enthält zusätzlich eine plattformübergreifende Matrix für Linux x86_64 (`ubuntu-latest`) und Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` und Headless-Tests mit `cargo test -p klinegp-gpui --features gpui-test-support` (dieselbe GPUI-Headless-Testzielmenge wie das primäre Gate).
 - Der Linux-Runner installiert die GPUI-Build-Abhängigkeiten `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` und `mesa-vulkan-drivers`; der Windows-Runner nutzt die vorinstallierten MSVC-C++-Tools und das Windows SDK.
@@ -65,7 +65,7 @@ Die Regressions-Gates nutzen eine feste `macOS arm64`-Basismaschine (`Apple M4`)
 
 ## Grenzen
 
-- Nur `macOS arm64` ist release-verifiziert; CI unter Linux/Windows führt Kompilierung, `klinegp-core`-Tests und `gpui-test-support`-Headless-Tests aus und steht nicht für Release-, Echtfenster- oder Performance-Verifizierung.
+- Release-Prüfungen laufen auf Linux x86_64 (`ubuntu-latest`); Echtfenster- und Leistungsverifizierung bleiben auf `macOS arm64` beschränkt, und CI unter Linux/Windows steht nicht für Echtfenster- oder Leistungsverifizierung.
 - Die Web-Vorschau zielt auf Desktop-Browser und verspricht kein Mobile- oder Touch-SLA.
 - Der erste WASM-Ladevorgang ist relativ groß, sodass ein langsames Netz spürbare Zeit brauchen kann.
 

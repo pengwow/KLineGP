@@ -37,7 +37,7 @@ Cette page organise les fonctionnalités de KLineGP par domaine et renvoie au gu
 - **Export :** `export_svg` ne renvoie qu’une chaîne SVG au niveau de la scène ; il n’y a pas d’export bitmap PNG/JPEG/BMP ; voir [Référence de l’API View](api-view.md).
 - **Événements :** `ChartEvent` compte 13 variantes : `ChartEventListener` couvre douze types d’événements d’état (lot à ordre fixe) plus l’événement d’action `CustomHotkey` diffusé séparément, sans domaines supplémentaires, priorité, filtrage ni file asynchrone ; les écouteurs diffusent de manière synchrone dans l’ordre d’inscription ; voir [Événements](events.md).
 - **Marqueurs d’événements :** la couche de marqueurs est en lecture seule et ne se dessine que sur le panneau de prix principal. Elle n’offre ni navigation clavier par marqueur ni focus Tab, les marqueurs denses peuvent être ignorés au bord de la zone de dessin et les marqueurs n’entrent jamais dans `overlay_store` ; voir [Marqueurs d’événements](markers.md).
-- **Plateforme :** les artefacts de publication sont vérifiés sur macOS arm64 ; la CI exécute les builds de l’espace de travail ainsi que les tests headless de `klinegp-core` et de GPUI sur Linux x86_64 et Windows x86_64 ; les références de budgets de performance sont mesurées uniquement sur macOS arm64.
+- **Plateforme :** les contrôles de publication et la publication s’exécutent sur Linux x86_64 (`ubuntu-latest`) ; la CI exécute les builds de l’espace de travail ainsi que les tests headless de `klinegp-core` et de GPUI sur Linux x86_64 et Windows x86_64 ; la vérification des fenêtres réelles et les références de budgets de performance restent limitées à `macOS arm64`.
 
 ## Étapes suivantes
 

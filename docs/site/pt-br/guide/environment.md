@@ -29,7 +29,7 @@ Hosts que precisam apenas de dados, indicadores e construção de cena podem dep
 
 ## Plataformas e sessões de área de trabalho
 
-- A verificação da versão continua limitada a `macOS arm64`; as outras plataformas não são verificadas para a versão.
+- As verificações de lançamento e a publicação no crates.io são executadas em Linux x86_64 (`ubuntu-latest`) com as mesmas verificações de formatação, clippy, testes do workspace, testes headless do GPUI, proteção de dependências e documentação do portão principal da CI; a verificação de janelas reais e as baselines de desempenho continuam limitadas ao `macOS arm64`.
 - O gate principal de CI (`fmt-clippy-tests-deps`) é executado em Linux x86_64 (`ubuntu-latest`): `cargo fmt --all -- --check`, clippy para o workspace e para `klinegp-gpui` com `gpui-test-support`, `cargo test --workspace --all-targets`, os alvos de teste headless do GPUI com `gpui-test-support`, as guardas de dependências e os testes unitários do script de release.
 - A CI também inclui uma matriz multiplataforma para Linux x86_64 (`ubuntu-latest`) e Windows x86_64 (`windows-latest`): `cargo check --workspace --all-targets`, `cargo test -p klinegp-core --all-targets` e testes headless com `cargo test -p klinegp-gpui --features gpui-test-support` (o mesmo conjunto de alvos headless do GPUI que o gate principal).
 - O executor Linux instala as dependências de compilação do GPUI `build-essential`, `pkg-config`, `libfontconfig-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb1-dev`, `libxkbcommon-x11-dev`, `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`, `libvulkan1` e `mesa-vulkan-drivers`; o executor Windows usa as ferramentas MSVC C++ e o Windows SDK pré-instalados.
@@ -65,7 +65,7 @@ As portas de regressão usam uma máquina de linha de base fixa `macOS arm64` (`
 
 ## Limites
 
-- Apenas `macOS arm64` é verificado para a versão; a CI de Linux/Windows executa compilação, testes de `klinegp-core` e testes headless de `gpui-test-support`, e não representa verificação de versão, janela real ou desempenho.
+- As verificações de lançamento são executadas em Linux x86_64 (`ubuntu-latest`); a verificação de janelas reais e desempenho continua limitada ao `macOS arm64`, e a CI de Linux/Windows não representa verificação de janelas reais ou desempenho.
 - A prévia Web destina-se a navegadores de área de trabalho e não promete SLA para dispositivos móveis nem toque.
 - O primeiro carregamento do WASM é relativamente grande, por isso uma rede lenta pode levar um tempo perceptível.
 

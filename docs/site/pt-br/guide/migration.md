@@ -147,7 +147,7 @@ match event {
 ## Compatibilidade e plataforma
 
 - Conjunto de ferramentas: Rust 1.100.0 com edition 2024. O GPUI está fixado em `gpui = "=0.3.0"`.
-- Verificação do ambiente de lançamento: os artefatos de lançamento são verificados em macOS arm64; a CI executa builds do workspace e testes headless de `klinegp-core` e GPUI em Linux x86_64 e Windows x86_64; as linhas de base de orçamento de desempenho são medidas apenas em macOS arm64.
+- Verificação do ambiente de lançamento: as verificações de lançamento e a publicação são executadas em Linux x86_64 (`ubuntu-latest`); a CI executa builds do workspace e testes headless de `klinegp-core` e GPUI em Linux x86_64 e Windows x86_64; a verificação de janelas reais e as linhas de base de orçamento de desempenho continuam limitadas ao `macOS arm64`.
 - Licença: Apache-2.0.
 - Persistência: o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação; a versão 0.4 grava o formato `2`.
 

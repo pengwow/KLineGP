@@ -37,7 +37,7 @@ description: KLineGP 기능 지도. 데이터, 차트, 지표, 그리기, 축, �
 - **내보내기:** `export_svg`는 씬 수준 SVG 문자열만 반환하며 PNG/JPEG/BMP 비트맵 내보내기는 없습니다. [View API 빠른 참조](api-view.md)를 참고하세요.
 - **이벤트:** `ChartEvent`는 13개 변형이며 `ChartEventListener`는 12가지 상태 배치 이벤트와 단독 `CustomHotkey` 동작 이벤트를 다룹니다. 더 세밀한 이벤트 도메인, 우선순위, 조건 필터, 비동기 큐가 없고 모든 리스너는 등록 순서대로 동기 브로드캐스트합니다. [이벤트](events.md)를 참고하세요.
 - **이벤트 마커:** 마커 계층은 읽기 전용이며 메인 가격 패널에만 그립니다. 마커별 키보드 탐색이나 Tab 포커스가 없고, 밀집된 마커는 플롯 가장자리에서 건너뛸 수 있으며, 마커는 `overlay_store`에 기록되지 않습니다. [이벤트 마커](markers.md)를 참고하세요.
-- **플랫폼:** 릴리스 산출물은 macOS arm64에서 검증됩니다. CI는 Linux x86_64와 Windows x86_64에서 워크스페이스 빌드와 `klinegp-core` 및 GPUI 헤드리스 테스트를 실행하며, 성능 예산 기준선은 macOS arm64에서만 측정합니다.
+- **플랫폼:** 릴리스 검사와 게시는 Linux x86_64(`ubuntu-latest`)에서 실행됩니다. CI는 Linux x86_64와 Windows x86_64에서 워크스페이스 빌드와 `klinegp-core` 및 GPUI 헤드리스 테스트를 실행합니다. 실제 창 검증과 성능 예산 기준선은 계속 `macOS arm64`만 대상으로 합니다.
 
 ## 다음 단계
 

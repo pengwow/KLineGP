@@ -37,7 +37,7 @@ description: KLineGP 的能力地图，覆盖数据、图表、指标、画线�
 - **导出**：`export_svg` 仅返回场景级 SVG 字符串，不提供 PNG/JPEG/BMP 位图导出；见[View API 速查](api-view.md)。
 - **事件**：`ChartEvent` 共 13 个变体：`ChartEventListener` 覆盖十二类状态事件（固定顺序状态批次）以及单独派发的 `CustomHotkey` 动作事件，不提供更细的事件域、优先级、条件过滤或异步队列，所有监听器按注册顺序同步广播；见[事件](events.md)。
 - **事件标记**：标记层只读，只在主价格窗格绘制；不提供标记级键盘导航或 Tab 聚焦，高密度标记在主图边缘可能被跳过，标记也不会写入 `overlay_store`；见[事件标记](markers.md)。
-- **平台**：发布产物在 macOS arm64 上验证；CI 在 Linux x86_64 与 Windows x86_64 上执行工作区构建以及 `klinegp-core` 与 GPUI headless 测试；性能预算基线仅在 macOS arm64 上度量。
+- **平台**：发布检查与发布在 Linux x86_64（`ubuntu-latest`）上运行；CI 在 Linux x86_64 与 Windows x86_64 上执行工作区构建以及 `klinegp-core` 与 GPUI headless 测试；真实窗口验证与性能预算基线仍仅在 macOS arm64 上度量。
 
 ## 下一步
 

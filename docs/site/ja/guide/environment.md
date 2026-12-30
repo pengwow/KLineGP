@@ -29,7 +29,7 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 
 ## プラットフォームとデスクトップセッション
 
-- リリース検証は引き続き `macOS arm64` のみで、他のプラットフォームはリリース検証されていません。
+- リリースチェックと crates.io への公開は Linux x86_64（`ubuntu-latest`）で実行され、プライマリ CI ゲートと同じフォーマット、clippy、ワークスペーステスト、GPUI ヘッドレステスト、依存関係ガード、ドキュメントチェックを通過します。実ウィンドウ検証とパフォーマンスベースラインは引き続き `macOS arm64` のみです。
 - 主要な CI ゲート（`fmt-clippy-tests-deps`）は Linux x86_64（`ubuntu-latest`）で実行されます：`cargo fmt --all -- --check`、workspace と `gpui-test-support` を有効にした `klinegp-gpui` の clippy、`cargo test --workspace --all-targets`、GPUI の `gpui-test-support` headless テスト対象、依存関係ガード、リリーススクリプトの単体テストです。
 - CI には Linux x86_64（`ubuntu-latest`）と Windows x86_64（`windows-latest`）のクロスプラットフォームマトリックスも含まれます：`cargo check --workspace --all-targets`、`cargo test -p klinegp-core --all-targets`、そして `cargo test -p klinegp-gpui --features gpui-test-support` による headless テスト（主要ゲートと同じ GPUI headless テスト対象セット）です。
 - Linux ランナーは GPUI のビルド依存関係 `build-essential`、`pkg-config`、`libfontconfig-dev`、`libwayland-dev`、`libxkbcommon-dev`、`libxcb1-dev`、`libxkbcommon-x11-dev`、`libx11-xcb-dev`、`libxcb-randr0-dev`、`libxcb-xfixes0-dev`、`libvulkan1`、`mesa-vulkan-drivers` をインストールし、Windows ランナーはプリインストールされた MSVC C++ ツールと Windows SDK を使用します。
@@ -65,7 +65,7 @@ gpui_platform = { version = "=0.3.0", default-features = false, features = ["fon
 
 ## 制限
 
-- `macOS arm64` のみがリリース検証済みで、Linux/Windows の CI はコンパイル、`klinegp-core` テスト、`gpui-test-support` headless テストを実行しますが、リリース、実ウィンドウ、性能の検証を表しません。
+- リリースチェックは Linux x86_64（`ubuntu-latest`）で実行されます。実ウィンドウとパフォーマンスの検証は引き続き `macOS arm64` に限定され、Linux/Windows の CI は実ウィンドウやパフォーマンスの検証を表しません。
 - Web プレビューはデスクトップブラウザーを対象とし、モバイルやタッチの SLA を約束しません。
 - 初回の WASM 読み込みは比較的大きいため、遅いネットワークでは目立つ時間がかかることがあります。
 
