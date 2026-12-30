@@ -15,11 +15,12 @@ use crate::{
 };
 use klinegp_core::{
     Action, AxisTickFormatters, ChartLayout, ChartSceneInput, ChartState, ChartStyle,
-    DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions, IndicatorBinding, IndicatorId, IndicatorSet,
-    LoadStatus, Locale, MAX_BAR_WIDTH, Pane, PaneId, PaneKind, Period, PriceAxisStyle,
-    PriceScaleMode, Prim, Rect as SceneRect, Scene, SceneMetrics, Series, Theme, TickOutcome,
-    TooltipFormatter, Viewport, YAxis, auto_follow_right, clamp_viewport, compose_chart_scene,
-    compute_axis_scales, default_analysis_indicators, format_price_with_options, solve_layout,
+    ChartMarker, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions, IndicatorBinding, IndicatorId,
+    IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError, MarkerId, Overlay, OverlayError,
+    OverlayId, Pane, PaneId, PaneKind, Period, PriceAxisStyle, PriceScaleMode, Prim,
+    Rect as SceneRect, Scene, SceneMetrics, Series, Theme, TickOutcome, TooltipFormatter,
+    Viewport, YAxis, auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
+    default_analysis_indicators, format_price_with_options, solve_layout, validate_markers,
     visible_range, zoom_at,
 };
 use ratatui_core::{
@@ -228,6 +229,8 @@ pub struct TuiApp {
     title_override: bool,
     theme_mode: ThemeMode,
     playback: PlaybackState,
+    markers: Vec<ChartMarker>,
+    hovered_marker: Option<MarkerId>,
 }
 
 impl TuiApp {
@@ -285,6 +288,8 @@ impl TuiApp {
                 ticks: 0,
                 rolled: 0,
             },
+            markers: Vec::new(),
+            hovered_marker: None,
         }
     }
 
@@ -301,6 +306,68 @@ impl TuiApp {
     /// Whether the viewport follows the latest bar.
     pub fn auto_follow(&self) -> bool {
         self.state.auto_follow()
+    }
+
+    /// Host-provided overlays as last accepted by [`Self::replace_overlays`].
+    pub fn overlays(&self) -> &[Overlay] {
+        self.state.overlays()
+    }
+
+    /// Replace the host-owned overlay list. Validation is delegated to
+    /// `ChartState::replace_overlays`; a rejected list leaves the state unchanged.
+    pub fn replace_overlays(&mut self, overlays: Vec<Overlay>) -> Result<(), OverlayError> {
+        self.state.replace_overlays(overlays)
+    }
+
+    /// The selected overlay id, if any. Selection is the only overlay mutation
+    /// exposed by the read-only terminal app.
+    pub fn selected_overlay(&self) -> Option<OverlayId> {
+        self.state.selected_overlay()
+    }
+
+    /// Select or clear the highlighted overlay; unknown or hidden ids are rejected.
+    pub fn set_selected_overlay(&mut self, id: Option<OverlayId>) -> bool {
+        if let Some(id) = id
+            && !self
+                .state
+                .overlays()
+                .iter()
+                .any(|overlay| overlay.id == id && overlay.visible)
+        {
+            return false;
+        }
+        self.state.apply(Action::SelectOverlay(id))
+    }
+
+    /// Host-provided event markers.
+    pub fn markers(&self) -> &[ChartMarker] {
+        &self.markers
+    }
+
+    /// Replace the host-owned marker list after validating ids and fields.
+    /// An identical list is a no-op; a rejected list leaves the previous list,
+    /// hover state and frame counters untouched. Hover survives only while its
+    /// marker still exists and carries a detail card.
+    pub fn replace_markers(&mut self, markers: Vec<ChartMarker>) -> Result<(), MarkerError> {
+        validate_markers(&markers)?;
+        if markers == self.markers {
+            return Ok(());
+        }
+        self.markers = markers;
+        let hover_is_valid = self.hovered_marker.is_some_and(|id| {
+            self.markers
+                .iter()
+                .any(|marker| marker.id == id && marker.detail.is_some())
+        });
+        if !hover_is_valid {
+            self.hovered_marker = None;
+        }
+        Ok(())
+    }
+
+    /// Marker currently previewed by the host pointer, if any.
+    pub fn hovered_marker(&self) -> Option<MarkerId> {
+        self.hovered_marker
     }
 
     /// Active colour mode.
@@ -714,8 +781,8 @@ impl TuiApp {
             solved: &solved,
             axis_scales: &axis_scales,
             indicators: &self.indicators,
-            overlays: &[],
-            selected_overlay: None,
+            overlays: self.state.overlays(),
+            selected_overlay: self.state.selected_overlay(),
             crosshair: None,
             dialog: None,
             load_status: &load_status,
@@ -725,8 +792,8 @@ impl TuiApp {
             tooltip_formatter: &tooltip_formatter,
             show_last_price_line: true,
             price_axis_style: PriceAxisStyle::standard(),
-            markers: &[],
-            hovered_marker: None,
+            markers: self.markers.as_slice(),
+            hovered_marker: self.hovered_marker,
             active_marker: None,
             marker_cards_allowed: false,
             metrics,
@@ -1204,5 +1271,111 @@ mod tests {
         let ansi = crate::to_ansi(&buffer, area);
         assert!(ansi.contains("\x1b["));
         assert!(ansi.contains("KLINE-DEMO"));
+    }
+
+    use klinegp_core::{
+        ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
+        Overlay, OverlayId, OverlayKind,
+    };
+
+    fn horizontal_overlay(id: u32, time_ms: f64, price: f64) -> Overlay {
+        Overlay::new(
+            OverlayId(id),
+            OverlayKind::HorizontalLine,
+            [DataPoint { time_ms, price }],
+        )
+        .expect("valid horizontal overlay")
+    }
+
+    fn cpi_marker(id: u64, time_ms: f64) -> ChartMarker {
+        ChartMarker {
+            id: MarkerId(id),
+            anchor: MarkerAnchor::Bar {
+                time_ms,
+                side: MarkerSide::Above,
+            },
+            label: "CPI".to_owned(),
+            style: MarkerStyle { color_index: 0 },
+            detail: Some(MarkerDetail {
+                title: None,
+                summary: None,
+                lines: vec!["Consumer Price Index".to_owned()],
+            }),
+        }
+    }
+
+    #[test]
+    fn read_only_overlays_and_markers_are_composed() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let (baseline_text, _) = render_text(&mut app, 120, 36);
+        let baseline_prims = app.last_scene_prims();
+        assert!(!baseline_text.contains("CPI"));
+
+        let plot = app.last_plot.expect("rendered frame records the plot");
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        let last_visible = app
+            .series()
+            .get(range.end.saturating_sub(1))
+            .expect("a visible bar");
+        let time_ms = last_visible.ts as f64;
+
+        app.replace_overlays(vec![horizontal_overlay(1, time_ms, last_visible.close)])
+            .expect("valid overlay list");
+        assert_eq!(app.overlays().len(), 1);
+        app.replace_markers(vec![cpi_marker(7, time_ms)])
+            .expect("valid marker list");
+        assert_eq!(app.markers().len(), 1);
+
+        let (text, _) = render_text(&mut app, 120, 36);
+        assert!(text.contains("CPI"), "marker label missing: {text}");
+        assert!(
+            app.last_scene_prims() > baseline_prims,
+            "host overlay/marker added no scene primitives"
+        );
+    }
+
+    #[test]
+    fn replace_markers_rejects_invalid_list_without_mutation() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+        let bar = app.series().last().expect("synthetic bar");
+        let valid = cpi_marker(1, bar.ts as f64);
+        app.replace_markers(vec![valid.clone()]).unwrap();
+        app.hovered_marker = Some(MarkerId(1));
+        let prims = app.last_scene_prims();
+
+        assert!(app.replace_markers(vec![valid.clone(), valid.clone()]).is_err());
+        assert_eq!(app.markers(), &[valid]);
+        assert_eq!(app.hovered_marker(), Some(MarkerId(1)));
+        assert_eq!(app.last_scene_prims(), prims);
+    }
+
+    #[test]
+    fn replace_markers_drops_stale_hover() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let bar = app.series().last().expect("synthetic bar");
+        app.replace_markers(vec![cpi_marker(1, bar.ts as f64)])
+            .unwrap();
+        app.hovered_marker = Some(MarkerId(1));
+        assert_eq!(app.hovered_marker(), Some(MarkerId(1)));
+
+        app.replace_markers(vec![cpi_marker(2, bar.ts as f64)])
+            .unwrap();
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn selected_overlay_is_forwarded_to_scene() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+        let bar = app.series().last().expect("synthetic bar");
+        app.replace_overlays(vec![horizontal_overlay(3, bar.ts as f64, bar.close)])
+            .unwrap();
+        assert_eq!(app.selected_overlay(), None);
+        assert!(app.set_selected_overlay(Some(OverlayId(3))));
+        assert_eq!(app.selected_overlay(), Some(OverlayId(3)));
+        let _ = render_text(&mut app, 100, 30);
+        assert!(!app.set_selected_overlay(Some(OverlayId(99))));
+        assert_eq!(app.selected_overlay(), Some(OverlayId(3)));
     }
 }
