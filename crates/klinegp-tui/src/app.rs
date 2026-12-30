@@ -17,11 +17,12 @@ use klinegp_core::{
     Action, AxisTickFormatters, ChartLayout, ChartSceneInput, ChartState, ChartStyle,
     ChartMarker, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions, IndicatorBinding,
     IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError, MarkerId, Overlay,
-    OverlayError, OverlayId, Pane, PaneId, PaneKind, Period, PriceAxisStyle, PriceScaleMode, Prim,
-    Rect as SceneRect, Scene, SceneMetrics, Series, Theme, TickOutcome, TooltipFormatter,
-    Viewport, YAxis, auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
-    default_analysis_indicators, format_price_with_options, solve_layout, validate_markers,
-    visible_range, zoom_at,
+    OverlayError, OverlayId, Pane, PaneId, PaneKind, Period, Point, PriceAxisStyle, PriceScale,
+    PriceScaleMode, Prim, Rect as SceneRect, Scene, SceneMetrics, Series, Theme, TickOutcome,
+    TooltipFormatter, Viewport, YAxis, auto_follow_right, clamp_viewport, compose_chart_scene,
+    compute_axis_scales, default_analysis_indicators, format_price_with_options,
+    hit_marker_bubble, hit_test_overlay, layout_marker_frame, MarkerFrameLayout, solve_layout,
+    validate_markers, visible_range, x_to_index, zoom_at,
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -179,6 +180,27 @@ pub enum Input {
     Quit,
 }
 
+/// Read-only pointer input in 0-based terminal cell coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerInput {
+    /// Hover over the cell at `(column, row)`.
+    Move {
+        /// Terminal column, relative to the render area's left edge.
+        column: u16,
+        /// Terminal row, relative to the render area's top edge.
+        row: u16,
+    },
+    /// Click the cell at `(column, row)`.
+    Click {
+        /// Terminal column, relative to the render area's left edge.
+        column: u16,
+        /// Terminal row, relative to the render area's top edge.
+        row: u16,
+    },
+    /// Pointer left the terminal area.
+    Leave,
+}
+
 /// Indicator bindings shown by the terminal app: MA(20), MA(60), VOL.
 pub fn terminal_bindings() -> Vec<IndicatorBinding> {
     default_analysis_indicators()
@@ -242,6 +264,9 @@ pub struct TuiApp {
     playback: PlaybackState,
     markers: Vec<ChartMarker>,
     hovered_marker: Option<MarkerId>,
+    last_inner: Option<Rect>,
+    last_marker_layout: Option<MarkerFrameLayout>,
+    last_price_scale: Option<PriceScale>,
 }
 
 impl TuiApp {
@@ -301,6 +326,9 @@ impl TuiApp {
             },
             markers: Vec::new(),
             hovered_marker: None,
+            last_inner: None,
+            last_marker_layout: None,
+            last_price_scale: None,
         }
     }
 
@@ -410,6 +438,132 @@ impl TuiApp {
     /// Clear the crosshair through the core state.
     pub fn clear_crosshair(&mut self) -> bool {
         self.state.apply(Action::SetCrosshair(None))
+    }
+
+    /// Handle read-only pointer input. Returns true when the crosshair, the
+    /// hovered marker or the selected overlay changed. Invalid coordinates and
+    /// unrendered frames return false after clearing stale hover state.
+    pub fn handle_pointer(&mut self, input: PointerInput) -> bool {
+        let (column, row) = match input {
+            PointerInput::Leave => return self.clear_pointer_focus(),
+            PointerInput::Move { column, row } | PointerInput::Click { column, row } => {
+                (column, row)
+            }
+        };
+        let (Some(inner), Some(plot), Some(layout)) = (
+            self.last_inner,
+            self.last_plot,
+            self.last_marker_layout.as_ref(),
+        ) else {
+            let _ = self.clear_pointer_focus();
+            return false;
+        };
+        if column < inner.x
+            || column >= inner.x.saturating_add(inner.width)
+            || row < inner.y
+            || row >= inner.y.saturating_add(inner.height)
+        {
+            let _ = self.clear_pointer_focus();
+            return false;
+        }
+
+        let point = Point {
+            x: (f64::from(column - inner.x) + 0.5) * CELL_WIDTH,
+            y: (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT,
+        };
+        if let Some(id) = hit_marker_bubble(layout, point).filter(|id| {
+            self.markers
+                .iter()
+                .any(|marker| marker.id == *id && marker.detail.is_some())
+        }) {
+            let mut changed = false;
+            if self.hovered_marker != Some(id) {
+                self.hovered_marker = Some(id);
+                changed = true;
+            }
+            if self.state.crosshair().is_some() {
+                changed |= self.state.apply(Action::SetCrosshair(None));
+            }
+            return changed;
+        }
+
+        let mut changed = self.hovered_marker.take().is_some();
+        let inside_plot = point.x >= plot.left()
+            && point.x <= plot.right()
+            && point.y >= plot.top()
+            && point.y <= plot.bottom();
+        match input {
+            PointerInput::Move { .. } => {
+                let next = if inside_plot {
+                    let range = visible_range(&self.state.viewport(), plot, self.series.len());
+                    if range.is_empty() {
+                        None
+                    } else {
+                        let raw = x_to_index(&self.state.viewport(), point.x, plot).round();
+                        let index = if raw.is_finite() {
+                            (raw as isize)
+                                .clamp(range.start as isize, range.end as isize - 1)
+                                as usize
+                        } else {
+                            range.end - 1
+                        };
+                        Some(CrosshairState {
+                            index,
+                            y: point.y.clamp(plot.top(), plot.bottom()),
+                        })
+                    }
+                } else {
+                    None
+                };
+                if self.state.crosshair() != next {
+                    let _ = self.state.apply(Action::SetCrosshair(next));
+                    changed = true;
+                }
+            }
+            PointerInput::Click { .. } => {
+                let next = if inside_plot {
+                    let Some(price_scale) = self.last_price_scale.as_ref() else {
+                        return changed;
+                    };
+                    hit_test_overlay(
+                        self.state.overlays(),
+                        self.state.selected_overlay(),
+                        &self.series,
+                        &self.state.viewport(),
+                        plot,
+                        price_scale,
+                        point,
+                    )
+                    .map(|hit| hit.id)
+                } else {
+                    self.state.selected_overlay()
+                };
+                if self.state.selected_overlay() != next {
+                    let _ = self.state.apply(Action::SelectOverlay(next));
+                    changed = true;
+                }
+            }
+            PointerInput::Leave => unreachable!("handled above"),
+        }
+        changed
+    }
+
+    fn clear_pointer_focus(&mut self) -> bool {
+        let mut changed = false;
+        if self.state.crosshair().is_some() {
+            changed |= self.state.apply(Action::SetCrosshair(None));
+        }
+        if self.hovered_marker.take().is_some() {
+            changed = true;
+        }
+        changed
+    }
+
+    fn invalidate_pointer_geometry(&mut self) {
+        self.last_inner = None;
+        self.last_marker_layout = None;
+        self.last_price_scale = None;
+        self.hovered_marker = None;
     }
 
     /// Active colour mode.
@@ -792,6 +946,7 @@ impl TuiApp {
     /// Render the full terminal frame into `buffer`. Returns rasterizer stats.
     pub fn render(&mut self, area: Rect, buffer: &mut Buffer) -> RenderStats {
         if area.width == 0 || area.height == 0 {
+            self.invalidate_pointer_geometry();
             return RenderStats::default();
         }
         fill_buffer(
@@ -803,6 +958,7 @@ impl TuiApp {
         );
 
         if area.height <= TITLE_ROW + FOOTER_ROW || area.width < 30 || area.height < 12 {
+            self.invalidate_pointer_geometry();
             if area.height > 1 {
                 let style = self.text_style(self.theme.tooltip_text);
                 buffer.set_stringn(
@@ -830,9 +986,11 @@ impl TuiApp {
         );
         let solved = solve_layout(&self.layout, logical);
         let Some(main) = solved.panes.first() else {
+            self.invalidate_pointer_geometry();
             return RenderStats::default();
         };
         if !main.plot.is_valid() {
+            self.invalidate_pointer_geometry();
             return RenderStats::default();
         }
         let plot = main.plot;
@@ -861,6 +1019,33 @@ impl TuiApp {
             &self.indicators,
             Some(PriceScaleMode::Linear),
         );
+        let price_scale = axis_scales
+            .first()
+            .and_then(|pane| pane.primary())
+            .map(|axis| axis.scale);
+        let marker_layout = price_scale.map(|scale| {
+            layout_marker_frame(
+                &self.series,
+                &viewport,
+                plot,
+                &scale,
+                &self.markers,
+                None,
+                None,
+            )
+        });
+        if let Some(layout) = &marker_layout {
+            let hover_is_visible = self.hovered_marker.is_some_and(|id| {
+                layout.bubbles.iter().any(|bubble| bubble.id == id)
+                    && self
+                        .markers
+                        .iter()
+                        .any(|marker| marker.id == id && marker.detail.is_some())
+            });
+            if !hover_is_visible {
+                self.hovered_marker = None;
+            }
+        }
         let tick_formatters = AxisTickFormatters::new();
         let tooltip_formatter = TooltipFormatter::new();
         let load_status = LoadStatus::Idle;
@@ -914,6 +1099,9 @@ impl TuiApp {
         self.last_scene_build_us = scene_build_us;
         self.last_render_us = render_us;
         self.last_stats = Some(stats);
+        self.last_inner = Some(inner);
+        self.last_marker_layout = marker_layout;
+        self.last_price_scale = price_scale;
 
         self.draw_chrome(area, buffer, plot);
         stats
@@ -1373,7 +1561,7 @@ mod tests {
 
     use klinegp_core::{
         ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
-        Overlay, OverlayId, OverlayKind,
+        Overlay, OverlayId, OverlayKind, Point, y_to_price,
     };
 
     fn horizontal_overlay(id: u32, time_ms: f64, price: f64) -> Overlay {
@@ -1570,5 +1758,182 @@ mod tests {
         assert!(app.clear_crosshair());
         assert!(app.crosshair().is_none());
         assert!(!app.clear_crosshair());
+    }
+
+    fn cell_center(app: &TuiApp, column: u16, row: u16) -> Point {
+        let inner = app.last_inner.expect("rendered inner area");
+        Point {
+            x: (f64::from(column - inner.x) + 0.5) * CELL_WIDTH,
+            y: (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT,
+        }
+    }
+
+    fn cell_inside_rect(app: &TuiApp, rect: SceneRect) -> (u16, u16) {
+        let inner = app.last_inner.expect("rendered inner area");
+        for row in inner.y..inner.y + inner.height {
+            for column in inner.x..inner.x + inner.width {
+                let point = cell_center(app, column, row);
+                if point.x >= rect.x
+                    && point.x <= rect.right()
+                    && point.y >= rect.y
+                    && point.y <= rect.bottom()
+                {
+                    return (column, row);
+                }
+            }
+        }
+        panic!("no cell centre inside {rect:?}");
+    }
+
+    #[test]
+    fn pointer_move_sets_crosshair_inside_plot() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+        let inner = app.last_inner.expect("inner area");
+        let plot = app.last_plot.expect("plot");
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        let column = inner.x + ((plot.x + plot.width * 0.5) / CELL_WIDTH).floor() as u16;
+        let row = inner.y + ((plot.y + plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        let cursor = app.crosshair().expect("crosshair after pointer move");
+        assert!(
+            range.contains(&cursor.index),
+            "index {} outside {range:?}",
+            cursor.index
+        );
+        assert!(cursor.y >= plot.y && cursor.y <= plot.y + plot.height);
+
+        assert!(!app.handle_pointer(PointerInput::Move { column: 0, row: 0 }));
+        assert!(app.crosshair().is_none());
+    }
+
+    #[test]
+    fn pointer_hover_previews_marker_without_detail_card() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let plot = app.last_plot.unwrap();
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        let bar = app.series().get(range.end - 1).unwrap();
+        app.replace_markers(vec![cpi_marker(7, bar.ts as f64)])
+            .unwrap();
+        let _ = render_text(&mut app, 120, 36);
+
+        let layout = app.last_marker_layout.clone().expect("marker layout cached");
+        let bubble = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(7))
+            .expect("CPI bubble");
+        let (column, row) = cell_inside_rect(&app, bubble.bubble_rect);
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        assert_eq!(app.hovered_marker(), Some(MarkerId(7)));
+        assert!(app.crosshair().is_none());
+
+        let _ = render_text(&mut app, 120, 36);
+        let layout = app.last_marker_layout.clone().expect("marker layout cached");
+        assert!(layout.card.is_none(), "TUI must not show a marker detail card");
+
+        assert!(app.handle_pointer(PointerInput::Leave));
+        assert!(app.crosshair().is_none());
+        assert_eq!(app.hovered_marker(), None);
+        assert!(!app.handle_pointer(PointerInput::Leave));
+    }
+
+    #[test]
+    fn pointer_click_selects_overlay_and_empty_plan_clears() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 100, 30);
+        let inner = app.last_inner.expect("inner area");
+        let plot = app.last_plot.expect("plot");
+        let price_scale = app.last_price_scale.expect("price scale");
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        let bar = app.series().get(range.end - 1).unwrap();
+        let row = inner.y + ((plot.y + plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        let line_y = (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT;
+        let price = y_to_price(&price_scale, line_y, plot);
+        assert!(price.is_finite());
+        app.replace_overlays(vec![horizontal_overlay(5, bar.ts as f64, price)])
+            .unwrap();
+        let overlays_before = app.overlays().to_vec();
+        let _ = render_text(&mut app, 100, 30);
+        let column = inner.x + ((plot.x + plot.width * 0.5) / CELL_WIDTH).floor() as u16;
+
+        assert!(app.handle_pointer(PointerInput::Click { column, row }));
+        assert_eq!(app.selected_overlay(), Some(OverlayId(5)));
+        assert_eq!(app.overlays(), overlays_before.as_slice());
+
+        let empty_row = inner.y + ((plot.y + plot.height * 0.25) / CELL_HEIGHT).floor() as u16;
+        assert!(empty_row < row);
+        assert!(app.handle_pointer(PointerInput::Click { column, row: empty_row }));
+        assert_eq!(app.selected_overlay(), None);
+        assert_eq!(app.overlays(), overlays_before.as_slice());
+    }
+
+    #[test]
+    fn resize_clears_stale_pointer_state() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let plot = app.last_plot.unwrap();
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        let bar = app.series().get(range.end - 1).unwrap();
+        app.replace_markers(vec![cpi_marker(3, bar.ts as f64)]).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let layout = app.last_marker_layout.clone().unwrap();
+        let bubble = layout.bubbles.iter().find(|b| b.id == MarkerId(3)).unwrap();
+        let (column, row) = cell_inside_rect(&app, bubble.bubble_rect);
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        assert_eq!(app.hovered_marker(), Some(MarkerId(3)));
+
+        let _ = render_text(&mut app, 80, 24);
+        let inner = app.last_inner.expect("new inner area");
+        let plot = app.last_plot.unwrap();
+        let column = inner.x + ((plot.x + plot.width * 0.5) / CELL_WIDTH).floor() as u16;
+        let row = inner.y + ((plot.y + plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        app.hovered_marker = Some(MarkerId(3));
+        assert!(app.crosshair().is_some() && app.hovered_marker().is_some());
+
+        assert!(!app.handle_pointer(PointerInput::Move {
+            column: 100,
+            row: 35
+        }));
+        assert!(app.crosshair().is_none());
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn overlay_marker_crosshair_render_across_sizes_and_palettes() {
+        for mode in [
+            ColorMode::TrueColor,
+            ColorMode::Ansi256,
+            ColorMode::Ansi16,
+            ColorMode::Mono,
+        ] {
+            let mut app = TuiApp::synthetic(0, Period::Hour1, mode).unwrap();
+            let _ = render_text(&mut app, 100, 30);
+            let bar = app.series().last().expect("synthetic bar");
+            app.replace_overlays(vec![horizontal_overlay(1, bar.ts as f64, bar.close)])
+                .unwrap();
+            app.replace_markers(vec![cpi_marker(1, bar.ts as f64)]).unwrap();
+            assert!(!app.handle_input(Input::CursorLeft));
+
+            for (width, height) in [(30u16, 12u16), (29, 12), (80, 24)] {
+                let area = Rect::new(0, 0, width, height);
+                let mut buffer = Buffer::empty(area);
+                let _ = app.render(area, &mut buffer);
+                let text = to_plain_text(&buffer, area);
+                if width < 30 || height < 12 {
+                    assert!(text.contains("terminal too small"), "{text}");
+                } else {
+                    assert_eq!(text.lines().count(), usize::from(height));
+                }
+                for y in 0..height {
+                    for x in 0..width {
+                        assert!(!buffer[(x, y)].symbol().is_empty());
+                    }
+                }
+            }
+        }
     }
 }

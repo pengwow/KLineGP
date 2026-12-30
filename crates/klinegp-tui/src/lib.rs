@@ -37,7 +37,8 @@ pub use render::{
 #[cfg(feature = "app")]
 pub use app::{
     CELL_HEIGHT, CELL_WIDTH, DEFAULT_BAR_CELLS, Input, MIN_BAR_CELLS, PlaybackSnapshot,
-    PlaybackSpeed, ThemeMode, TuiApp, terminal_bindings, terminal_layout, terminal_scene,
+    PlaybackSpeed, PointerInput, ThemeMode, TuiApp, terminal_bindings, terminal_layout,
+    terminal_scene,
 };
 
 /// Virtual logical-pixel width of one terminal cell used by the CLI default.
