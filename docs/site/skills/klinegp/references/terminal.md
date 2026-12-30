@@ -1,0 +1,110 @@
+# Terminal TUI
+
+`klinegp-tui` is the second renderer: it maps the same `klinegp-core` scene into a `ratatui_core::Buffer`. Enable the `app` feature for `TuiApp`, `Input`, `PointerInput`, playback state and deterministic data helpers; the in-repository `klinegp-cli` crate wraps that state in a crossterm terminal loop installed as the `klinegp` binary. No chart semantics are reimplemented in the terminal: the viewport, axis scales, legends, crosshair, overlays, markers and hit tests come from `ChartState`, `compose_chart_scene` and the core hit functions.
+
+## Read-only support matrix
+
+| Area | Supported | Boundary |
+| --- | --- | --- |
+| Scene rendering | Same core scene: two panes (main + volume), MA(20)/MA(60)/VOL, candles, axes, legends, LOD, truecolor/256/16/mono palettes and CJK-aware text | Read-only renderer; no terminal-specific chart semantics |
+| Crosshair and tooltip | Keyboard `H`/`L`/`K`/`J` and `c`, pointer hover; legend values and tooltip come from the shared scene | Read-only; no pinned tooltip |
+| Overlays | Host-provided list through `replace_overlays`; select one with a click or `set_selected_overlay` | No creation, dragging, anchor or text editing, or persistence in the terminal |
+| Event markers | Host-provided list through `replace_markers`; hover preview for markers with `detail` | No fixed detail card, editing or keyboard marker navigation |
+| Mouse | Move hovers the crosshair or a marker bubble; left click selects an overlay | No drag editing, wheel zoom or full mouse interaction |
+| Controls | Play/pause, speed 1×/4×/16×, dark/light theme, nine-period cycle, reset, pan, zoom, follow | Synthetic playback only in the CLI; the host owns real data |
+| Host updates | `apply_tick` and `apply_bar` forward to `Series` and refresh indicators | The host aligns ticks to bar buckets and owns the feed |
+| Snapshots | `--once` and `--ansi` keep the 0.5.0 byte output for default flags | `--play`/`--speed` are rejected with `--csv` |
+
+## Install and run
+
+`klinegp-tui` is published on crates.io. `klinegp-cli` is `publish = false`; run it from a repository checkout (the binary is named `klinegp`).
+
+```sh
+cargo add klinegp-tui
+cargo run -p klinegp-cli --release -- --rows 30 --cols 100 --play
+cargo run -p klinegp-cli --release -- --once --cols 80 --rows 24
+cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.csv --once
+```
+
+`--theme <dark|light>` selects the chart theme; `--color` independently selects the terminal palette. `--play` and `--speed <1x|4x|16x>` apply to synthetic data only and are rejected together with `--csv`; `--once` and `--ansi` still print only the initial frame. An interactive session starts only when stdin and stdout are both terminals.
+
+## Keys and mouse
+
+- `Space` toggles synthetic playback; `s` cycles speed 1× → 4× → 16×; `t` toggles the dark/light theme; `p` cycles the nine display periods; `r` resets data and viewport.
+- `h`/`l`, `a`/`d` or the arrow keys pan; `+`/`=` and `-`/`_` zoom in one-cell steps; `f` follows the latest bar; `q`, `Esc` or `Ctrl-C` quits.
+- `H`/`L`/`K`/`J` move the crosshair one visible bar left/right or one cell up/down; `c` clears it. Panning, zooming, resetting, changing period and host data updates clear stale focus.
+- Mouse move maps the cell centre to the main plot: a marker bubble with `detail` wins over the crosshair, otherwise the crosshair snaps to the nearest bar. Left click selects the topmost overlay under the pointer, and clicking empty plot space clears the selection. Leaving the area or losing terminal focus clears pointer state.
+
+## Host-provided overlays and markers
+
+The host owns both lists; the terminal app only validates, stores and renders them. `replace_overlays` delegates to `ChartState`, and `replace_markers` validates with `validate_markers`; rejected input leaves the previous list and hover state untouched. Replacing a marker list drops a hovered id that no longer exists or has no detail.
+
+```rust
+use klinegp_core::{
+    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
+    Overlay, OverlayId, OverlayKind, Period,
+};
+use klinegp_tui::{ColorMode, Input, PointerInput, TuiApp};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor)?;
+    let bar = app.series().last().expect("synthetic bars");
+    let overlay = Overlay::new(
+        OverlayId(1),
+        OverlayKind::HorizontalLine,
+        [DataPoint { time_ms: bar.ts as f64, price: bar.close }],
+    )?;
+    app.replace_overlays(vec![overlay])?;
+    app.set_selected_overlay(Some(OverlayId(1)));
+    app.replace_markers(vec![ChartMarker {
+        id: MarkerId(7),
+        anchor: MarkerAnchor::Bar { time_ms: bar.ts as f64, side: MarkerSide::Above },
+        label: "CPI".to_owned(),
+        style: MarkerStyle { color_index: 0 },
+        detail: Some(MarkerDetail { title: None, summary: None, lines: vec!["Consumer Price Index".to_owned()] }),
+    }])?;
+    app.handle_input(Input::CursorLeft);
+    app.handle_pointer(PointerInput::Move { column: 40, row: 12 });
+    Ok(())
+}
+```
+
+## Host-driven updates
+
+The host drives live data without a built-in feed. `apply_tick` accepts a `Tick` already aligned to a bar bucket, and `apply_bar` replaces or rolls the forming bar with a full OHLCV `Bar`; both return the core `Series` outcome unchanged. Only a real change pauses synthetic playback, re-syncs indicators and clears the crosshair and marker hover, while keeping host overlays, markers and the selected overlay. Errors and `Dropped` outcomes leave the series revision, indicators, focus and play state untouched. The CLI does not add stdin, FIFO or network ingestion, and `playback.ticks`/`rolled_bars` count synthetic ticks only.
+
+```rust
+use klinegp_core::{Bar, Period, Tick};
+use klinegp_tui::{ColorMode, TuiApp};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor)?;
+    let bar = app.series().last().expect("synthetic bars");
+    let outcome = app.apply_tick(Tick { ts: bar.ts + 3_600_000, price: bar.close + 0.5, volume_delta: 1.0 })?;
+    let _ = outcome;
+    let outcome = app.apply_bar(
+        Bar { ts: bar.ts + 7_200_000, open: 100.0, high: 101.0, low: 99.0, close: 100.5, volume: 12.0 },
+        None,
+    )?;
+    let _ = outcome;
+    Ok(())
+}
+```
+
+## Sizing, palettes and compatibility
+
+- The minimum terminal size is `30x12`; smaller areas show `terminal too small (need at least 30x12)` instead of drawing. Wide CJK labels truncate at the clip edge, and continuation cells of wide glyphs are skipped in plain and ANSI snapshots.
+- `TuiApp` never creates a terminal, reads events or touches files, and never depends on GPUI or crossterm. Only `klinegp-cli` owns the terminal lifecycle, mouse capture and the crossterm event loop.
+- Compatibility: `Input` is now `#[non_exhaustive]` and gained `CursorLeft`, `CursorRight`, `CursorUp`, `CursorDown`, `ClearCursor`, `TogglePlayback`, `CycleSpeed`, `ToggleTheme` and `CyclePeriod`; `PointerInput` is a new public enum. Downstream `match` on `Input` needs a wildcard arm. `--once`/`--ansi` default output bytes remain identical to 0.5.0.
+
+## Not supported (non-goals)
+
+- No overlay creation, dragging, handles, anchor editing, text editing or persistence in the terminal; overlays remain host-owned and are persisted by the host.
+- No parameter dialog, no pinned marker detail card, no keyboard marker navigation, no full mouse drag or wheel interaction and no pixel-level GPUI parity.
+- No built-in market data, no real-time feed or trading protocol and no runtime symbol switching in the CLI. The browser TUI demo exposes the same read-only application state through its own host bridge.
+
+Related: [Capabilities](https://pengwow.github.io/KLineGP/guide/capabilities.html), [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html), [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html), [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html), [Interaction & Hotkeys](https://pengwow.github.io/KLineGP/guide/interaction.html), [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html), [Web Demo](https://pengwow.github.io/KLineGP/guide/web-demo.html).
+
+---
+
+Source: https://pengwow.github.io/KLineGP/guide/terminal.html

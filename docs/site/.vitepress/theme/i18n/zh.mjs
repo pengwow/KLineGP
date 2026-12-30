@@ -20,6 +20,7 @@ export default {
       { slug: 'markers', label: '事件标记' },
       { slug: 'theming', label: '主题与外观' },
       { slug: 'interaction', label: '交互与快捷键' },
+      { slug: 'terminal', label: '终端 TUI' },
       { slug: 'api-view', label: 'View API 速查' },
       { slug: 'api-config', label: '配置与布局' },
       { slug: 'api-types', label: '核心数据类型' },

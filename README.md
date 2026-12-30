@@ -26,7 +26,7 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 - **Event markers:** a read-only, host-owned marker layer on the main price pane — `ChartMarker` bubbles with bar or point anchors, hover and pinned detail cards, and separate `MarkersChanged` / `MarkerInteractionChanged` chart events. Not part of `Overlay` or `overlay_store`; see the Capabilities guide for behavior and limits.
 - **Host integration:** multiple independent Y axes, English/Chinese UI, dark/light themes, injectable tick and tooltip formatters, chart events, hotkeys, and SVG export of the solved scene.
 - **Data and scale:** closed and forming bars, asynchronous history loading through `DataLoader`, tick merging through `push_tick`, four LOD levels, and 64-bar block summaries for large series.
-- **Terminal charts (first stage):** `klinegp-tui` maps shared core scenes to `ratatui-core` buffers with truecolor/256/16/mono palettes, CJK-aware text and mono shape redundancy; `klinegp-cli` adds a two-pane chart, synthetic/CSV input, keyboard pan/zoom/follow/reset, and `--once`/`--ansi` snapshots. The browser demo additionally exposes synthetic tick playback (play/pause, 1×/4×/16×), theme, and period controls. Mouse input, overlays, markers, dialogs, and live data are not yet included.
+- **Terminal charts:** `klinegp-tui` maps shared core scenes to `ratatui-core` buffers with truecolor/256/16/mono palettes, CJK-aware text and mono shape redundancy; `klinegp-cli` adds a two-pane chart, synthetic/CSV input, keyboard pan/zoom/follow/reset, a keyboard crosshair with legend values and tooltips, read-only pointer hover and overlay selection, playback/speed/theme/period/reset controls, and `--once`/`--ansi` snapshots. Hosts can pass read-only Overlays and Markers via `replace_overlays`/`replace_markers` and push updates with `apply_tick`/`apply_bar`. Overlays and markers remain host-owned: editing, parameter dialogs, fixed marker detail cards and built-in live feeds are not supported.
 - **Persistence:** versioned `overlay_store` JSON for Overlays, rejecting unknown versions and duplicate ids.
 
 ## Install
@@ -82,11 +82,12 @@ Cargo installs the `klinegp` binary into its bin directory (`$CARGO_HOME/bin`, `
 
 ## Terminal charts
 
-`klinegp-tui` is a `ratatui-core` rasterizer for shared core scenes; its optional `app` feature owns the platform-neutral terminal application state, input, and deterministic data, and `klinegp-cli` adds the native crossterm loop installed as `klinegp`. The first stage covers CSV and deterministic synthetic data, main + volume panes, MA(20)/MA(60)/VOL, keyboard pan/zoom/follow/reset, and `--once` / `--ansi` single-frame output. The same state and renderer also run in a browser through WASM in the [browser TUI demo](demo/preview-tui-web/README.md), which adds synthetic tick playback (play/pause, 1×/4×/16×), dark/light theme, and nine-period switching. Mouse input, overlays, markers, dialogs, runtime symbol changes, and real-time data are not included yet.
+`klinegp-tui` is a `ratatui-core` rasterizer for shared core scenes; its optional `app` feature owns the platform-neutral terminal application state, input, and deterministic data, and `klinegp-cli` adds the native crossterm loop installed as `klinegp`. It covers CSV and deterministic synthetic data, main + volume panes, MA(20)/MA(60)/VOL, keyboard pan/zoom/follow/reset, a keyboard crosshair with legend values and tooltip, read-only pointer hover and overlay selection, playback/speed/theme/period/reset controls, host-driven `apply_tick`/`apply_bar` updates, and `--once` / `--ansi` single-frame output whose default bytes stay stable. The same state and renderer also run in a browser through WASM in the [browser TUI demo](demo/preview-tui-web/README.md), which adds its own host bridge for overlays and markers. The TUI is a read-only analysis renderer: Overlays and Markers are host-owned, and overlay/marker editing, parameter dialogs, fixed marker detail cards, runtime symbol changes, built-in live feeds, and persisted settings are not included.
 
 ```sh
 cargo run -p klinegp-cli --release -- --once --stats --cols 110 --rows 34
 cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.csv --once
+cargo run -p klinegp-cli --release -- --play --speed 4x --theme light
 cargo run -p klinegp-cli --release --
 ```
 

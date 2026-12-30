@@ -35,17 +35,25 @@ fn draw(scene: &Scene, area: ratatui_core::layout::Rect, buffer: &mut ratatui_co
 
 `CellMetrics` are expressed as virtual logical pixels per cell (`RenderOptions::cell_width` / `cell_height`); they define the conversion ratio, not real font metrics. Scenes are produced by `klinegp_core::compose_chart_scene`, so GPUI and terminal hosts share axes, indicators, legends, clipping and LOD semantics.
 
-Exports: `render_scene`, `fill_buffer`, `to_plain_text`, `to_ansi`, `composite`, `quantize_color`, `ColorMode` (`truecolor`, `256`, `16`, `mono`), `RenderOptions`, `RenderStats`. With the `app` feature also `app`, `data`, `TuiApp`, `Input`, `PlaybackSpeed`, `ThemeMode`, `terminal_layout`, `terminal_scene`, `CELL_WIDTH`, `CELL_HEIGHT`, `MIN_BAR_CELLS`, and `DEFAULT_BAR_CELLS`.
+Exports: `render_scene`, `fill_buffer`, `to_plain_text`, `to_ansi`, `composite`, `quantize_color`, `ColorMode` (`truecolor`, `256`, `16`, `mono`), `RenderOptions`, `RenderStats`. With the `app` feature also `app`, `data`, `TuiApp`, `Input`, `PointerInput`, `PlaybackSpeed`, `ThemeMode`, `terminal_layout`, `terminal_scene`, `CELL_WIDTH`, `CELL_HEIGHT`, `MIN_BAR_CELLS`, and `DEFAULT_BAR_CELLS`.
 
 ## Application state (`app` feature)
 
 Enable `features = ["app"]` to share the native CLI's platform-neutral state with another host. It stays backend-free: no crossterm, no timer, no terminal setup.
 
-- `TuiApp`: synthetic/CSV data, indicators, `ChartState` viewport transitions, and synthetic tick playback.
-- `Input`: semantic keyboard actions independent of crossterm or DOM events.
+- `TuiApp`: synthetic/CSV data, indicators, `ChartState` viewport transitions, synthetic tick playback, keyboard/pointer crosshair, read-only host overlays and markers, and host-driven data updates.
+- `Input`: semantic keyboard actions independent of crossterm or DOM events; `#[non_exhaustive]` so new actions can be added without breaking matches.
+- `PointerInput`: read-only terminal-cell pointer actions (`Move`, `Click`, `Leave`) for hover and overlay selection.
 - `terminal_layout` / `terminal_scene`: the two-pane terminal layout and title/footer adaptation.
 - `data`: deterministic synthetic series, the tick feed matching the GPUI preview's synthetic semantics, and the native CSV loader.
 - `TuiApp` exposes play/pause, `PlaybackSpeed` (1×/4×/16×), `ThemeMode`, period rebuilds, and `reset_session`. Reset and period changes restart the data and feed while preserving play state, speed, and theme. Hosts call `advance_tick` on their own timer (using `PlaybackSpeed::interval_ms`) and render when it reports a change.
+
+Read-only analysis controls:
+
+- Keyboard cursor keys (`H`/`L`/`K`/`J`, `c` in the CLI) move or clear the crosshair; legend values and the tooltip come from the shared scene.
+- `replace_overlays`, `replace_markers`, `set_selected_overlay`, and `hovered_marker` carry host-owned data; the TUI only selects and previews it. Markers with `detail` show a hover preview instead of a fixed card.
+- `handle_pointer(PointerInput)` maps terminal cells to the rendered frame: hover shows the crosshair or marker preview, a click selects an overlay, and leaving clears transient focus.
+- `apply_tick` and `apply_bar` forward host updates to `Series`; a real change pauses synthetic playback, resyncs indicators, and clears stale crosshair and marker hover. Invalid updates leave state unchanged.
 
 Native CLI playback controls live in `klinegp-cli`; the browser host lives in `demo/preview-tui-web`. The default build remains a pure `ratatui-core` rasterizer.
 
@@ -56,7 +64,13 @@ Native CLI playback controls live in `klinegp-cli`; the browser host lives in `d
 - One cell has a single foreground colour. The first Braille primitive that claims a cell owns that colour; later overlapping lines only add their dots, so a grid line keeps its grey when the current-price line crosses it instead of the whole cell being recoloured. Later `Quad`/`Text` primitives still replace the cell and release that ownership.
 - `Text` maps one logical row per terminal row. Wide (CJK) characters occupy their display width; labels truncate at the clip edge and are counted as skipped when they do not start inside the clip.
 - `to_plain_text` / `to_ansi` skip continuation cells of wide glyphs.
-- The library does not implement mouse input, overlays, markers, dialogs, or real-time data; those are future stages.
+- The TUI is a read-only analysis renderer. Overlays and markers are owned and supplied by the host: there is no overlay creation, dragging, anchor or text editing, no parameter dialog, no fixed marker detail card, no per-marker keyboard navigation, no drag or wheel editing, and no built-in real-time feed or persisted settings. Only pointer hover and click selection are mapped.
+
+## Compatibility
+
+- `Input` gained new variants in 0.6.0 and is `#[non_exhaustive]`; downstream `match` expressions need a wildcard arm. This is a pre-1.0 source-level change.
+- `PointerInput` is a new public type; unknown coordinates and frames that have not been rendered are ignored without leaving stale focus.
+- `--once` / `--ansi` default output remains byte-identical to 0.5.0; the new state, timer, and mouse capture do not alter snapshot paths.
 
 ## Verification
 

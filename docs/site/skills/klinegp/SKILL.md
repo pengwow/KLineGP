@@ -18,7 +18,7 @@ Every KLineGP type, method, field, enum variant, default and error variant in co
 - KLineGP version: `0.5.0`
 - Toolchain: `Rust 1.100.0`, `edition 2024` (pinned in `rust-toolchain.toml`)
 - GPUI: `gpui = "=0.3.0"` — exact pin, must match `klinegp-gpui`
-- Crates: `klinegp` (facade), `klinegp-core` (no GPUI dependency), `klinegp-gpui` (GPUI adapter)
+- Crates: `klinegp` (facade), `klinegp-core` (no GPUI dependency), `klinegp-gpui` (GPUI adapter), `klinegp-tui` (terminal renderer), `klinegp-cli` (`klinegp` terminal binary)
 
 ## Task routing
 
@@ -39,6 +39,7 @@ Read the listed files before editing. Every path is `references/<slug>.md`.
 | Read-only event markers on the main pane | `references/markers.md` |
 | Themes, overrides, locales and font settings | `references/theming.md` |
 | Mouse, keyboard and hotkey interaction | `references/interaction.md` |
+| Terminal TUI renderer, read-only pointer hover and host-driven updates | `references/terminal.md` |
 | Look up a `KLineChartView` method or setter | `references/api-view.md` |
 | Look up a `ChartConfig` field or default value | `references/api-config.md` |
 | Look up a data, overlay, marker, axis or event type | `references/api-types.md` |
