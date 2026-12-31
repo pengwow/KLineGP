@@ -60,7 +60,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` のテーマ色意味論。 |
 | `IndicatorCatalog` / `IndicatorCatalogBuilder` | View 間で共有する読み取り専用の定義カタログ（`&mut self` で `register(Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>`、`build()`、`get`、`len`、`is_empty`、`ids`、`catalog.build(&CustomIndicatorKey)`）。`set_indicator_catalog` で View に設定します。 |
 | `IndicatorOutputStyle` | 出力ごとのスタイル上書き `{ color: Option<Color>, line_width: Option<f64> }`（`Default` は全 `None`、`validate()` は `line_width` を `0.5..=8.0` に制限）。`set_indicator_output_style`、`clear_indicator_output_style`、`indicator_output_style` で操作します。 |
-| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | キャプチャ専用スナップショット `{ spec, pane, y_axis_id, outputs }`（`view.indicator_snapshots()` / `IndicatorSet::snapshots()` から取得）。`spec` の serde `tag = "type"` は `"builtin"`（`kind`、`params`）か `"custom"`（`definition`、`params`）、出力は `{ visible: bool（既定 true）, style: Option<IndicatorOutputStyle>（既定時は省略） }`。ヘルパー `to_indicator_spec()`、`builtin_key()`。 |
+| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | キャプチャ専用スナップショット `{ spec, pane, y_axis_id, outputs }`（`view.indicator_snapshots()` / `IndicatorSet::snapshots()` から取得）。`spec` の `"type"` タグは `"builtin"`（`kind`、`params`）か `"custom"`（`definition`、`params`）、出力は `{ visible: bool (default true), style: Option<IndicatorOutputStyle> }`（既定のスタイルは省略）。ヘルパー `to_indicator_spec()`、`builtin_key()`。 |
 | `OutputId` | `pub struct OutputId(pub usize)`。0 始まりの出力インデックス。 |
 
 ## オーバーレイとマーカーの型
@@ -78,6 +78,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `DataPoint` | `{ time_ms: f64, price: f64 }`：連続した UTC ミリ秒時刻と生価格。 |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`。既定の許容値は 8 論理 px です。 |
 | `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`；書き込みバージョン `OVERLAY_FORMAT_VERSION` は `2` で、`deserialize_overlays` は `1..=2`（`1` と `2`）を受理します。 |
+| `OverlayClipboard` | `{ version: u32, overlays: Vec<Overlay> }`；`OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`；`OverlayClipboard::new(overlays)` は非空、各 Overlay、id の一意性を検証し、ペイロードの元の id を保持します。 |
+| `OverlayClipboardError` | GPUI の貼り付け/複製失敗：`InvalidClipboard`、`InvalidOffset`、`InsufficientBarSpacing`、`Overlay(OverlayError)`、`IdExhausted`。すべての失敗パスは副作用ゼロです。 |
+| `ClipboardEnvelopeError` | ファサード JSON エラー：`Json`、`UnsupportedVersion { found, expected }`、`Empty`、`InvalidOverlay { index, source }`、`DuplicateId { index, id }`。`serialize_overlay_clipboard` / `deserialize_overlay_clipboard` が v1 エンベロープを公開します。 |
+| `PasteOffset` | `{ Auto, None, Data { time_ms, price } }`（`paste_overlays` 用）。`Auto` はクリップボードのバウンディングボックス中心をクロスヘアにマッピングするか、10 バー相当の時間シフトにフォールバックし、`None` はアンカーを維持し、`Data` は一様な有限差分を加算します。 |
+| `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>`。`Overlay::validate` とホストモーダルのコミットが共有するテキスト規則（非空、制御文字/改行なし、最大 `OVERLAY_TEXT_MAX_CHARS = 160` の Unicode スカラー。テキスト系以外の種別は `UnexpectedText` を返します）。 |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`。ホストが所有する読み取り専用マーカーデータ。 |
 | `MarkerId` | `pub struct MarkerId(pub u64)`。ホストが割り当て、マーカーリスト内で一意です。 |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` または `Point { time_ms: f64, price: f64, side: MarkerSide }`。 |
@@ -103,6 +108,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`（論理 px）。 |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`。 |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`。 |
+| `ChartSceneInput` | 公開のシーン合成入力。0.7.0 から `selected_overlays: &[OverlayId]`（描画順の複数選択）と `marquee: Option<Rect>`（アクティブなマーキー矩形）を含みます。外部の構造体リテラルを更新してください。どちらのフィールドも借用参照です。 |
 
 ## テーマ、表示、フォーマットの型
 
@@ -126,8 +132,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | 型 | フィールドと意味論 |
 |---|---|
-| `ChartEvent` | 13 バリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` に加え、単独ディスパッチの `CustomHotkey`。 |
-| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`。`new` は空白のみの id（`EmptyId`）や 128 バイト超（`IdTooLong`）を拒否。`HotkeyBindings::with_custom_binding`（組み込み `with_binding` とは別）でバインドし、`ChartEvent::CustomHotkey { id: SmolStr }` を発行します。 |
+| `ChartEvent` | 16 バリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged { selected_overlay, selected_overlays }`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`、`CustomHotkey`、`OverlayTextEditRequested { overlay, current_text }`、`OverlayTextEditClosed { overlay, committed }`。 |
+| `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`；`RestoreStrategy` は `{ Strict, SkipUnknown }`（既定 `Strict`）。`SkipUnknown` は未登録のカスタムインジケーター定義のみをスキップし、`SkippedIndicator { index, id, definition, reason }` を `RestoreReport` に記録します。 |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`；`WORKSPACE_FORMAT_VERSION = 1`、ネストされた overlay version `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`。`WorkspacePane` は `{ pane, kind, height_ratio, y_axes }` を保持します。 |
+| `WorkspaceError` | 厳密なコーデック/復元失敗バリアント：`Json`、`UnsupportedVersion`、`UnsupportedOverlayVersion`、`InvalidOverlay`、`DuplicateOverlayId`、`DuplicateIndicatorId`、`DuplicatePaneId`、`UnknownPane`、`UnknownIndicatorInPane`、`UnknownIndicator`、およびパラメーター/範囲エラー。失敗はビューを変更しません。 |
+| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`。`new` は空白のみの id（`EmptyId`）や `> 128` バイト（`IdTooLong`）を拒否。`HotkeyBindings::with_custom_binding`（組み込み `with_binding` とは別）でバインドし、`ChartEvent::CustomHotkey { id: SmolStr }` を発行します。 |
 | `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` のアクション種別。 |
 | `ChartEventListener` | クローン可能なコールバックテーブル。`new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler`、`dispatch` を持ちます。 |
 | `ChartEventSubscriptionId` | `ChartEventListener` が割り当てる単調なサブスクリプション id。削除後に再利用されません。 |

@@ -34,6 +34,7 @@ description: Cada campo de ChartConfig y su valor predeterminado, además del di
 | `hotkeys` | `HotkeyBindings` | default | Teclas de navegación integradas activas, sin reemplazos `with_binding` ni atajos de aplicación `with_custom_binding`. |
 | `zoom_enabled` | `bool` | `true` | Permite que los gestos y atajos del usuario hagan zoom (rueda, zoom de teclado y `ZoomIn`/`ZoomOut`); el `zoom_at_*` programático sigue disponible. |
 | `scroll_enabled` | `bool` | `true` | Permite que los gestos y atajos del usuario desplacen (arrastre izquierdo, navegación por teclado y `Scroll*`); el `scroll_*` programático y `set_viewport` siguen disponibles. |
+| `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY` (100) | Capacidad del historial de edición de Overlays; `0` desactiva el registro del historial. Consulta [Dibujo y Overlays](overlays.md). |
 
 `display` sigue siendo el respaldo global, también para `price_precision` y `volume_precision`. `SymbolMeta` no forma parte de `ChartConfig`; se instala en tiempo de ejecución con `set_symbol_meta(meta, cx)`. La precisión del símbolo sobrescribe la precisión global correspondiente, mientras que los campos del símbolo no definidos recurren a `display`.
 

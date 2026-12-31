@@ -1,6 +1,6 @@
 ---
 title: View-API-Referenz
-description: Gruppierte Kurzreferenz der KLineChartView-Methoden, vom Laden der Daten und der Viewport-Steuerung bis zu Indikatoren, Overlays, Markierungen, Ereignissen und Export.
+description: Gruppierte Kurzreferenz der KLineChartView-Methoden, vom Laden der Daten und der Viewport-Steuerung bis zu Indikatoren, Overlays, Verlauf, Workspace-Snapshots, Markierungen, Ereignissen und Export.
 ---
 
 # View-API-Referenz
@@ -132,9 +132,9 @@ Jede `scroll_*`- / `zoom_at_*`-Methode löst eine `ViewportAction` nach `Visible
 | `create_registered_indicator(pane, key, cx)` | Erstellt eine Instanz aus einer registrierten Definition auf der primären Achse des Bereichs. |
 | `create_registered_indicator_on_axis(pane, key, y_axis_id, cx)` | Erstellt eine registrierte Instanz gebunden an eine bestimmte Y-Achse (unbekannte Achsen-ID fällt auf die primäre Achse zurück). |
 | `set_registered_indicator_params(id, key, cx)` | Ersetzt die Parameter einer registrierten Instanz (nur gleiche Definition); ein Fehler behält die alte Instanz. |
-| `set_indicator_catalog(Option<Arc<IndicatorCatalog>>) -> bool` / `indicator_catalog()` | Geteilten Nur-Lese-Katalog einhängen/entfernen (`true` nur bei anderem `Arc`, kein Rebuild oder `notify`) oder lesen. |
+| `set_indicator_catalog(Option<Arc<IndicatorCatalog>>) -> bool` / `indicator_catalog()` | Geteilten schreibgeschützten Katalog einhängen/entfernen (`true` nur bei anderem `Arc`, kein Rebuild oder `notify`) oder lesen. |
 | `set_indicator_output_style(id, output, style, cx) -> bool` / `clear_indicator_output_style(id, output, cx) -> bool` / `indicator_output_style(id, output)` | `IndicatorOutputStyle` je Ausgabe setzen/löschen/lesen; ungültig oder gleich liefert `false` ohne Notify, Änderungen leeren den Szenen-Cache und benachrichtigen. |
-| `indicator_snapshots() -> Vec<IndicatorSnapshot>` | Nur-Lese-Erfassung von `IndicatorSnapshot { spec, pane, y_axis_id, outputs }` in Einfügereihenfolge ohne `notify`/Cache-Effekte (nur Erfassung). |
+| `indicator_snapshots() -> Vec<IndicatorSnapshot>` | Schreibgeschützte Erfassung von `IndicatorSnapshot { spec, pane, y_axis_id, outputs }` in Einfügereihenfolge (`notify`/Cache-Effekte: keine; nur Erfassung). |
 
 ## Y-Achsen
 
@@ -156,23 +156,39 @@ Jede `scroll_*`- / `zoom_at_*`-Methode löst eine `ViewportAction` nach `Visible
 |---|---|
 | `overlays()` | Alle Overlays in Zeichenreihenfolge. |
 | `overlay(id)` | Sucht ein Overlay per ID. |
-| `selected_overlay()` | ID des aktuell ausgewählten Overlays oder `None`. |
+| `selected_overlay()` | Primäre ID des ausgewählten Overlays oder `None`. |
+| `selected_overlays()` | Alle ausgewählten IDs in Zeichenreihenfolge; verborgene Objekte sind ausgeschlossen. |
+| `select_overlay(id, cx)` | Wählt ein sichtbares Overlay aus. |
+| `select_overlays(ids, primary, cx)` | Ersetzt die Auswahl atomar durch deduplizierte sichtbare IDs und eine Primär-ID (Rückfall auf die zuletzt ausgewählte ID oder `None`). |
+| `toggle_overlay_selection(id, cx)` | Schaltet ein sichtbares Objekt in der Auswahl um; beim Hinzufügen wird es zur Primärauswahl. |
+| `clear_overlay_selection(cx)` | Hebt jede Auswahl auf. |
+| `select_all_overlays(cx)` | Wählt alle sichtbaren Overlays in Zeichenreihenfolge aus. |
 | `active_overlay_tool()` | Aktives einmaliges Zeichenwerkzeug oder `None` im Auswahlmodus. |
 | `set_overlay_tool(tool, cx)` | Aktiviert ein Zeichenwerkzeug oder kehrt in den Auswahlmodus zurück; setzt transienten Interaktionszustand zurück und leert das Fadenkreuz. |
-| `select_overlay(id, cx)` | Wählt ein sichtbares Overlay aus. |
-| `delete_selected_overlay(cx)` | Löscht das ausgewählte Overlay, sofern es nicht gesperrt ist. |
+| `delete_selected_overlay(cx)` | Löscht das primär ausgewählte Overlay, sofern es nicht gesperrt ist (alte API für ein einzelnes Ziel). |
+| `delete_selected_overlays(cx)` | Löscht alle ausgewählten entsperrten Overlays in einem Verlaufseintrag; gesperrte Auswahlen bleiben erhalten. |
+| `set_selected_overlays_locked(locked, cx)` / `set_selected_overlays_visible(visible, cx)` | Mengen-Sperre oder Sichtbarkeitsbearbeitung für die Auswahl; liefert `true`, wenn sich etwas geändert hat. |
+| `apply_overlay_style_patch_to_selected(patch, cx)` | Wendet ein `OverlayStylePatch` auf jedes ausgewählte entsperrte Overlay an; nur angegebene Felder ändern sich. |
 | `remove_overlay(id, cx)` | Löscht das Overlay mit dieser ID, sofern es nicht gesperrt ist; eine unbekannte ID oder ein gesperrtes Objekt liefert `false` ohne Nebenwirkungen. Das Löschen des ausgewählten Overlays hebt die Auswahl auf; das aktive Zeichenwerkzeug bleibt erhalten, ein Zeichenentwurf wird verworfen und Zeiger-Transienten sowie das Fadenkreuz werden zurückgesetzt. Anders als diese Methode löscht `clear_overlays` weiterhin gesperrte Objekte und setzt das aktive Werkzeug zurück. |
 | `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | Passende IDs auflisten oder deduplizierte IDs entfernen; gesperrte landen in `skipped_locked` (nie erzwungen), unbekannte in `skipped_unknown`. Nur bei nicht leerem Entfernen genau ein `OverlaysChanged` und höchstens ein `SelectionChanged`, sonst keine Nebenwirkungen. |
 | `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | Sucht und entfernt; mit `locked: Some(false)` gesperrte ausschließen. Anders als `clear_overlays` wird nie erzwungen gelöscht. |
-| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | Setzt `#RRGGBB`/`#RRGGBBAA` am gewählten ungesperrten Overlay (`Err` bei Formatfehler, `Ok(false)` bei fehlender Auswahl/gesperrt/unverändert). |
-| `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | Nur-Lese `Option<Rect>` und `Option<(&str, bool)>` für das Hex-Feld (`None` bei verborgenem Panel). |
+| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | Setzt `#RRGGBB`/`#RRGGBBAA` am gewählten ungesperrten Overlay (`Err` bei Formatfehler; `Ok(false)` bei fehlender Auswahl/gesperrt/unverändert). |
+| `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | Schreibgeschütztes Hex-Eingabefeld `Option<Rect>` und `Option<(&str, bool)>` (`None` bei verborgenem Panel). |
 | `set_overlay_locked(id, locked, cx)` | Setzt den Sperrzustand. |
 | `set_overlay_visible(id, visible, cx)` | Setzt die Sichtbarkeit; das Ausblenden des ausgewählten Objekts hebt auch die Auswahl auf. |
 | `clear_overlays(cx)` | Entfernt jedes Overlay (einschließlich gesperrter) und setzt Auswahl und aktives Werkzeug zurück. |
 | `replace_overlays(overlays, cx)` | Ersetzt die gesamte Liste atomar; ein Validierungsfehler lässt den aktuellen Zustand unverändert. |
 | `create_overlay(kind, anchors, cx)` | Erstellt ein fertiges Overlay mit Datenankern und liefert seine neue ID. |
 | `set_overlay_style(id, style, cx)` | Ersetzt den Stil eines Overlays; `false` für ungültige Stile, unbekannte IDs oder gesperrte Objekte. |
-| `set_overlay_text(id, text, cx)` | Aktualisiert den Text eines entsperrten Text-Overlays (nicht-leere Einzelzeile, höchstens 160 Zeichen). |
+| `set_overlay_text(id, text, cx)` | Aktualisiert den Text eines entsperrten Text-Overlays (nicht-leere Einzelzeile, höchstens 160 Unicode-Skalare). |
+| `editing_overlay_text()` | ID des Text-Overlays, das aktuell auf die Host-Modal-Rückmeldung wartet, oder `None`. |
+| `begin_overlay_text_edit(id, cx)` | Wechselt für ein vorhandenes sichtbares entsperrtes Text-Overlay in den Host-Modal-Bearbeitungszustand, blockiert Rückgängig/Wiederholen und Gesten und sendet `OverlayTextEditRequested`. |
+| `commit_overlay_text_edit(id, text, cx)` | Validiert und schreibt Host-Text über `ChartState::set_overlay_text` (ein Verlaufseintrag), leert den Bearbeitungszustand und sendet `OverlaysChanged`, dann `OverlayTextEditClosed { committed: true }`; ungültige/unveränderte/ausgeblendete/gesperrte Fälle folgen dem Overlay-Leitfaden. |
+| `cancel_overlay_text_edit(cx)` | Leert den Bearbeitungszustand ohne zu schreiben und sendet `OverlayTextEditClosed { committed: false }`. |
+| `copy_selected_overlays()` | Liefert `Option<OverlayClipboard>` für die aktuelle Auswahl (einschließlich gesperrter/ausgeblendeter Objekte); keine Verlaufsänderung. |
+| `cut_selected_overlays(cx)` | Kopiert und löscht die Auswahl atomar nur, wenn alle ausgewählten Objekte entsperrt sind; andernfalls `None` ohne Nebenwirkungen. |
+| `paste_overlays(clipboard, offset, cx)` | Validiert den Stapel, vergibt frische IDs, bewahrt relative Geometrie/Stil/Text/Sichtbarkeit, entsperrt und wählt die Kopien aus, zeichnet einen Verlaufseintrag auf; liefert die neuen IDs oder `OverlayClipboardError`. |
+| `duplicate_selected_overlays(cx)` | Kopieren+Einfügen mit dem festen Zeitversatz im Gegenwert von zehn Balken, unabhängig vom Fadenkreuz. |
 | `overlay_hit_at(position)` | Prüft einen szenenlokalen logischen Punkt gegen Griffe und Overlay-Körper auf Treffer. |
 | `overlay_handle_rects()` | Griffrechtecke des ausgewählten sichtbaren Overlays in szenenlokalen logischen px. |
 | `overlay_toolbar_layout()` | Schreibgeschütztes Layout der flachen Overlay-Werkzeugleiste in fensterlokalen logischen px; `None`, wenn deaktiviert oder noch nicht gezeichnet. |
@@ -184,7 +200,33 @@ Jede `scroll_*`- / `zoom_at_*`-Methode löst eine `ViewportAction` nach `Visible
 | `overlay_style_editor_layout()` | Schreibgeschütztes Layout des Stilpanels des ausgewählten Overlays, wenn es sichtbar ist. |
 | `overlay_style_editor_control_rect(action)` | Rechteck eines Steuerelements des Stilpanels. |
 | `apply_overlay_style_editor_action(action, cx)` | Wendet eine Aktion des Stilpanels über `set_overlay_style` an. |
-| `apply_overlay_toolbar_action(action, cx)` | Wendet eine Werkzeugleistenaktion (Auswahl, Werkzeug, Löschen, Sperr-Umschalter, Design-Umschalter) über die öffentlichen Overlay-APIs an. |
+| `apply_overlay_toolbar_action(action, cx)` | Wendet eine Werkzeugleistenaktion (Auswahl, Werkzeug, Löschen, Sperr-Umschalter, Theme-Umschalter) über die öffentlichen Overlay-APIs an. |
+
+## Verlauf und Transaktionen
+
+| Methode | Verhalten |
+|---|---|
+| `history_depth()` | Liefert `(undo_depth, redo_depth)`. |
+| `can_undo()` / `can_redo()` | Ob ein Rückgängig- oder Wiederholen-Eintrag verfügbar ist. |
+| `undo(cx)` / `redo(cx)` | Stellt den vorherigen/nächsten Overlay- und Auswahl-Snapshot wieder her; liefert `false` und tut nichts, solange ein Parameterdialog, eine Host-Modal-Textbearbeitung, eine aktive Zeigersitzung, eine Gestentransaktion oder ein Trennlinien-Zug läuft. |
+| `clear_edit_history(cx)` | Verwirft beide Stapel; liefert `false`, wenn kein Verlauf vorhanden ist. |
+| `begin_edit_transaction()` | Öffnet eine mehrstufige Host-Bearbeitungstransaktion; liefert `false`, wenn bereits eine aktiv ist oder der Verlauf deaktiviert ist. |
+| `commit_edit_transaction(cx)` | Übernimmt alle Änderungen seit Transaktionsbeginn als einen Undo-Eintrag. |
+| `cancel_edit_transaction(cx)` | Stellt den Snapshot vor der Transaktion wieder her, ohne Verlauf aufzuzeichnen. |
+
+`ChartConfig::history_capacity` ist standardmäßig `DEFAULT_HISTORY_CAPACITY` (100); `0` deaktiviert die Verlaufsaufzeichnung. Zeiger-Züge, Zeichnen und Auswahlrechteck-Gesten nutzen denselben Transaktionsmechanismus; Auswahl- und Verlaufsänderungen senden `SelectionChanged`/`OverlaysChanged`/`HistoryChanged` in der dokumentierten Reihenfolge.
+
+## Workspace-Snapshots
+
+Die Workspace-Persistenz wird von freien Funktionen bereitgestellt, die in der Crate-Wurzel re-exportiert sind (`klinegp::workspace_store`), nicht von Methoden der Ansicht:
+
+| Funktion | Verhalten |
+|---|---|
+| `capture_workspace(&view) -> WorkspaceEnvelope` | Erfasst Overlays (verschachteltes Format v2), Indikatoren, Bereichslayout und Y-Achsen, `chart_style`, `display` und `theme_overrides`. Ausgeschlossen sind Daten, Viewport, Auswahl, aktives Werkzeug, Marker-Interaktion, Locale, Hotkeys und Fensterstruktur. |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | Strenger JSON-Roundtrip mit `WorkspaceError`; `WORKSPACE_FORMAT_VERSION = 1`. |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | Atomare Wiederherstellung mit Rückgabe von `RestoreReport`; `RestoreStrategy::Strict` lehnt jede Inkonsistenz ab, `SkipUnknown` überspringt nur nicht registrierte benutzerdefinierte Indikatoren und meldet sie in `skipped_indicators`. Ein Fehler lässt die Ansicht unverändert. |
+
+Eine erfolgreiche Wiederherstellung leert Auswahl, aktives Werkzeug, Parameterdialog, Stileingabe, Marker-Hover/Pin, Fadenkreuz, Interaktions-Transienten und Bearbeitungshistorie; sie bricht eine ausstehende Textbearbeitung mit `OverlayTextEditClosed { committed: false }` ab und behält Seriendaten, Viewport, Auto-Follow, Basis-Theme, Locale, Hotkeys und Host-Marker.
 
 ## Ereignismarkierungen
 

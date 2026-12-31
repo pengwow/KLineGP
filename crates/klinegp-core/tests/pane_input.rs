@@ -190,6 +190,7 @@ fn single_pane_layout_matches_handle_for_event_sequence() {
         InputEvent::MouseDown {
             pos: point(100.0, 50.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
         InputEvent::MouseMove {
             pos: point(70.0, 50.0),
@@ -388,6 +389,7 @@ fn drag_in_sub_pane_pans_by_the_same_amount_as_main_pane() {
             InputEvent::MouseDown {
                 pos: start,
                 button: MouseButton::Left,
+                modifiers: Default::default(),
             },
         );
         let moved = machine.handle_layout(
@@ -464,6 +466,7 @@ fn drag_uses_plot_recorded_at_mouse_down_when_crossing_panes() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(down.consumed);
@@ -498,6 +501,7 @@ fn drag_uses_plot_recorded_at_mouse_down_when_crossing_panes() {
         InputEvent::MouseDown {
             pos: point(100.0, 101.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let in_pending = pending_machine.handle_layout(
@@ -596,6 +600,7 @@ fn wheel_in_sub_pane_zooms_about_pointer_and_keeps_anchor() {
         InputEvent::MouseDown {
             pos,
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(down.consumed);
@@ -766,6 +771,7 @@ fn mouse_down_hits_only_pane_plots_and_records_pending() {
             InputEvent::MouseDown {
                 pos,
                 button: MouseButton::Left,
+                modifiers: Default::default(),
             },
         );
         assert!(!out.consumed, "pos {pos:?}");
@@ -781,6 +787,7 @@ fn mouse_down_hits_only_pane_plots_and_records_pending() {
         InputEvent::MouseDown {
             pos: point(100.0, 150.0),
             button: MouseButton::Right,
+            modifiers: Default::default(),
         },
     );
     assert!(!out.consumed);
@@ -793,6 +800,7 @@ fn mouse_down_hits_only_pane_plots_and_records_pending() {
         InputEvent::MouseDown {
             pos: point(100.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(!out.consumed);
@@ -805,6 +813,7 @@ fn mouse_down_hits_only_pane_plots_and_records_pending() {
         InputEvent::MouseDown {
             pos: point(100.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(out.consumed);
@@ -821,6 +830,7 @@ fn mouse_down_hits_only_pane_plots_and_records_pending() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(again.consumed);
@@ -839,6 +849,7 @@ fn mouse_up_without_drag_sets_crosshair_in_pointer_pane_or_clears_outside() {
         InputEvent::MouseDown {
             pos: point(100.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(down.consumed);
@@ -880,6 +891,7 @@ fn mouse_up_without_drag_sets_crosshair_in_pointer_pane_or_clears_outside() {
                 InputEvent::MouseDown {
                     pos: point(100.0, 150.0),
                     button: MouseButton::Left,
+                    modifiers: Default::default(),
                 },
             )
             .consumed
@@ -923,6 +935,7 @@ fn leave_focus_escape_clear_state_and_empty_layout_is_safe() {
             InputEvent::MouseDown {
                 pos: point(100.0, 150.0),
                 button: MouseButton::Left,
+                modifiers: Default::default(),
             },
         );
         assert!(machine.has_pending_pan());
@@ -954,6 +967,7 @@ fn leave_focus_escape_clear_state_and_empty_layout_is_safe() {
         InputEvent::MouseDown {
             pos: point(100.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let out = machine.handle_layout(&state, &ctx, key_event(Key::Escape));
@@ -997,6 +1011,7 @@ fn leave_focus_escape_clear_state_and_empty_layout_is_safe() {
         InputEvent::MouseDown {
             pos: point(100.0, 100.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
         InputEvent::MouseUp {
             pos: point(100.0, 100.0),
@@ -1038,6 +1053,7 @@ fn handle_layout_nonfinite_events_and_tiny_layout_do_not_panic() {
         InputEvent::MouseDown {
             pos: point(f64::NAN, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
         InputEvent::MouseUp {
             pos: point(10.0, f64::NAN),
@@ -1082,6 +1098,7 @@ fn handle_layout_nonfinite_events_and_tiny_layout_do_not_panic() {
         InputEvent::MouseDown {
             pos: point(5.0, 5.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
         InputEvent::Wheel {
             pos: point(5.0, 5.0),

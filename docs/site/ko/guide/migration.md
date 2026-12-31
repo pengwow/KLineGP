@@ -1,6 +1,6 @@
 ---
 title: 버전과 호환성
-description: 버전 정책과 호스트 업그레이드 가이드. 0.4.0, 0.3.0 및 0.2.0 변경 사항, 호환성 참고 사항, 마이그레이션 단계를 설명합니다.
+description: 버전 정책과 호스트 업그레이드 가이드. 0.7.0, 0.4.0, 0.3.0 및 0.2.0 변경 사항, 호환성 참고 사항, 마이그레이션 단계를 설명합니다.
 ---
 
 # 버전과 호환성
@@ -21,7 +21,20 @@ KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.6.0`이�
 
 아래 각 릴리스 절은 변경을 도입한 버전별로 분류한 영구적인 기록입니다. 새 버전이 출시되어도 이미 공개된 업그레이드 노트는 다시 쓰지 않습니다.
 
-업그레이드할 때 하나 이상의 마이너 릴리스를 걸어너뛰면 의존성, enum, 구조체 마이그레이션 단계를 놓치지 않도록 사이의 모든 절을 순서대로 읽으세요.
+업그레이드할 때 하나 이상의 마이너 릴리스를 건너뛰면 의존성, enum, 구조체 마이그레이션 단계를 놓치지 않도록 사이의 모든 절을 순서대로 읽으세요.
+
+## 0.7.0의 호환성 변경과 추가
+
+0.7.0은 창작 워크스페이스 릴리스입니다. `0.6.0`에서 업그레이드하면 다음과 같은 소스 수준 변경과 추가가 도입됩니다:
+
+1. **`ChartEvent` 페이로드와 변형:** `SelectionChanged`는 이제 `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }`(전체 그리기 순서 선택)를 담습니다. 세 변형이 추가되었습니다: `HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`, `OverlayTextEditRequested { overlay, current_text }`, `OverlayTextEditClosed { overlay, committed }`(총 16개 변형). `SelectionChanged`의 완전한 구조 분해를 업데이트하고 `#[non_exhaustive]` 열거형에 `_` 폴백 암을 유지하세요.
+2. **`ChartSceneInput` 필드:** 대여 참조 `selected_overlays: &[OverlayId]`와 `marquee: Option<Rect>`를 추가합니다. 외부 구조체 리터럴을 업데이트하세요.
+3. **`ChartConfig` 필드:** `history_capacity: usize`를 추가합니다(기본값 `DEFAULT_HISTORY_CAPACITY = 100`; `0`은 기록 비활성화). 전체 구조체 리터럴을 업데이트하거나 `..Default::default()` / `..ChartConfig::single_pane()`을 사용하세요.
+4. **`HotkeyAction`과 기본값:** `CopySelectedOverlays`, `CutSelectedOverlays`, `PasteOverlays`, `DuplicateSelectedOverlays`, `SelectAllOverlays`, `DeleteSelectedOverlays`를 추가합니다. 외부의 완전한 match에는 새 암이 필요합니다. 기본 Delete/Backspace는 이제 레거시 `DeleteSelectedOverlay`(기본 선택만)가 아니라 `DeleteSelectedOverlays`(선택된 모든 잠금 해제 Overlay, 하나의 기록 항목)를 트리거합니다. 레거시 변형은 호스트 바인딩에서 계속 사용할 수 있지만 기본 바인딩은 없습니다. 플랫폼 기본 수정자+C/X/V/D/A 편집 기본값은 암시적 레이어로 해석되며(`bindings()`에 반환되지 않음), 명시적 `with_binding`과 사용자 지정 바인딩 뒤, 내장 탐색 앞에 적용됩니다. `default_action_for`가 이를 조회하고 `set_builtin_enabled(false)`가 이를 비활성화합니다.
+5. **워크스페이스 영속화:** 새 `klinegp::workspace_store`(`WORKSPACE_FORMAT_VERSION = 1`, 중첩 Overlay 문서 v2)가 `WorkspaceEnvelope`, `WorkspaceOverlays`, `WorkspacePane`, `WorkspaceIndicator`, `RestoreOptions`, `RestoreStrategy::{Strict, SkipUnknown}`, `RestoreReport`, `SkippedIndicator`, `WorkspaceError`, `capture_workspace`, `serialize_workspace`, `deserialize_workspace`, `apply_workspace`를 추가합니다. Overlay, 지표, 패널/Y축, 차트 스타일, 표시 옵션, 테마 재정의를 캡처하며 데이터, 뷰포트, 선택, 로케일, 단축키, 창 구조는 영속화하지 않습니다. `overlay_store`는 형식 버전 2로 유지되므로 기존 Overlay JSON에 마이그레이션이 필요 없습니다.
+6. **Overlay 클립보드와 복제:** `OverlayClipboard`(`OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`), `OverlayClipboardError`, `PasteOffset::{Auto, None, Data}`, `ClipboardEnvelopeError`가 있는 파사드 `serialize_overlay_clipboard` / `deserialize_overlay_clipboard`, View 메서드 `copy_selected_overlays`, `cut_selected_overlays`, `paste_overlays`, `duplicate_selected_overlays`를 추가합니다.
+7. **텍스트 편집(호스트 모달 폴백):** 0.7.0 IME 스파이크는 실제 CJK IME 검증을 완료하지 못해 IME 게이트가 실패했고, 캔버스 내 인라인 편집기나 ASCII 전용 편집기는 제공되지 않습니다. `validate_overlay_text`, `editing_overlay_text`, `begin_overlay_text_edit`, `commit_overlay_text_edit`, `cancel_overlay_text_edit`, 그리고 `OverlayTextEditRequested`/`OverlayTextEditClosed` 이벤트를 추가합니다. 호스트는 자체 모달 입력 컨트롤(IME 포함)로 텍스트를 편집하고 commit/cancel을 호출합니다. 텍스트 규칙은 그대로입니다(비어 있지 않고, 단일 줄, 제어 문자 없음, 최대 160 유니코드 스칼라 값).
+8. **추가 선택 및 기록 API:** `selected_overlays`, `select_overlays`, `toggle_overlay_selection`, `clear_overlay_selection`, `select_all_overlays`, `set_selected_overlays_locked`, `set_selected_overlays_visible`, `apply_overlay_style_patch_to_selected`, `delete_selected_overlays`, `history_depth`, `can_undo`, `can_redo`, `undo`, `redo`, `clear_edit_history`, `begin_edit_transaction`, `commit_edit_transaction`, `cancel_edit_transaction`. 플랫폼 기본 수정자 클릭은 선택을 토글하고, 빈 플롯에서 Shift+드래그는 마퀴 선택을 시작하며, 선택된 잠금 해제 객체를 드래그하면 그룹 전체가 이동합니다.
 
 ## 0.4.0의 호환성 변경과 추가
 
@@ -30,10 +43,10 @@ KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.6.0`이�
 1. **`OverlayStyle` 색상 필드:** `color_index: u8`이 `color: OverlayColor`로 대체합니다(팔레트 인덱스 `0..8`은 `OverlayColor::Palette(i)`, 임의 RGBA는 `OverlayColor::Custom(color)`. 이전 `color_index: 0`은 `OverlayColor::Palette(0)`과 같음). 이전 JSON의 `color_index`도 역직렬화할 수 있고 `Palette`로 매핑됩니다.
 2. **`OverlayLineStyle`:** `#[non_exhaustive]`와 `Dotted` 변형이 추가되어 크레이트 밖 `match`에 `_` 암이 필요합니다. JSON 출력이 `"Solid"`/`"Dashed"`에서 snake_case `"solid"`/`"dashed"`(및 `"dotted"`)로 바뀌고, 읽기는 별칭으로 두 표기를 모두 허용합니다.
 3. **`overlay_store` 버전:** `OVERLAY_FORMAT_VERSION`과 기록되는 `"version"`이 `2`가 됩니다(스타일은 `"color"`와 snake_case `line_style`을 기록). `deserialize_overlays`는 여전히 버전 `1`과 `2`(`1..=2`)를 읽고, v1 데이터는 다음 `serialize_overlays` 저장 시 v2로 업그레이드됩니다.
-4. **`OutputDraw` 변형:** 원래 `#[non_exhaustive]`이던 열거형에 `Step`과 `Band { other: OutputId }`가 추가되며 기존 `_` 폴스백 암은 그대로 유지하면 됩니다.
-5. **`ChartEvent::CustomHotkey`:** 원래 `#[non_exhaustive]`였던 `ChartEvent` 끝(`PaneDividerDragged` 뒤)에 추가되어 총 13개 변형이 됩니다. 외부 `match`에는 `_` 암을 유지하세요. [이벤트](events.md) 설명대로 `CustomHotkey`는 단독으로 디스패치되며 12개 이벤트의 상태 스냅샷 배치에 들어가지 않습니다.
-6. **스타일 패널 레이아웃 구조:** `OverlayStyleEditorLayout`에 `hex_input_rect`가 추가됩니다(전체 리터럴/구조 분해 시 필드 추가 또는 `..` 필요). 고정 높이는 `132`→`166`(최소 영역 `332×148`→`332×182`)입니다. `controls`는 17→18개로 늘고 인덱스가 밀립니다(선형 `8..11`, 선 두께 `11..14`, 채우기/레이블/재설정/닫기 `14..18`). `layout.control(...)` 사용을 권장합니다.
-7. **스타일 패널 액션 enum:** `OverlayStyleEditorAction`에는 `#[non_exhaustive]`가 없고 `SetCustomColor(Color)`가 추가되므로, 외부의 완전한 `match`에는 팔을 추가하거나 `_`가 필요합니다. `SetLineWidth`는 프리셋 전용에서 임의의 유한값 `0.5..=8.0`을 허용하도록 바뀝니다(프리셋은 `1.5`/`3.0`/`6.0` 그대로).
+4. **`OutputDraw` 변형:** 원래 `#[non_exhaustive]`이던 열거형에 `Step`과 `Band { other: OutputId }`가 추가되며 기존 `_` 폴백 암은 그대로 유지하면 됩니다.
+5. **`ChartEvent::CustomHotkey`:** 원래 `#[non_exhaustive]`였던 `ChartEvent` 끝(`PaneDividerDragged` 뒤)에 추가되어 총 13개 변형이 됩니다. 외부 `_` 암을 유지하세요. [이벤트](events.md) 설명대로 `CustomHotkey`는 단독으로 디스패치되며 12개 이벤트의 상태 스냅샷 배치에 들어가지 않습니다.
+6. **스타일 패널 레이아웃:** `OverlayStyleEditorLayout`에 `hex_input_rect`가 추가됩니다(전체 리터럴/구조 분해 업데이트). 고정 높이는 `132`→`166`(최소 영역 `332×148`→`332×182`)입니다. `controls`는 17→18개로 늘고 스타일 `8..11`, 선 두께 `11..14`, 채우기/레이블/재설정/닫기 `14..18`입니다. 인덱스보다 `layout.control(...)`을 권장합니다.
+7. **스타일 패널 액션:** `OverlayStyleEditorAction`은 `#[non_exhaustive]`가 아니며 `SetCustomColor(Color)`가 추가됩니다. 외부의 완전한 `match`에는 새 암 또는 `_`가 필요합니다. `SetLineWidth`는 이제 프리셋 `1.5`/`3.0`/`6.0`뿐 아니라 임의의 유한한 `0.5..=8.0`을 허용합니다.
 
 ```rust
 use klinegp_core::{Color, OverlayColor, OverlayLineStyle, OverlayStyle};
@@ -54,15 +67,15 @@ let _ = name;
 
 `0.4.0`의 새 기능([사용자 정의 지표](custom-indicators.md), [드로잉과 오버레이](overlays.md), [상호작용](interaction.md), [축과 서식](axes-and-formatting.md) 참조):
 - 사용자 지정 지표: 공유 읽기 전용 `IndicatorCatalog`, `Step`/`Band` 출력, 출력별 `IndicatorOutputStyle` 재정의, `view.indicator_snapshots()`를 통한 `IndicatorSnapshot` 캡처(캡처만 가능; 일괄 복원과 `workspace_store` 영속화는 0.5로 연기).
-- 오버레이와 단축키 등: `OverlayColor::Custom` RGBA, `Dotted` 점선, hex 입력(`parse_hex_color`, `set_selected_overlay_hex_color`), 일괄 조회/삭제(`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), 사용자 지정 단축키(`CustomHotkeyBinding`, `with_custom_binding`으로 `ChartEvent::CustomHotkey` 발생), `BigNumberStyle`을 쓰는 `format_big_number` 큰 수 서식.
+- 오버레이와 단축키: `OverlayColor::Custom` RGBA, `Dotted` 점선, hex 입력(`parse_hex_color`, `set_selected_overlay_hex_color`), 일괄 조회/삭제(`OverlayFilter`, `overlay_ids`, `remove_overlays`, `remove_overlays_matching`), 사용자 지정 단축키(`CustomHotkeyBinding`, `with_custom_binding`으로 `ChartEvent::CustomHotkey` 발생), `BigNumberStyle`을 쓰는 `format_big_number`.
 
 ## 0.3.0의 파괴적 변경과 추가
 
 0.3.0은 2026-12-28에 릴리스되었으며, 0.2.0에서 업그레이드하면 다음과 같은 소스 수준 변경이 생깁니다.
 
 - `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw`, `Period`가 이제 `#[non_exhaustive]`입니다. 다운스트림 코드의 완전한 match에는 와일드카드(`_`) 갈래를 추가해야 합니다.
-- `Period`에 `Second1`, `Second5`, `Second15`, `Second30`, `Year1`, `Custom(PeriodSpec)`이 추가되고, 새 공개 타입 `PeriodSpec { unit: PeriodUnit, span: u32 }`와 `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`이 도입됩니다. `"Min1"` 같은 기존 주기 JSON 값은 계속 읽을 수 있으며 사용자 정의 주기는 외부 태그 형식 `{"Custom":{"unit":"Minute","span":2}}`를 사용합니다.`Custom(PeriodSpec)`이 데이터를 가지므로 `Period`는 더 이상 필드 없는 열거형이 아닙니다. `period as u8` 같은 정수 캐스트는 더 이상 컴파일되지 않습니다. 아래 `tag` 매핑과 같은 명시적 `match`, `label()`, 또는 serde로 바꾸세요.
-- `DisplayOptions`의 `price_precision`과 `group_thousands` 사이에 `volume_precision: Option<u8>`이 추가됩니다. 완전한 구조체 리터럴은 필드를 추가하거나 `..Default::default()`를 사용해야 합니다.완전한 구조 분해 패턴도 마찬가지로 필드를 추가하거나 `..`를 사용해야 합니다.
+- `Period`에 `Second1`, `Second5`, `Second15`, `Second30`, `Year1`, `Custom(PeriodSpec)`이 추가되고, 새 공개 타입 `PeriodSpec { unit: PeriodUnit, span: u32 }`와 `PeriodUnit { Second, Minute, Hour, Day, Week, Month, Year }`이 도입됩니다. `"Min1"` 같은 기존 주기 JSON 값은 계속 읽을 수 있으며 사용자 정의 주기는 외부 태그 형식 `{"Custom":{"unit":"Minute","span":2}}`를 사용합니다. `Custom(PeriodSpec)`이 데이터를 가지므로 `Period`는 더 이상 필드 없는 열거형이 아닙니다. `period as u8` 같은 정수 캐스트는 더 이상 컴파일되지 않습니다. 아래 `tag` 매핑과 같은 명시적 `match`, `label()`, 또는 serde로 바꾸세요.
+- `DisplayOptions`의 `price_precision`과 `group_thousands` 사이에 `volume_precision: Option<u8>`이 추가됩니다. 완전한 구조체 리터럴은 필드를 추가하거나 `..Default::default()`를 사용해야 합니다. 완전한 구조 분해 패턴도 마찬가지로 필드를 추가하거나 `..`를 사용해야 합니다.
 - `SymbolMeta`는 core 크레이트와 파사드에서 내보내지며, 뷰에는 `set_symbol_meta(meta, cx)`와 `symbol_meta()`가 추가됩니다. `set_symbol_meta`는 두 정밀도 필드를 `0..=12`로 클램프하며, 정규화된 값이 같으면 장면 캐시 무효화, `ui_revision` 증가, 알림 없이 `false`를 반환합니다. 값이 바뀌면 캐시를 무효화하고 `ui_revision`을 증가시키며 알림을 보냅니다. `set_data`와 성공한 `switch_symbol`은 메타데이터를 지우고, `switch_period`는 유지하며, 로더가 없어 실패한 심볼 전환은 변경하지 않습니다. `SymbolMeta::display_name`은 접근성 요약에만 영향을 줍니다. `DisplayOptions::with_symbol_meta`가 유일한 병합 진입점이며 심볼 정밀도가 우선하고 전역 옵션이 폴백입니다.
 - `ChartConfig` 끝에 두 개의 `bool` 필드 `zoom_enabled`와 `scroll_enabled`가 추가되며 둘 다 기본값은 `true`입니다. 완전한 구조체 리터럴은 두 필드를 추가하거나 `..Default::default()`(`ChartConfig::single_pane()` 같은 다른 기반값 포함)를 사용해야 합니다. 완전한 구조 분해 패턴도 마찬가지로 필드를 추가하거나 `..`를 사용해야 합니다. 둘 다 런타임에 뷰 getter/setter로 다시 그리지 않고 전환할 수 있습니다. `PaneInsert`와 새 패널, 오버레이, 뷰포트 메서드는 추가 API이며 `overlay_store` JSON 버전은 변하지 않습니다.
 - `ChartEvent`(이미 `#[non_exhaustive]`)는 `RealtimeStatusChanged` 뒤에 네 가지 배리언트를 추가합니다: `PanesChanged { panes: Vec<Pane>, maximized: Option<PaneId> }`, `ViewportAction { pane: PaneId, kind: ViewportActionKind, viewport: Viewport }`, `CandleBarClicked { pane: PaneId, data_index: usize, bar: Bar }`, `PaneDividerDragged { divider_index: usize, left: PaneId, right: PaneId }`, 그리고 새 공개 타입 `ViewportActionKind { Zoom, Scroll }`입니다. 와일드카드 갈래가 있는 기존 match는 계속 컴파일되며, 기존 7가지 이벤트와 `RealtimeStatusChanged`의 의미와 상대 순서는 그대로입니다. `set_pane_height_ratio`는 이제 성공 시 `PanesChanged`를 발생시킵니다. 프로그램 방식 `zoom_at_*`와 `scroll_*`(`scroll_to_real_time` 포함)는 이제 뷰포트가 실제로 바뀔 때 `VisibleRangeChanged` 뒤에 `ViewportAction`을 발생시킵니다. `set_viewport`는 여전히 `VisibleRangeChanged`만 발생시킵니다. Cargo, 버전, `overlay_store` 변경은 없습니다.
@@ -106,7 +119,7 @@ let config = ChartConfig {
 
 - `ChartEvent`에 새 배리언트 `MarkersChanged`와 `MarkerInteractionChanged`가 추가되었습니다. `ChartEvent`에 대한 하류의 완전한 `match`는 두 배리언트에 대한 분기 또는 와일드카드 암을 추가해야 합니다.
 - `Layer`에 새 `Marker` 배리언트가 추가되었습니다. `Layer`에 대한 하류의 완전한 `match`는 `Layer::Marker` 분기를 추가해야 합니다. 마커 버블은 `Layer::Marker`에 그려지고 리더 선은 `Layer::Overlay`, 세부 카드는 `Layer::Tooltip`에 남습니다.
-- 이벤트 디스패치 순서는 재정렬이 아니라 확장되었습니다: 원래 다섯 이벤트 종류는 상대 순서를 유지하고 두 마커 이벤트는 `OverlayToolChanged` 뒤에 추가되어 먼저 `MarkersChanged`, 다음 `MarkerInteractionChanged`가 옵니다. 이벤트 스냅샷은 마커 리비전과 마커 인터랙션 ID만 저장합니다.
+- 이벤트 디스패치 순서는 재정렬이 아니라 확장되었습니다: 원래 다섯 이벤트 종류는 상대 순서를 유지하고 두 마커 이벤트는 `OverlayToolChanged` 뒤에 추가되어 먼저 `MarkersChanged`, 다음 `MarkerInteractionChanged`가 옵니다. 이벤트 스냅샷은 마커 리비전과 마커 상호작용 id만 저장합니다.
 
 ## 0.2.0에 추가된 사항
 
@@ -118,8 +131,8 @@ let config = ChartConfig {
 | `markers` | 현재 마커를 호스트 순서로 반환합니다. 호스트가 목록을 제출하기 전에는 비어 있습니다. |
 | `replace_markers` | 전체 마커 목록을 트랜잭션 방식으로 검증하고 교체합니다. 동일한 목록은 no-op입니다. |
 | `clear_markers` | 마커와 호버 및 고정 세부 상태를 지웁니다. |
-| `hovered_marker` | 현재 호버 요약을 표시하는 마커 ID(있는 경우). |
-| `active_marker` | 세부 카드가 고정된 마커 ID(있는 경우). |
+| `hovered_marker` | 현재 호버 요약을 표시하는 마커 id(있는 경우). |
+| `active_marker` | 세부 카드가 고정된 마커 id(있는 경우). |
 | `dismiss_marker_detail` | 마커 목록을 변경하지 않고 고정된 세부 카드만 닫습니다. |
 
 - `preview-web` 단일 차트 워크벤치는 "Example markers · not strategy signals" / "示例标记，非策略信号"로 레이블이 붙은 합성 호스트 소유 예제 마커를 표시합니다. 매트릭스 뷰와 데스크톱 미리보기는 변경되지 않습니다.
@@ -130,9 +143,10 @@ let config = ChartConfig {
 1. 의존성 버전을 업데이트합니다. `klinegp = "0.6.0"`을 사용하고 `gpui = "=0.3.0"`을 고정하세요. 계산 커널만 필요한 호스트는 `klinegp-core = "0.6.0"`에만 의존해도 됩니다.
 2. `#[non_exhaustive]`가 된 enum(`ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw`, `Period`)에 대한 하류 코드의 완전한 match에 와일드카드 암(`_`)을 추가합니다.
 3. `period as u8` 같은 `Period`의 정수 캐스트를 명시적 `match`, `label()` 또는 serde로 바꿉니다. 사용자 정의 주기는 `PeriodSpec`(`unit: PeriodUnit, span`)과 외부 태그 형식 JSON `{"Custom": ...}`을 사용하며 `"Min1"` 같은 기존 값은 계속 읽을 수 있습니다.
-4. 완전한 구조체 리터럴과 완전한 구조 분해를 업데이트합니다. `DisplayOptions`에는 `volume_precision`, `ChartConfig`에는 `zoom_enabled`와 `scroll_enabled`를 추가하거나 `..Default::default()`(또는 `ChartConfig::single_pane()` 같은 기반값)와 패턴의 `..`를 사용하세요. 새 `SymbolMeta`와 뷰 메서드는 선택적으로 도입할 수 있습니다.
-5. `0.2.0` 이전 버전(예: `0.1.0`)에서 업그레이드하는 경우 위의 `0.2.0` 절도 함께 적용하세요. `Layer`를 명시적으로 매치할 때 `Layer::Marker`를 처리하고 `ChartEvent`의 `MarkersChanged`와 `MarkerInteractionChanged`를 처리합니다(명시적 분기 또는 와일드카드 암). `replace_markers`와 읽기 전용 마커 모델은 [이벤트 마커](markers.md)를 참고하세요.
-6. 새 API를 호출하지 않는 호스트는 동작을 바꿀 필요가 없습니다. `overlay_store` v1 JSON은 계속 읽을 수 있으며 다음 저장 시 v2로 업그레이드됩니다. 새 `ChartEvent` 배리언트와 패널, 오버레이, 뷰포트 API를 포함한 전체 추가 목록은 CHANGELOG와 docs.rs를 확인하세요.
+4. 완전한 구조체 리터럴과 완전한 구조 분해를 업데이트합니다: `DisplayOptions`에는 `volume_precision`, `ChartConfig`에는 `zoom_enabled`, `scroll_enabled`, `history_capacity`, `ChartSceneInput`에는 `selected_overlays`/`marquee`를 추가하거나, 해당되는 곳에서 `..Default::default()`(또는 `ChartConfig::single_pane()` 같은 기반값)와 패턴의 `..`를 사용하세요. 0.7.0 업그레이드에서는 `SelectionChanged` 구조 분해와 완전한 `HotkeyAction`/`ChartEvent` match도 업데이트하세요. 새 `SymbolMeta`와 뷰 메서드는 선택적으로 도입할 수 있습니다.
+5. Delete/Backspace의 0.7.0 동작 변경을 확인하세요: 기본 일괄 삭제가 기본 선택만 삭제하던 동작을 대체합니다. 호스트가 이전 단일 대상 동작을 원하면 `HotkeyAction::DeleteSelectedOverlay`를 명시적으로 바인딩하거나 `delete_selected_overlay`를 호출하세요. 레거시 동작에는 기본 바인딩이 없습니다.
+6. `0.2.0` 이전 버전(예: `0.1.0`)에서 업그레이드하는 경우 위의 `0.2.0` 절도 함께 적용하세요: 명시적 `Layer` match에서 `Layer::Marker`를 처리하고 `ChartEvent`의 `MarkersChanged`와 `MarkerInteractionChanged`를 처리합니다(명시적 분기 또는 와일드카드 암). `replace_markers`와 읽기 전용 마커 모델은 [이벤트 마커](markers.md)를 참고하세요.
+7. 새 API를 호출하지 않는 호스트는 동작을 바꿀 필요가 없습니다. `overlay_store` v1 JSON은 계속 읽을 수 있으며 다음 저장 시 v2로 업그레이드됩니다. 새 `ChartEvent` 배리언트와 패널, 오버레이, 뷰포트 API를 포함한 전체 추가 목록은 CHANGELOG와 docs.rs를 확인하세요.
 
 0.2.0의 마커 이벤트를 명시적으로 처리하면서 추가 `ChartEvent` 배리언트도 허용하려면 다음과 같이 와일드카드 암을 유지하세요:
 
@@ -147,7 +161,7 @@ match event {
 ## 호환성과 플랫폼
 
 - 툴체인: Rust 1.101.0(edition 2024). GPUI는 `gpui = "=0.3.0"`으로 고정됩니다.
-- 릴리스 환경 검증: 릴리스 검사와 게시는 Linux x86_64(`ubuntu-latest`)에서 실행됩니다. CI는 Linux x86_64와 Windows x86_64에서 워크스페이스 빌드와 `klinegp-core` 및 GPUI 헤드리스 테스트를 실행합니다. 실제 창 검증과 성능 예산 기준선은 계속 `macOS arm64`만 대상으로 합니다.
+- 릴리스 환경 검증: 릴리스 검사와 게시는 Linux x86_64(`ubuntu-latest`)에서 실행됩니다. CI는 Linux x86_64와 Windows x86_64에서 워크스페이스 빌드와 `klinegp-core` 및 GPUI 헤드리스 테스트를 실행합니다. 실제 창 검증과 성능 예산 기준선은 계속 macOS arm64만 대상으로 합니다.
 - 라이선스: Apache-2.0.
 - 영속화: `overlay_store` v1 JSON은 계속 읽을 수 있고 다음 저장 시 v2로 업그레이드됩니다. 0.4는 형식 버전 `2`를 기록합니다.
 
@@ -159,5 +173,5 @@ match event {
 
 - [시작하기](getting-started.md) — 현재 릴리스를 설치하고 고정된 툴체인을 맞춥니다.
 - [기능](capabilities.md) — 전체 기능 표면과 알려진 경계.
-- [이벤트 마커](markers.md) — 마커 데이터 모델, 검증, 인터랙션, 제한.
+- [이벤트 마커](markers.md) — 마커 데이터 모델, 검증, 상호작용, 제한.
 - [이벤트](events.md) — `ChartEvent` 페이로드, 디스패치 순서, 구독.

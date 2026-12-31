@@ -15,6 +15,8 @@ description: 鼠标、滚轮与键盘交互、默认快捷键、弹窗与工具�
 - 点击图例条目会切换对应指标输出的可见性；点击图例的参数入口会打开参数弹窗。
 - 按压落在分隔条命中容差内时可以拖动窗格分隔条；`resizing_divider()` 报告当前正在拖动的分隔条。
 - Overlay 的放置、选择、整体拖动、锚点手柄编辑与锁定/隐藏行为见[画线与覆盖物](overlays.md)；标记悬停与点击固定见[事件标记](markers.md)。
+- 按住平台主修饰键（macOS 为 Command，其他平台为 Control）点击 Overlay 只切换选中而不拖动；Shift + 在空白绘图区拖动进行框选，松开时选中可见对象；拖动任意选中的未锁定对象会成组移动整个选择。
+- 文本编辑等待宿主模态回写期间，Escape 取消、点击外部取消并消费事件、失焦取消，其余指针/滚轮/键盘手势被阻止；详见[画线与覆盖物](overlays.md)。
 - 点击展开的分组工具栏菜单之外区域会将其收起；样式面板、参数弹窗与展开的分组菜单优先消费图表点击。
 - 主图蜡烛左键单击通过阈值与命中检查时派发 `CandleBarClicked`：主图价格窗格必须可见，按下与松开必须命中同一主图蜡烛槽位与窗格，指针移动不超过 `DRAG_START_THRESHOLD_PX`（3 逻辑 px）；禁用缩放或滚动不会抑制点击通知。空白区域、坐标轴、图例、活动的 Overlay 工具/会话、标记气泡、Overlay 工具栏、参数弹窗、分组菜单/样式面板弹窗、重试横幅、分隔条、活动标记与主图隐藏均不派发。
 - 滚轮缩放与左键拖动平移在视口实际变化时，在状态事件之后（`VisibleRangeChanged` 之后）派发 `ViewportAction`。滚轮缩放为指针命中的可见窗格上的 `Zoom`；左键拖动平移为按下时所在窗格上的 `Scroll`（缺失时回退到命中窗格）。键盘 `Plus`/`Minus` 派发 `Zoom`，左/右方向键 / `PageUp` / `PageDown` / `Home` / `End` 派发生效布局第一个可见窗格上的 `Scroll`；`ViewportActionKind` 为 `{ Zoom, Scroll }`。禁用开关与无效果手势不派发 `ViewportAction`。
@@ -70,7 +72,13 @@ description: 鼠标、滚轮与键盘交互、默认快捷键、弹窗与工具�
 | `ZoomIn` | 以绘图区中心为锚放大（默认 `+`/`=`）。 |
 | `ZoomOut` | 以绘图区中心为锚缩小（默认 `-`/`_`）。 |
 | `Cancel` | 取消当前交互或清除十字光标（默认 Escape）。 |
-| `DeleteSelectedOverlay` | 删除选中且未锁定的 Overlay。 |
+| `DeleteSelectedOverlay` | 兼容旧宿主的动作：删除 primary 选中且未锁定的 Overlay；0.7.0 不再带默认键位。 |
+| `CopySelectedOverlays` | 复制全部选中对象到 View 内部剪贴板（默认平台主修饰键+C）。 |
+| `CutSelectedOverlays` | 原子复制并删除全部选中未锁定对象；混合锁定选择整体拒绝（默认平台主修饰键+X）。 |
+| `PasteOverlays` | 按 `PasteOffset::Auto` 规则粘贴 View 内部剪贴板（默认平台主修饰键+V）。 |
+| `DuplicateSelectedOverlays` | 以固定时间偏移再制选择（默认平台主修饰键+D）。 |
+| `SelectAllOverlays` | 选中全部可见对象（默认平台主修饰键+A）。 |
+| `DeleteSelectedOverlays` | 将全部选中未锁定对象作为一条历史删除（默认 Delete 与 Backspace）。 |
 | `ToggleTheme` | 切换深色/浅色基主题，保留主题覆盖。 |
 | `Suppress` | 吞掉该键但不执行任何动作。 |
 
@@ -89,9 +97,10 @@ description: 鼠标、滚轮与键盘交互、默认快捷键、弹窗与工具�
 | `Plus`（`+`/`=`） | `ZoomIn` |
 | `Minus`（`-`/`_`） | `ZoomOut` |
 | `Escape` | `Cancel`：取消交互、关闭菜单与弹窗并清除十字光标。 |
-| `Delete` | `DeleteSelectedOverlay`：仅选中且未锁定的 Overlay 存在时生效。 |
+| 平台主修饰键+C / X / V / D / A | `CopySelectedOverlays` / `CutSelectedOverlays` / `PasteOverlays` / `DuplicateSelectedOverlays` / `SelectAllOverlays`。平台主修饰键在 macOS 为 Command，其他平台为 Control。 |
+| `Delete` / `Backspace` | `DeleteSelectedOverlays`：以一条历史删除全部选中未锁定对象；锁定选择保留。 |
 
-`ScrollToRealTime` 和 `ToggleTheme` 没有默认绑定；可通过 `with_binding` 把它们绑定到按键。
+`ScrollToRealTime` 和 `ToggleTheme` 没有默认绑定；可通过 `with_binding` 把它们绑定到按键。默认没有 Undo/Redo 键位，宿主直接调用 View 的 `undo` / `redo`。平台编辑默认绑定是独立的隐式默认层：`default_action_for(key, modifiers)` 查询它，显式 `bindings()` 仍为空。解析顺序为显式 `with_binding` → 应用 `with_custom_binding` → 平台编辑默认绑定 → `builtin_enabled` 为 true 时的内置导航；`set_builtin_enabled(false)` 同时关闭隐式编辑默认绑定。
 - 键盘平移每步移动绘图区宽度的 `KEYBOARD_PAN_FRACTION = 0.1`，键盘缩放每步乘以或除以 `KEYBOARD_ZOOM_FACTOR = 1.2`；两者都是 core 状态机常量。
 
 ### 自定义绑定与运行时替换
@@ -183,6 +192,8 @@ let _ = action_id;
 - 分组工具栏不支持自定义分组、重排或搜索。
 - 没有逐控件遍历的程序化键盘焦点陷阱。
 - 触控与窄屏交互仅由预览宿主提供，图表视图本身不提供。
+- 默认编辑绑定不会出现在 `bindings()` 中；它们不覆盖显式或自定义绑定，旧 `DeleteSelectedOverlay` 在 0.7.0 没有默认键位。
+- 没有内置内联文本编辑器或 IME 输入路径；文本编辑通过宿主模态的请求/回写 API（`begin_overlay_text_edit` / `commit_overlay_text_edit` / `cancel_overlay_text_edit`）交付。
 
 ## 相关链接
 

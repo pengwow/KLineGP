@@ -3,8 +3,10 @@
 //! 所有几何坐标为 scene-local 逻辑 px；索引只是由 `Series` 时间映射派生的投影值，
 //! 不保存在 `Overlay` 中。
 
+pub mod clipboard;
 pub(crate) mod geometry;
 mod hit;
+pub(crate) mod selection;
 pub mod snap;
 pub(crate) mod text;
 
@@ -17,8 +19,13 @@ use crate::geometry::{Point, Rect};
 use crate::scale::{PriceScale, Viewport};
 use crate::theme::{Color, Theme};
 
+pub use clipboard::{
+    OVERLAY_CLIPBOARD_FORMAT_VERSION, OverlayClipboard, OverlayClipboardError, allocate_overlay_ids,
+};
 pub use hit::{OverlayHit, OverlayPart, hit_test_overlay};
+pub use selection::select_overlays_in_rect;
 pub use snap::{SnapOptions, snap_point};
+pub use text::validate_overlay_text;
 
 /// 选中手柄绘制半径，逻辑 px（手柄直径约 9px）。
 pub const OVERLAY_HANDLE_RADIUS: f64 = 4.5;
@@ -52,6 +59,7 @@ pub const FIB_RETRACEMENT_LEVELS: [f64; 7] = [0.0, 0.236, 0.382, 0.5, 0.618, 0.7
 
 /// 画线锚点的持久坐标：连续时间（UTC 毫秒）与原始价格单位。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DataPoint {
     /// 连续时间，UTC 毫秒（允许小数，非有限值非法）。
     pub time_ms: f64,
@@ -316,6 +324,34 @@ impl OverlayStyle {
     }
 }
 
+/// 多选样式应用的补丁：仅覆盖显式给出的字段，`None` 保持各对象原值。
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverlayStylePatch {
+    /// 新颜色；`None` 不修改。
+    pub color: Option<OverlayColor>,
+    /// 新线宽；`None` 不修改。
+    pub line_width: Option<f64>,
+    /// 新线型；`None` 不修改。
+    pub line_style: Option<OverlayLineStyle>,
+    /// 是否填充内部区域；`None` 不修改。
+    pub fill: Option<bool>,
+    /// 是否显示 Fibonacci 标签；`None` 不修改。
+    pub show_labels: Option<bool>,
+}
+
+impl OverlayStylePatch {
+    /// 将补丁应用到给定样式，返回新的完整样式；未指定的字段保持原值。
+    pub fn apply_to(&self, style: &OverlayStyle) -> OverlayStyle {
+        OverlayStyle {
+            color: self.color.unwrap_or(style.color),
+            line_width: self.line_width.unwrap_or(style.line_width),
+            line_style: self.line_style.unwrap_or(style.line_style),
+            fill: self.fill.unwrap_or(style.fill),
+            show_labels: self.show_labels.unwrap_or(style.show_labels),
+        }
+    }
+}
+
 impl<'de> Deserialize<'de> for OverlayStyle {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -324,6 +360,7 @@ impl<'de> Deserialize<'de> for OverlayStyle {
         // 内部 wire 结构，color 与旧字段 color_index 二选一兼容；两者同时存在时以新字段 color 为准。
         // 其余字段不带 serde(default)，与 v1 派生 Deserialize 的必填规则一致。
         #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct Wire {
             color: Option<OverlayColor>,
             color_index: Option<u8>,
@@ -386,6 +423,7 @@ pub fn format_hex_color(color: Color) -> String {
 
 /// 一条持久化 Overlay；只保存时间/价格锚点，不保存屏幕坐标或 bar index。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Overlay {
     /// 稳定标识。
     pub id: OverlayId,
@@ -436,6 +474,24 @@ impl Overlay {
         self
     }
 
+    /// 返回把所有锚点按同一时间/价格位移平移后的副本；非有限位移、溢出或结果
+    /// 校验失败返回 `None`，不修改自身。锁定/可见性由调用方决定（本方法不检查）。
+    pub fn translate_anchors(&self, time_delta_ms: f64, price_delta: f64) -> Option<Self> {
+        if !time_delta_ms.is_finite() || !price_delta.is_finite() {
+            return None;
+        }
+        let mut next = self.clone();
+        for anchor in &mut next.anchors {
+            anchor.time_ms += time_delta_ms;
+            anchor.price += price_delta;
+            if !anchor.time_ms.is_finite() || !anchor.price.is_finite() {
+                return None;
+            }
+        }
+        next.validate().ok()?;
+        Some(next)
+    }
+
     /// 完整校验锚点数量、锚点有限性和样式；可重复调用且不修改状态。
     pub fn validate(&self) -> Result<(), OverlayError> {
         let expected = self.kind.anchor_count();
@@ -481,17 +537,7 @@ impl Overlay {
             let Some(text) = self.text.as_deref() else {
                 return Err(OverlayError::InvalidText { kind: self.kind });
             };
-            if text.trim().is_empty() || text.chars().any(char::is_control) {
-                return Err(OverlayError::InvalidText { kind: self.kind });
-            }
-            let length = text.chars().count();
-            if length > OVERLAY_TEXT_MAX_CHARS {
-                return Err(OverlayError::TextTooLong {
-                    kind: self.kind,
-                    maximum: OVERLAY_TEXT_MAX_CHARS,
-                    length,
-                });
-            }
+            crate::overlay::text::validate_overlay_text(self.kind, text)?;
         } else if self.text.is_some() {
             return Err(OverlayError::UnexpectedText { kind: self.kind });
         }

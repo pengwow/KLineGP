@@ -212,14 +212,55 @@ view.replace_overlays(restored, cx).expect("valid overlays");
 
 Persisting the JSON text (a file, a database column, host settings) is the host's responsibility; `overlay_store` performs no I/O.
 
+## Selection, marquee and grouped dragging
+
+- Selection is ordered by draw order. `selected_overlays()` returns every selected id, while `selected_overlay()` is the primary id (the last selected, or the object showing handles). Hidden objects are never selected; candidate ids are deduplicated and filtered to visible objects.
+- `select_overlays(ids, primary, cx)` atomically replaces the selection; `toggle_overlay_selection(id, cx)` toggles one visible object; `clear_overlay_selection(cx)` and `select_all_overlays(cx)` provide bulk selection. Each returns whether state changed.
+- Hold the platform primary modifier (Command on macOS, Control elsewhere) and click an Overlay to toggle it without starting a drag. Shift+drag on empty plot draws a marquee and selects the visible Overlays intersecting the rectangle on release; an empty marquee clears the selection. A plain click on empty plot still clears the selection.
+- Dragging any selected unlocked object moves the whole selected group by the same snapped time/price delta; locked members stay fixed. Anchor handles remain available for single-object editing.
+- Bulk edits: `set_selected_overlays_locked`, `set_selected_overlays_visible`, `apply_overlay_style_patch_to_selected` and `delete_selected_overlays`. Style patches only alter the provided fields; locked objects are skipped where applicable. Locking, hiding or deleting selected objects updates the primary selection (falling back to the last selected id or `None`).
+
+## Undo, redo and transactions
+
+- Every Overlay mutation that changes state records history outside a transaction: creation, deletion, anchor drag, drawing, style, text, lock, visibility, selection changes caused by those operations, bulk edits, cut/paste/duplicate and workspace restore (which clears history).
+- `history_depth()` returns `(undo, redo)`; `can_undo()` / `can_redo()` query availability; `undo(cx)` / `redo(cx)` restore Overlays and selection; `clear_edit_history(cx)` drops both stacks. `ChartConfig::history_capacity` defaults to `DEFAULT_HISTORY_CAPACITY` (100); `0` disables recording while still allowing direct edits.
+- Host multi-step edits call `begin_edit_transaction()` and then `commit_edit_transaction(cx)` to coalesce all changes into one undo entry, or `cancel_edit_transaction(cx)` to restore the pre-transaction snapshot. Pointer drags, drawing and marquee gestures use the same transaction mechanism.
+- `undo` and `redo` return false and change nothing while a parameter dialog is open, a text edit is waiting for the host, an active pointer session or gesture transaction exists, or a pane divider is being dragged. New edits clear the redo stack. Actual changes emit `OverlaysChanged` and/or `SelectionChanged`, plus `HistoryChanged` when stack depth changes.
+
+## Clipboard, offsets and duplication
+
+- `copy_selected_overlays()` returns `Option<OverlayClipboard>` for the current selection (including locked or hidden objects) without changing history; no selection returns `None`. The in-view copy is also the source for the paste hotkey.
+- `cut_selected_overlays(cx)` copies and deletes the selection atomically only when every selected object is unlocked and the selection is non-empty; a mixed locked selection returns `None` with zero side effects. `paste_overlays(&clipboard, offset, cx)` validates the entire payload first, allocates fresh ids after the current maximum, preserves relative anchors, style, text and visibility, unlocks the copies, selects them (primary is the last new id) and records one history entry. `duplicate_selected_overlays(cx)` copies and pastes with a fixed time offset, independent of the crosshair.
+- `PasteOffset` choices: `None` keeps anchors unchanged; `Data { time_ms, price }` shifts every anchor by the same finite delta (non-finite or overflow results are rejected); `Auto` uses the main crosshair when present, mapping the clipboard anchor bounding-box center to the crosshair time and price; without a crosshair it shifts by 10 × the median spacing of adjacent closed bars, falling back to `Period::nominal_ms() × 10` when fewer than two bars exist and returning `OverlayClipboardError::InsufficientBarSpacing` for week/month/year periods without a nominal span. Any failure leaves state, selection and history untouched.
+- `OverlayClipboard { version, overlays }` uses `OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`; `OverlayClipboard::new` rejects empty lists, invalid Overlays and duplicate ids while preserving original ids in the payload. Through the facade, `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` produce and parse the JSON envelope and return `ClipboardEnvelopeError` for JSON, version, empty, invalid Overlay or duplicate-id errors; legacy v1 Overlay fields such as `color_index` remain readable.
+- Clipboard JSON is host-managed: the host may round-trip it through the system clipboard or storage and paste into this or another view. Pasting into a view with a different maximum id still allocates fresh ids. The internal copy slot is not persisted and is not part of workspace snapshots.
+
+## Text editing and the IME gate
+
+The 0.7.0 IME spike did not complete real CJK IME verification on supported platforms, so the IME gate failed and the release ships the host-modal fallback rather than an ASCII-only inline editor.
+
+- `begin_overlay_text_edit(id, cx)` accepts only an existing, visible, unlocked `SimpleAnnotation` or `SimpleTag`; otherwise it returns false with no side effects. On success it sets a waiting-for-host edit state, blocks undo/redo and canvas gestures, and emits `OverlayTextEditRequested { overlay, current_text }`. Double-clicking a textual Overlay uses the same entry.
+- The host edits with any modal input control (including its own IME handling) and calls `commit_overlay_text_edit(id, text, cx)` or `cancel_overlay_text_edit(cx)`. Commit validates with `validate_overlay_text` and `Overlay::validate` (non-empty, single line with no control characters, at most 160 Unicode scalars; newlines are rejected) and writes through `ChartState::set_overlay_text`, recording one history entry. Success clears the edit state and emits `OverlaysChanged` before `OverlayTextEditClosed { overlay, committed: true }`; invalid text, a hidden/locked object or a mismatched id returns false and keeps the edit state. Committing the current text closes with `committed: false` and no history. Cancel never writes and emits `OverlayTextEditClosed { overlay, committed: false }`.
+- Escape, focus loss, a click outside (any canvas mouse down), object deletion/hiding/locking and a successful workspace restore automatically cancel the edit and emit exactly one `OverlayTextEditClosed { committed: false }`. A failed workspace restore keeps the edit state. While waiting, other keyboard, wheel and pointer gestures are blocked; `editing_overlay_text()` returns the target id.
+- Text remains single-line plain text at a fixed 12 px; there is no rich text, multiline or font/size control. `Overlay::validate` rules are unchanged.
+
+## Workspace snapshots
+
+`klinegp::workspace_store` captures and restores the editable workspace as versioned JSON (`WORKSPACE_FORMAT_VERSION = 1`, nested overlay document version `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`):
+
+- `capture_workspace(&view) -> WorkspaceEnvelope` includes Overlays, indicator instances and configurations, pane layout (height ratios and Y axes), `chart_style`, `display` options and `theme_overrides`. It excludes market data, viewport, auto-follow, selection, active tool, marker hover/pin, locale, hotkeys, `SymbolMeta` and window structure.
+- `serialize_workspace(&envelope) -> Result<String, WorkspaceError>` and `deserialize_workspace(&str) -> Result<WorkspaceEnvelope, WorkspaceError>` validate the full envelope strictly; unknown fields, unsupported versions, invalid Overlays, duplicate ids and invalid values are rejected with no partial result.
+- `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy }) -> Result<RestoreReport, WorkspaceError>` restores atomically. `RestoreStrategy::Strict` (default) rejects any inconsistency; `RestoreStrategy::SkipUnknown` skips only unregistered custom indicator definitions and reports them in `RestoreReport.skipped_indicators`; a skipped indicator still referenced by a pane or layout is an error. Any validation/build failure leaves the view untouched. Success replaces the workspace fields, clears selection, active tool, parameter dialog, style input, marker hover/pin, crosshair, interaction transients and edit history, cancels a pending text edit, and keeps series data, viewport, auto-follow, base theme, locale, hotkeys and host markers.
+
 ## Limits
 
 - No custom Overlay registration: the 18 built-in tools are fixed; event markers are a separate layer and are not stored in `overlay_store`.
-- Text tools have no in-canvas editor, no IME composition support and no font or size control; text is single-line plain text, fixed at 12 px, up to 160 characters.
+- Text editing is the host-modal fallback in 0.7.0 because the IME gate did not pass; there is no in-canvas inline editor or IME composition. Text is single-line plain text, fixed at 12 px, up to 160 characters, with no font or size control.
 - `Brush` holds at most 1024 anchors and has no per-point handles, pressure sensitivity or eraser.
-- No multi-select, style copy or undo stack. Line widths must be finite in `0.5..=8.0` (panel presets 1.5 / 3 / 6, or any value in range via `SetLineWidth` or code); `OverlayColor::Custom` sets custom RGBA, while fill opacity stays fixed and there is no separate global opacity control.
+- Line widths must be finite in `0.5..=8.0` (panel presets 1.5 / 3 / 6, or any value in range via `SetLineWidth` or code); `OverlayColor::Custom` sets custom RGBA, while fill opacity stays fixed and there is no separate global opacity control.
+- Undo history is in-memory only (default capacity 100, not persisted in workspace snapshots); there are no default Undo/Redo key bindings, so hosts call `undo`/`redo` directly.
 - The grouped toolbar adds no custom grouping, reordering or search.
-- Style edits, text edits and lock changes are not persisted automatically; call `serialize_overlays` when the host wants to save them.
+- Style edits, text edits and lock changes are not persisted automatically; call `serialize_overlays` or `capture_workspace` when the host wants to save them.
 
 ## Related
 

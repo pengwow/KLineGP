@@ -1,6 +1,6 @@
 ---
 title: Tipos de dados principais
-description: Referência em nível de campo para os tipos de dados, indicador, Overlay, marcador, layout, tema e evento exportados por klinegp-core.
+description: Referência em nível de campo para os tipos de dados, indicador, Overlay, marcador, layout, escala, tema, exibição, evento e workspace exportados por klinegp-core.
 ---
 
 # Tipos de dados principais
@@ -25,7 +25,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 |---|---|
 | `Bar` | `{ ts: i64, open, high, low, close, volume: f64 }`. `ts` está em milissegundos UTC. A validação exige valores finitos, `volume >= 0`, `high >= max(open, close)` e `low <= min(open, close)`. O layout em memória tem 48 bytes. |
 | `Tick` | `{ ts: i64, price: f64, volume_delta: f64 }`. `ts` é o timestamp de início do bucket alinhado pelo feed a montante; `volume_delta` deve ser finito e não negativo. |
-| `Period` | Enum `#[non_exhaustive]`: `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1, Second1, Second5, Second15, Second30, Year1, Custom(PeriodSpec) }`. `PeriodSpec` é `{ unit: PeriodUnit, span: u32 }`; `PeriodUnit` é `{ Second, Minute, Hour, Day, Week, Month, Year }`. `nominal_ms()` retorna `Some(ms)` para períodos de comprimento fixo (`Second*`, `Min*`, `Hour*`, `Day1` e intervalos personalizados com unidades fixas) e `None` para `Week1` / `Month1` / `Year1`, unidades personalizadas de calendário, span 0 e overflow. `is_intraday()` é verdadeiro para períodos de segundos, minutos e horas e para intervalos personalizados com essas unidades quando `span >= 1`; `label()` retorna rótulos curtos como `1m`, `15s`, `1Y` e `2m`. Períodos personalizados são serializados no formato externo com tag padrão `{"Custom":{"unit":"Minute","span":2}}`; valores JSON antigos como `"Min1"` continuam legíveis. |
+| `Period` | Enum `#[non_exhaustive]`: `{ Min1, Min5, Min15, Min30, Hour1, Hour4, Day1, Week1, Month1, Second1, Second5, Second15, Second30, Year1, Custom(PeriodSpec) }`. `PeriodSpec` é `{ unit: PeriodUnit, span: u32 }`; `PeriodUnit` é `{ Second, Minute, Hour, Day, Week, Month, Year }`. `nominal_ms()` retorna `Some(ms)` para períodos de comprimento fixo (`Second*`, `Min*`, `Hour*`, `Day1` e intervalos personalizados com unidades fixas) e `None` para `Week1` / `Month1` / `Year1`, unidades personalizadas de calendário, span 0 e overflow. `is_intraday()` é verdadeiro para períodos de segundos, minutos e horas e para intervalos personalizados com essas unidades quando `span >= 1`; `label()` retorna rótulos curtos como `1m`, `15s`, `1Y` e `2m`. O JSON personalizado usa a forma externa com tag padrão `{"Custom":{"unit":"Minute","span":2}}`; valores JSON antigos como `"Min1"` continuam legíveis. |
 | `SymbolId` | Identificador de instrumento armazenado por uma `Series`. |
 | `SymbolMeta` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, display_name: Option<SmolStr> }`. Substituições de exibição por símbolo para precisão de preço, precisão de volume e nome acessível. Precisões não definidas usam `DisplayOptions` como fallback; `display_name` afeta apenas o resumo de acessibilidade. Não é serializado como parte de `Series` nem consumido pelos loaders. |
 | `Series` | Barras em ordem ascendente de tempo com no máximo uma barra em formação opcional e um volume financeiro opcional. Construa com `new`, `from_closed` ou `from_closed_with_turnover`; leia com `len`, `get`, `last`, `closed`, `forming` e `turnover_at`. |
@@ -60,7 +60,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `OutputColor` | Semânticas de cor de tema `{ Palette(u8), Volume, Sign, Midpoint, Rising }`. |
 | `IndicatorCatalog` / `IndicatorCatalogBuilder` | Diretório de definições compartilhado somente leitura (`register(Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>` em `&mut self`, `build()`, `get`, `len`, `is_empty`, `ids`, `catalog.build(&CustomIndicatorKey)`); montado na view via `set_indicator_catalog`. |
 | `IndicatorOutputStyle` | Sobrescrita de estilo por saída `{ color: Option<Color>, line_width: Option<f64> }` (`Default` tudo `None`; `validate()` limita `line_width` a `0.5..=8.0`); gerenciado por `set_indicator_output_style`, `clear_indicator_output_style`, `indicator_output_style`. |
-| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | Snapshot só de captura `{ spec, pane, y_axis_id, outputs }` de `view.indicator_snapshots()` / `IndicatorSet::snapshots()`; `spec` com tag serde `"type"` = `"builtin"` (`kind`, `params`) ou `"custom"` (`definition`, `params`), saída `{ visible: bool (padrão true), style: Option<IndicatorOutputStyle> (omitido no padrão) }`; auxiliares `to_indicator_spec()`, `builtin_key()`. |
+| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | Snapshot só de captura `{ spec, pane, y_axis_id, outputs }` de `view.indicator_snapshots()` / `IndicatorSet::snapshots()`; `spec` com tag `"type"` = `"builtin"` (`kind`, `params`) ou `"custom"` (`definition`, `params`), saída `{ visible: bool (default true), style: Option<IndicatorOutputStyle> }` (estilo padrão omitido); auxiliares `to_indicator_spec()`, `builtin_key()`. |
 | `OutputId` | `pub struct OutputId(pub usize)`, o índice de saída baseado em zero. |
 
 ## Tipos de Overlay e marcadores
@@ -68,7 +68,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | Tipo | Campos e semântica |
 |---|---|
 | `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`. |
-| `OverlayId` | `pub struct OverlayId(pub u32)`; novos IDs são alocados a partir de 1. |
+| `OverlayId` | `pub struct OverlayId(pub u32)`; novos ids são alocados a partir de 1. |
 | `OverlayKind` | 18 ferramentas integradas: `TrendLine`, `Ray`, `HorizontalLine`, `VerticalLine`, `Rect`, `Fibonacci`, `FibRetracement`, `HorizontalRay`, `HorizontalSegment`, `VerticalRay`, `VerticalSegment`, `StraightLine`, `PriceLine`, `ParallelChannel`, `ParallelStraightLine`, `Brush`, `SimpleAnnotation`, `SimpleTag`. |
 | `OverlayStyle` | `{ color: OverlayColor, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }` (campo `color_index` removido; usar `OverlayColor::Palette(i)`). |
 | `OverlayLineStyle` | `#[non_exhaustive]` `{ Solid, Dashed, Dotted }`; JSON snake_case `"solid"`/`"dashed"`/`"dotted"` (aliases `"Solid"`/`"Dashed"`/`"Dotted"` também lidos); `Dotted` usa `Dash { on: 1.5, off: 3.0 }`. |
@@ -77,7 +77,12 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `OverlayFilter` / `OverlayRemoval` | Filtro `{ kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }` (`Default` tudo `None`, `matches(&Overlay)`); resultado `{ removed, skipped_locked, skipped_unknown }` de `remove_overlays` / `remove_overlays_matching` (ids via `overlay_ids`). |
 | `DataPoint` | `{ time_ms: f64, price: f64 }`: tempo contínuo em milissegundos UTC e preço bruto. |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }` com uma tolerância padrão de 8 px lógicos. |
-| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; versão de escrita `OVERLAY_FORMAT_VERSION` é `2` e `deserialize_overlays` aceita `1..=2` (`1` e `2`). |
+| `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; `OVERLAY_FORMAT_VERSION` é `2` na escrita e `deserialize_overlays` aceita `1..=2` (`1` e `2`). |
+| `OverlayClipboard` | `{ version: u32, overlays: Vec<Overlay> }`; `OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`; `OverlayClipboard::new(overlays)` valida lista não vazia, cada Overlay e ids únicos, preservando os ids originais no conteúdo. |
+| `OverlayClipboardError` | Falha de colar/duplicar no GPUI: `InvalidClipboard`, `InvalidOffset`, `InsufficientBarSpacing`, `Overlay(OverlayError)` ou `IdExhausted`; todo caminho de falha tem zero efeitos colaterais. |
+| `ClipboardEnvelopeError` | Erro JSON da fachada: `Json`, `UnsupportedVersion { found, expected }`, `Empty`, `InvalidOverlay { index, source }` ou `DuplicateId { index, id }`; `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` expõem o envelope v1. |
+| `PasteOffset` | `{ Auto, None, Data { time_ms, price } }` para `paste_overlays`; `Auto` mapeia o centro da caixa delimitadora do clipboard para o cursor em cruz ou recorre a um deslocamento de tempo equivalente a dez barras, `None` mantém as âncoras, `Data` adiciona um delta finito uniforme. |
+| `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>`; regra textual compartilhada usada por `Overlay::validate` e commits modais do host (não vazio, sem caracteres de controle/quebras de linha, no máximo `OVERLAY_TEXT_MAX_CHARS = 160` escalares Unicode; tipos não textuais retornam `UnexpectedText`). |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`; dados de marcador somente leitura de propriedade do host. |
 | `MarkerId` | `pub struct MarkerId(pub u64)`, atribuído pelo host e único dentro de uma lista de marcadores. |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` ou `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
@@ -91,8 +96,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | Tipo | Campos e semântica |
 |---|---|
 | `Viewport` | `{ right: f64, bar_width: f64, right_padding_ratio: f64 }`. `right` é o índice contínuo na borda direita da área de plotagem. |
-| `PaneId` | `pub struct PaneId(pub u32)`, baseado em zero. Layouts iniciais atribuem IDs em ordem; um painel criado em tempo de execução assume o ID máximo atual mais um (verificado para overflow), e excluir um painel não renumera os restantes. |
-| `PaneInsert` | `{ After(PaneId), End }`; posição de inserção de um novo painel de indicador em tempo de execução: após o painel informado ou no fim do layout completo. |
+| `PaneId` | `pub struct PaneId(pub u32)`, baseado em zero. Layouts iniciais atribuem ids em ordem; um painel criado em tempo de execução assume o id máximo atual mais um (verificado para overflow), e excluir um painel não renumera os restantes. |
+| `PaneInsert` | `{ After(PaneId), End }`; onde um novo painel de indicador em tempo de execução é inserido: após o painel informado ou anexado ao fim do layout completo. |
 | `PaneKind` | `{ Main, Volume, Indicator(IndicatorId) }`. |
 | `ChartLayout` | `{ panes: Vec<Pane>, x_axis_height: f64, y_axis_width: f64, gap: f64 }`; `analysis_default()` e `single_main()` constroem os layouts padrão. |
 | `Pane` | `{ id: PaneId, kind: PaneKind, height_ratio: f64, y_axes: Vec<YAxis>, indicators: Vec<IndicatorId> }`. |
@@ -103,6 +108,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }` em px lógicos. |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`. |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`. |
+| `ChartSceneInput` | Entrada pública de composição da cena; desde a 0.7.0 inclui `selected_overlays: &[OverlayId]` (seleção múltipla na ordem de desenho) e `marquee: Option<Rect>` (retângulo de marquee ativo). Atualize os literais externos da struct; ambos os campos são referências emprestadas. |
 
 ## Tipos de tema, exibição e formatação
 
@@ -126,9 +132,12 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | Tipo | Campos e semântica |
 |---|---|
-| `ChartEvent` | 13 variantes: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, mais `CustomHotkey` despachado separadamente. |
-| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`; `new` rejeita id vazio (`EmptyId`) ou > 128 bytes (`IdTooLong`). Associado via `HotkeyBindings::with_custom_binding` (diferente do `with_binding` integrado); emite `ChartEvent::CustomHotkey { id: SmolStr }`. |
-| `ViewportActionKind` | `{ Zoom, Scroll }`: tipo de uma `ViewportAction`. |
+| `ChartEvent` | Dezesseis variantes: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged { selected_overlay, selected_overlays }`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, `CustomHotkey`, `OverlayTextEditRequested { overlay, current_text }` e `OverlayTextEditClosed { overlay, committed }`. |
+| `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`; `RestoreStrategy` é `{ Strict, SkipUnknown }` (padrão `Strict`). `SkipUnknown` ignora apenas definições de indicadores personalizados não registradas e registra `SkippedIndicator { index, id, definition, reason }` em `RestoreReport`. |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`; `WORKSPACE_FORMAT_VERSION = 1`, versão do overlay aninhado `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`. `WorkspacePane` contém `{ pane, kind, height_ratio, y_axes }`. |
+| `WorkspaceError` | Variantes de falha estrita de codec/restauração, incluindo `Json`, `UnsupportedVersion`, `UnsupportedOverlayVersion`, `InvalidOverlay`, `DuplicateOverlayId`, `DuplicateIndicatorId`, `DuplicatePaneId`, `UnknownPane`, `UnknownIndicatorInPane`, `UnknownIndicator` e erros de parâmetro/intervalo; qualquer falha deixa a visualização inalterada. |
+| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`; `new` rejeita id em branco (`EmptyId`) ou `> 128` bytes (`IdTooLong`). Associado via `HotkeyBindings::with_custom_binding` (diferente do `with_binding` integrado); emite `ChartEvent::CustomHotkey { id: SmolStr }`. |
+| `ViewportActionKind` | `{ Zoom, Scroll }`; o tipo de uma `ViewportAction`. |
 | `ChartEventListener` | Tabela de callbacks clonável com `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` e `dispatch`. |
 | `ChartEventSubscriptionId` | ID de assinatura monotônico alocado por um `ChartEventListener`; nunca reutilizado após a remoção. |
 

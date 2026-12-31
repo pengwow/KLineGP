@@ -1,6 +1,6 @@
 ---
 title: Versões e compatibilidade
-description: Política de versões e guia de atualização do host cobrindo as mudanças de 0.4.0, 0.3.0 e 0.2.0, notas de compatibilidade e etapas de migração.
+description: Política de versões e guia de atualização do host cobrindo as mudanças de 0.7.0, 0.4.0, 0.3.0 e 0.2.0, notas de compatibilidade e etapas de migração.
 ---
 
 # Versões e compatibilidade
@@ -22,6 +22,19 @@ Os pins de instalação da versão atual estão em [Primeiros passos](getting-st
 Cada seção de versão abaixo é um registro permanente agrupado pela versão que introduziu uma mudança. As notas de atualização publicadas não são reescritas quando novas versões são lançadas.
 
 Quando você pular uma ou mais versões menores durante uma atualização, leia todas as seções intermediárias em ordem para não perder nenhuma etapa de migração de dependência, enum ou struct.
+
+## Mudanças incompatíveis e adições em 0.7.0
+
+A 0.7.0 é a versão do workspace criativo. Atualizar de `0.6.0` introduz estas mudanças e adições em nível de código-fonte:
+
+1. **Carga e variantes de `ChartEvent`:** `SelectionChanged` agora carrega `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }` (a seleção completa na ordem de desenho). Três variantes foram acrescentadas: `HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`, `OverlayTextEditRequested { overlay, current_text }` e `OverlayTextEditClosed { overlay, committed }` (16 variantes no total). Atualize a desestruturação exaustiva de `SelectionChanged` e mantenha braços de fallback `_` para o enum `#[non_exhaustive]`.
+2. **Campos de `ChartSceneInput`:** adiciona `selected_overlays: &[OverlayId]` e `marquee: Option<Rect>` emprestados; atualize os literais externos da struct.
+3. **Campo de `ChartConfig`:** adiciona `history_capacity: usize` (padrão `DEFAULT_HISTORY_CAPACITY = 100`; `0` desativa o registro de histórico). Atualize literais completos da struct ou use `..Default::default()` / `..ChartConfig::single_pane()`.
+4. **`HotkeyAction` e padrões:** adiciona `CopySelectedOverlays`, `CutSelectedOverlays`, `PasteOverlays`, `DuplicateSelectedOverlays`, `SelectAllOverlays` e `DeleteSelectedOverlays`; correspondências exaustivas externas precisam de novos braços. Delete/Backspace agora disparam por padrão `DeleteSelectedOverlays` (todos os Overlays selecionados desbloqueados, uma entrada de histórico) em vez do legado `DeleteSelectedOverlay` (apenas o primário). A variante legada permanece disponível para vinculações do host, mas não tem vinculação padrão. Os padrões de edição primário da plataforma+C/X/V/D/A são resolvidos como uma camada implícita (não devolvidos por `bindings()`), depois de `with_binding` explícito e vinculações personalizadas e antes da navegação integrada; `default_action_for` os consulta, e `set_builtin_enabled(false)` os desativa.
+5. **Persistência do workspace:** o novo `klinegp::workspace_store` (`WORKSPACE_FORMAT_VERSION = 1`, documento de overlay aninhado v2) adiciona `WorkspaceEnvelope`, `WorkspaceOverlays`, `WorkspacePane`, `WorkspaceIndicator`, `RestoreOptions`, `RestoreStrategy::{Strict, SkipUnknown}`, `RestoreReport`, `SkippedIndicator`, `WorkspaceError`, `capture_workspace`, `serialize_workspace`, `deserialize_workspace` e `apply_workspace`. Capture Overlays, indicadores, painéis/eixos Y, estilo de gráfico, opções de exibição e sobrescritas de tema; não persiste dados, viewport, seleção, locale, hotkeys nem estrutura de janela. `overlay_store` continua no formato versão 2, então o JSON de Overlays existente não precisa de migração.
+6. **Clipboard e duplicação de Overlays:** adiciona `OverlayClipboard` (`OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`), `OverlayClipboardError`, `PasteOffset::{Auto, None, Data}`, as fachadas `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` com `ClipboardEnvelopeError`, e os métodos de View `copy_selected_overlays`, `cut_selected_overlays`, `paste_overlays`, `duplicate_selected_overlays`.
+7. **Edição de texto (fallback modal do host):** o spike de IME da 0.7.0 não concluiu a verificação real de IME CJK, então o portão de IME falhou e nenhum editor embutido na tela ou editor apenas ASCII é entregue. Adiciona `validate_overlay_text`, `editing_overlay_text`, `begin_overlay_text_edit`, `commit_overlay_text_edit`, `cancel_overlay_text_edit` e os eventos `OverlayTextEditRequested`/`OverlayTextEditClosed`. Hosts editam o texto em seu próprio controle de entrada modal (incluindo IME) e chamam commit/cancel; as regras de texto não mudaram (não vazio, linha única, sem caracteres de controle, no máximo 160 escalares Unicode).
+8. **APIs aditivas de seleção e histórico:** `selected_overlays`, `select_overlays`, `toggle_overlay_selection`, `clear_overlay_selection`, `select_all_overlays`, `set_selected_overlays_locked`, `set_selected_overlays_visible`, `apply_overlay_style_patch_to_selected`, `delete_selected_overlays`, `history_depth`, `can_undo`, `can_redo`, `undo`, `redo`, `clear_edit_history`, `begin_edit_transaction`, `commit_edit_transaction` e `cancel_edit_transaction`. O clique com o primário da plataforma alterna a seleção; Shift+arrastar na área de plotagem vazia inicia a seleção por marquee; arrastar um objeto selecionado desbloqueado move o grupo inteiro.
 
 ## Mudanças incompatíveis e novidades em 0.4.0
 
@@ -130,9 +143,10 @@ A versão `0.2.0` acrescenta a camada de marcadores de eventos somente leitura, 
 1. Atualize as versões das dependências. Use `klinegp = "0.6.0"` e fixe `gpui = "=0.3.0"`; um host que só precisa do núcleo de cálculo pode depender apenas de `klinegp-core = "0.6.0"`.
 2. Adicione braços curingas (`_`) às correspondências exaustivas no código downstream sobre os enums `#[non_exhaustive]`: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period`.
 3. Substitua conversões inteiras em `Period` como `period as u8` por um `match` explícito, `label()` ou serde. Períodos personalizados usam `PeriodSpec` (`unit: PeriodUnit, span`) e a forma JSON com tag externa `{"Custom": ...}`, enquanto valores existentes como `"Min1"` continuam legíveis.
-4. Atualize literais de estrutura completos e desestruturação exaustiva: adicione `volume_precision` em `DisplayOptions` e `zoom_enabled` além de `scroll_enabled` em `ChartConfig`, ou use `..Default::default()` (ou uma base como `ChartConfig::single_pane()`) e `..` nos padrões. O novo `SymbolMeta` e os métodos da visualização são opcionais.
-5. Se estiver atualizando de uma versão anterior a `0.2.0` (como `0.1.0`), aplique também a seção `0.2.0` acima: trate `Layer::Marker` em correspondências explícitas de `Layer` e cubra `MarkersChanged` e `MarkerInteractionChanged` em `ChartEvent` (ramos explícitos ou braço curinga). Veja [Marcadores de eventos](markers.md) para `replace_markers` e o modelo de marcadores somente leitura.
-6. Hosts que não chamam as novas APIs não precisam de mudanças de comportamento; o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação. Verifique o CHANGELOG e o docs.rs para a lista completa de adições, incluindo as novas variantes de `ChartEvent` e as APIs de painéis, Overlays e viewport.
+4. Atualize literais de estrutura completos e desestruturação exaustiva: adicione `volume_precision` em `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` em `ChartConfig` e `selected_overlays`/`marquee` em `ChartSceneInput`, ou use `..Default::default()` (ou uma base como `ChartConfig::single_pane()`) e `..` nos padrões quando aplicável. Para a atualização 0.7.0, atualize também a desestruturação de `SelectionChanged` e correspondências exaustivas de `HotkeyAction`/`ChartEvent`. O novo `SymbolMeta` e os métodos da visualização são opcionais de adotar.
+5. Verifique a mudança de comportamento de Delete/Backspace da 0.7.0: a exclusão em lote padrão substitui a exclusão apenas do primário. Se um host precisar do comportamento antigo de alvo único, vincule `HotkeyAction::DeleteSelectedOverlay` explicitamente ou chame `delete_selected_overlay`; a ação legada não tem vinculação padrão.
+6. Se estiver atualizando de uma versão anterior a `0.2.0` (como `0.1.0`), aplique também a seção `0.2.0` acima: trate `Layer::Marker` em correspondências explícitas de `Layer` e cubra `MarkersChanged` e `MarkerInteractionChanged` em `ChartEvent` (ramos explícitos ou braço curinga). Veja [Marcadores de eventos](markers.md) para `replace_markers` e o modelo de marcadores somente leitura.
+7. Hosts que não chamam as novas APIs não precisam de mudanças de comportamento; o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação. Verifique o CHANGELOG e o docs.rs para a lista completa de adições, incluindo as novas variantes de `ChartEvent` e as APIs de painéis, Overlays e viewport.
 
 Para tratar explicitamente os eventos de marcadores do 0.2.0 e ao mesmo tempo tolerar variantes adicionais de `ChartEvent`, mantenha um braço curinga assim:
 
@@ -147,7 +161,7 @@ match event {
 ## Compatibilidade e plataforma
 
 - Conjunto de ferramentas: Rust 1.101.0 com edition 2024. O GPUI está fixado em `gpui = "=0.3.0"`.
-- Verificação do ambiente de lançamento: as verificações de lançamento e a publicação são executadas em Linux x86_64 (`ubuntu-latest`); a CI executa builds do workspace e testes headless de `klinegp-core` e GPUI em Linux x86_64 e Windows x86_64; a verificação de janelas reais e as linhas de base de orçamento de desempenho continuam limitadas ao `macOS arm64`.
+- Verificação do ambiente de lançamento: as verificações de lançamento e a publicação são executadas em Linux x86_64 (`ubuntu-latest`); a CI executa builds do workspace e testes headless de `klinegp-core` e GPUI em Linux x86_64 e Windows x86_64; a verificação de janelas reais e as linhas de base de orçamento de desempenho continuam limitadas ao macOS arm64.
 - Licença: Apache-2.0.
 - Persistência: o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação; a versão 0.4 grava o formato `2`.
 

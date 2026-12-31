@@ -23,6 +23,7 @@ pub const MAX_INDICATOR_LINE_WIDTH: f64 = 8.0;
 /// `line_width` 仅对 `Line` / `Step`（含 `Band` 自身边界线）生效，合法范围为
 /// `[MIN_INDICATOR_LINE_WIDTH, MAX_INDICATOR_LINE_WIDTH]`。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IndicatorOutputStyle {
     /// 固定颜色覆盖；`None` 表示沿用 `OutputSpec.color` 语义。
     #[serde(default, skip_serializing_if = "Option::is_none")]

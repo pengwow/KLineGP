@@ -34,6 +34,7 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 | `hotkeys` | `HotkeyBindings` | default | 내장 탐색 키가 켜져 있고 `with_binding` 재정의나 `with_custom_binding` 앱 사용자 지정 단축키가 없습니다. |
 | `zoom_enabled` | `bool` | `true` | 사용자 제스처와 단축키로 확대/축소(휠, 키보드 확대/축소, `ZoomIn`/`ZoomOut`)를 허용합니다. 프로그래밍 방식 `zoom_at_*`는 항상 사용 가능합니다. |
 | `scroll_enabled` | `bool` | `true` | 사용자 제스처와 단축키로 팬(왼쪽 드래그, 키보드 탐색, `Scroll*`)을 허용합니다. 프로그래밍 방식 `scroll_*`와 `set_viewport`는 항상 사용 가능합니다. |
+| `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY`(100) | Overlay 편집 기록 용량입니다. `0`이면 기록을 비활성화합니다. [드로잉과 오버레이](overlays.md)를 참조하세요. |
 
 `display`는 `price_precision`과 `volume_precision`을 포함한 전역 폴백입니다. `SymbolMeta`는 `ChartConfig`의 일부가 아니므로 런타임에 `set_symbol_meta(meta, cx)`로 설정합니다. 심볼 정밀도는 해당 전역 정밀도를 덮어쓰고, 설정하지 않은 심볼 필드는 `display`로 폴백합니다.
 

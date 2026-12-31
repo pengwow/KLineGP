@@ -214,9 +214,16 @@ fn remove_overlay_by_id_deletes_selected_and_unselected_with_existing_event_orde
             },
             ChartEvent::SelectionChanged {
                 selected_overlay: None,
+                selected_overlays: Vec::new(),
+            },
+            ChartEvent::HistoryChanged {
+                can_undo: true,
+                can_redo: false,
+                undo_depth: 3,
+                redo_depth: 0,
             },
         ],
-        "deleting the selected overlay emits OverlaysChanged then SelectionChanged"
+        "deleting the selected overlay emits OverlaysChanged, SelectionChanged then HistoryChanged"
     );
 
     let revision_before_b = state_revision(cx, &view);
@@ -230,10 +237,18 @@ fn remove_overlay_by_id_deletes_selected_and_unselected_with_existing_event_orde
     );
     assert_eq!(
         take_events(&events),
-        vec![ChartEvent::OverlaysChanged {
-            overlays: Vec::new(),
-        }],
-        "deleting an unselected overlay emits only OverlaysChanged"
+        vec![
+            ChartEvent::OverlaysChanged {
+                overlays: Vec::new(),
+            },
+            ChartEvent::HistoryChanged {
+                can_undo: true,
+                can_redo: false,
+                undo_depth: 4,
+                redo_depth: 0,
+            },
+        ],
+        "deleting an unselected overlay emits OverlaysChanged then HistoryChanged"
     );
 }
 

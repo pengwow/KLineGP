@@ -95,6 +95,8 @@ pub enum InputEvent {
         pos: Point,
         /// 按下的按钮。
         button: MouseButton,
+        /// 修饰键快照；`platform` 为平台主修饰键（macOS Command / 其他平台 Ctrl）。
+        modifiers: Modifiers,
     },
     /// 指针移动。
     MouseMove {
@@ -176,6 +178,11 @@ pub enum Interaction {
         /// 手柄锚点下标；整体拖动为 `None`。
         anchor: Option<usize>,
     },
+    /// Shift + 空白处拖动框选中；`start` 为按下时的指针位置。
+    Marquee {
+        /// 框选起点（scene-local 逻辑 px）。
+        start: Point,
+    },
 }
 
 /// 一次状态机调用的几何上下文。
@@ -224,6 +231,8 @@ pub struct InteractionMachine {
     pub(super) overlay_draw: Option<super::overlay::OverlayDrawState>,
     /// P6 overlay 拖动会话（手柄或整体）。
     pub(super) overlay_drag: Option<super::overlay::OverlayDragState>,
+    /// 活动框选矩形（已裁剪到主图 plot）；未达到拖动阈值或未进入框选时为 None。
+    pub(super) marquee_rect: Option<Rect>,
     /// 被 `reset()` 丢弃但尚未从 `ChartState` 删除的草稿 id，下一次 overlay 事件清理。
     pub(super) stale_draft: Option<OverlayId>,
 }
@@ -292,6 +301,12 @@ impl InteractionMachine {
             || self.pending_pan.is_some()
             || self.overlay_draw.is_some()
             || self.overlay_drag.is_some()
+            || matches!(self.interaction, Interaction::Marquee { .. })
+    }
+
+    /// 当前框选矩形（scene-local 逻辑 px）；未在框选拖动中时为 None。
+    pub fn marquee_rect(&self) -> Option<Rect> {
+        self.marquee_rect
     }
 
     /// 处理一个输入事件，返回要应用到 `ChartState` 的动作与 consumed 标志。
@@ -306,7 +321,7 @@ impl InteractionMachine {
     ) -> InputOutcome {
         let mut out = InputOutcome::default();
         match event {
-            InputEvent::MouseDown { pos, button } => {
+            InputEvent::MouseDown { pos, button, .. } => {
                 self.on_mouse_down(state, ctx, pos, button, &mut out);
             }
             InputEvent::MouseMove { pos, pressed } => {
@@ -385,10 +400,19 @@ impl InteractionMachine {
             }
         }
         self.overlay_drag = None;
+        self.marquee_rect = None;
         self.interaction = Interaction::Idle;
         self.pending_pan = None;
         self.pan_bar_width = 0.0;
         self.layout_gesture_plot = None;
+    }
+
+    /// 清除 `reset()` 留下的待删除草稿标记。
+    ///
+    /// 调用方已自行恢复或删除草稿（例如取消 Overlay 编辑事务、工作区恢复替换全部对象）
+    /// 时使用，避免后续 Overlay 事件误删同 id 的新对象。
+    pub fn clear_stale_draft(&mut self) {
+        self.stale_draft = None;
     }
 
     /// 比较 `next` 与当前状态，产出 `SetViewport` / `SetAutoFollow` 差异。

@@ -484,6 +484,7 @@ fn user_gestures_report_hit_down_and_first_visible_pane(cx: &mut TestAppContext)
                 InputEvent::MouseDown {
                     pos: down,
                     button: MouseButton::Left,
+                    modifiers: Default::default(),
                 },
                 cx,
             )
@@ -745,6 +746,7 @@ fn set_viewport_and_noop_paths_emit_no_viewport_action(cx: &mut TestAppContext) 
             InputEvent::MouseDown {
                 pos: pane1_center,
                 button: MouseButton::Left,
+                modifiers: Default::default(),
             },
         ),
     ] {

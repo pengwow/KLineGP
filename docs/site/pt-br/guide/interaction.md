@@ -1,6 +1,6 @@
 ---
 title: Interação e atalhos
-description: Interação com ponteiro, roda e teclado, vinculações padrão de atalhos, navegação por teclado de diálogos e barras de ferramentas e precedência de interação.
+description: Interação com ponteiro, roda e teclado, vinculações padrão de atalhos, navegação por teclado de diálogos e barras de ferramentas, atalhos personalizados da aplicação e precedência de interação.
 ---
 
 # Interação e atalhos
@@ -15,6 +15,8 @@ Esta página descreve como o gráfico responde depois que recebe foco: entrada d
 - Clicar em uma entrada da legenda alterna a visibilidade dessa saída de indicador; a entrada de parâmetros da legenda abre o diálogo de parâmetros.
 - Um separador de painel pode ser arrastado quando o pressionamento cai dentro da tolerância de acerto do separador; `resizing_divider()` informa o arraste ativo do separador.
 - Posicionamento, seleção, arraste do objeto inteiro, edição de alças de âncora e comportamento de bloqueio/ocultação de Overlays são tratados em [Desenho e Overlays](overlays.md); hover e fixação por clique de marcadores, em [Marcadores de eventos](markers.md).
+- O modificador primário da plataforma (Command no macOS, Control nas demais) mais clique alterna um Overlay na seleção sem arrastar; Shift+arrastar sobre a área de plotagem vazia desenha um marquee e seleciona objetos visíveis ao soltar; arrastar qualquer objeto selecionado e desbloqueado move o grupo junto.
+- Enquanto uma edição de texto aguarda o writeback do modal do host, Escape a cancela, um clique fora a cancela e é consumido, a perda de foco a cancela, e outros gestos de ponteiro/roda/teclado são bloqueados; consulte [Desenho e Overlays](overlays.md).
 - Clicar fora do menu agrupado expandido o recolhe; o painel de estilo, o diálogo de parâmetros e o menu agrupado expandido têm precedência sobre cliques no gráfico.
 - `CandleBarClicked` é emitido para um clique esquerdo que atinge um candle do painel principal: o painel de preço principal deve estar visível, o pressionamento e a soltura devem atingir o mesmo slot de candle principal e o mesmo painel, e o ponteiro deve se mover no máximo `DRAG_START_THRESHOLD_PX` (3 px lógicos); desativar o zoom ou a rolagem não suprime a notificação de clique. Áreas vazias, eixos, legenda, ferramenta/sessão de Overlay ativa, bolhas de marcador, barra de ferramentas de Overlay, diálogo de parâmetros, popups do menu agrupado/painel de estilo, banner de nova tentativa, separador, marcador ativo e painel principal oculto não o emitem.
 - O zoom pela roda e o deslocamento por arraste esquerdo emitem `ViewportAction` após os eventos de estado (após `VisibleRangeChanged`) quando mudam de fato o viewport. O zoom pela roda é `Zoom` no painel visível atingido pelo ponteiro; o arraste esquerdo é `Scroll` no painel onde o botão foi pressionado (recorre ao painel atingido se ausente). O teclado `Plus`/`Minus` emite `Zoom`; as setas esquerda/direita / `PageUp` / `PageDown` / `Home` / `End` emitem `Scroll` no primeiro painel visível do layout efetivo; `ViewportActionKind` é `{ Zoom, Scroll }`. Interruptores desativados e gestos sem efeito não emitem `ViewportAction`.
@@ -26,7 +28,7 @@ Esta página descreve como o gráfico responde depois que recebe foco: entrada d
 
 - `zoom_enabled`: a roda do mouse e as ações `HotkeyAction::ZoomIn` / `ZoomOut`, incluindo vinculações personalizadas.
 - `scroll_enabled`: a rolagem por arraste esquerdo, a navegação por teclado com setas / `PageUp` / `PageDown` / `Home` / `End` e as ações `HotkeyAction::Scroll*`, incluindo `ScrollToRealTime`.
-- Quando um interruptor está desligado, a entrada correspondente não altera o viewport nem o acompanhamento automático e, sem sessão Overlay ativa, é retornada sem consumir. As chamadas programáticas `zoom_at_*`, `scroll_*` e `set_viewport` sempre funcionam. Desativar o zoom ou a rolagem desativa apenas os gestos correspondentes e não cancela a notificação `CandleBarClicked`.
+- Quando um interruptor está desligado, a entrada correspondente não altera o viewport nem o acompanhamento automático e, sem sessão Overlay ativa, é retornada sem consumir. As chamadas programáticas `zoom_at_*`, `scroll_*` e `set_viewport` sempre funcionam. Desativar o zoom ou a rolagem desativa apenas os gestos correspondentes e não cancela as notificações `CandleBarClicked`.
 - A prioridade do diálogo de parâmetros, da barra de ferramentas, do desenho e arraste de Overlays, dos marcadores e do arraste de divisórias permanece inalterada.
 - Leia os valores atuais com `zoom_enabled()` / `scroll_enabled()` e altere-os com `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. Os setters apenas gravam configuração: não repintam, não invalidam o cache de cena e não limpam o cursor em cruz, a seleção nem a ferramenta ativa; retornam `false` para um valor igual.
 
@@ -70,7 +72,13 @@ Atalhos usam teclas normalizadas e um conjunto fixo de ações. A enumeração d
 | `ZoomIn` | Aproxima o zoom ao redor do centro da área de plotagem (padrão `+`/`=`). |
 | `ZoomOut` | Afasta o zoom ao redor do centro da área de plotagem (padrão `-`/`_`). |
 | `Cancel` | Cancela a interação atual ou limpa o cursor em cruz (padrão Escape). |
-| `DeleteSelectedOverlay` | Exclui o Overlay selecionado quando não está bloqueado. |
+| `DeleteSelectedOverlay` | Ação legada: exclui o Overlay selecionado primário quando não está bloqueado. Mantida para código existente do host; sem vinculação padrão na 0.7.0. |
+| `CopySelectedOverlays` | Copia todos os Overlays selecionados para o clipboard da visualização (padrão primário da plataforma+C). |
+| `CutSelectedOverlays` | Copia e exclui atomicamente todos os Overlays selecionados desbloqueados; uma seleção mista com bloqueados é rejeitada (padrão primário da plataforma+X). |
+| `PasteOverlays` | Cola o clipboard da visualização com a regra `PasteOffset::Auto` (padrão primário da plataforma+V). |
+| `DuplicateSelectedOverlays` | Duplica a seleção com um deslocamento de tempo fixo (padrão primário da plataforma+D). |
+| `SelectAllOverlays` | Seleciona todos os Overlays visíveis (padrão primário da plataforma+A). |
+| `DeleteSelectedOverlays` | Exclui todos os Overlays selecionados desbloqueados como uma única entrada de histórico (padrão Delete e Backspace). |
 | `ToggleTheme` | Alterna entre os temas base escuro e claro mantendo as sobrescritas. |
 | `Suppress` | Engole a tecla sem executar nenhuma ação. |
 
@@ -89,15 +97,16 @@ Com as teclas integradas ativadas e sem vinculações personalizadas, o gráfico
 | `Plus` (`+`/`=`) | `ZoomIn` |
 | `Minus` (`-`/`_`) | `ZoomOut` |
 | `Escape` | `Cancel`: cancela a interação, fecha menus e diálogos e limpa o cursor em cruz. |
-| `Delete` | `DeleteSelectedOverlay`: age apenas quando um Overlay selecionado está desbloqueado. |
+| Primário da plataforma+C / X / V / D / A | `CopySelectedOverlays` / `CutSelectedOverlays` / `PasteOverlays` / `DuplicateSelectedOverlays` / `SelectAllOverlays`. O modificador primário da plataforma é Command no macOS e Control nas demais. |
+| `Delete` / `Backspace` | `DeleteSelectedOverlays`: remove todos os Overlays selecionados desbloqueados em uma única entrada de histórico; seleções bloqueadas são preservadas. |
 
-`ScrollToRealTime` e `ToggleTheme` não têm atalho padrão; associe-os a teclas por `with_binding`.
+`ScrollToRealTime` e `ToggleTheme` não têm atalho padrão; associe-os a teclas por `with_binding`. Não há vinculações padrão de Desfazer/Refazer; hosts chamam as APIs `undo`/`redo` da visualização. Os padrões de edição da plataforma são resolvidos como uma camada padrão implícita separada: `default_action_for(key, modifiers)` os consulta e a lista explícita `bindings()` permanece vazia. A ordem de resolução é `with_binding` explícito → `with_custom_binding` da aplicação → padrões de edição da plataforma → navegação integrada quando `builtin_enabled` é true; `set_builtin_enabled(false)` também desativa os padrões de edição implícitos.
 - O deslocamento por teclado move `KEYBOARD_PAN_FRACTION = 0.1` da largura da área de plotagem por passo, e o zoom por teclado multiplica ou divide por `KEYBOARD_ZOOM_FACTOR = 1.2`; ambas são constantes da máquina de estados do núcleo.
 
 ### Vinculações personalizadas e substituição em tempo de execução
 
 - Uma vinculação combina uma `HotkeyKey`, um valor `Modifiers` e uma `HotkeyAction`; `HotkeyBinding::new(key, modifiers, action)` a constrói. A correspondência exige que todos os cinco sinalizadores de modificador (`control`, `alt`, `shift`, `platform`, `function`) coincidam exatamente.
-`HotkeyBindings::new()` gera a configuração padrão. `with_binding` (substituição de ação integrada) mapeia `key + modifiers` para um `HotkeyAction` integrado; `custom_bindings()` devolve as associações de ações da aplicação adicionadas com `with_custom_binding`, e `custom_action_for(key, modifiers)` devolve o último `id` personalizado correspondente (last-wins: adicionar de novo o mesmo `key + modifiers` substitui o anterior).
+`HotkeyBindings::new()` gera a configuração padrão. `with_binding` (vinculação de substituição de ação integrada) mapeia `key + modifiers` para um `HotkeyAction` integrado; `custom_bindings()` devolve as vinculações de ações personalizadas da aplicação adicionadas com `with_custom_binding`, e `custom_action_for(key, modifiers)` procura o último `id` personalizado correspondente (last-wins: acrescentar de novo o mesmo `key + modifiers` substitui a entrada anterior).
 - `ChartConfig.hotkeys` define as vinculações iniciais; `hotkeys()` lê o valor atual e `set_hotkeys(hotkeys) -> bool` o substitui em tempo de execução, retornando `false` para um valor igual.
 Quando uma tecla é tratada no gráfico, a ordem de resolução é: checagem de foco do gráfico → edição por teclado do diálogo modal de parâmetros / entrada hex do painel de estilo / navegação por teclado do menu da barra de ferramentas agrupada / Escape dos detalhes do marcador → associações explícitas `with_binding` (`action_for` → `execute_hotkey_action`) → associações `with_custom_binding` (last-wins) → navegação integrada de setas, zoom e Escape controlada por `builtin_enabled`. `set_builtin_enabled(false)` desliga a navegação integrada (`builtin_enabled` lê essa chave) sem desligar as associações personalizadas, que são checadas antes dela.
 
@@ -127,9 +136,9 @@ let changed = view.set_hotkeys(config.hotkeys.clone());
 
 ### Atalhos personalizados da aplicação
 
-- `CustomHotkeyBinding { pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }` (deriva `Clone, Debug, PartialEq, Eq`); `CustomHotkeyBinding::new(id: impl Into<SmolStr>, key: HotkeyKey, modifiers: Modifiers) -> Result<CustomHotkeyBinding, HotkeyBindingError>` exige id UTF-8 não vazio nem só espaços com até 128 bytes (`id` guarda a id da ação em string, máx. 128 bytes UTF-8). Falha retorna `HotkeyBindingError` (enum de erro com `thiserror`: `EmptyId` para id vazio ou só espaços, `IdTooLong` para mais de 128 bytes).
-- `HotkeyBindings::with_custom_binding(binding) -> Self` acrescenta uma associação em estilo builder, `custom_bindings() -> &[CustomHotkeyBinding]` as lista na ordem de inserção e `custom_action_for(key, modifiers) -> Option<&SmolStr>` encontra o id correspondente. Para substituir em vez de acrescentar, reconstrua `HotkeyBindings` a partir de `custom_bindings()`. Não confunda `with_binding(key, modifiers, action)` (sobrescreve um `HotkeyAction` integrado) com `with_custom_binding(binding)` (associa um id de ação da aplicação emitido como evento).
-- As associações personalizadas continuam valendo com `with_builtin_enabled(false)`, pois são avaliadas antes da chave dos atalhos integrados. Uma correspondência sempre consome a tecla (`stop_propagation`), mesmo sem nenhum listener registrado pelo host: não entra em pânico nem move o viewport. Ao corresponder, despacha separadamente `ChartEvent::CustomHotkey { id: SmolStr }` para os callbacks de `subscribe_chart_events` e implementações de `ChartEventListener`; não altera o snapshot de estado do gráfico nem entra no lote de comparação de estado. `klinegp` e `klinegp-gpui` reexportam `SmolStr`, `CustomHotkeyBinding` e `HotkeyBindingError`.
+- `CustomHotkeyBinding { pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }` (deriva `Clone, Debug, PartialEq, Eq`); `CustomHotkeyBinding::new(id: impl Into<SmolStr>, key: HotkeyKey, modifiers: Modifiers) -> Result<CustomHotkeyBinding, HotkeyBindingError>` exige id UTF-8 não em branco com até 128 bytes (`id` guarda a string de id da ação da aplicação, até 128 bytes UTF-8). A validação devolve `HotkeyBindingError` (enum de erro `thiserror`: `EmptyId` para ids vazios ou só com espaços, `IdTooLong` para mais de 128 bytes).
+- `HotkeyBindings::with_custom_binding(binding) -> Self` acrescenta uma vinculação (estilo builder), `custom_bindings() -> &[CustomHotkeyBinding]` as lista na ordem de inserção e `custom_action_for(key, modifiers) -> Option<&SmolStr>` devolve o id correspondente. Para substituir em vez de acrescentar, construa um `HotkeyBindings` novo ou recrie a partir de `custom_bindings()`. Não confunda `with_binding(key, modifiers, action)` (substitui um `HotkeyAction` integrado) com `with_custom_binding(binding)` (associa um id de ação da aplicação emitido como evento).
+- As vinculações personalizadas continuam funcionando quando `with_builtin_enabled(false)` desliga a navegação integrada, porque são executadas antes da chave integrada. Uma vinculação personalizada correspondente sempre consome a tecla (`stop_propagation`), mesmo quando o host não registrou nenhum listener de eventos: nunca entra em pânico e não move o viewport. Ao corresponder, despacha a variante autônoma `ChartEvent::CustomHotkey { id: SmolStr }` para callbacks de `subscribe_chart_events` e implementações de `ChartEventListener`; não altera o instantâneo do estado do gráfico nem entra no lote de comparação de estado. `klinegp` e `klinegp-gpui` reexportam `SmolStr`, `CustomHotkeyBinding` e `HotkeyBindingError`.
 
 ```rust
 use klinegp::{ChartEvent, CustomHotkeyBinding, HotkeyKey, SmolStr};
@@ -178,11 +187,13 @@ let _ = action_id;
 
 ## Limites
 
-- `with_binding` mapeia teclas só para as variantes predefinidas de `HotkeyAction`. `with_custom_binding` não executa callbacks arbitrários dentro do gráfico nem altera o estado diretamente: emite `ChartEvent::CustomHotkey` para os listeners do host, que executam a ação. Também não há sequências arbitrárias de teclas nem atalhos globais do sistema operacional.
+- `with_binding` mapeia teclas só para as variantes predefinidas de `HotkeyAction`. `with_custom_binding` não executa um callback no gráfico nem altera o estado do gráfico; emite `ChartEvent::CustomHotkey` para os listeners do host, e o host realiza a ação. Também não há registro de sequências arbitrárias de teclas nem de atalhos globais do sistema operacional.
 - Os modificadores devem coincidir exatamente; não há correspondência parcial ou por prefixo.
 - A barra de ferramentas agrupada não tem grupos personalizados, reordenação nem busca.
 - Não há armadilha de foco de teclado programática que percorra cada controle um por um.
 - A interação de toque e telas estreitas é fornecida apenas pelos hosts de visualização prévia, não pela própria visualização do gráfico.
+- As vinculações padrão de edição não são devolvidas por `bindings()`; não substituem vinculações explícitas ou personalizadas, e a ação mais antiga `DeleteSelectedOverlay` não tem tecla padrão na 0.7.0.
+- Não há editor de texto embutido nem caminho de entrada por IME; a edição de texto é entregue pelas APIs modais de solicitação/writeback do host (`begin_overlay_text_edit` / `commit_overlay_text_edit` / `cancel_overlay_text_edit`).
 
 ## Relacionado
 

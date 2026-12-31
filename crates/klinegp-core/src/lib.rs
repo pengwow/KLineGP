@@ -53,10 +53,10 @@ pub use indicator::{
     OutputSpec, ParamDialog, SyncStats, create_indicator, default_analysis_indicators,
 };
 pub use input::{
-    Action, ChartState, CrosshairState, DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome,
-    Interaction, InteractionContext, InteractionMachine, KEYBOARD_PAN_FRACTION,
-    KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton, OverlayInteractionContext,
-    PaneInteractionContext, WHEEL_ZOOM_SENSITIVITY,
+    Action, ChartState, CrosshairState, DEFAULT_HISTORY_CAPACITY, DRAG_START_THRESHOLD_PX,
+    InputEvent, InputOutcome, Interaction, InteractionContext, InteractionMachine,
+    KEYBOARD_PAN_FRACTION, KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton, OverlayEditSnapshot,
+    OverlayInteractionContext, PaneInteractionContext, WHEEL_ZOOM_SENSITIVITY,
 };
 pub use layout::{
     AxisLayoutOptions, AxisRange, COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH,
@@ -81,14 +81,15 @@ pub use marker::{
 };
 pub use overlay::{
     DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, HexColorError,
-    OVERLAY_BRUSH_MAX_ANCHORS, OVERLAY_DEFAULT_LINE_WIDTH, OVERLAY_FILL_ALPHA,
-    OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE,
+    OVERLAY_BRUSH_MAX_ANCHORS, OVERLAY_CLIPBOARD_FORMAT_VERSION, OVERLAY_DEFAULT_LINE_WIDTH,
+    OVERLAY_FILL_ALPHA, OVERLAY_HANDLE_HIT_RADIUS, OVERLAY_HANDLE_RADIUS, OVERLAY_HIT_TOLERANCE,
     OVERLAY_LABEL_FONT_SIZE, OVERLAY_MAX_LINE_WIDTH, OVERLAY_MIN_LINE_WIDTH,
     OVERLAY_SNAP_TOLERANCE_PX, OVERLAY_TEXT_FONT_SIZE, OVERLAY_TEXT_MAX_CHARS, Overlay,
-    OverlayColor, OverlayError, OverlayFilter, OverlayHit, OverlayId, OverlayKind,
-    OverlayLineStyle, OverlayPart, OverlayRemoval, OverlayStyle, SnapOptions, fib_levels,
-    format_hex_color, hit_test_overlay, next_overlay_id, overlay_screen_points, parse_hex_color,
-    snap_point, validate_overlays,
+    OverlayClipboard, OverlayClipboardError, OverlayColor, OverlayError, OverlayFilter, OverlayHit,
+    OverlayId, OverlayKind, OverlayLineStyle, OverlayPart, OverlayRemoval, OverlayStyle,
+    OverlayStylePatch, SnapOptions, allocate_overlay_ids, fib_levels, format_hex_color,
+    hit_test_overlay, next_overlay_id, overlay_screen_points, parse_hex_color,
+    select_overlays_in_rect, snap_point, validate_overlay_text, validate_overlays,
 };
 pub use realtime::DirtyFlag;
 pub use scale::{
@@ -120,10 +121,10 @@ pub use scene::{
     build_indicator_step, build_indicator_step_with_blocks, build_last_price_line,
     build_last_price_line_with_style, build_legends, build_legends_with_locale,
     build_legends_with_locale_and_crosshair, build_load_banner, build_load_banner_with_locale,
-    build_markers, build_overlays, build_overlays_with_context, build_pane_axes,
-    build_pane_axes_with_y_axis_ticks, build_pane_axes_with_y_axis_ticks_with_style,
-    build_pane_background, build_pane_crosshair, build_pane_crosshair_with_options,
-    build_pane_crosshair_with_options_and_tooltip_formatter,
+    build_markers, build_overlays, build_overlays_with_context, build_overlays_with_selection,
+    build_pane_axes, build_pane_axes_with_y_axis_ticks,
+    build_pane_axes_with_y_axis_ticks_with_style, build_pane_background, build_pane_crosshair,
+    build_pane_crosshair_with_options, build_pane_crosshair_with_options_and_tooltip_formatter,
     build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
     build_param_dialog, build_price_axis, build_time_axis, compose_chart_scene, decide_lod,
     hide_ticks_under_price_bubble, last_price_tag_geometry, last_price_tag_geometry_with_style,

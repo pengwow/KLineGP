@@ -4,8 +4,12 @@
 //! 带格式版本号的 Overlay JSON 持久化门面（`overlay_store`）；宿主可只依赖本 crate 获得
 //! 同一套 core/gpui 类型。
 
+pub mod clipboard_store;
 pub mod overlay_store;
 
+pub use clipboard_store::{
+    ClipboardEnvelopeError, deserialize_overlay_clipboard, serialize_overlay_clipboard,
+};
 pub use overlay_store::{
     OVERLAY_FORMAT_VERSION, OverlayEnvelope, OverlayEnvelopeError, deserialize_overlays,
     serialize_overlays,
@@ -18,6 +22,13 @@ pub use klinegp_gpui as gpui_adapter;
 
 // core 的模块名与顶层类型直接提升到门面（`theme` 指 core 的主题 token）。
 pub use klinegp_core::*;
+pub use klinegp_gpui::workspace_store;
+pub use klinegp_gpui::workspace_store::{
+    RestoreOptions, RestoreReport, RestoreStrategy, SkippedIndicator, WORKSPACE_FORMAT_VERSION,
+    WORKSPACE_OVERLAY_FORMAT_VERSION, WorkspaceEnvelope, WorkspaceError, WorkspaceIndicator,
+    WorkspaceOverlays, WorkspacePane, apply_workspace, capture_workspace, deserialize_workspace,
+    serialize_workspace,
+};
 // gpui 适配层的模块名与 core 的 `theme` 冲突，因此模块本身经 `gpui_adapter` 暴露；
 // 这里只列出无歧义的常用类型与函数。
 pub use klinegp_gpui::{
@@ -25,11 +36,11 @@ pub use klinegp_gpui::{
     CustomHotkeyBinding, DEFAULT_TEXT_CACHE_CAPACITY, FrameStats, HotkeyAction, HotkeyBinding,
     HotkeyBindingError, HotkeyBindings, HotkeyKey, KLineChartElement, KLineChartPrepaint,
     KLineChartView, MAX_TEXT_CACHE_CAPACITY, OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT,
-    OverlayHandleRect, OverlayToolbarAction, OverlayToolbarButtonLayout, OverlayToolbarLayout,
-    PaintContext, PaintStats, PaneInsert, PointerButton, PointerModifiers, RealtimeStatus,
-    ShapedTextMap, SmolStr, TextCache, TextCacheStats, TextKey, ViewportActionKind,
-    WHEEL_ZOOM_SENSITIVITY, hsla, key_down_core, key_from_keystroke, local_position,
-    modifiers_to_core, mouse_button_to_core, mouse_down_core, mouse_move_core, mouse_up_core,
-    paint_scene, pointer_button, pointer_modifiers, rgba, scroll_core, scroll_dy_spec,
-    scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
+    OverlayClipboardError, OverlayHandleRect, OverlayToolbarAction, OverlayToolbarButtonLayout,
+    OverlayToolbarLayout, PaintContext, PaintStats, PaneInsert, PasteOffset, PointerButton,
+    PointerModifiers, RealtimeStatus, ShapedTextMap, SmolStr, TextCache, TextCacheStats, TextKey,
+    ViewportActionKind, WHEEL_ZOOM_SENSITIVITY, hsla, key_down_core, key_from_keystroke,
+    local_position, modifiers_to_core, mouse_button_to_core, mouse_down_core, mouse_move_core,
+    mouse_up_core, paint_scene, pointer_button, pointer_modifiers, rgba, scroll_core,
+    scroll_dy_spec, scroll_pixel_delta, wheel_factor, wheel_zoom_factor,
 };

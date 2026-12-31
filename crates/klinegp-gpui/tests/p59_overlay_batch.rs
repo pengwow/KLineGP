@@ -318,10 +318,18 @@ fn remove_overlays_handles_duplicates_locked_unknown_and_batches_events(cx: &mut
     );
     assert_eq!(
         take_events(&events),
-        vec![ChartEvent::OverlaysChanged {
-            overlays: remaining,
-        }],
-        "a batch deletion emits exactly one OverlaysChanged and no SelectionChanged when nothing was selected"
+        vec![
+            ChartEvent::OverlaysChanged {
+                overlays: remaining,
+            },
+            ChartEvent::HistoryChanged {
+                can_undo: true,
+                can_redo: false,
+                undo_depth: 7,
+                redo_depth: 0,
+            },
+        ],
+        "a batch deletion emits exactly one OverlaysChanged and no SelectionChanged when nothing was selected, then HistoryChanged"
     );
 }
 
@@ -364,6 +372,13 @@ fn remove_overlays_clears_selection_with_single_merged_event_batch(cx: &mut Test
             },
             ChartEvent::SelectionChanged {
                 selected_overlay: None,
+                selected_overlays: Vec::new(),
+            },
+            ChartEvent::HistoryChanged {
+                can_undo: true,
+                can_redo: false,
+                undo_depth: 5,
+                redo_depth: 0,
             },
         ],
         "OverlaysChanged precedes SelectionChanged and is emitted exactly once for the whole batch"
@@ -531,10 +546,18 @@ fn remove_overlays_matching_unlocked_filter_only_deletes_unmatched_locked_kept(
     );
     assert_eq!(
         take_events(&events),
-        vec![ChartEvent::OverlaysChanged {
-            overlays: overlays(cx, &view),
-        }],
-        "matching deletion emits one merged OverlaysChanged"
+        vec![
+            ChartEvent::OverlaysChanged {
+                overlays: overlays(cx, &view),
+            },
+            ChartEvent::HistoryChanged {
+                can_undo: true,
+                can_redo: false,
+                undo_depth: 9,
+                redo_depth: 0,
+            },
+        ],
+        "matching deletion emits one merged OverlaysChanged then HistoryChanged"
     );
 }
 

@@ -1,6 +1,6 @@
 ---
 title: 핵심 데이터 타입
-description: klinegp-core가 내보내는 핵심 데이터, 지표, 오버레이, 마커, 레이아웃, 테마, 이벤트 타입의 필드 수준 참조.
+description: klinegp-core가 내보내는 핵심 데이터, 지표, 오버레이, 클립보드, 마커, 레이아웃, 워크스페이스, 테마, 이벤트 타입의 필드 수준 참조.
 ---
 
 # 핵심 데이터 타입
@@ -60,7 +60,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `OutputColor` | `{ Palette(u8), Volume, Sign, Midpoint, Rising }` 테마 색상 의미. |
 | `IndicatorCatalog` / `IndicatorCatalogBuilder` | View 간 공유 읽기 전용 정의 디렉터리(`&mut self`에서 `register(Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>`, `build()`, `get`, `len`, `is_empty`, `ids`, `catalog.build(&CustomIndicatorKey)`). `set_indicator_catalog`로 View에 장착. |
 | `IndicatorOutputStyle` | 출력별 스타일 재정의 `{ color: Option<Color>, line_width: Option<f64> }`(`Default` 전부 `None`, `validate()`는 `line_width`를 `0.5..=8.0`으로 제한). `set_indicator_output_style`, `clear_indicator_output_style`, `indicator_output_style`로 관리. |
-| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | 캡처 전용 스냅샷 `{ spec, pane, y_axis_id, outputs }`(`view.indicator_snapshots()` / `IndicatorSet::snapshots()`). `spec` serde `tag = "type"`은 `"builtin"`(`kind`, `params`) 또는 `"custom"`(`definition`, `params`), 출력은 `{ visible: bool(기본 true), style: Option<IndicatorOutputStyle>(기본값이면 생략) }`. 헬퍼 `to_indicator_spec()`, `builtin_key()`. |
+| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | 캡처 전용 스냅샷 `{ spec, pane, y_axis_id, outputs }`(`view.indicator_snapshots()` / `IndicatorSet::snapshots()`). `spec` 태그 `"type"` = `"builtin"`(`kind`, `params`) 또는 `"custom"`(`definition`, `params`), 출력 `{ visible: bool (default true), style: Option<IndicatorOutputStyle> }`(기본 스타일은 생략). 헬퍼 `to_indicator_spec()`, `builtin_key()`. |
 | `OutputId` | `pub struct OutputId(pub usize)`. 0 기반 출력 인덱스. |
 
 ## 오버레이 및 마커 타입
@@ -78,6 +78,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `DataPoint` | `{ time_ms: f64, price: f64 }`: 연속 UTC 밀리초 시간과 원시 가격. |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`. 기본 허용 오차는 8 논리 px입니다. |
 | `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; 기록 버전 `OVERLAY_FORMAT_VERSION`은 `2`이고 `deserialize_overlays`는 `1..=2`(`1`과 `2`)를 허용합니다. |
+| `OverlayClipboard` | `{ version: u32, overlays: Vec<Overlay> }`; `OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`; `OverlayClipboard::new(overlays)`는 비어 있지 않음, 각 Overlay, 고유 id를 검증하며 페이로드의 원래 id를 보존합니다. |
+| `OverlayClipboardError` | GPUI 붙여넣기/복제 실패: `InvalidClipboard`, `InvalidOffset`, `InsufficientBarSpacing`, `Overlay(OverlayError)`, `IdExhausted`; 모든 실패 경로는 부작용이 없습니다. |
+| `ClipboardEnvelopeError` | 파사드 JSON 오류: `Json`, `UnsupportedVersion { found, expected }`, `Empty`, `InvalidOverlay { index, source }`, `DuplicateId { index, id }`; `serialize_overlay_clipboard` / `deserialize_overlay_clipboard`가 v1 봉투를 노출합니다. |
+| `PasteOffset` | `paste_overlays`용 `{ Auto, None, Data { time_ms, price } }`. `Auto`는 클립보드 경계 상자 중심을 십자선에 매핑하거나 10바 상당 시간 이동으로 폴백하고, `None`은 앵커를 유지하며, `Data`는 균일한 유한 델타를 더합니다. |
+| `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>`; `Overlay::validate`와 호스트 모달 커밋이 공유하는 텍스트 규칙(비어 있지 않고, 제어 문자/줄바꿈 없음, 최대 `OVERLAY_TEXT_MAX_CHARS = 160` 유니코드 스칼라 값; 텍스트가 아닌 종류는 `UnexpectedText` 반환). |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`. 호스트가 소유하는 읽기 전용 마커 데이터. |
 | `MarkerId` | `pub struct MarkerId(pub u64)`. 호스트가 할당하며 마커 목록 내에서 고유합니다. |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` 또는 `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
@@ -103,6 +108,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`(논리 px). |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`. |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`. |
+| `ChartSceneInput` | 공개 씬 구성 입력. 0.7.0부터 `selected_overlays: &[OverlayId]`(그리기 순서의 다중 선택)와 `marquee: Option<Rect>`(활성 마퀴 사각형)를 포함합니다. 외부 구조체 리터럴을 업데이트하세요. 두 필드 모두 대여 참조입니다. |
 
 ## 테마, 표시 및 서식 타입
 
@@ -126,8 +132,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | 타입 | 필드와 의미 |
 |---|---|
-| `ChartEvent` | 13개 변형: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`에 단독 디스패치 `CustomHotkey`가 더해짐. |
-| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`; `new`는 공백 id(`EmptyId`)나 128바이트 초과(`IdTooLong`)를 거부. `HotkeyBindings::with_custom_binding`(내장 `with_binding`과 구분)으로 바인딩하고 `ChartEvent::CustomHotkey { id: SmolStr }` 발생. |
+| `ChartEvent` | 16개 변형: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged { selected_overlay, selected_overlays }`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, `CustomHotkey`, `OverlayTextEditRequested { overlay, current_text }`, `OverlayTextEditClosed { overlay, committed }`. |
+| `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`; `RestoreStrategy`는 `{ Strict, SkipUnknown }`(기본 `Strict`). `SkipUnknown`은 등록되지 않은 사용자 정의 지표 정의만 건너뛰고 `RestoreReport`에 `SkippedIndicator { index, id, definition, reason }`를 기록합니다. |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`; `WORKSPACE_FORMAT_VERSION = 1`, 중첩 Overlay 버전 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`. `WorkspacePane`은 `{ pane, kind, height_ratio, y_axes }`를 가집니다. |
+| `WorkspaceError` | `Json`, `UnsupportedVersion`, `UnsupportedOverlayVersion`, `InvalidOverlay`, `DuplicateOverlayId`, `DuplicateIndicatorId`, `DuplicatePaneId`, `UnknownPane`, `UnknownIndicatorInPane`, `UnknownIndicator`, 매개변수/범위 오류를 포함한 엄격한 코덱/복원 실패 변형. 모든 실패는 뷰를 변경하지 않습니다. |
+| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`; `new`는 공백 id(`EmptyId`)나 `> 128`바이트(`IdTooLong`)를 거부. `HotkeyBindings::with_custom_binding`(내장 `with_binding`과 구분)으로 바인딩하고 `ChartEvent::CustomHotkey { id: SmolStr }` 발생. |
 | `ViewportActionKind` | `{ Zoom, Scroll }`: `ViewportAction`의 동작 종류. |
 | `ChartEventListener` | 복제 가능한 콜백 테이블이며 `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler`, `dispatch`를 가집니다. |
 | `ChartEventSubscriptionId` | `ChartEventListener`가 할당하는 단조 구독 ID. 제거 후 재사용되지 않습니다. |
@@ -146,6 +155,6 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 - [데이터 연동](data-integration.md) — `Series`, `DataLoader`, `Tick`의 실제 사용.
 - [지표](indicators.md) — 내장 지표 카탈로그와 매개변수 규칙.
 - [드로잉과 오버레이](overlays.md) — Overlay 도구, 스타일링, `overlay_store` 영속화.
-- [이벤트 마커](markers.md) — 마커 검증, 레이아웃, 인터랙션.
+- [이벤트 마커](markers.md) — 마커 검증, 레이아웃, 상호작용.
 - [이벤트](events.md) — `ChartEvent` 페이로드와 디스패치 순서.
 - [시작하기](getting-started.md) — 크레이트를 설치하고 예제를 실행합니다.

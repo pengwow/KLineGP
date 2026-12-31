@@ -1116,6 +1116,8 @@ impl TuiApp {
             indicators: &self.indicators,
             overlays: self.state.overlays(),
             selected_overlay: self.state.selected_overlay(),
+            selected_overlays: self.state.selected_overlays(),
+            marquee: None,
             crosshair: self.state.crosshair(),
             dialog: None,
             load_status: &load_status,

@@ -15,19 +15,19 @@ use crate::layout::{PaneKind, SolvedLayout, solve_y_axes};
 use crate::marker::{MarkerFrameLayout, layout_marker_frame};
 use crate::scale::{PriceScale, Viewport};
 use crate::scene::{
-    OverlayRenderContext, Scene, SceneBuilder, build_candles_with_style, build_indicator_band,
-    build_indicator_band_with_blocks, build_indicator_circles_with_blocks_and_style,
-    build_indicator_circles_with_style, build_indicator_histogram_with_blocks_and_style,
-    build_indicator_histogram_with_style, build_indicator_lines_with_blocks_and_style,
-    build_indicator_lines_with_style, build_indicator_step, build_indicator_step_with_blocks,
-    build_last_price_line_with_style, build_legends_with_locale_and_crosshair,
-    build_load_banner_with_locale, build_markers, build_overlays_with_context,
-    build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
-    build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
-    build_param_dialog, last_price_tag_geometry_with_style,
+    Layer, OverlayRenderContext, Prim, Scene, SceneBuilder, build_candles_with_style,
+    build_indicator_band, build_indicator_band_with_blocks,
+    build_indicator_circles_with_blocks_and_style, build_indicator_circles_with_style,
+    build_indicator_histogram_with_blocks_and_style, build_indicator_histogram_with_style,
+    build_indicator_lines_with_blocks_and_style, build_indicator_lines_with_style,
+    build_indicator_step, build_indicator_step_with_blocks, build_last_price_line_with_style,
+    build_legends_with_locale_and_crosshair, build_load_banner_with_locale, build_markers,
+    build_overlays_with_selection, build_pane_axes_with_y_axis_ticks_with_style,
+    build_pane_background, build_pane_crosshair_with_options_and_tooltip_formatter_and_style,
+    build_pane_grid, build_param_dialog, last_price_tag_geometry_with_style,
     price_tick_text_overlaps_bubble_with_font_size,
 };
-use crate::theme::Theme;
+use crate::theme::{Color, Theme};
 use crate::tooltip_formatter::TooltipFormatter;
 
 /// 组装场景时使用的字号/间距度量（逻辑 px）。GPUI 使用默认像素常量；
@@ -75,6 +75,10 @@ pub struct ChartSceneInput<'a> {
     pub overlays: &'a [crate::overlay::Overlay],
     /// 当前选中的叠加层。
     pub selected_overlay: Option<crate::overlay::OverlayId>,
+    /// 当前全部选中的叠加层（按绘制顺序）；多选时绘制非手柄高亮。
+    pub selected_overlays: &'a [crate::overlay::OverlayId],
+    /// 活动框选矩形（scene-local 逻辑 px）；未框选时为 None。
+    pub marquee: Option<Rect>,
     /// 当前十字光标状态。
     pub crosshair: Option<crate::input::CrosshairState>,
     /// 参数弹窗状态。
@@ -142,6 +146,8 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
     let indicators = input.indicators;
     let overlays = input.overlays;
     let selected_overlay = input.selected_overlay;
+    let selected_overlays = input.selected_overlays;
+    let marquee = input.marquee;
     let crosshair = input.crosshair;
     let dialog = input.dialog;
     let load_status = input.load_status;
@@ -470,10 +476,11 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
             price_axis: primary_price_axis,
             display: display_options,
         };
-        let _ = build_overlays_with_context(
+        let _ = build_overlays_with_selection(
             &mut builder,
             overlays,
             selected_overlay,
+            selected_overlays,
             series,
             viewport,
             plot,
@@ -506,6 +513,95 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
             card_active,
         );
         let _ = build_markers(&mut builder, &marker_layout, markers, plot, theme);
+    }
+    if main_visible
+        && let (Some(rect), Some(plot)) = (marquee, primary_plot)
+        && plot.is_valid()
+        && rect.x.is_finite()
+        && rect.y.is_finite()
+        && rect.width.is_finite()
+        && rect.height.is_finite()
+    {
+        let left = rect.left().max(plot.left());
+        let right = rect.right().min(plot.right());
+        let top = rect.top().max(plot.top());
+        let bottom = rect.bottom().min(plot.bottom());
+        if right >= left && bottom >= top {
+            let selection = Rect::new(
+                left,
+                top,
+                (right - left).max(1e-9),
+                (bottom - top).max(1e-9),
+            );
+            let clip = builder.clip(plot);
+            builder.push(
+                Layer::Crosshair,
+                Some(clip),
+                Prim::Quad {
+                    rect: selection,
+                    color: Color {
+                        a: 0x33,
+                        ..theme.crosshair
+                    },
+                    corner_radius: 0.0,
+                },
+            );
+            let corners = [
+                (
+                    crate::geometry::Point {
+                        x: selection.left(),
+                        y: selection.top(),
+                    },
+                    crate::geometry::Point {
+                        x: selection.right(),
+                        y: selection.top(),
+                    },
+                ),
+                (
+                    crate::geometry::Point {
+                        x: selection.right(),
+                        y: selection.top(),
+                    },
+                    crate::geometry::Point {
+                        x: selection.right(),
+                        y: selection.bottom(),
+                    },
+                ),
+                (
+                    crate::geometry::Point {
+                        x: selection.right(),
+                        y: selection.bottom(),
+                    },
+                    crate::geometry::Point {
+                        x: selection.left(),
+                        y: selection.bottom(),
+                    },
+                ),
+                (
+                    crate::geometry::Point {
+                        x: selection.left(),
+                        y: selection.bottom(),
+                    },
+                    crate::geometry::Point {
+                        x: selection.left(),
+                        y: selection.top(),
+                    },
+                ),
+            ];
+            for (from, to) in corners {
+                builder.push(
+                    Layer::Crosshair,
+                    Some(clip),
+                    Prim::Line {
+                        from,
+                        to,
+                        width: 1.0,
+                        color: theme.crosshair,
+                        dash: None,
+                    },
+                );
+            }
+        }
     }
     // 标记详情卡（hover/active）显示时只抑制 OHLC tooltip 文本框：复用现有 formatter
     // 的空行回调，不改宿主配置；十字线与轴气泡照常绘制。
@@ -729,6 +825,14 @@ mod tests {
     }
 
     fn compose_fixture(layout: &ChartLayout, metrics: SceneMetrics) -> BuiltScene {
+        compose_fixture_with_marquee(layout, metrics, None)
+    }
+
+    fn compose_fixture_with_marquee(
+        layout: &ChartLayout,
+        metrics: SceneMetrics,
+        marquee: Option<Rect>,
+    ) -> BuiltScene {
         let series = sample_series();
         let mut indicators = IndicatorSet::from_bindings(&default_analysis_indicators());
         let _ = indicators.sync_all(&series);
@@ -756,6 +860,8 @@ mod tests {
             indicators: &indicators,
             overlays: &[],
             selected_overlay: None,
+            selected_overlays: &[],
+            marquee,
             crosshair: None,
             dialog: None,
             load_status: &load_status,
@@ -772,6 +878,55 @@ mod tests {
             metrics,
         };
         compose_chart_scene(&input)
+    }
+
+    #[test]
+    fn marquee_rect_is_drawn_only_while_active() {
+        let layout = ChartLayout::single_main();
+        let rest = compose_fixture(&layout, SceneMetrics::default());
+        let marquee = Rect::new(100.0, 100.0, 200.0, 120.0);
+        let active = compose_fixture_with_marquee(&layout, SceneMetrics::default(), Some(marquee));
+        assert_eq!(active.scene.prims.len(), rest.scene.prims.len() + 5);
+
+        let fill_color = crate::theme::Color {
+            a: 0x33,
+            ..Theme::dark().crosshair
+        };
+        let fills: Vec<_> = active
+            .scene
+            .prims
+            .iter()
+            .filter(|scene_prim| {
+                matches!(
+                    &scene_prim.prim,
+                    crate::scene::Prim::Quad { rect, color, .. }
+                        if *rect == marquee && *color == fill_color
+                )
+            })
+            .collect();
+        assert_eq!(fills.len(), 1);
+        assert_eq!(fills[0].layer, crate::scene::Layer::Crosshair);
+        assert!(fills[0].clip.is_some());
+
+        let border_count = |built: &BuiltScene| {
+            built
+                .scene
+                .prims
+                .iter()
+                .filter(|scene_prim| {
+                    matches!(
+                        &scene_prim.prim,
+                        crate::scene::Prim::Line { width, color, .. }
+                            if *width == 1.0 && *color == Theme::dark().crosshair
+                    )
+                })
+                .count()
+        };
+        assert_eq!(border_count(&active), border_count(&rest) + 4);
+        assert!(!rest.scene.prims.iter().any(|scene_prim| {
+            matches!(&scene_prim.prim,
+                crate::scene::Prim::Quad { color, .. } if *color == fill_color)
+        }));
     }
 
     fn price_tick(y: f64) -> PriceTick {

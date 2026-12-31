@@ -33,9 +33,12 @@ pub enum ViewportActionKind {
 /// View 按 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、
 /// `SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、
 /// `MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、
-/// `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` 的固定顺序派发状态批次。
+/// `HistoryChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`
+/// 的固定顺序派发状态批次。
 /// `CustomHotkey`（枚举顺序位于 `PaneDividerDragged` 之后）在自定义热键命中时单独派发，
 /// 不参与状态快照批次。
+/// `OverlayTextEditRequested` 与 `OverlayTextEditClosed` 同样作为动作事件派发：
+/// 请求只带当前文本，不修改图表状态；关闭事件排在本次提交产生的状态事件之后。
 /// 同一次状态操作同时产生状态事件与动作事件时，状态事件在前、动作事件在后。
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -69,8 +72,10 @@ pub enum ChartEvent {
     },
     /// 当前选中的 Overlay 变化（含取消选择）。
     SelectionChanged {
-        /// 变化后的选中 id；`None` 表示无选择。
+        /// 变化后的 primary 选中 id；`None` 表示无选择。
         selected_overlay: Option<OverlayId>,
+        /// 变化后的全部选中 id（按 Overlay 绘制顺序）；空表示无选择。
+        selected_overlays: Vec<OverlayId>,
     },
     /// 当前活动画线工具变化（含切回选择模式）。
     OverlayToolChanged {
@@ -101,6 +106,19 @@ pub enum ChartEvent {
         panes: Vec<Pane>,
         /// 变化后的最大化窗格；`None` 表示未最大化。
         maximized: Option<PaneId>,
+    },
+    /// Overlay 编辑历史的可撤销/可重做能力与栈深度变化（编辑、撤销、重做、清空或恢复）。
+    ///
+    /// 能力位只报告历史栈是否非空，不包含参数弹窗、文本编辑或指针手势等临时门禁。
+    HistoryChanged {
+        /// 是否存在可撤销历史条目。
+        can_undo: bool,
+        /// 是否存在可重做历史条目。
+        can_redo: bool,
+        /// 可撤销条目数。
+        undo_depth: usize,
+        /// 可重做条目数。
+        redo_depth: usize,
     },
     /// 一次缩放/平移动作实际改变视口后（在 `VisibleRangeChanged` 之后），`kind` 区分动作。
     ViewportAction {
@@ -133,6 +151,23 @@ pub enum ChartEvent {
     CustomHotkey {
         /// 应用自定义动作标识。
         id: SmolStr,
+    },
+    /// 恢复路径（宿主模态回写）下请求宿主编辑指定文本类 Overlay。
+    ///
+    /// 携带进入编辑时的文本；View 不创建内联输入框、不消费字符输入，等待宿主调用
+    /// `commit_overlay_text_edit` 或 `cancel_overlay_text_edit` 结束本次编辑。
+    OverlayTextEditRequested {
+        /// 进入编辑的文本类 Overlay。
+        overlay: OverlayId,
+        /// 进入编辑时的当前文本。
+        current_text: String,
+    },
+    /// 一次文本编辑会话结束（提交、取消或对象失效/工作区恢复导致自动取消）。
+    OverlayTextEditClosed {
+        /// 本次编辑会话的对象。
+        overlay: OverlayId,
+        /// 是否按宿主提交写回了文本；取消/自动取消/同值关闭为 false。
+        committed: bool,
     },
 }
 

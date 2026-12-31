@@ -22,33 +22,34 @@ use gpui::{
 use klinegp_core::indicator::{
     CustomIndicatorKey, IndicatorBuildError, IndicatorCatalog, IndicatorDefId, IndicatorDefinition,
     IndicatorDefinitionError, IndicatorId, IndicatorKey, IndicatorOutputStyle, IndicatorRegistry,
-    IndicatorRuntime, IndicatorSnapshot, IndicatorSpec,
+    IndicatorRuntime, IndicatorSnapshot, IndicatorSnapshotSpec, IndicatorSpec,
 };
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::marker::{
     ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, validate_markers,
 };
 use klinegp_core::overlay::{
-    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayColor, OverlayError, OverlayFilter,
-    OverlayHit, OverlayId, OverlayKind, OverlayRemoval, OverlayStyle, hit_test_overlay,
-    overlay_screen_points,
+    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayClipboard,
+    OverlayClipboardError as CoreOverlayClipboardError, OverlayColor, OverlayError, OverlayFilter,
+    OverlayHit, OverlayId, OverlayKind, OverlayRemoval, OverlayStyle, OverlayStylePatch,
+    allocate_overlay_ids, hit_test_overlay, overlay_screen_points, validate_overlay_text,
 };
 use klinegp_core::{
     Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome, BuiltScene,
     COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartSceneInput,
-    ChartState, ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT,
-    DEFAULT_RIGHT_PADDING_RATIO, DRAG_START_THRESHOLD_PX, DataLoader, DataLoaderController,
-    DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions, DividerMachine, HexColorError,
-    IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
-    InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
-    LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION, Modifiers,
-    MouseButton as CoreMouseButton, Pane, PaneAxisScales, PaneId, PaneInteractionContext, PaneKind,
-    PaneYAxisLayout, ParamDialog, Period, Point as CorePoint, PriceAxisStyle, PriceScale,
-    PriceScaleMode, PriceTick, Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription,
-    RealtimeUpdate, Rect, RequestTicket, Scene, SceneMetrics, Series, SeriesError, SolvedLayout,
-    SubscribeRequest, SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme,
-    ThemeOverrides, Tick, TickOutcome, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
-    auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
+    ChartState, ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_HISTORY_CAPACITY,
+    DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DRAG_START_THRESHOLD_PX, DataLoader,
+    DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
+    DividerMachine, HexColorError, IndicatorBinding, IndicatorSet, InputEvent, Interaction,
+    InteractionContext, InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError,
+    LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION,
+    Modifiers, MouseButton as CoreMouseButton, Pane, PaneAxisScales, PaneId,
+    PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
+    PriceAxisStyle, PriceScale, PriceScaleMode, PriceTick, Prim, RealtimeSink, RealtimeSinkClosed,
+    RealtimeSubscription, RealtimeUpdate, Rect, RequestTicket, Scene, SceneMetrics, Series,
+    SeriesError, SolvedLayout, SubscribeRequest, SvgExportError, SvgExportOptions, SymbolId,
+    SymbolMeta, Theme, ThemeOverrides, Tick, TickOutcome, TimeTick, TooltipFormatter, Viewport,
+    YAxis, YAxisId, auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
     default_analysis_indicators, divider_at, export_scene_svg, format_hex_color, index_to_x,
     is_auto_follow, legend_hit, parse_hex_color, price_to_y, solve_layout, solve_y_axes,
     visible_range, x_to_index, y_to_price, zoom_at,
@@ -77,6 +78,10 @@ use crate::overlay_toolbar_groups::{
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 use crate::realtime::{RealtimeStatus, SubscriptionGuard};
 use crate::text::{TextCache, TextCacheStats, TextKey};
+use crate::workspace_store::{
+    RestoreOptions, RestoreReport, RestoreStrategy, SkippedIndicator, WorkspaceEnvelope,
+    WorkspaceError, WorkspaceIndicator,
+};
 
 /// KLineChartView 的构造配置（P4 多 pane 与指标、P22 主图形态）。
 #[derive(Clone, Debug)]
@@ -145,6 +150,8 @@ pub struct ChartConfig {
     /// ScrollToRealTime）；默认 true。程序化 `scroll_*` / `set_viewport` 始终可用；
     /// 禁用不重绘、不清选择/十字光标，Overlay 绘制/拖动优先级不变。
     pub scroll_enabled: bool,
+    /// Overlay 编辑历史容量；默认 [`DEFAULT_HISTORY_CAPACITY`]，`0` 禁用历史记录。
+    pub history_capacity: usize,
 }
 
 impl Default for ChartConfig {
@@ -173,6 +180,7 @@ impl Default for ChartConfig {
             hotkeys: HotkeyBindings::default(),
             zoom_enabled: true,
             scroll_enabled: true,
+            history_capacity: DEFAULT_HISTORY_CAPACITY,
         }
     }
 }
@@ -186,6 +194,43 @@ impl ChartConfig {
             ..Self::default()
         }
     }
+}
+
+/// 粘贴偏移模式。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PasteOffset {
+    /// 有主图十字光标时把片段锚点包围盒中心映射到十字光标时间/价格；
+    /// 否则按相邻 closed bar 跨度中位数 ×10 平移时间、价格不变。
+    Auto,
+    /// 保持原始锚点坐标。
+    None,
+    /// 所有锚点统一平移给定的时间（毫秒）与价格位移。
+    Data {
+        /// 时间位移（UTC 毫秒）。
+        time_ms: f64,
+        /// 价格位移（原始价格单位）。
+        price: f64,
+    },
+}
+
+/// Overlay 剪贴板/再制失败原因；所有失败路径均零副作用。
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum OverlayClipboardError {
+    /// 片段版本不受支持、为空或 id 重复。
+    #[error("invalid overlay clipboard")]
+    InvalidClipboard,
+    /// 非有限或平移后越界的数据位移。
+    #[error("invalid paste offset")]
+    InvalidOffset,
+    /// 无十字光标且 closed bar 不足两根、周期又没有固定名义跨度。
+    #[error("insufficient bar spacing to place pasted overlays")]
+    InsufficientBarSpacing,
+    /// 单个 Overlay 校验失败。
+    #[error(transparent)]
+    Overlay(#[from] OverlayError),
+    /// 可用 OverlayId 不足。
+    #[error("overlay id space is exhausted")]
+    IdExhausted,
 }
 
 /// 新建指标窗格的插入位置。
@@ -584,6 +629,13 @@ pub struct KLineChartView {
     /// 画笔激活时鼠标左键按下前的 Overlay 数量；松开时若草稿被删（单击未拖动画出笔迹），
     /// 用于恢复画笔激活态，避免一次性工具被单击消耗。
     armed_brush_click: Option<usize>,
+    /// 当前 Overlay 指针手势是否拥有 ChartState 编辑事务（拖动/多锚点或画笔绘制）。
+    /// 宿主显式事务不置位；手势结束时据此提交或取消。
+    gesture_transaction_active: bool,
+    /// View 内部最近一次复制/剪切片段，供热键粘贴使用；不进入持久化或事件。
+    overlay_clipboard: Option<OverlayClipboard>,
+    /// 恢复路径（宿主模态回写）下正在等待宿主提交/取消的文本类 Overlay。
+    overlay_text_edit: Option<OverlayId>,
 }
 
 /// 样式面板 hex 输入框的目标对象、临时文本缓冲与校验失败标记。
@@ -603,6 +655,7 @@ struct EventSnapshot {
     crosshair: Option<CrosshairState>,
     overlays: Vec<Overlay>,
     selected: Option<OverlayId>,
+    selected_overlays: Vec<OverlayId>,
     tool: Option<OverlayKind>,
     markers_revision: u64,
     hovered_marker: Option<MarkerId>,
@@ -610,6 +663,8 @@ struct EventSnapshot {
     realtime_status: RealtimeStatus,
     panes: Vec<Pane>,
     maximized: Option<PaneId>,
+    /// `(can_undo, can_redo, undo_depth, redo_depth)`；仅比较历史栈能力。
+    history: (bool, bool, usize, usize),
 }
 
 impl KLineChartView {
@@ -635,12 +690,14 @@ impl KLineChartView {
             bar_width: config.bar_width,
             right_padding_ratio: config.right_padding_ratio,
         };
+        let mut state = ChartState::new(initial_viewport, true);
+        let _ = state.set_history_capacity(config.history_capacity);
         let theme_base = theme;
         let theme = config.theme_overrides.apply_to(&theme_base);
         Self {
             series,
             symbol_meta: None,
-            state: ChartState::new(initial_viewport, true),
+            state,
             machine: InteractionMachine::new(),
             theme,
             theme_base,
@@ -699,6 +756,9 @@ impl KLineChartView {
             candle_click: None,
             touch_overlay_gesture: None,
             armed_brush_click: None,
+            gesture_transaction_active: false,
+            overlay_clipboard: None,
+            overlay_text_edit: None,
         }
     }
 
@@ -721,7 +781,11 @@ impl KLineChartView {
         self.indicators.rebuild_all(&self.series);
         self.auto_load_older_armed = true;
         self.scene_cache = None;
+        let cancelled_gesture = self.cancel_gesture_transaction();
         self.machine.reset();
+        if cancelled_gesture {
+            self.machine.clear_stale_draft();
+        }
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.viewport_gesture_pane = None;
         self.candle_click = None;
@@ -907,7 +971,11 @@ impl KLineChartView {
         let _ = self.state.apply(Action::SetAutoFollow(true));
         let _ = self.state.apply(Action::SetCrosshair(None));
         let _ = self.divider.end();
+        let cancelled_gesture = self.cancel_gesture_transaction();
         self.machine.reset();
+        if cancelled_gesture {
+            self.machine.clear_stale_draft();
+        }
         self.viewport_gesture_pane = None;
         self.candle_click = None;
         self.touch_overlay_gesture = None;
@@ -976,7 +1044,11 @@ impl KLineChartView {
             LoadApply::Stale | LoadApply::Ignored => {}
             LoadApply::Replaced { .. } => {
                 self.indicators.rebuild_all(&self.series);
+                let cancelled_gesture = self.cancel_gesture_transaction();
                 self.machine.reset();
+                if cancelled_gesture {
+                    self.machine.clear_stale_draft();
+                }
                 let _ = self.state.apply(Action::SetCrosshair(None));
                 self.viewport_gesture_pane = None;
                 self.candle_click = None;
@@ -1755,6 +1827,7 @@ impl KLineChartView {
     }
 
     fn event_snapshot(&self) -> EventSnapshot {
+        let (undo_depth, redo_depth) = self.state.history_depth();
         EventSnapshot {
             viewport: self.state.viewport(),
             auto_follow: self.state.auto_follow(),
@@ -1763,6 +1836,7 @@ impl KLineChartView {
             crosshair: self.state.crosshair(),
             overlays: self.state.overlays().to_vec(),
             selected: self.state.selected_overlay(),
+            selected_overlays: self.state.selected_overlays().to_vec(),
             tool: self.state.active_overlay_tool(),
             markers_revision: self.markers_revision,
             hovered_marker: self.hovered_marker,
@@ -1770,6 +1844,7 @@ impl KLineChartView {
             realtime_status: self.realtime_status.clone(),
             panes: self.layout.panes.clone(),
             maximized: self.maximized_pane,
+            history: (undo_depth > 0, redo_depth > 0, undo_depth, redo_depth),
         }
     }
 
@@ -1797,6 +1872,7 @@ impl KLineChartView {
         let bar_count = self.series.len();
         let crosshair = self.state.crosshair();
         let selected = self.state.selected_overlay();
+        let selected_overlays = self.state.selected_overlays().to_vec();
         let tool = self.state.active_overlay_tool();
         let mut events = Vec::new();
         if previous.viewport != viewport
@@ -1819,9 +1895,10 @@ impl KLineChartView {
             previous.overlays = overlays.clone();
             events.push(ChartEvent::OverlaysChanged { overlays });
         }
-        if previous.selected != selected {
+        if previous.selected != selected || previous.selected_overlays != selected_overlays {
             events.push(ChartEvent::SelectionChanged {
                 selected_overlay: selected,
+                selected_overlays: selected_overlays.clone(),
             });
         }
         if previous.tool != tool {
@@ -1871,6 +1948,17 @@ impl KLineChartView {
             }
             previous.maximized = self.maximized_pane;
         }
+        let (undo_depth, redo_depth) = self.state.history_depth();
+        let history = (undo_depth > 0, redo_depth > 0, undo_depth, redo_depth);
+        if previous.history != history {
+            events.push(ChartEvent::HistoryChanged {
+                can_undo: history.0,
+                can_redo: history.1,
+                undo_depth,
+                redo_depth,
+            });
+            previous.history = history;
+        }
         events.extend(trailing);
         previous.viewport = viewport;
         previous.auto_follow = auto_follow;
@@ -1878,6 +1966,7 @@ impl KLineChartView {
         previous.bar_count = bar_count;
         previous.crosshair = crosshair;
         previous.selected = selected;
+        previous.selected_overlays = selected_overlays;
         previous.tool = tool;
         previous.hovered_marker = hovered_marker;
         previous.active_marker = active_marker;
@@ -2380,8 +2469,141 @@ impl KLineChartView {
         self.state.active_overlay_tool()
     }
 
+    /// 当前 Overlay 编辑历史深度：`(可撤销条目数, 可重做条目数)`。
+    pub fn history_depth(&self) -> (usize, usize) {
+        self.state.history_depth()
+    }
+
+    /// 是否存在可撤销的 Overlay 历史条目（只报告历史栈能力，不包含弹窗/手势门禁）。
+    pub fn can_undo(&self) -> bool {
+        self.state.history_depth().0 > 0
+    }
+
+    /// 是否存在可重做的 Overlay 历史条目（只报告历史栈能力，不包含弹窗/手势门禁）。
+    pub fn can_redo(&self) -> bool {
+        self.state.history_depth().1 > 0
+    }
+
+    fn history_operation_blocked(&self) -> bool {
+        self.param_dialog.is_some()
+            || self.overlay_text_edit.is_some()
+            || self.machine.has_active_pointer_session()
+            || self.gesture_transaction_active
+            || self.divider.is_dragging()
+    }
+
+    /// 撤销一步 Overlay 编辑。
+    ///
+    /// 参数弹窗打开、文本编辑中、活跃指针会话（拖动/画线/框选）或未结束的事务中
+    /// 返回 false 且不修改状态。成功时恢复 Overlay 与选择、清空活动工具，保留视口、
+    /// 十字光标与自动跟随，并派发 OverlaysChanged/SelectionChanged/HistoryChanged 等事件。
+    pub fn undo(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.history_operation_blocked() || !self.state.undo() {
+            return false;
+        }
+        self.after_history_action(cx);
+        true
+    }
+
+    /// 重做一步 Overlay 编辑；门禁与事件语义同 [`Self::undo`]。
+    pub fn redo(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.history_operation_blocked() || !self.state.redo() {
+            return false;
+        }
+        self.after_history_action(cx);
+        true
+    }
+
+    /// 清空 Overlay 撤销/重做历史；没有历史或处于事务中时返回 false。
+    pub fn clear_edit_history(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.clear_edit_history() {
+            return false;
+        }
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        true
+    }
+
+    /// 开启一个宿主 Overlay 编辑事务；事务内多个公开编辑 API 合并为一条历史。
+    pub fn begin_edit_transaction(&mut self) -> bool {
+        self.state.begin_edit_transaction()
+    }
+
+    /// 提交当前事务；返回是否确有事务被提交。仅当 Overlay 实际变化时压入一条历史并清空重做。
+    pub fn commit_edit_transaction(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.commit_edit_transaction() {
+            return false;
+        }
+        self.gesture_transaction_active = false;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        true
+    }
+
+    /// 取消当前事务并恢复事务基线；返回是否确有事务被取消。
+    pub fn cancel_edit_transaction(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.cancel_edit_transaction() {
+            return false;
+        }
+        self.gesture_transaction_active = false;
+        self.overlay_style_input = None;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        true
+    }
+
+    fn after_history_action(&mut self, cx: &mut Context<Self>) {
+        self.overlay_style_input = None;
+        self.open_overlay_toolbar_group = None;
+        self.open_overlay_toolbar_group_from_hover = false;
+        self.open_overlay_toolbar_menu_index = None;
+        self.touch_overlay_gesture = None;
+        self.armed_brush_click = None;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+    }
+
+    fn begin_gesture_transaction(&mut self) {
+        if !self.gesture_transaction_active && self.state.begin_edit_transaction() {
+            self.gesture_transaction_active = true;
+        }
+    }
+
+    fn commit_gesture_transaction(&mut self) -> bool {
+        if !self.gesture_transaction_active {
+            return false;
+        }
+        self.gesture_transaction_active = false;
+        self.state.commit_edit_transaction()
+    }
+
+    fn cancel_gesture_transaction(&mut self) -> bool {
+        if !self.gesture_transaction_active {
+            return false;
+        }
+        self.gesture_transaction_active = false;
+        self.state.cancel_edit_transaction()
+    }
+
     /// 设置或取消活动画线工具；实际变化时重置交互暂态、清十字光标并请求重绘。
     pub fn set_overlay_tool(&mut self, tool: Option<OverlayKind>, cx: &mut Context<Self>) -> bool {
+        // 工具切换会丢弃正在进行的绘制/拖动：先取消手势事务并恢复基线，
+        // 再应用新的工具选择。
+        let cancelled_gesture = if self.gesture_transaction_active {
+            let restored = self.cancel_gesture_transaction();
+            self.machine.reset();
+            self.machine.clear_stale_draft();
+            self.scene_cache = None;
+            restored
+        } else {
+            false
+        };
         let cancels_session = tool.is_none()
             && matches!(
                 self.machine.interaction(),
@@ -2395,7 +2617,7 @@ impl KLineChartView {
             self.scene_cache = None;
         }
         let changed = self.state.apply(Action::SetOverlayTool(tool));
-        if changed || cancels_session {
+        if changed || cancels_session || cancelled_gesture {
             self.after_overlay_change(cx);
             return true;
         }
@@ -2413,6 +2635,383 @@ impl KLineChartView {
             self.after_overlay_change(cx);
         }
         changed
+    }
+
+    /// 当前全部选中的 Overlay id，按绘制顺序排列；空表示无选择。
+    pub fn selected_overlays(&self) -> &[OverlayId] {
+        self.state.selected_overlays()
+    }
+
+    /// 用候选列表设置选择：去重、丢弃未知/隐藏 id 并按绘制顺序排序；
+    /// `primary` 不在结果中时取最后一个选中对象或 `None`。变化时走统一收尾并派发事件。
+    pub fn select_overlays(
+        &mut self,
+        ids: &[OverlayId],
+        primary: Option<OverlayId>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.state.select_overlays(ids, primary) {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 切换单个可见对象的选择状态；未知/隐藏 id 返回 false。
+    pub fn toggle_overlay_selection(&mut self, id: OverlayId, cx: &mut Context<Self>) -> bool {
+        if !self.state.toggle_overlay_selection(id) {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 清空全部选择；本来没有选择时返回 false。
+    pub fn clear_overlay_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.clear_overlay_selection() {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 选中全部可见对象，primary 取绘制顺序最后一个；无变化时返回 false。
+    pub fn select_all_overlays(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.select_all_overlays() {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 在单个历史事务中应用一组选中对象编辑；无变化时不产生历史且不触发收尾。
+    fn apply_selected_overlay_edit<F>(&mut self, cx: &mut Context<Self>, edit: F) -> bool
+    where
+        F: FnOnce(&mut ChartState) -> bool,
+    {
+        let began = self.state.begin_edit_transaction();
+        let changed = edit(&mut self.state);
+        if began {
+            let _ = self.state.commit_edit_transaction();
+        }
+        if changed {
+            self.after_overlay_change(cx);
+        }
+        changed
+    }
+
+    /// 删除全部选中的未锁定 Overlay；锁定对象保留并保持选中。
+    /// 所有删除合并为一条历史；没有可删除对象时返回 false 且无副作用。
+    pub fn delete_selected_overlays(&mut self, cx: &mut Context<Self>) -> bool {
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.is_empty() {
+            return false;
+        }
+        self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                if state.overlay(id).is_some_and(|overlay| !overlay.locked) {
+                    changed |= state.apply(Action::DeleteOverlay(id));
+                }
+            }
+            changed
+        })
+    }
+
+    /// 复制全部选中对象为剪贴板片段；保留原始 id、样式、文本、锚点、锁定与可见性。
+    /// 无选择时返回 None；不修改状态或历史。
+    pub fn copy_selected_overlays(&self) -> Option<OverlayClipboard> {
+        let overlays: Vec<Overlay> = self
+            .state
+            .selected_overlays()
+            .iter()
+            .filter_map(|id| self.state.overlay(*id).cloned())
+            .collect();
+        if overlays.is_empty() {
+            return None;
+        }
+        OverlayClipboard::new(overlays).ok()
+    }
+
+    /// 剪切全部选中的未锁定对象：成功后以一个事务删除并记住片段供热键粘贴；
+    /// 含任何锁定对象或没有选择时返回 None，且不改变选择、Overlay、历史或内部片段。
+    pub fn cut_selected_overlays(&mut self, cx: &mut Context<Self>) -> Option<OverlayClipboard> {
+        let clipboard = self.copy_selected_overlays()?;
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.iter().any(|id| {
+            self.state
+                .overlay(*id)
+                .is_some_and(|overlay| overlay.locked)
+        }) {
+            return None;
+        }
+        let changed = self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                changed |= state.apply(Action::DeleteOverlay(id));
+            }
+            changed
+        });
+        if !changed {
+            return None;
+        }
+        self.overlay_clipboard = Some(clipboard.clone());
+        Some(clipboard)
+    }
+
+    /// 把剪贴板片段中的全部对象按当前最大 id 之后分配新 id 并原子粘贴。
+    ///
+    /// 保留样式、文本、相对锚点与可见性，统一置为未锁定；新对象被选中（primary 为
+    /// 最后一个可见新对象）。整批校验、结果与新 id 全部分配成功后才写入；整批一条历史。
+    /// 任一失败（非法片段、非法偏移、id 耗尽）均零副作用。
+    pub fn paste_overlays(
+        &mut self,
+        clipboard: &OverlayClipboard,
+        offset: PasteOffset,
+        cx: &mut Context<Self>,
+    ) -> Result<Vec<OverlayId>, OverlayClipboardError> {
+        clipboard
+            .validate()
+            .map_err(Self::map_clipboard_validation_error)?;
+        let (time_delta, price_delta) = self.resolve_paste_offset(clipboard, offset)?;
+        if !time_delta.is_finite() || !price_delta.is_finite() {
+            return Err(OverlayClipboardError::InvalidOffset);
+        }
+        let ids = allocate_overlay_ids(self.state.overlays(), clipboard.overlays.len())
+            .ok_or(OverlayClipboardError::IdExhausted)?;
+        let mut pasted = Vec::with_capacity(clipboard.overlays.len());
+        for (source, id) in clipboard.overlays.iter().zip(ids.iter().copied()) {
+            let mut overlay = source
+                .translate_anchors(time_delta, price_delta)
+                .ok_or(OverlayClipboardError::InvalidOffset)?;
+            overlay.id = id;
+            overlay.locked = false;
+            overlay.validate().map_err(OverlayClipboardError::Overlay)?;
+            pasted.push(overlay);
+        }
+        let began = self.state.begin_edit_transaction();
+        if let Err(error) = self.state.insert_overlays(pasted) {
+            if began {
+                let _ = self.state.cancel_edit_transaction();
+            }
+            return Err(OverlayClipboardError::Overlay(error));
+        }
+        let _ = self.state.select_overlays(&ids, ids.last().copied());
+        if began {
+            let _ = self.state.commit_edit_transaction();
+        }
+        self.after_overlay_change(cx);
+        Ok(ids)
+    }
+
+    /// 再制全部选中对象：等价于不经系统剪贴板的复制+粘贴，时间偏移为当前序列相邻
+    /// closed bar 时间跨度中位数 ×10、价格不变；不足两根时用 `Period::nominal_ms() × 10`，
+    /// 无固定名义跨度时返回 `InsufficientBarSpacing`。不依赖十字光标，一条历史。
+    pub fn duplicate_selected_overlays(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Result<Vec<OverlayId>, OverlayClipboardError> {
+        let clipboard = self
+            .copy_selected_overlays()
+            .ok_or(OverlayClipboardError::InvalidClipboard)?;
+        let time_ms = self
+            .ten_bar_time_offset()
+            .ok_or(OverlayClipboardError::InsufficientBarSpacing)?;
+        self.paste_overlays(
+            &clipboard,
+            PasteOffset::Data {
+                time_ms,
+                price: 0.0,
+            },
+            cx,
+        )
+    }
+
+    fn map_clipboard_validation_error(error: CoreOverlayClipboardError) -> OverlayClipboardError {
+        match error {
+            CoreOverlayClipboardError::InvalidOverlay { source, .. } => {
+                OverlayClipboardError::Overlay(source)
+            }
+            CoreOverlayClipboardError::UnsupportedVersion { .. }
+            | CoreOverlayClipboardError::Empty
+            | CoreOverlayClipboardError::DuplicateId { .. } => {
+                OverlayClipboardError::InvalidClipboard
+            }
+        }
+    }
+
+    fn resolve_paste_offset(
+        &self,
+        clipboard: &OverlayClipboard,
+        offset: PasteOffset,
+    ) -> Result<(f64, f64), OverlayClipboardError> {
+        match offset {
+            PasteOffset::None => Ok((0.0, 0.0)),
+            PasteOffset::Data { time_ms, price } => {
+                if time_ms.is_finite() && price.is_finite() {
+                    Ok((time_ms, price))
+                } else {
+                    Err(OverlayClipboardError::InvalidOffset)
+                }
+            }
+            PasteOffset::Auto => {
+                if let Some((time_delta, price_delta)) = self.crosshair_paste_offset(clipboard) {
+                    if time_delta.is_finite() && price_delta.is_finite() {
+                        return Ok((time_delta, price_delta));
+                    }
+                    return Err(OverlayClipboardError::InvalidOffset);
+                }
+                let time_delta = self
+                    .ten_bar_time_offset()
+                    .ok_or(OverlayClipboardError::InsufficientBarSpacing)?;
+                Ok((time_delta, 0.0))
+            }
+        }
+    }
+
+    /// Auto 偏移在存在主图十字光标时的包围盒中心映射；无十字光标或几何不可用时返回 None。
+    fn crosshair_paste_offset(&self, clipboard: &OverlayClipboard) -> Option<(f64, f64)> {
+        if !self.main_chart_visible() {
+            return None;
+        }
+        let crosshair = self.state.crosshair()?;
+        let cache = self.scene_cache.as_ref()?;
+        if !cache.main_visible {
+            return None;
+        }
+        let main_pane = self
+            .layout
+            .panes
+            .iter()
+            .find(|pane| matches!(pane.kind, PaneKind::Main))?
+            .id;
+        let pane_index = cache
+            .solved
+            .panes
+            .iter()
+            .position(|pane| pane.pane_id == main_pane)?;
+        let plot = cache.solved.panes[pane_index].plot;
+        let scale = cache.axis_scales.get(pane_index)?.primary()?.scale;
+        let target_time = self.series.float_index_to_time(crosshair.index as f64)?;
+        let target_price = y_to_price(&scale, crosshair.y, plot);
+        if !target_time.is_finite() || !target_price.is_finite() {
+            return None;
+        }
+        let mut min_time = f64::INFINITY;
+        let mut max_time = f64::NEG_INFINITY;
+        let mut min_price = f64::INFINITY;
+        let mut max_price = f64::NEG_INFINITY;
+        for overlay in &clipboard.overlays {
+            for anchor in &overlay.anchors {
+                if !anchor.time_ms.is_finite() || !anchor.price.is_finite() {
+                    return None;
+                }
+                min_time = min_time.min(anchor.time_ms);
+                max_time = max_time.max(anchor.time_ms);
+                min_price = min_price.min(anchor.price);
+                max_price = max_price.max(anchor.price);
+            }
+        }
+        if !min_time.is_finite() || !max_time.is_finite() {
+            return None;
+        }
+        let center_time = min_time / 2.0 + max_time / 2.0;
+        let center_price = min_price / 2.0 + max_price / 2.0;
+        Some((target_time - center_time, target_price - center_price))
+    }
+
+    /// 当前序列相邻 closed bar 时间跨度中位数 ×10；不足两根回退 `Period::nominal_ms() ×10`。
+    fn ten_bar_time_offset(&self) -> Option<f64> {
+        let closed = self.series.closed();
+        if closed.len() >= 2 {
+            let mut deltas: Vec<f64> = closed
+                .windows(2)
+                .map(|pair| pair[1].ts as f64 - pair[0].ts as f64)
+                .filter(|delta| delta.is_finite())
+                .collect();
+            if !deltas.is_empty() {
+                deltas.sort_by(f64::total_cmp);
+                let middle = deltas.len() / 2;
+                let median = if deltas.len().is_multiple_of(2) {
+                    deltas[middle - 1] / 2.0 + deltas[middle] / 2.0
+                } else {
+                    deltas[middle]
+                };
+                let offset = median * 10.0;
+                if offset.is_finite() {
+                    return Some(offset);
+                }
+            }
+        }
+        self.series
+            .period()
+            .nominal_ms()
+            .map(|ms| ms as f64 * 10.0)
+            .filter(|offset| offset.is_finite())
+    }
+
+    /// 设置或取消全部选中对象的锁定状态；与目标值相同的对象自然跳过。
+    /// 所有变更合并为一条历史；没有变化时返回 false。
+    pub fn set_selected_overlays_locked(&mut self, locked: bool, cx: &mut Context<Self>) -> bool {
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.is_empty() {
+            return false;
+        }
+        self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                changed |= state.apply(Action::SetOverlayLocked { id, locked });
+            }
+            changed
+        })
+    }
+
+    /// 设置全部选中对象的可见性；隐藏后对象从选择中移除，锁定对象同样生效。
+    /// 所有变更合并为一条历史；没有变化时返回 false。
+    pub fn set_selected_overlays_visible(&mut self, visible: bool, cx: &mut Context<Self>) -> bool {
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.is_empty() {
+            return false;
+        }
+        self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                changed |= state.apply(Action::SetOverlayVisible { id, visible });
+            }
+            changed
+        })
+    }
+
+    /// 对全部选中的未锁定对象应用样式补丁：只修改补丁给出的字段，锁定对象跳过。
+    /// 所有变更合并为一条历史；补丁非法或没有变化时返回 false 且无副作用。
+    pub fn apply_overlay_style_patch_to_selected(
+        &mut self,
+        patch: OverlayStylePatch,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.is_empty() {
+            return false;
+        }
+        self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                let Some(next) = state
+                    .overlay(id)
+                    .filter(|overlay| !overlay.locked)
+                    .map(|overlay| patch.apply_to(&overlay.style))
+                else {
+                    continue;
+                };
+                if state
+                    .overlay(id)
+                    .is_some_and(|overlay| overlay.style != next)
+                {
+                    changed |= state.apply(Action::SetOverlayStyle { id, style: next });
+                }
+            }
+            changed
+        })
     }
 
     /// 删除当前选中的未锁定 Overlay；无选择或锁定/无变化时返回 false。
@@ -2626,6 +3225,111 @@ impl KLineChartView {
         true
     }
 
+    /// 当前处于“等待宿主回写”编辑状态的文本类 Overlay；未编辑时为 `None`。
+    pub fn editing_overlay_text(&self) -> Option<OverlayId> {
+        self.overlay_text_edit
+    }
+
+    /// 请求编辑指定文本类 Overlay（恢复路径：宿主模态回写）。
+    ///
+    /// 仅当前存在、可见、未锁定且 `kind.is_textual()` 的对象可进入；未知/非文本/隐藏/
+    /// 锁定或已在编辑中返回 false 且零副作用。成功时设置等待宿主回写的编辑状态、阻止
+    /// 撤销/重做与其他画布手势，并派发 `OverlayTextEditRequested { overlay, current_text }`。
+    /// View 不创建内联输入框、不消费字符输入；宿主使用任意模态输入控件编辑后调用
+    /// [`Self::commit_overlay_text_edit`] 或 [`Self::cancel_overlay_text_edit`]。
+    pub fn begin_overlay_text_edit(&mut self, id: OverlayId, cx: &mut Context<Self>) -> bool {
+        if self.overlay_text_edit.is_some() {
+            return false;
+        }
+        let Some(overlay) = self.state.overlay(id) else {
+            return false;
+        };
+        if !overlay.visible || overlay.locked || !overlay.kind.is_textual() {
+            return false;
+        }
+        let current_text = overlay.text.clone().unwrap_or_default();
+        // 编辑会话期间不允许残留的样式输入/弹窗/菜单与画布手势竞争输入。
+        self.param_dialog = None;
+        self.overlay_style_input = None;
+        self.open_overlay_toolbar_group = None;
+        self.open_overlay_toolbar_group_from_hover = false;
+        self.open_overlay_toolbar_menu_index = None;
+        self.candle_click = None;
+        self.overlay_text_edit = Some(id);
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events_with(vec![ChartEvent::OverlayTextEditRequested {
+            overlay: id,
+            current_text,
+        }]);
+        true
+    }
+
+    /// 提交宿主回写的文本；仅当前编辑对象有效。
+    ///
+    /// 文本先经 core [`validate_overlay_text`] 校验，再经 [`ChartState::set_overlay_text`]
+    /// 写入（一条历史、bump 状态 revision、失效场景缓存）；成功时清编辑状态并依次派发
+    /// `OverlaysChanged` 与 `OverlayTextEditClosed { committed: true }`。校验失败、不可见、
+    /// 锁定或 id 不是当前编辑对象时返回 false、保持编辑状态且零状态副作用。提交与当前
+    /// 文本相同视为无变化关闭：不写历史、发 `Closed { committed: false }` 并返回 true。
+    pub fn commit_overlay_text_edit(
+        &mut self,
+        id: OverlayId,
+        text: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.overlay_text_edit != Some(id) {
+            return false;
+        }
+        let Some(overlay) = self.state.overlay(id) else {
+            return false;
+        };
+        if !overlay.visible || overlay.locked || !overlay.kind.is_textual() {
+            return false;
+        }
+        let text = text.into();
+        if overlay.text.as_deref() == Some(text.as_str()) {
+            return self.finish_overlay_text_edit(id, false, cx);
+        }
+        if validate_overlay_text(overlay.kind, &text).is_err() {
+            return false;
+        }
+        if !self.state.set_overlay_text(id, text) {
+            return false;
+        }
+        self.scene_cache = None;
+        self.finish_overlay_text_edit(id, true, cx)
+    }
+
+    /// 取消本次文本编辑并清编辑状态，不写回、不产生历史；无编辑会话返回 false。
+    /// 成功时派发 `OverlayTextEditClosed { overlay, committed: false }`。
+    pub fn cancel_overlay_text_edit(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.overlay_text_edit else {
+            return false;
+        };
+        self.finish_overlay_text_edit(id, false, cx)
+    }
+
+    /// 文本编辑会话唯一收尾：清编辑态、请求重绘并派发 Closed 事件（排在状态事件之后）。
+    fn finish_overlay_text_edit(
+        &mut self,
+        id: OverlayId,
+        committed: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.overlay_text_edit != Some(id) {
+            return false;
+        }
+        self.overlay_text_edit = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events_with(vec![ChartEvent::OverlayTextEditClosed {
+            overlay: id,
+            committed,
+        }]);
+        true
+    }
+
     /// 用当前主图 plot、viewport 与 price scale 对场景局部逻辑 px 点做 Overlay 命中。
     ///
     /// 未绘制（无 scene cache）或没有主图时返回 None。命中顺序与绘制一致：先当前选中
@@ -2637,9 +3341,12 @@ impl KLineChartView {
         }
         let plot = cache.solved.panes.first()?.plot;
         let price_scale = cache.axis_scales.first()?.primary()?.scale;
+        let selected = (self.state.selected_overlays().len() == 1)
+            .then(|| self.state.selected_overlay())
+            .flatten();
         hit_test_overlay(
             self.state.overlays(),
-            self.state.selected_overlay(),
+            selected,
             &self.series,
             &self.state.viewport(),
             plot,
@@ -2654,6 +3361,9 @@ impl KLineChartView {
     /// 返回（次要颜色），但 core 不会把手柄命中用于拖拽。画笔没有逐点手柄，始终返回空；
     /// 尚未绘制时为空。
     pub fn overlay_handle_rects(&self) -> Vec<OverlayHandleRect> {
+        if self.state.selected_overlays().len() != 1 {
+            return Vec::new();
+        }
         let Some(overlay_id) = self.state.selected_overlay() else {
             return Vec::new();
         };
@@ -3018,15 +3728,17 @@ impl KLineChartView {
         let changed = match action {
             OverlayToolbarAction::Select => self.set_overlay_tool(None, cx),
             OverlayToolbarAction::Tool(tool) => self.set_overlay_tool(Some(tool), cx),
-            OverlayToolbarAction::DeleteSelected => self.delete_selected_overlay(cx),
+            OverlayToolbarAction::DeleteSelected => self.delete_selected_overlays(cx),
             OverlayToolbarAction::ToggleSelectedLocked => {
-                let Some(id) = self.state.selected_overlay() else {
+                if self.state.selected_overlays().is_empty() {
                     return false;
-                };
-                let Some(locked) = self.state.overlay(id).map(|overlay| overlay.locked) else {
-                    return false;
-                };
-                self.set_overlay_locked(id, !locked, cx)
+                }
+                let all_locked = self.state.selected_overlays().iter().all(|id| {
+                    self.state
+                        .overlay(*id)
+                        .is_some_and(|overlay| overlay.locked)
+                });
+                self.set_selected_overlays_locked(!all_locked, cx)
             }
             OverlayToolbarAction::ToggleTheme => self.toggle_theme(cx),
         };
@@ -3117,6 +3829,24 @@ impl KLineChartView {
     }
 
     fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
+        // 对象在编辑期间被删除/隐藏/锁定（或替换为不可编辑对象）时自动取消编辑；
+        // 仍可编辑则保持等待宿主回写。Closed 事件与本次状态事件同批、排在状态事件之后。
+        let mut trailing = Vec::new();
+        if let Some(id) = self.overlay_text_edit {
+            let still_editable = self.state.overlay(id).is_some_and(|overlay| {
+                overlay.visible && !overlay.locked && overlay.kind.is_textual()
+            });
+            if !still_editable {
+                self.overlay_text_edit = None;
+                trailing.push(ChartEvent::OverlayTextEditClosed {
+                    overlay: id,
+                    committed: false,
+                });
+            }
+        }
+        // 公开编辑 API 在手势进行中调用时，把手势已产生的编辑与会话一并提交，
+        // 随后重置指针暂态，避免事务悬挂。工具切换已在入口取消事务。
+        let _ = self.commit_gesture_transaction();
         // 仅在选中对象切换/消失/转为锁定时退出 hex 输入；删除其它对象或改样式不打断输入。
         let stale_hex_input = self.overlay_style_input.as_ref().is_some_and(|input| {
             self.state.selected_overlay() != Some(input.overlay_id)
@@ -3143,10 +3873,11 @@ impl KLineChartView {
         if let Some(id) = draft_id {
             let _ = self.state.apply(Action::DeleteOverlay(id));
         }
+        self.machine.clear_stale_draft();
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
-        self.emit_chart_events();
+        self.emit_chart_events_with(trailing);
     }
 
     /// 切换指标单输出的可见性；实际变化时递增 ui_revision 并请求重绘。
@@ -3214,6 +3945,233 @@ impl KLineChartView {
         self.indicators.snapshots()
     }
 
+    /// 按当前 `IndicatorSet` 条目顺序导出指标实例 id 与配置快照（供 workspace 捕获）。
+    ///
+    /// 只读方法：不 bump `ui_revision` / 指标 revision、不失效场景缓存，也不触发 `cx.notify()`。
+    pub fn indicator_instances(&self) -> Vec<WorkspaceIndicator> {
+        self.indicators
+            .entries()
+            .iter()
+            .map(|entry| WorkspaceIndicator {
+                id: entry.id(),
+                snapshot: IndicatorSnapshot::from_entry(entry),
+            })
+            .collect()
+    }
+
+    /// 将已通过格式校验的工作区快照原子恢复到当前 View（由 [`crate::workspace_store::apply_workspace`] 调用）。
+    ///
+    /// 所有布局/指标构建与校验在提交前完成；任何错误都不修改 View。提交只替换工作区纳入的字段，
+    /// 并清理选择/工具/参数弹窗/悬停标记/十字光标/交互暂态；保留数据、视口、自动跟随、
+    /// 主题基色、语言、快捷键与宿主 markers 列表。
+    pub(crate) fn apply_workspace_state(
+        &mut self,
+        envelope: &WorkspaceEnvelope,
+        options: &RestoreOptions,
+        cx: &mut Context<Self>,
+    ) -> Result<RestoreReport, WorkspaceError> {
+        if envelope.panes.len() != self.layout.panes.len() {
+            return Err(WorkspaceError::PaneMismatch {
+                reason: format!(
+                    "expected {} panes, found {}",
+                    self.layout.panes.len(),
+                    envelope.panes.len()
+                ),
+            });
+        }
+        for (index, (current, restored)) in
+            self.layout.panes.iter().zip(&envelope.panes).enumerate()
+        {
+            if current.id != restored.pane {
+                return Err(WorkspaceError::PaneMismatch {
+                    reason: format!(
+                        "pane at index {index} id mismatch: expected {}, found {}",
+                        current.id.0, restored.pane.0
+                    ),
+                });
+            }
+            if current.kind != restored.kind {
+                return Err(WorkspaceError::PaneMismatch {
+                    reason: format!("pane {} kind mismatch", current.id.0),
+                });
+            }
+        }
+
+        let mut restored_indicators = IndicatorSet::new();
+        let mut skipped = Vec::new();
+        let mut skipped_ids = Vec::new();
+        for (index, indicator) in envelope.indicators.iter().enumerate() {
+            let snapshot = &indicator.snapshot;
+            let runtime = match &snapshot.spec {
+                IndicatorSnapshotSpec::Builtin { .. } => {
+                    let key = snapshot
+                        .spec
+                        .builtin_key()
+                        .expect("builtin snapshot always has a key");
+                    match IndicatorRuntime::from_key(&key) {
+                        Some(runtime) => runtime,
+                        None => {
+                            return Err(WorkspaceError::InvalidIndicator {
+                                index,
+                                id: indicator.id,
+                                reason: "invalid builtin indicator params".to_owned(),
+                            });
+                        }
+                    }
+                }
+                IndicatorSnapshotSpec::Custom { definition, params } => {
+                    let key = CustomIndicatorKey::new(definition.clone(), params.iter().copied());
+                    match self.build_registered_runtime(&key) {
+                        Ok(runtime) => runtime,
+                        Err(IndicatorBuildError::UnknownDefinition(missing)) => {
+                            if options.strategy == RestoreStrategy::SkipUnknown {
+                                skipped.push(SkippedIndicator {
+                                    index,
+                                    id: indicator.id,
+                                    definition: Some(missing.clone()),
+                                    reason: format!(
+                                        "unknown indicator definition `{}`",
+                                        missing.as_str()
+                                    ),
+                                });
+                                skipped_ids.push((index, indicator.id));
+                                continue;
+                            }
+                            return Err(WorkspaceError::UnknownIndicator {
+                                index,
+                                id: indicator.id,
+                                definition: Some(missing),
+                                reason: "unknown indicator definition".to_owned(),
+                            });
+                        }
+                        Err(other) => {
+                            return Err(WorkspaceError::InvalidIndicator {
+                                index,
+                                id: indicator.id,
+                                reason: other.to_string(),
+                            });
+                        }
+                    }
+                }
+            };
+            let output_len = runtime.outputs().len();
+            if snapshot.outputs.len() > output_len {
+                return Err(WorkspaceError::InvalidIndicator {
+                    index,
+                    id: indicator.id,
+                    reason: format!(
+                        "outputs length {} exceeds runtime outputs {output_len}",
+                        snapshot.outputs.len()
+                    ),
+                });
+            }
+            if !restored_indicators.add_runtime_with_axis(
+                indicator.id,
+                snapshot.pane,
+                runtime,
+                snapshot.y_axis_id,
+            ) {
+                return Err(WorkspaceError::InvalidIndicator {
+                    index,
+                    id: indicator.id,
+                    reason: "indicator id is duplicated or invalid".to_owned(),
+                });
+            }
+            for (output, entry) in snapshot.outputs.iter().enumerate() {
+                let _ = restored_indicators.set_visible(indicator.id, output, entry.visible);
+                if let Some(style) = entry.style {
+                    let _ = restored_indicators.set_output_style(indicator.id, output, style);
+                }
+            }
+        }
+
+        for (index, id) in &skipped_ids {
+            if let Some(pane) = envelope
+                .panes
+                .iter()
+                .find(|pane| matches!(pane.kind, PaneKind::Indicator(target) if target == *id))
+            {
+                return Err(WorkspaceError::SkippedIndicatorInUse {
+                    index: *index,
+                    id: *id,
+                    pane: pane.pane,
+                });
+            }
+            if let Some(pane) = self
+                .layout
+                .panes
+                .iter()
+                .find(|pane| pane.indicators.contains(id))
+            {
+                return Err(WorkspaceError::SkippedIndicatorInUse {
+                    index: *index,
+                    id: *id,
+                    pane: pane.id,
+                });
+            }
+        }
+
+        let mut layout = self.layout.clone();
+        for (pane, restored) in layout.panes.iter_mut().zip(&envelope.panes) {
+            pane.height_ratio = restored.height_ratio;
+            pane.y_axes = restored.y_axes.clone();
+            pane.indicators = envelope
+                .indicators
+                .iter()
+                .filter(|indicator| {
+                    indicator.snapshot.pane == pane.id
+                        && !skipped_ids
+                            .iter()
+                            .any(|(_, skipped)| *skipped == indicator.id)
+                })
+                .map(|indicator| indicator.id)
+                .collect();
+        }
+        let _ = restored_indicators.sync_all(&self.series);
+
+        self.state
+            .replace_overlays(envelope.overlays.overlays.clone())
+            .map_err(|source| WorkspaceError::InvalidOverlay { index: 0, source })?;
+        let _ = self.state.apply(Action::SetCrosshair(None));
+        self.layout = layout;
+        self.indicators = restored_indicators;
+        self.config.chart_style = envelope.chart_style;
+        self.config.display = envelope.display;
+        self.config.theme_overrides = envelope.theme_overrides;
+        self.theme = envelope.theme_overrides.apply_to(&self.theme_base);
+        self.theme_revision = self.theme_revision.wrapping_add(1);
+        self.text_cache.clear();
+        self.gesture_transaction_active = false;
+        self.machine.reset();
+        self.machine.clear_stale_draft();
+        self.param_dialog = None;
+        self.overlay_style_input = None;
+        let mut trailing = Vec::new();
+        if let Some(id) = self.overlay_text_edit.take() {
+            trailing.push(ChartEvent::OverlayTextEditClosed {
+                overlay: id,
+                committed: false,
+            });
+        }
+        self.divider = DividerMachine::new();
+        self.hovered_marker = None;
+        self.active_marker = None;
+        self.viewport_gesture_pane = None;
+        self.candle_click = None;
+        self.touch_overlay_gesture = None;
+        self.armed_brush_click = None;
+        self.open_overlay_toolbar_group = None;
+        self.open_overlay_toolbar_group_from_hover = false;
+        self.open_overlay_toolbar_menu_index = None;
+        self.refresh_solved_for_layout();
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events_with(trailing);
+        Ok(RestoreReport {
+            skipped_indicators: skipped,
+        })
+    }
     /// 运行时向 pane 追加一个 Y 轴实例；重复 id 或未知 pane 返回 false 且不修改状态。
     ///
     /// 成功时清理场景缓存、递增 ui revision、按最近可用矩形刷新布局并请求重绘；
@@ -3330,6 +4288,7 @@ impl KLineChartView {
         self.touch_overlay_gesture = None;
         self.armed_brush_click = None;
         let _ = self.divider.end();
+        let _ = self.cancel_gesture_transaction();
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 布局操作后留下一个未完成的 anchor 占位对象。
         let draft_id = match self.machine.interaction() {
@@ -3340,6 +4299,7 @@ impl KLineChartView {
         if let Some(id) = draft_id {
             let _ = self.state.apply(Action::DeleteOverlay(id));
         }
+        self.machine.clear_stale_draft();
         let _ = self.state.apply(Action::SetCrosshair(None));
     }
 
@@ -3733,7 +4693,11 @@ impl KLineChartView {
         self.param_dialog = Some(dialog);
         // 参数弹窗会隐藏样式面板，打开时同步退出 hex 输入态，避免关弹窗后旧缓冲复活。
         self.overlay_style_input = None;
+        let cancelled_gesture = self.cancel_gesture_transaction();
         self.machine.reset();
+        if cancelled_gesture {
+            self.machine.clear_stale_draft();
+        }
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
@@ -3809,6 +4773,26 @@ impl KLineChartView {
     /// 返回 false 且不进入状态机、不改视口或自动跟随；程序化 API 不经过此门控。
     /// Overlay 绘制/拖动、弹窗、工具栏、图例、标记与分隔条在调用方保留既有优先级。
     pub fn handle_input_event(&mut self, event: InputEvent, cx: &mut Context<Self>) -> bool {
+        if self.overlay_text_edit.is_some() {
+            match event {
+                InputEvent::FocusLost => {
+                    // 失焦取消编辑，随后继续原有 FocusLost 清理路径。
+                    let _ = self.cancel_overlay_text_edit(cx);
+                }
+                InputEvent::Key {
+                    key: Key::Escape, ..
+                } => {
+                    let _ = self.cancel_overlay_text_edit(cx);
+                    return true;
+                }
+                InputEvent::MouseDown { .. } => {
+                    // 点击外部（画布任意位置）取消编辑并消费，不启动任何手势。
+                    let _ = self.cancel_overlay_text_edit(cx);
+                    return true;
+                }
+                _ => return false,
+            }
+        }
         if matches!(
             event,
             InputEvent::Leave
@@ -3845,6 +4829,9 @@ impl KLineChartView {
             self.ui_revision = self.ui_revision.wrapping_add(1);
             cx.notify();
         }
+        let interaction_before = self.machine.interaction();
+        let marquee_before = self.machine.marquee_rect();
+        let history_before = self.state.history_depth();
         let outcome = match overlay_price_scale {
             Some(price_scale) => {
                 let overlay_context = OverlayInteractionContext {
@@ -3862,8 +4849,41 @@ impl KLineChartView {
                 .machine
                 .handle_layout_with_overlays(&self.state, &context, None, event),
         };
+        let overlay_gesture = |interaction: Interaction| {
+            matches!(
+                interaction,
+                Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
+            )
+        };
+        if !overlay_gesture(interaction_before) && overlay_gesture(self.machine.interaction()) {
+            self.begin_gesture_transaction();
+        }
         let changed = self.state.apply_actions(outcome.actions);
-        if changed {
+        if self.gesture_transaction_active && !overlay_gesture(self.machine.interaction()) {
+            let cancel = matches!(
+                event,
+                InputEvent::Key {
+                    key: Key::Escape,
+                    ..
+                } | InputEvent::Leave
+                    | InputEvent::FocusLost
+                    | InputEvent::MouseDown {
+                        button: CoreMouseButton::Right,
+                        ..
+                    }
+            );
+            if cancel {
+                let _ = self.cancel_gesture_transaction();
+            } else {
+                let _ = self.commit_gesture_transaction();
+            }
+        }
+        let history_changed = history_before != self.state.history_depth();
+        let marquee_changed = marquee_before != self.machine.marquee_rect();
+        if marquee_changed {
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+        }
+        if changed || history_changed || marquee_changed {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
@@ -3871,6 +4891,7 @@ impl KLineChartView {
             InputEvent::MouseDown {
                 pos,
                 button: CoreMouseButton::Left,
+                ..
             } if !had_session => {
                 self.viewport_gesture_pane = pane_at_plot(&solved, pos);
             }
@@ -4501,6 +5522,7 @@ impl KLineChartView {
             InputEvent::MouseDown {
                 pos,
                 button: CoreMouseButton::Left,
+                ..
             } if !self.config.scroll_enabled => self.overlay_input_active_at(pos),
             InputEvent::MouseMove {
                 pressed: Some(CoreMouseButton::Left),
@@ -4549,6 +5571,12 @@ impl KLineChartView {
         let position = core_local_point(event.position, origin);
         self.candle_click = None;
         self.armed_brush_click = None;
+        // 文本编辑等待宿主回写期间，任意画布按下都视为点击外部：取消编辑并消费，
+        // 不穿透到选择/拖动/绘制/框选。
+        if self.overlay_text_edit.is_some() {
+            let _ = self.cancel_overlay_text_edit(cx);
+            return;
+        }
         if self.param_dialog.is_some() {
             let dialog_layout = self
                 .scene_cache
@@ -4640,6 +5668,21 @@ impl KLineChartView {
             window.focus(&self.focus_handle, cx);
             return;
         }
+        // 双击文本类 Overlay 进入同一编辑入口（恢复路径下发 Requested 事件）；
+        // 非文本或该对象不可编辑时继续原有单击/拖动路径。
+        if event.button == GpuiMouseButton::Left
+            && event.click_count >= 2
+            && self.overlay_text_edit.is_none()
+            && let Some(hit) = self.overlay_hit_at(position)
+            && self
+                .state
+                .overlay(hit.id)
+                .is_some_and(|overlay| overlay.kind.is_textual())
+            && self.begin_overlay_text_edit(hit.id, cx)
+        {
+            window.focus(&self.focus_handle, cx);
+            return;
+        }
         let overlay_session = matches!(
             self.machine.interaction(),
             Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
@@ -4700,7 +5743,11 @@ impl KLineChartView {
             let solved = self.input_solved_layout();
             if let Some(index) = divider_at(&solved, position) {
                 if self.divider.begin(index, position.y, &solved) {
+                    let cancelled_gesture = self.cancel_gesture_transaction();
                     self.machine.reset();
+                    if cancelled_gesture {
+                        self.machine.clear_stale_draft();
+                    }
                     let _ = self.state.apply(Action::SetCrosshair(None));
                     let had_hovered = self.hovered_marker.take().is_some();
                     if had_hovered {
@@ -4758,6 +5805,9 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.overlay_text_edit.is_some() {
+            return;
+        }
         let position = core_local_point(event.position, origin);
         let clear_candidate = match self.candle_click.as_ref() {
             Some(candidate) => {
@@ -4840,6 +5890,9 @@ impl KLineChartView {
     ) {
         let click = self.candle_click.take();
         let armed_brush_click = self.armed_brush_click.take();
+        if self.overlay_text_edit.is_some() {
+            return;
+        }
         let position = core_local_point(event.position, origin);
         if self.divider.is_dragging() {
             self.finish_divider_drag(cx);
@@ -4939,6 +5992,7 @@ impl KLineChartView {
                     InputEvent::MouseDown {
                         pos: gesture.start,
                         button: CoreMouseButton::Left,
+                        modifiers: Modifiers::default(),
                     },
                     cx,
                 );
@@ -4990,6 +6044,7 @@ impl KLineChartView {
                     InputEvent::MouseDown {
                         pos: position,
                         button: CoreMouseButton::Left,
+                        modifiers: Modifiers::default(),
                     },
                     cx,
                 );
@@ -5020,6 +6075,10 @@ impl KLineChartView {
         cx: &mut Context<Self>,
     ) {
         if self.param_dialog.is_some() {
+            cx.stop_propagation();
+            return;
+        }
+        if self.overlay_text_edit.is_some() {
             cx.stop_propagation();
             return;
         }
@@ -5067,6 +6126,14 @@ impl KLineChartView {
         // 焦点时不抢键、不 stop_propagation，把 Enter/Space 留给按钮的激活逻辑。
         if !self.focus_handle.is_focused(window) {
             return false;
+        }
+        // 文本编辑等待宿主回写时吞掉全部按键；Esc 取消本次编辑，其余键不触发画布动作。
+        if self.overlay_text_edit.is_some() {
+            cx.stop_propagation();
+            if HotkeyKey::from_keystroke(&event.keystroke) == Some(HotkeyKey::Escape) {
+                let _ = self.cancel_overlay_text_edit(cx);
+            }
+            return true;
         }
         // 参数弹窗分支会提前 return，面板隐藏时残留的 hex 输入态必须在弹窗分支前清理。
         if self.overlay_style_input.is_some()
@@ -5265,6 +6332,13 @@ impl KLineChartView {
                 self.emit_chart_events_with(vec![ChartEvent::CustomHotkey { id }]);
                 return true;
             }
+            if let Some(action) = self.config.hotkeys.default_action_for(key, modifiers) {
+                let consumed = self.execute_hotkey_action(action, cx);
+                if consumed {
+                    cx.stop_propagation();
+                }
+                return consumed;
+            }
         }
         if !self.config.hotkeys.builtin_enabled() {
             return false;
@@ -5282,8 +6356,9 @@ impl KLineChartView {
     /// 执行快捷键动作；返回是否消费该键。
     ///
     /// 平移类动作需要 `scroll_enabled`，缩放类动作需要 `zoom_enabled`，禁用时
-    /// 返回 false 且不改视口/自动跟随；Cancel / DeleteSelectedOverlay / ToggleTheme /
-    /// Suppress 始终返回 true。启用的导航/缩放动作仍经 `handle_input_event`
+    /// 返回 false 且不改视口/自动跟随；Cancel / DeleteSelectedOverlay / 编辑类动作 /
+    /// ToggleTheme / Suppress 通常消费该键（活动指针会话中的批量删除除外）。
+    /// 启用的导航/缩放动作仍经 `handle_input_event`
     /// 走原路径，自定义绑定保持“命中即消费”。
     fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) -> bool {
         let scroll_action = matches!(
@@ -5320,6 +6395,39 @@ impl KLineChartView {
             }
             HotkeyAction::DeleteSelectedOverlay => {
                 let _ = self.delete_selected_overlay(cx);
+                None
+            }
+            HotkeyAction::CopySelectedOverlays => {
+                if let Some(clipboard) = self.copy_selected_overlays() {
+                    self.overlay_clipboard = Some(clipboard);
+                }
+                None
+            }
+            HotkeyAction::CutSelectedOverlays => {
+                if let Some(clipboard) = self.cut_selected_overlays(cx) {
+                    self.overlay_clipboard = Some(clipboard);
+                }
+                None
+            }
+            HotkeyAction::PasteOverlays => {
+                if let Some(clipboard) = self.overlay_clipboard.clone() {
+                    let _ = self.paste_overlays(&clipboard, PasteOffset::Auto, cx);
+                }
+                None
+            }
+            HotkeyAction::DuplicateSelectedOverlays => {
+                let _ = self.duplicate_selected_overlays(cx);
+                None
+            }
+            HotkeyAction::SelectAllOverlays => {
+                let _ = self.select_all_overlays(cx);
+                None
+            }
+            HotkeyAction::DeleteSelectedOverlays => {
+                if self.machine.has_active_pointer_session() {
+                    return false;
+                }
+                let _ = self.delete_selected_overlays(cx);
                 None
             }
             HotkeyAction::ToggleTheme => {
@@ -5501,6 +6609,8 @@ impl KLineChartView {
                 &self.indicators,
                 self.state.overlays(),
                 self.state.selected_overlay(),
+                self.state.selected_overlays(),
+                self.machine.marquee_rect(),
                 crosshair,
                 self.param_dialog.as_ref(),
                 &load_status,
@@ -6252,6 +7362,8 @@ fn build_scene_data(
     indicators: &IndicatorSet,
     overlays: &[Overlay],
     selected_overlay: Option<OverlayId>,
+    selected_overlays: &[OverlayId],
+    marquee: Option<Rect>,
     crosshair: Option<CrosshairState>,
     dialog: Option<&ParamDialog>,
     load_status: &LoadStatus,
@@ -6277,6 +7389,8 @@ fn build_scene_data(
         indicators,
         overlays,
         selected_overlay,
+        selected_overlays,
+        marquee,
         crosshair,
         dialog,
         load_status,

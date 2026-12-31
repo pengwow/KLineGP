@@ -1,6 +1,6 @@
 ---
 title: Versions & Compatibility
-description: Version policy and host upgrade guide covering the 0.4.0, 0.3.0 and 0.2.0 changes, compatibility notes and migration steps.
+description: Version policy and host upgrade guide covering the 0.7.0, 0.4.0, 0.3.0 and 0.2.0 changes, compatibility notes and migration steps.
 ---
 
 # Versions & Compatibility
@@ -22,6 +22,19 @@ Install pins for the current release live in [Getting Started](getting-started.m
 Each release section below is a permanent record grouped by the version that introduced a change. Published upgrade notes are not rewritten when newer versions ship.
 
 When skipping one or more minor releases during an upgrade, read every intervening section in order so no dependency, enum or struct migration step is missed.
+
+## Breaking changes and additions in 0.7.0
+
+0.7.0 is the creative-workspace release. Upgrading from `0.6.0` introduces these source-level changes and additions:
+
+1. **`ChartEvent` payload and variants:** `SelectionChanged` now carries `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }` (the full draw-order selection). Three variants were appended: `HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`, `OverlayTextEditRequested { overlay, current_text }` and `OverlayTextEditClosed { overlay, committed }` (16 variants total). Update exhaustive destructuring of `SelectionChanged` and keep `_` fallback arms for the `#[non_exhaustive]` enum.
+2. **`ChartSceneInput` fields:** adds borrowed `selected_overlays: &[OverlayId]` and `marquee: Option<Rect>`; update external struct literals.
+3. **`ChartConfig` field:** adds `history_capacity: usize` (default `DEFAULT_HISTORY_CAPACITY = 100`; `0` disables history recording). Update full struct literals or use `..Default::default()` / `..ChartConfig::single_pane()`.
+4. **`HotkeyAction` and defaults:** adds `CopySelectedOverlays`, `CutSelectedOverlays`, `PasteOverlays`, `DuplicateSelectedOverlays`, `SelectAllOverlays` and `DeleteSelectedOverlays`; external exhaustive matches need new arms. Default Delete/Backspace now trigger `DeleteSelectedOverlays` (all selected unlocked Overlays, one history entry) rather than the legacy `DeleteSelectedOverlay` (primary only). The legacy variant remains available for host bindings but has no default binding. Platform-primary+C/X/V/D/A edit defaults are resolved as an implicit layer (not returned by `bindings()`), after explicit `with_binding` and custom bindings and before built-in navigation; `default_action_for` queries them, and `set_builtin_enabled(false)` disables them.
+5. **Workspace persistence:** new `klinegp::workspace_store` (`WORKSPACE_FORMAT_VERSION = 1`, nested overlay document v2) adds `WorkspaceEnvelope`, `WorkspaceOverlays`, `WorkspacePane`, `WorkspaceIndicator`, `RestoreOptions`, `RestoreStrategy::{Strict, SkipUnknown}`, `RestoreReport`, `SkippedIndicator`, `WorkspaceError`, `capture_workspace`, `serialize_workspace`, `deserialize_workspace` and `apply_workspace`. It captures Overlays, indicators, panes/Y axes, chart style, display options and theme overrides; it does not persist data, viewport, selection, locale, hotkeys or window structure. `overlay_store` remains format version 2, so existing Overlay JSON needs no migration.
+6. **Overlay clipboard and duplication:** adds `OverlayClipboard` (`OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`), `OverlayClipboardError`, `PasteOffset::{Auto, None, Data}`, the facade `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` with `ClipboardEnvelopeError`, and View methods `copy_selected_overlays`, `cut_selected_overlays`, `paste_overlays`, `duplicate_selected_overlays`.
+7. **Text editing (host-modal fallback):** the 0.7.0 IME spike did not complete real CJK IME verification, so the IME gate failed and no in-canvas inline editor or ASCII-only editor ships. Adds `validate_overlay_text`, `editing_overlay_text`, `begin_overlay_text_edit`, `commit_overlay_text_edit`, `cancel_overlay_text_edit`, and the `OverlayTextEditRequested`/`OverlayTextEditClosed` events. Hosts edit text in their own modal input control (including IME) and call commit/cancel; text rules are unchanged (non-empty, single line, no control characters, at most 160 Unicode scalars).
+8. **Additive selection and history APIs:** `selected_overlays`, `select_overlays`, `toggle_overlay_selection`, `clear_overlay_selection`, `select_all_overlays`, `set_selected_overlays_locked`, `set_selected_overlays_visible`, `apply_overlay_style_patch_to_selected`, `delete_selected_overlays`, `history_depth`, `can_undo`, `can_redo`, `undo`, `redo`, `clear_edit_history`, `begin_edit_transaction`, `commit_edit_transaction` and `cancel_edit_transaction`. Platform-primary click toggles selection; Shift+drag on empty plot starts marquee selection; dragging a selected unlocked object moves the whole group.
 
 ## Breaking changes and additions in 0.4.0
 
@@ -130,9 +143,10 @@ The `0.2.0` release adds the read-only event-marker layer, which introduces two 
 1. Update the dependency versions. Use `klinegp = "0.6.0"` and pin `gpui = "=0.3.0"`; a host that only needs the computation kernel can depend on `klinegp-core = "0.6.0"` alone.
 2. Add wildcard arms (`_`) to downstream exhaustive matches on the `#[non_exhaustive]` enums: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` and `Period`.
 3. Replace integer casts on `Period` such as `period as u8` with an explicit `match`, `label()` or serde. Custom periods use `PeriodSpec` (`unit: PeriodUnit, span`) and the externally tagged JSON form `{"Custom": ...}`, while existing values such as `"Min1"` stay readable.
-4. Update full struct literals and exhaustive destructuring: add `volume_precision` on `DisplayOptions` and `zoom_enabled` plus `scroll_enabled` on `ChartConfig`, or use `..Default::default()` (or a base such as `ChartConfig::single_pane()`) and `..` in patterns. New `SymbolMeta` and view methods are optional to adopt.
-5. If upgrading from before `0.2.0` (such as `0.1.0`), also apply the `0.2.0` section above: handle `Layer::Marker` in explicit `Layer` matches and cover `MarkersChanged` and `MarkerInteractionChanged` on `ChartEvent` (explicit branches or the wildcard arm). See [Event Markers](markers.md) for `replace_markers` and the read-only marker model.
-6. Hosts that do not call the new APIs need no behavior changes, and `overlay_store` v1 JSON still reads and upgrades to v2 on the next save. Check the CHANGELOG and docs.rs for the full list of additions, including the new `ChartEvent` variants and pane, overlay and viewport APIs.
+4. Update full struct literals and exhaustive destructuring: add `volume_precision` on `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` on `ChartConfig` and `selected_overlays`/`marquee` on `ChartSceneInput`, or use `..Default::default()` (or a base such as `ChartConfig::single_pane()`) and `..` in patterns where applicable. For the 0.7.0 upgrade, also update `SelectionChanged` destructuring and exhaustive `HotkeyAction`/`ChartEvent` matches. New `SymbolMeta` and view methods are optional to adopt.
+5. Check the 0.7.0 behavior change for Delete/Backspace: default bulk deletion replaces primary-only deletion. If a host needs the old single-target behavior, bind `HotkeyAction::DeleteSelectedOverlay` explicitly or call `delete_selected_overlay`; the legacy action has no default binding.
+6. If upgrading from before `0.2.0` (such as `0.1.0`), also apply the `0.2.0` section above: handle `Layer::Marker` in explicit `Layer` matches and cover `MarkersChanged` and `MarkerInteractionChanged` on `ChartEvent` (explicit branches or the wildcard arm). See [Event Markers](markers.md) for `replace_markers` and the read-only marker model.
+7. Hosts that do not call the new APIs need no behavior changes, and `overlay_store` v1 JSON still reads and upgrades to v2 on the next save. Check the CHANGELOG and docs.rs for the full list of additions, including the new `ChartEvent` variants and pane, overlay and viewport APIs.
 
 To handle the 0.2.0 marker events explicitly while tolerating additional `ChartEvent` variants, keep a wildcard arm like this:
 

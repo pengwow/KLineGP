@@ -198,6 +198,7 @@ impl Default for YAxisId {
 /// 固定范围仅在 `min/max` 有限且 `min < max` 时生效；与 Log 组合还要求 `min > 0`。
 /// Percent 仍使用自动缩放得到正基期参考价，再套用固定上下界；非法固定范围回退自动。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum AxisRange {
     /// 自动范围（默认）。
     #[default]
@@ -230,6 +231,7 @@ impl AxisRange {
 /// 外置轴按左右侧分别占用宽度。`reverse` 反转价格上下方向，`range` 可选固定范围。
 /// 轴模式、数目与绑定变化后需重新求解布局和范围。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct YAxis {
     /// pane 内唯一标识。
     pub id: YAxisId,

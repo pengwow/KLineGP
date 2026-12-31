@@ -60,7 +60,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `OutputColor` | Sémantiques de couleur de thème `{ Palette(u8), Volume, Sign, Midpoint, Rising }`. |
 | `IndicatorCatalog` / `IndicatorCatalogBuilder` | Répertoire de définitions partagé en lecture seule (`register(Arc<dyn IndicatorDefinition>) -> Result<(), IndicatorDefinitionError>` sur `&mut self`, `build()`, `get`, `len`, `is_empty`, `ids`, `catalog.build(&CustomIndicatorKey)`), attaché à une vue via `set_indicator_catalog`. |
 | `IndicatorOutputStyle` | Surcharge de style par sortie `{ color: Option<Color>, line_width: Option<f64> }` (`Default` tout `None` ; `validate()` borne `line_width` à `0.5..=8.0`), gérée par `set_indicator_output_style`, `clear_indicator_output_style`, `indicator_output_style`. |
-| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | Instantané de capture seule `{ spec, pane, y_axis_id, outputs }` depuis `view.indicator_snapshots()` / `IndicatorSet::snapshots()` ; `spec` a pour tag serde `"type"` = `"builtin"` (`kind`, `params`) ou `"custom"` (`definition`, `params`), sortie `{ visible: bool (défaut true), style: Option<IndicatorOutputStyle> (omis au défaut) }` ; aides `to_indicator_spec()`, `builtin_key()`. |
+| `IndicatorSnapshot` / `IndicatorSnapshotSpec` / `IndicatorOutputSnapshot` | Instantané de capture seule `{ spec, pane, y_axis_id, outputs }` depuis `view.indicator_snapshots()` / `IndicatorSet::snapshots()` ; `spec` a pour tag serde `"type"` = `"builtin"` (`kind`, `params`) ou `"custom"` (`definition`, `params`), sortie `{ visible: bool (default true), style: Option<IndicatorOutputStyle> }` (style omis au défaut) ; aides `to_indicator_spec()`, `builtin_key()`. |
 | `OutputId` | `pub struct OutputId(pub usize)`, l’index de sortie basé sur zéro. |
 
 ## Types d’Overlay et de marqueurs
@@ -70,14 +70,19 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Overlay` | `{ id: OverlayId, kind: OverlayKind, anchors: SmallVec<[DataPoint; 2]>, text: Option<String>, style: OverlayStyle, locked: bool, visible: bool }`. |
 | `OverlayId` | `pub struct OverlayId(pub u32)` ; les nouveaux ids sont attribués à partir de 1. |
 | `OverlayKind` | 18 outils intégrés : `TrendLine`, `Ray`, `HorizontalLine`, `VerticalLine`, `Rect`, `Fibonacci`, `FibRetracement`, `HorizontalRay`, `HorizontalSegment`, `VerticalRay`, `VerticalSegment`, `StraightLine`, `PriceLine`, `ParallelChannel`, `ParallelStraightLine`, `Brush`, `SimpleAnnotation`, `SimpleTag`. |
-| `OverlayStyle` | `{ color: OverlayColor, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }` (champ `color_index` supprimé, utiliser `OverlayColor::Palette(i)`). |
+| `OverlayStyle` | `{ color: OverlayColor, line_width: f64, line_style: OverlayLineStyle, fill: bool, show_labels: bool }` (champ `color_index` supprimé ; utiliser `OverlayColor::Palette(i)`). |
 | `OverlayLineStyle` | `#[non_exhaustive]` `{ Solid, Dashed, Dotted }` ; JSON snake_case `"solid"`/`"dashed"`/`"dotted"` (alias `"Solid"`/`"Dashed"`/`"Dotted"` aussi lus) ; `Dotted` utilise `Dash { on: 1.5, off: 3.0 }`. |
-| `OverlayColor` | `Palette(u8)` (indice `0..8`, `index >= 8` fait échouer `validate()` avec `OverlayError::InvalidColorIndex`) ou `Custom(Color)` (tout RVBA) ; serde `{"palette":3}` ou `{"custom":{"r":1,"g":2,"b":3,"a":128}}` ; `resolve(theme)`. |
+| `OverlayColor` | `Palette(u8)` (indice de palette `0..8`, `index >= 8` fait échouer `validate()` avec `OverlayError::InvalidColorIndex`) ou `Custom(Color)` (tout RVBA) ; serde `{"palette":3}` ou `{"custom":{"r":1,"g":2,"b":3,"a":128}}` ; `resolve(theme)`. |
 | `parse_hex_color` / `format_hex_color` | `parse_hex_color(&str) -> Result<Color, HexColorError>` analyse `#RRGGBB`/`#RRGGBBAA` rogné ou renvoie `HexColorError::InvalidFormat` ; `format_hex_color(Color) -> String` renvoie `#RRGGBB` en majuscules sans alpha. |
 | `OverlayFilter` / `OverlayRemoval` | Filtre `{ kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }` (`Default` tout `None`, `matches(&Overlay)`) ; résultat `{ removed, skipped_locked, skipped_unknown }` de `remove_overlays` / `remove_overlays_matching` (ids via `overlay_ids`). |
 | `DataPoint` | `{ time_ms: f64, price: f64 }` : temps continu en millisecondes UTC et prix brut. |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }` avec une tolérance par défaut de 8 px logiques. |
 | `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }` ; `OVERLAY_FORMAT_VERSION` en écriture vaut `2` et `deserialize_overlays` accepte `1..=2` (`1` et `2`). |
+| `OverlayClipboard` | `{ version: u32, overlays: Vec<Overlay> }` ; `OVERLAY_CLIPBOARD_FORMAT_VERSION = 1` ; `OverlayClipboard::new(overlays)` valide la liste non vide, chaque Overlay et l’unicité des ids, en conservant les ids d’origine dans la charge utile. |
+| `OverlayClipboardError` | Échec de collage/duplication GPUI : `InvalidClipboard`, `InvalidOffset`, `InsufficientBarSpacing`, `Overlay(OverlayError)` ou `IdExhausted` ; chaque chemin d’échec a zéro effet de bord. |
+| `ClipboardEnvelopeError` | Erreur JSON de la façade : `Json`, `UnsupportedVersion { found, expected }`, `Empty`, `InvalidOverlay { index, source }` ou `DuplicateId { index, id }` ; `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` exposent l’enveloppe v1. |
+| `PasteOffset` | `{ Auto, None, Data { time_ms, price } }` pour `paste_overlays` ; `Auto` associe le centre de la boîte englobante du presse-papiers au réticule ou retombe sur un décalage temporel équivalent à dix barres, `None` conserve les ancrages, `Data` ajoute un delta fini uniforme. |
+| `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>` ; règle textuelle partagée par `Overlay::validate` et les commits par fenêtre modale de l’hôte (non vide, sans caractères de contrôle/sauts de ligne, au plus `OVERLAY_TEXT_MAX_CHARS = 160` scalaires Unicode ; les types non textuels renvoient `UnexpectedText`). |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }` ; données de marqueur en lecture seule appartenant à l’hôte. |
 | `MarkerId` | `pub struct MarkerId(pub u64)`, attribué par l’hôte et unique dans une liste de marqueurs. |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` ou `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
@@ -103,6 +108,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }` en px logiques. |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`. |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`. |
+| `ChartSceneInput` | Entrée publique de composition de scène ; depuis 0.7.0, elle inclut `selected_overlays: &[OverlayId]` (sélection multiple dans l’ordre de dessin) et `marquee: Option<Rect>` (rectangle de sélection actif). Mettez à jour les littéraux de structure externes ; les deux champs sont des références empruntées. |
 
 ## Types de thème, d’affichage et de formatage
 
@@ -126,8 +132,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | Type | Champs et sémantique |
 |---|---|
-| `ChartEvent` | 13 variantes : `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, plus `CustomHotkey` diffusé séparément. |
-| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }` ; `new` refuse un id vide (`EmptyId`) ou > 128 octets (`IdTooLong`). Lié via `HotkeyBindings::with_custom_binding` (différent du `with_binding` intégré) ; émet `ChartEvent::CustomHotkey { id: SmolStr }`. |
+| `ChartEvent` | Seize variantes : `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged { selected_overlay, selected_overlays }`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, `CustomHotkey`, `OverlayTextEditRequested { overlay, current_text }` et `OverlayTextEditClosed { overlay, committed }`. |
+| `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }` ; `RestoreStrategy` vaut `{ Strict, SkipUnknown }` (défaut `Strict`). `SkipUnknown` n’ignore que les définitions d’indicateurs personnalisés non enregistrées et enregistre `SkippedIndicator { index, id, definition, reason }` dans `RestoreReport`. |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }` ; `WORKSPACE_FORMAT_VERSION = 1`, version du document d’Overlay imbriqué `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`. `WorkspacePane` contient `{ pane, kind, height_ratio, y_axes }`. |
+| `WorkspaceError` | Variantes d’échec strictes du codec/de la restauration, dont `Json`, `UnsupportedVersion`, `UnsupportedOverlayVersion`, `InvalidOverlay`, `DuplicateOverlayId`, `DuplicateIndicatorId`, `DuplicatePaneId`, `UnknownPane`, `UnknownIndicatorInPane`, `UnknownIndicator` et des erreurs de paramètres/plages ; tout échec laisse la vue intacte. |
+| `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }` ; `new` refuse un id vide (`EmptyId`) ou `> 128` octets (`IdTooLong`). Lié via `HotkeyBindings::with_custom_binding` (différent du `with_binding` intégré) ; émet `ChartEvent::CustomHotkey { id: SmolStr }`. |
 | `ViewportActionKind` | `{ Zoom, Scroll }` : type d’une `ViewportAction`. |
 | `ChartEventListener` | Table de callbacks clonable avec `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` et `dispatch`. |
 | `ChartEventSubscriptionId` | Id d’abonnement monotone attribué par un `ChartEventListener` ; jamais réutilisé après suppression. |

@@ -34,6 +34,7 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 | `hotkeys` | `HotkeyBindings` | default | 启用内置导航键，无 `with_binding` 覆盖绑定，也无 `with_custom_binding` 应用自定义快捷键。 |
 | `zoom_enabled` | `bool` | `true` | 允许用户手势与快捷键缩放（滚轮、键盘缩放与 `ZoomIn`/`ZoomOut`）；程序化 `zoom_at_*` 始终可用。 |
 | `scroll_enabled` | `bool` | `true` | 允许用户手势与快捷键平移（左键拖动、键盘导航与 `Scroll*`）；程序化 `scroll_*` 与 `set_viewport` 始终可用。 |
+| `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY`（100） | Overlay 编辑历史容量；`0` 禁用历史记录。见[画线与覆盖物](overlays.md)。 |
 
 `display` 仍是全局兜底，包括 `price_precision` 与 `volume_precision`。`SymbolMeta` 不属于 `ChartConfig`，请在运行时用 `set_symbol_meta(meta, cx)` 设置。标的精度覆盖对应的全局精度，未设置的标的字段回退到 `display`。
 

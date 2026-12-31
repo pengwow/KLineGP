@@ -1,47 +1,47 @@
 ---
 title: イベント
-description: 13 種類の ChartEvent バリアント（12 種類の状態バッチイベントと CustomHotkey）、固定のディスパッチ順、ChartEventListener、動的サブスクリプションのベースライン意味論。
+description: 16 種類の ChartEvent バリアント（10 種類の状態バッチイベント、ジェスチャー/アクションイベント、CustomHotkey、2 種類のホストモーダルテキスト編集イベント）、固定のディスパッチ順、ChartEventListener、動的サブスクリプションのベースライン意味論。
 ---
 
 # イベント
 
-KLineGP は 13 種類の `ChartEvent` バリアントでホストコードへ通知します。そのうち 12 種類は公開状態の変化を報告し、固定順の状態バッチを構成し、ビューが変更を適用した後に同期的にディスパッチされるため、コールバックは公開状態の一貫したスナップショットを観察します。13 番目の `CustomHotkey { id: SmolStr }` はアクションイベントで、カスタムホットキーが一致したときに単独でディスパッチされます。イベントは公開値だけを運び、エンティティや可変参照は含みません。`ChartEvent` は `#[non_exhaustive]` なので、定義元クレート外の `match` には `_` のフォールバックアームが必要です。
+KLineGP は 16 種類の `ChartEvent` バリアントでホストコードへ通知します。そのうち 10 種類は公開状態の変化を報告し、固定順の状態バッチを構成し、ビューが変更を適用した後に同期的にディスパッチされるため、コールバックは一貫したスナップショットを観察します。`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` は状態イベントの後に追加されるジェスチャー/アクションイベントです。`CustomHotkey` はカスタムホットキーバインディングが一致したときに単独でディスパッチされます。`OverlayTextEditRequested` と `OverlayTextEditClosed` はホストモーダルのテキスト編集ループを閉じます。イベントは公開値だけを運び、エンティティや可変参照は含みません。`ChartEvent` は `#[non_exhaustive]` なので、定義元クレート外の `match` には `_` のフォールバックアームが必要です。
 
 ## イベントモデル
 
-- `ChartEvent` のペイロードは公開値のみを含みます。状態イベントでは変更後の状態値を、`CustomHotkey` ではバインドの動作 `id`（`klinegp` と `klinegp-gpui` が再エクスポートする `SmolStr`）を運び、`KLineChartView` やエンティティハンドル、可変参照は含みません。
+- `ChartEvent` のペイロードは公開値のみを含みます：状態イベントでは変更後の状態値、`CustomHotkey` ではバインドのアクション `id`（`SmolStr`、`klinegp` と `klinegp-gpui` が再エクスポート）を運びます。`KLineChartView`、エンティティハンドル、可変参照は決して含みません。
 - 1 回の操作が複数のイベントを生成することがあります（たとえば Overlay の追加はリストと選択の両方を変えることがあります）。それらは固定の順序でディスパッチされます。
 - リスナーコールバックが登録されていない場合、ビューはスナップショットも比較も行わないため、アイドルパスにオーバーヘッドはありません。
-- 状態バッチのイベントは実際の変更の後にのみ発行されます。同じ値の設定や状態を変えない要求（デスクトップウィンドウ内の `ToggleFullscreen`、非 Web ビルドの `RedrawCanvas`）ではイベントは出ません。`CustomHotkey` は純粋なアクション通知で、カスタムホットキーが一致するたびに、状態スナップショットの比較なしに発行されます。
+- 状態バッチのイベントは実際の変更の後にのみ発行されます。同じ値の設定や状態を変えない要求ではイベントは出ません。アクションイベント（`CustomHotkey`、`OverlayTextEditRequested`、`OverlayTextEditClosed`）は通知であり、トリガーとなる操作で状態スナップショットの比較なしに発行されます。
 
 ## イベント
 
 | バリアント | ペイロード | 発火タイミング |
 |---|---|---|
 | `VisibleRangeChanged` | `{ viewport: Viewport, auto_follow: bool, range: Option<Range<usize>>, bar_count: usize }` | ビューポート、自動追従フラグ、メインの可視範囲、シリーズ長のいずれかが変わったとき。`range` はオーバースキャンを含む `PaneId(0)` の可視範囲で、レイアウト前は `None` です。`bar_count` は形成中のバーを含みます。 |
-| `CrosshairChanged` | `{ crosshair: Option<CrosshairState> }` | スナップされた十字カーソルの状態が変わったとき。`None` にクリアされた場合も含みます。 |
-| `OverlaysChanged` | `{ overlays: Vec<Overlay> }` | Overlay のリスト、アンカー、スタイル、ロック、可視性が変わったとき。ペイロードは非表示やロック済みを含む全 Overlay のコピーで、ホスト順です。選択だけの変更やアクティブツールだけの変更では発火しません。 |
-| `SelectionChanged` | `{ selected_overlay: Option<OverlayId> }` | 選択された Overlay が変わったとき。選択解除も含みます。 |
+| `CrosshairChanged` | `{ crosshair: Option<CrosshairState> }` | スナップされたクロスヘアの状態が変わったとき。`None` にクリアされた場合も含みます。 |
+| `OverlaysChanged` | `{ overlays: Vec<Overlay> }` | Overlay のリスト、アンカー、スタイル、テキスト、ロック、可視性が変わったとき。ペイロードは非表示やロック済みを含む全 Overlay のコピーで、描画順です。選択だけの変更やアクティブツールだけの変更では発火しません。 |
+| `SelectionChanged` | `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }` | プライマリ選択または複数選択が変わったとき。選択解除も含みます。`selected_overlays` は描画順、`selected_overlay` はプライマリ id です。 |
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | アクティブな描画ツールが変わったとき。選択モード（`None`）に戻った場合も含みます。 |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | `replace_markers` または `clear_markers` でマーカーリストが実際に変わったとき。ペイロードはホスト順の全マーカーのコピーです。 |
 | `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | ホバープレビューまたは固定詳細の状態が変わったとき。クリアされた場合も含みます。 |
 | `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | リアルタイム購読の状態が実際に変わったとき：開始・停止、購読の成功・失敗、更新チャネルの閉鎖、またはロード・切り替え・データ置換による自動クリーンアップ。実際の状態変化ごとに 1 回だけ発火します。 |
-| `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | 構成されたペインレイアウトが実際に変わったとき。ペインの数と順序、各ペインの `id`、`kind`、`height_ratio`、および最大化ペインを比較し、`y_axes` または `indicators` だけの変更では発火しません。`panes` は最大化中でも完全な構成レイアウトで、`maximized` は一時的な最大化ペインを別途報告します。`create_indicator_pane` / `create_registered_indicator_pane`、成功した `set_pane_height_ratio`、`remove_indicator`（空になったインジケーターペインの自動削除を含む）、`remove_pane`、`set_pane_maximized` で発火し、区切り線のドラッグ終了時に比率が実際に変わった場合にも発火します。 |
-| `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | ズームまたはスクロール操作が横方向のビューポートを実際に変えたとき。状態イベントの後（`VisibleRangeChanged` の後）に、1 操作につき 1 イベントでディスパッチされます。`ViewportActionKind` は `{ Zoom, Scroll }`：ホイールズームはポインターが当たった可視ペインの `Zoom`；キーボードの `Plus`/`Minus` は `Zoom`、左右の矢印 / `PageUp` / `PageDown` / `Home` / `End` は実効レイアウトの最初の可視ペインの `Scroll`；左ドラッグのパンはボタンが押されたペインの `Scroll`（ポインターがペインをまたいでも同じ、当たったペインにフォールバック）；プログラムによる `zoom_at_*` は `Zoom`、`scroll_*` / `scroll_to_real_time` は `Scroll` で、ペインは指定されたペインまたは実効レイアウトの最初の可視ペインです。`set_viewport` は発火しません。無操作、無効な対象、無効化されたスイッチ、プロット外の入力は発火しません。`auto_follow` だけの変化はビューポート操作ではありません。 |
-| `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | ユーザーがメインペインのローソク足を左クリックしたとき。メイン価格ペインが可視で、押下と解放が同じメインローソク足スロットとペインに当たり、ポインターの移動が `DRAG_START_THRESHOLD_PX`（3 論理 px）以内である必要があります。`data_index` は `[0, len)` 内の丸められたローソク足スロットインデックス（クランプなし）で、形成中のバーを含みます。`bar` はイベント時点の現在の `Series` から読み取られ、`Series::get(data_index)` と一致します。空白領域、右側の余白、価格軸、他のペイン、凡例のヒット、Overlay のヒット、アクティブな Overlay ツールまたはセッション、マーカーバブル、Overlay ツールバー、インジケーターパラメーターダイアログ、グループ化メニュー、スタイルパネルとそのポップアップ、再試行バナー、区切り線、アクティブなマーカー、非表示のメインペインでは発火しません。ズームまたはスクロールが無効でもクリック通知は抑制されません。 |
-| `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | ユーザーがペイン区切り線のドラッグを終えたとき（マウス解放、ドラッグを終えるマウス退出、フォーカス喪失）。1 回のドラッグにつき正確に 1 回発火します。`divider_index` は `resizing_divider()` と一致し、`left` / `right` はドラッグ開始時の隣接ペイン id です。ドラッグ中に `PanesChanged` は発火しません。終了時は比率が実際に変わった場合にのみ先に `PanesChanged` が発火し、その後に `PaneDividerDragged` が続きます。移動のない解放では `PaneDividerDragged` のみが発火します。プログラムによる終了やキャンセルでは発火しません。 |
-| `CustomHotkey` | `{ id: SmolStr }` | `CustomHotkeyBinding`（`with_custom_binding`）の組み合わせが一致（モーダル UI や `with_binding` に未消費）。単独ディスパッチで状態スナップショットのバッチ外。 |
+| `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | 構成されたペインレイアウトが実際に変わったとき。ペインの数と順序、各ペインの `id`、`kind`、`height_ratio`、および最大化ペインを比較し、`y_axes` または `indicators` だけの変更では発火しません。`panes` は最大化中でも完全な構成レイアウトで、`maximized` は一時的な最大化ペインを別途報告します。 |
+| `HistoryChanged` | `{ can_undo: bool, can_redo: bool, undo_depth: usize, redo_depth: usize }` | 編集、undo、redo、クリア、ワークスペース復元の後に、Overlay 編集履歴の利用可否またはスタックの深さが変わったとき。機能ビットはスタックが非空であることだけを報告し、パラメーターダイアログ、テキスト編集、ポインタージェスチャーなどの一時的なゲートは含みません。 |
+| `ViewportAction` | `{ pane: PaneId, kind: ViewportActionKind, viewport: Viewport }` | ズームまたはスクロール操作が横方向のビューポートを実際に変えたとき。状態イベントの後（`VisibleRangeChanged` の後）に、1 操作につき 1 イベントでディスパッチされます。`ViewportActionKind` は `{ Zoom, Scroll }` です。 |
+| `CandleBarClicked` | `{ pane: PaneId, data_index: usize, bar: Bar }` | ユーザーがメインペインのローソク足を左クリックしたとき。押下と解放が `DRAG_START_THRESHOLD_PX`（3 論理 px）以内で同じメインペインのローソク足スロットとペインに当たる必要があります。`data_index` は形成中のバーを含み、`bar` はイベント時点の現在の `Series` と一致します。空白領域、軸、他のペイン、凡例/Overlay/マーカー/ツールバー/ダイアログ/ポップアップのヒット、区切り線、アクティブな Overlay ツールまたはセッションでは何も発行されません。 |
+| `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | ユーザーがペイン区切り線のドラッグを終えたとき（マウス解放、ドラッグを終えるマウス退出、フォーカス喪失）。1 回のドラッグにつき正確に 1 回発行されます。`divider_index` は `resizing_divider()` と一致し、`left` / `right` はドラッグ開始時の隣接ペイン id です。ドラッグ中に `PanesChanged` は発行されません。終了時は比率が実際に変わった場合にのみ先に `PanesChanged` が発行され、その後に `PaneDividerDragged` が続きます。 |
+| `CustomHotkey` | `{ id: SmolStr }` | `CustomHotkeyBinding`（`with_custom_binding`）の組み合わせが一致（モーダル UI や `with_binding` に未消費）。単独ディスパッチで状態スナップショットのバッチ外です。 |
+| `OverlayTextEditRequested` | `{ overlay: OverlayId, current_text: String }` | ホストモーダルのテキスト編集リカバリーパスが、既存の表示中で未ロックのテキスト系 Overlay の編集に入ったとき（`begin_overlay_text_edit` またはダブルクリック）。ビューはホストが `commit_overlay_text_edit` または `cancel_overlay_text_edit` を呼ぶのを待ち、インラインエディターは作成しません。 |
+| `OverlayTextEditClosed` | `{ overlay: OverlayId, committed: bool }` | テキスト編集セッションが終了したとき。`committed: true` はテキストを変更した成功コミットの後にのみです。キャンセル、未変更のコミット、Escape、フォーカス喪失、外側のクリック、オブジェクトの削除/非表示/ロック、ワークスペース復元は `committed: false` を発行します。同じ操作からの状態イベントの後に、セッションごとに正確に 1 回常に発行されます。 |
 
 ## ディスパッチ順とルール
 
-- 状態バッチの固定順序は `VisibleRangeChanged` → `CrosshairChanged` → `PriceScaleChanged` → `VisibleBarsChanged` → `OverlaysChanged` → `MarkersChanged` → `IndicatorReplaced` → `IndicatorRemoved` → `PaneDividerDragged` → `SelectionChanged` → `CrosshairClickChanged` です（状態バッチの順序は不変）。列挙型の宣言では `CustomHotkey` が `PaneDividerDragged` の直後に 13 番目のバリアントとして追加されますが、単独でディスパッチされ、このスナップショット順序には入りません。
-- 元の 5 イベントの相対順は変わりません。2 つのマーカーイベントは `OverlayToolChanged` の後に追加され、先に `MarkersChanged`、次に `MarkerInteractionChanged` が来ます。
-- `RealtimeStatusChanged` は既存の 7 種類のイベントの後に追加され、`RealtimeStatus` が実際に変わったとき（失敗とチャネル閉鎖を含む）にのみ発火します。購読からドレインされたリアルタイム更新のバッチは到着順に適用され、更新ごとではなくバッチ末尾で 1 回だけイベントを発行します。
-- `PanesChanged` は `RealtimeStatusChanged` の後に追加されます。完全なレイアウトのペイン数と順序、各ペインの id、kind、`height_ratio`、および最大化ペインを比較し、`y_axes` と `indicators` だけの変化は無視します。ペイロードは最大化中も含めて完全な構成レイアウトで、`maximized` は別途報告されます。
-`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` はスナップショットバッチ内のすべての状態イベントの後に追加されるアクションイベントです。`CustomHotkey` も状態差分ではなくアクション通知で、`with_custom_binding` のホットキー一致時（組み込み/モーダル UI と `with_binding` の判定後）に即座に発行されます。
-- 区切り線のドラッグ中は `PanesChanged` を発火しません。ユーザーの解放、ドラッグを終えるマウス退出、フォーカス喪失時に、比率が実際に変わった場合は先に `PanesChanged`、続いて正確に 1 回の `PaneDividerDragged` を発火します。移動のない解放は `PaneDividerDragged` のみを発火します。プログラムによる終了やキャンセルはドラッグを終了しますが `PaneDividerDragged` は発火しません。
-- `CandleBarClicked` は、しきい値と同一スロットのチェックを通過し、可視のメイン価格ペインに当たった左クリックでのみ発火します。`data_index` は形成中のバーを含み、`bar` はイベント時点の現在のシリーズと一致します。クリックとビューポート通知のために新しい公開 API は追加されません。
-ディスパッチは同期的で、`subscribe_chart_events` の購読と `ChartEventListener::on_chart_event`（`set_config_view_callback` 経由）の双方へ、リスナー登録順に `CustomHotkey` も含めてブロードキャストされます。
+- 状態バッチの固定順序は `VisibleRangeChanged` → `CrosshairChanged` → `OverlaysChanged` → `SelectionChanged` → `OverlayToolChanged` → `MarkersChanged` → `MarkerInteractionChanged` → `RealtimeStatusChanged` → `PanesChanged` → `HistoryChanged` です。
+- `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`、`OverlayTextEditRequested`、`OverlayTextEditClosed` は、同じ操作の状態イベントの後に追加されるアクションイベントです（コミットの場合：`HistoryChanged` と `OverlaysChanged`、その後 `OverlayTextEditClosed { committed: true }`）。`CustomHotkey` は `with_custom_binding` のホットキーが一致したときに単独で発行されます。
+- 区切り線のドラッグ中は `PanesChanged` を発行しません。ユーザーの解放、ドラッグを終えるマウス退出、フォーカス喪失時に、比率が実際に変わった場合は先に `PanesChanged`、続いて正確に 1 回の `PaneDividerDragged` を発行します。移動のない解放は `PaneDividerDragged` のみを発行します。プログラムによる終了やキャンセルはドラッグを終了しますが `PaneDividerDragged` は発行しません。
+- テキスト編集がホストを待っている間、Escape/外側のクリック/フォーカス喪失はキャンセルし、1 回の `OverlayTextEditClosed { committed: false }` を発行します。その他のジェスチャーはブロックされます。オブジェクトの削除、非表示、ロックは、結果として生じる `OverlaysChanged`/`SelectionChanged` と同じバッチで編集をキャンセルします。成功したワークスペース復元は編集履歴をクリアし、該当する場合は `HistoryChanged`、`OverlaysChanged`/`SelectionChanged` を発行し、保留中の編集があった場合は `OverlayTextEditClosed { committed: false }` を発行します。失敗した復元は何も変更せず、何も発行しません。
+- ディスパッチは同期的で、`subscribe_chart_events` の購読と `ChartEventListener` ハンドラーの双方へ、`CustomHotkey` も含めてリスナー登録順にブロードキャストされます。
 - コールバックはすばやく戻るべきで、現在のビューを同期的に変更したり、同じエンティティの再入更新を引き起こしたりしてはいけません。
 - イベントスナップショットはマーカーのリビジョンとホバー/アクティブのマーカー id だけを保存するため、`replace_markers` を一度も呼ばないホストはマーカーイベントを受け取りません。
 
@@ -79,11 +79,15 @@ KLineGP は 13 種類の `ChartEvent` バリアントでホストコードへ通
 ```rust
 let subscription = view.subscribe_chart_events(|event| {
     match event {
-        ChartEvent::CrosshairChanged => {
+        ChartEvent::CrosshairChanged { .. } => {
             // Read public chart state; do not mutate the view inside the callback.
         }
-        ChartEvent::PaneDividerDragged { pane_id, split_ratio } => {
-            println!("pane {pane_id} split -> {split_ratio:.3}");
+        ChartEvent::HistoryChanged { can_undo, .. } => {
+            println!("can undo: {can_undo}");
+        }
+        ChartEvent::OverlayTextEditRequested { overlay, current_text } => {
+            // Open the host modal with current_text and later call commit/cancel.
+            println!("edit {overlay:?}: {current_text}");
         }
         ChartEvent::CustomHotkey { id } => {
             // Standalone application hotkey event; id is a SmolStr.
@@ -98,7 +102,7 @@ view.unsubscribe_chart_events(subscription);
 
 ## 制限
 
-- `ChartEvent` は 13 バリアント（状態バッチの 12 種類とアプリのホットキー用の `CustomHotkey`）です。より細かなインタラクション、テーマ変更、インジケーター更新のための別ドメインはありません。
+- `ChartEvent` は 16 バリアントです：10 種類の状態バッチイベント、3 種類のジェスチャー/アクションイベント（`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`）、`CustomHotkey`、2 種類のホストモーダルテキスト編集イベント。より細かなインタラクション、テーマ変更、インジケーター更新のための別ドメインはありません。
 - 優先度、条件フィルター、デバウンス、非同期キューはサポートされません。コールバックは発行元の呼び出し内で同期的に実行されます。
 - ワイルドカードサブスクリプションはありません。コールバックはすべてのイベントを受け取り、関心のあるバリアントを自分で照合する必要があります。
 - イベントのペイロードは公開状態の値のみを含み、ビュー、シーン、可変ハンドルを公開しません。
@@ -108,5 +112,5 @@ view.unsubscribe_chart_events(subscription);
 
 - [組み込み](embedding.md) — ビューをマウントし、イベントリスナーを接続し、ホスト状態を配線する。
 - [イベントマーカー](markers.md) — マーカーのデータ、インタラクション、2 つのマーカーイベントバリアント。
-- [描画とオーバーレイ](overlays.md) — `OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged` を駆動する Overlay 操作。
+- [描画とオーバーレイ](overlays.md) — `OverlaysChanged`、`SelectionChanged`、`HistoryChanged`、`OverlayTextEditRequested`、`OverlayTextEditClosed` を駆動する Overlay 操作。
 - [View API リファレンス](api-view.md) — グループ別ビューリファレンスのイベントサブスクリプションメソッド。

@@ -8,8 +8,8 @@ use klinegp_core::{
     OverlayKind, OverlayLineStyle, OverlayPart, OverlayRenderContext, OverlayStyle, Period, Point,
     PriceScale, PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SnapOptions,
     TOOLTIP_FONT_SIZE, Theme, Tick, TickOutcome, Viewport, build_overlays,
-    build_overlays_with_context, fib_levels, hit_test_overlay, index_to_x, next_overlay_id,
-    overlay_screen_points, price_to_y, snap_point, validate_overlays,
+    build_overlays_with_context, build_overlays_with_selection, fib_levels, hit_test_overlay,
+    index_to_x, next_overlay_id, overlay_screen_points, price_to_y, snap_point, validate_overlays,
 };
 
 const BASE_TS: i64 = 1_700_000_000_000;
@@ -177,6 +177,29 @@ impl Frame {
             self.plot,
             &self.price_scale,
             theme,
+        );
+        (builder.finish(), count)
+    }
+
+    fn build_with_selection(
+        &self,
+        overlays: &[Overlay],
+        selected: Option<OverlayId>,
+        selected_overlays: &[OverlayId],
+        theme: &Theme,
+    ) -> (Scene, usize) {
+        let mut builder = SceneBuilder::new();
+        let count = build_overlays_with_selection(
+            &mut builder,
+            overlays,
+            selected,
+            selected_overlays,
+            &self.series,
+            &self.viewport,
+            self.plot,
+            &self.price_scale,
+            theme,
+            None,
         );
         (builder.finish(), count)
     }
@@ -1770,6 +1793,76 @@ fn selected_handles_draw_for_all_kinds_and_locked_uses_secondary_color() {
             );
         }
     }
+}
+
+#[test]
+fn scene_highlights_multi_selection_without_handles() {
+    let frame = Frame::new();
+    let theme = Theme::dark();
+    let a = overlay(
+        1,
+        OverlayKind::TrendLine,
+        valid_anchors(&frame, OverlayKind::TrendLine),
+    );
+    let b = overlay(
+        2,
+        OverlayKind::HorizontalLine,
+        valid_anchors(&frame, OverlayKind::HorizontalLine),
+    );
+    let c = overlay(
+        3,
+        OverlayKind::Rect,
+        valid_anchors(&frame, OverlayKind::Rect),
+    );
+    let overlays = [a.clone(), b.clone(), c.clone()];
+    let (plain_scene, plain_count) = frame.build(&overlays, None, &theme);
+    assert!(handle_quads(&plain_scene).is_empty());
+
+    let (single_scene, single_count) =
+        frame.build_with_selection(&overlays, Some(a.id), &[a.id], &theme);
+    assert_eq!(handle_quads(&single_scene).len(), a.kind.anchor_count());
+    assert_eq!(handle_quads(&single_scene).len(), 2);
+    assert_eq!(
+        single_count,
+        plain_count + 2,
+        "single selection adds only handles"
+    );
+
+    let (multi_scene, multi_count) =
+        frame.build_with_selection(&overlays, Some(a.id), &[a.id, b.id], &theme);
+    assert!(
+        handle_quads(&multi_scene).is_empty(),
+        "multi selection never draws per-point handles"
+    );
+    assert_eq!(
+        multi_count - plain_count,
+        8,
+        "two selected overlays add four frame lines each"
+    );
+    assert_eq!(
+        handle_quads(
+            &frame
+                .build_with_selection(&overlays, Some(c.id), &[a.id, b.id], &theme)
+                .0
+        )
+        .len(),
+        0
+    );
+
+    // 单选列表但 primary 缺失：按契约既不显示手柄，也不绘制多选边框。
+    let (no_primary_scene, no_primary_count) =
+        frame.build_with_selection(&overlays, None, &[a.id], &theme);
+    assert!(handle_quads(&no_primary_scene).is_empty());
+    assert_eq!(no_primary_count, plain_count);
+
+    // 隐藏的对象即使出现在选择列表中也不绘制高亮。
+    let mut hidden = overlays.clone();
+    hidden[1].visible = false;
+    let (hidden_scene, hidden_count) =
+        frame.build_with_selection(&hidden, Some(a.id), &[a.id, b.id], &theme);
+    assert!(handle_quads(&hidden_scene).is_empty());
+    let (_, hidden_plain_count) = frame.build(&hidden, None, &theme);
+    assert_eq!(hidden_count, hidden_plain_count + 4);
 }
 
 #[test]

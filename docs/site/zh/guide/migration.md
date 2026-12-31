@@ -1,6 +1,6 @@
 ---
 title: 版本与兼容
-description: 版本策略与宿主升级指南，涵盖 0.4.0、0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
+description: 版本策略与宿主升级指南，涵盖 0.7.0、0.4.0、0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
 ---
 
 # 版本与兼容
@@ -22,6 +22,19 @@ KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.6.0`；首个公�
 下文每个版本小节都是按引入该变更的版本归档的永久记录。新版本发布时不会改写已发布版本的升级说明。
 
 升级时如果跨过一个或多个 minor 版本，请按顺序阅读中间每个版本的小节，以免遗漏依赖、枚举或结构体的迁移步骤。
+
+## 0.7.0 的兼容性变更与新增
+
+0.7.0 是创作与工作区闭环版本。从 `0.6.0` 升级包含以下源码级变更与新增：
+
+1. **`ChartEvent` 负载与变体：** `SelectionChanged` 现在携带 `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }`（完整绘制顺序选择）。追加三个变体：`HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`、`OverlayTextEditRequested { overlay, current_text }` 与 `OverlayTextEditClosed { overlay, committed }`（共 16 个变体）。请更新对 `SelectionChanged` 的穷尽解构，并为 `#[non_exhaustive]` 枚举保留 `_` 通配分支。
+2. **`ChartSceneInput` 字段：** 新增借用字段 `selected_overlays: &[OverlayId]` 与 `marquee: Option<Rect>`；请更新外部结构体字面量。
+3. **`ChartConfig` 字段：** 新增 `history_capacity: usize`（默认 `DEFAULT_HISTORY_CAPACITY = 100`；`0` 禁用历史记录）。请更新完整结构体字面量或使用 `..Default::default()` / `..ChartConfig::single_pane()`。
+4. **`HotkeyAction` 与默认键位：** 新增 `CopySelectedOverlays`、`CutSelectedOverlays`、`PasteOverlays`、`DuplicateSelectedOverlays`、`SelectAllOverlays` 与 `DeleteSelectedOverlays`；外部穷尽 match 需要新增分支。默认 Delete/Backspace 现在触发 `DeleteSelectedOverlays`（删除全部选中未锁定 Overlay，一条历史）而不是旧 `DeleteSelectedOverlay`（仅 primary）。旧变体仍可供宿主显式绑定，但没有默认键位。平台主修饰键+C/X/V/D/A 编辑默认键位属于隐式默认层（不出现在 `bindings()` 中），位于显式 `with_binding` 与自定义绑定之后、内置导航之前；可用 `default_action_for` 查询，`set_builtin_enabled(false)` 会同时关闭它们。
+5. **工作区持久化：** 新增 `klinegp::workspace_store`（`WORKSPACE_FORMAT_VERSION = 1`，内嵌 Overlay 文档 v2），提供 `WorkspaceEnvelope`、`WorkspaceOverlays`、`WorkspacePane`、`WorkspaceIndicator`、`RestoreOptions`、`RestoreStrategy::{Strict, SkipUnknown}`、`RestoreReport`、`SkippedIndicator`、`WorkspaceError`、`capture_workspace`、`serialize_workspace`、`deserialize_workspace` 与 `apply_workspace`。它捕获 Overlay、指标、窗格/Y 轴、主图形态、显示选项与主题覆盖，不持久化数据、视口、选择、语言、快捷键或窗口结构。`overlay_store` 仍为格式版本 2，既有 Overlay JSON 无需迁移。
+6. **Overlay 剪贴板与再制：** 新增 `OverlayClipboard`（`OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`）、`OverlayClipboardError`、`PasteOffset::{Auto, None, Data}`、门面 `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` 与 `ClipboardEnvelopeError`，以及 View 方法 `copy_selected_overlays`、`cut_selected_overlays`、`paste_overlays`、`duplicate_selected_overlays`。
+7. **文本编辑（宿主模态恢复路径）：** 0.7.0 的 IME spike 未完成真实 CJK 输入法验证，门禁不通过，因此不交付画布内联编辑器或仅支持 ASCII 的编辑器。新增 `validate_overlay_text`、`editing_overlay_text`、`begin_overlay_text_edit`、`commit_overlay_text_edit`、`cancel_overlay_text_edit` 及 `OverlayTextEditRequested`/`OverlayTextEditClosed` 事件。宿主在自己的模态输入控件（含 IME）中编辑文本并调用提交/取消；文本校验规则不变（非空、单行、无控制字符、最多 160 个 Unicode 标量）。
+8. **新增选择与历史 API：** `selected_overlays`、`select_overlays`、`toggle_overlay_selection`、`clear_overlay_selection`、`select_all_overlays`、`set_selected_overlays_locked`、`set_selected_overlays_visible`、`apply_overlay_style_patch_to_selected`、`delete_selected_overlays`、`history_depth`、`can_undo`、`can_redo`、`undo`、`redo`、`clear_edit_history`、`begin_edit_transaction`、`commit_edit_transaction` 与 `cancel_edit_transaction`。平台主修饰键点击切换选择；Shift + 空白绘图区拖动开始框选；拖动选中的未锁定对象会成组移动整个选择。
 
 ## 0.4.0 的兼容性变更与新增
 
@@ -130,9 +143,10 @@ let config = ChartConfig {
 1. 更新依赖版本：使用 `klinegp = "0.6.0"` 并固定 `gpui = "=0.3.0"`；只需要计算内核的宿主可以只依赖 `klinegp-core = "0.6.0"`。
 2. 为 `#[non_exhaustive]` 枚举 `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 的下游穷尽 match 增加通配分支（`_`）。
 3. 把 `Period` 的整数转换（如 `period as u8`）改为显式 `match`、`label()` 或 serde。自定义周期使用 `PeriodSpec`（`unit: PeriodUnit, span`）与外部标签 JSON 形式 `{"Custom": ...}`，`"Min1"` 等既有值仍可读取。
-4. 更新完整结构体字面量与穷尽解构：为 `DisplayOptions` 补 `volume_precision`、为 `ChartConfig` 补 `zoom_enabled` 与 `scroll_enabled`，或使用 `..Default::default()`（或 `ChartConfig::single_pane()` 等基值）并在模式中使用 `..`。`SymbolMeta` 与新视图方法可按需接入。
-5. 如果从早于 `0.2.0` 的版本（如 `0.1.0`）升级，还需执行上文 `0.2.0` 小节的步骤：在显式匹配 `Layer` 时处理 `Layer::Marker`，并覆盖 `ChartEvent` 的 `MarkersChanged` 与 `MarkerInteractionChanged`（显式分支或通配分支）。`replace_markers` 与只读标记模型见[事件标记](markers.md)。
-6. 不调用新 API 的宿主无需改变行为；`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
+4. 更新完整结构体字面量与穷尽解构：为 `DisplayOptions` 补 `volume_precision`，为 `ChartConfig` 补 `zoom_enabled`、`scroll_enabled` 与 `history_capacity`，为 `ChartSceneInput` 补 `selected_overlays`/`marquee`，或在适用处使用 `..Default::default()`（或 `ChartConfig::single_pane()` 等基值）及模式中的 `..`。从 0.7.0 升级时还需更新 `SelectionChanged` 解构以及 `HotkeyAction`/`ChartEvent` 的穷尽 match。`SymbolMeta` 与新视图方法可按需接入。
+5. 注意 0.7.0 对 Delete/Backspace 的行为变化：默认批量删除取代仅删除 primary。若宿主需要旧的单目标行为，可显式绑定 `HotkeyAction::DeleteSelectedOverlay` 或调用 `delete_selected_overlay`；旧动作没有默认键位。
+6. 如果从早于 `0.2.0` 的版本（如 `0.1.0`）升级，还需执行上文 `0.2.0` 小节的步骤：在显式匹配 `Layer` 时处理 `Layer::Marker`，并覆盖 `ChartEvent` 的 `MarkersChanged` 与 `MarkerInteractionChanged`（显式分支或通配分支）。`replace_markers` 与只读标记模型见[事件标记](markers.md)。
+7. 不调用新 API 的宿主无需改变行为；`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
 
 如果需要显式处理 0.2.0 的标记事件、同时兼容后续新增的 `ChartEvent` 变体，可以保留如下通配分支：
 

@@ -212,14 +212,55 @@ view.replace_overlays(restored, cx).expect("valid overlays");
 
 把 JSON 文本写入文件、数据库或宿主配置由宿主负责；`overlay_store` 本身不做任何 I/O。
 
+## 选择、框选与成组拖动
+
+- 选择按绘制顺序排序。`selected_overlays()` 返回全部选中 id，`selected_overlay()` 是 primary（最后选中或显示手柄的对象）。隐藏对象永远不会被选中；候选 id 会去重并过滤为可见对象。
+- `select_overlays(ids, primary, cx)` 原子替换选择；`toggle_overlay_selection(id, cx)` 切换一个可见对象的选中状态；`clear_overlay_selection(cx)` 与 `select_all_overlays(cx)` 提供批量选择。均返回状态是否实际变化。
+- 按住平台主修饰键（macOS 为 Command，其他平台为 Control）点击 Overlay 只切换选中状态，不进入拖动。Shift + 在空白绘图区拖动绘制框选矩形，松开时选中与矩形相交的可见对象；空框选清空选择。普通点击空白仍清空选择。
+- 拖动任意选中的未锁定对象时，整个选中组按相同的时间/价格吸附位移一起移动；锁定成员保持不动。锚点手柄仍可用于单个对象编辑。
+- 批量编辑：`set_selected_overlays_locked`、`set_selected_overlays_visible`、`apply_overlay_style_patch_to_selected` 与 `delete_selected_overlays`。样式补丁只修改提供的字段；锁定对象在适用路径中被跳过。锁定、隐藏或删除选中对象会更新 primary（回退到最后选中的 id 或 `None`）。
+
+## 撤销、重做与事务
+
+- 每次实际改变状态的 Overlay 编辑在事务外都会记录历史：创建、删除、锚点拖动、画线、样式、文本、锁定、显隐、由这些操作引起的选择变化、批量编辑、剪切/粘贴/再制以及工作区恢复（恢复会清空历史）。
+- `history_depth()` 返回 `(undo, redo)`；`can_undo()` / `can_redo()` 查询可用性；`undo(cx)` / `redo(cx)` 恢复 Overlay 与选择；`clear_edit_history(cx)` 清空两个栈。`ChartConfig::history_capacity` 默认 `DEFAULT_HISTORY_CAPACITY`（100）；设为 `0` 禁用历史记录但仍允许直接编辑。
+- 宿主多步编辑可调用 `begin_edit_transaction()` 与 `commit_edit_transaction(cx)` 将所有修改合并为一条撤销记录，或调用 `cancel_edit_transaction(cx)` 恢复事务前快照。指针拖动、画线与框选手势使用同一事务机制。
+- 参数弹窗打开、文本编辑等待宿主回写、存在活动指针会话/手势事务或正在拖动窗格分隔条时，`undo` / `redo` 返回 false 且不修改任何状态。新编辑会清空重做栈。实际变化会派发 `OverlaysChanged` 和/或 `SelectionChanged`，栈深度变化时追加 `HistoryChanged`。
+
+## 剪贴板、偏移与再制
+
+- `copy_selected_overlays()` 返回当前选择的 `Option<OverlayClipboard>`（包含锁定或隐藏对象），不修改历史；无选择返回 `None`。View 内部副本也是粘贴热键的来源。
+- `cut_selected_overlays(cx)` 仅当所有选中对象均未锁定且选择非空时，原子地复制并删除选择；含锁定对象的混合选择返回 `None` 且零副作用。`paste_overlays(&clipboard, offset, cx)` 先整批校验，再在当前最大 id 之后分配新 id，保留相对锚点、样式、文本与可见性，清除副本锁定，选中新对象（primary 为最后一个新 id）并记录一条历史。`duplicate_selected_overlays(cx)` 以固定时间偏移再制选择，不依赖十字光标。
+- `PasteOffset` 取值：`None` 保持锚点不变；`Data { time_ms, price }` 给所有锚点统一加同一个有限位移（非有限或溢出结果被拒绝）；`Auto` 有主图十字光标时把剪贴板锚点包围盒中心映射到十字光标时间与价格，无十字光标时按相邻 closed bar 跨度中位数 ×10 平移，不足两根 bar 时回退到 `Period::nominal_ms() × 10`，周/月/年等无名义跨度周期返回 `OverlayClipboardError::InsufficientBarSpacing`。任何失败都不修改状态、选择与历史。
+- `OverlayClipboard { version, overlays }` 使用 `OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`；`OverlayClipboard::new` 拒绝空列表、非法 Overlay 与重复 id，同时在负载中保留原始 id。门面提供 `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` 生成与解析 JSON 信封，并以 `ClipboardEnvelopeError` 区分 JSON、版本、空片段、非法 Overlay 与重复 id；旧 v1 Overlay 字段（如 `color_index`）仍可读取。
+- 剪贴板 JSON 由宿主管理：宿主可通过系统剪贴板或存储往返，并粘贴到当前或其他 View。粘贴到最大 id 不同的 View 仍会分配新 id。View 内部复制槽不持久化，也不属于工作区快照。
+
+## 文本编辑与 IME 决策门
+
+0.7.0 的 IME spike 未在受支持平台完成真实 CJK 输入法验证，因此门禁不通过，本版本交付宿主模态回写恢复路径，而不是仅支持 ASCII 的画布内联编辑器。
+
+- `begin_overlay_text_edit(id, cx)` 仅接受当前存在、可见、未锁定的 `SimpleAnnotation` 或 `SimpleTag`；否则返回 false 且零副作用。成功时设置等待宿主回写的编辑状态、阻止撤销/重做与画布手势，并派发 `OverlayTextEditRequested { overlay, current_text }`。双击文本类 Overlay 也走同一入口。
+- 宿主使用任意模态输入控件（含其自身的 IME 处理）编辑文本，然后调用 `commit_overlay_text_edit(id, text, cx)` 或 `cancel_overlay_text_edit(cx)`。提交先用 `validate_overlay_text` 与 `Overlay::validate` 校验（非空、单行且不含控制字符、最多 160 个 Unicode 标量；换行被拒绝），再通过 `ChartState::set_overlay_text` 写入并记录一条历史。成功清编辑态，先派发 `OverlaysChanged`，再派发 `OverlayTextEditClosed { overlay, committed: true }`；非法文本、隐藏/锁定对象或 id 不匹配返回 false 并保持编辑态。提交与当前相同的文本关闭编辑但 `committed: false` 且不写历史。取消不写回，派发 `OverlayTextEditClosed { overlay, committed: false }`。
+- Escape、失焦、点击外部（画布任意鼠标按下）、对象删除/隐藏/锁定以及成功的工作区恢复都会自动取消编辑，并只派发一次 `OverlayTextEditClosed { committed: false }`。失败的工作区恢复保持编辑态。等待期间其他键盘、滚轮与指针手势被阻止；`editing_overlay_text()` 返回目标 id。
+- 文本仍为固定 12 px 的单行纯文本，不支持富文本、多行或字体/字号控制；`Overlay::validate` 校验规则不变。
+
+## 工作区快照
+
+`klinegp::workspace_store` 以带版本号的 JSON 捕获与恢复可编辑工作区（`WORKSPACE_FORMAT_VERSION = 1`，内嵌 Overlay 文档版本 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`）：
+
+- `capture_workspace(&view) -> WorkspaceEnvelope` 包含 Overlay、指标实例与配置、窗格布局（高度比例与 Y 轴）、`chart_style`、`display` 选项与 `theme_overrides`；不包含行情数据、视口、自动跟随、选择、活动工具、标记悬停/固定、语言、快捷键、`SymbolMeta` 或窗口结构。
+- `serialize_workspace(&envelope) -> Result<String, WorkspaceError>` 与 `deserialize_workspace(&str) -> Result<WorkspaceEnvelope, WorkspaceError>` 严格校验完整信封；未知字段、不支持的版本、非法 Overlay、重复 id 与非法数值全部拒绝且不产生部分结果。
+- `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy }) -> Result<RestoreReport, WorkspaceError>` 原子恢复。`RestoreStrategy::Strict`（默认）拒绝任何不一致；`RestoreStrategy::SkipUnknown` 仅跳过未注册的自定义指标定义，并在 `RestoreReport.skipped_indicators` 中报告；被跳过的指标若仍被窗格或布局引用则视为错误。任何校验/构建失败都不修改 View。成功时替换工作区字段并清空选择、活动工具、参数弹窗、样式输入、标记悬停/固定、十字光标、交互暂态与编辑历史，取消待处理的文本编辑，同时保留序列数据、视口、自动跟随、主题基色、语言、快捷键与宿主 markers。
+
 ## 限制
 
 - 不支持自定义 Overlay 注册：18 种内置工具固定不变；事件标记是独立图层，不写入 `overlay_store`。
-- 文本类工具没有画布内编辑器、输入法组合支持以及字体或字号控制；文本为单行纯文本，固定 12 px，最多 160 个字符。
+- 0.7.0 因 IME 门禁未通过，文本编辑交付宿主模态回写路径，没有画布内联编辑器或输入法组合；文本为固定 12 px 的单行纯文本，最多 160 个字符，无字体或字号控制。
 - `Brush` 最多保存 1024 个锚点，不提供逐点手柄、压感或橡皮擦。
-- 不支持多选、样式复制或撤销栈。线宽必须是 `0.5..=8.0` 内的有限值（面板预设 1.5 / 3 / 6，也可通过 `SetLineWidth` 或代码传入范围内任意值）；`OverlayColor::Custom` 支持自定义 RGBA，填充透明度仍固定，无独立的全局不透明度控制。
+- 线宽必须是 `0.5..=8.0` 内的有限值（面板预设 1.5 / 3 / 6，也可通过 `SetLineWidth` 或代码传入范围内任意值）；`OverlayColor::Custom` 支持自定义 RGBA，填充透明度仍固定，无独立的全局不透明度控制。
+- 撤销历史仅保存在内存中（默认容量 100，不写入工作区快照）；默认没有 Undo/Redo 键位，宿主直接调用 `undo` / `redo`。
 - 分组工具栏不提供自定义分组、排序或搜索。
-- 样式修改、文本修改与锁定状态不会自动持久化；需要保存时请由宿主调用 `serialize_overlays`。
+- 样式修改、文本修改与锁定状态不会自动持久化；需要保存时请由宿主调用 `serialize_overlays` 或 `capture_workspace`。
 
 ## 相关链接
 

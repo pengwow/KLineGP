@@ -156,11 +156,19 @@ Each `scroll_*` / `zoom_at_*` method emits one `ViewportAction` after `VisibleRa
 |---|---|
 | `overlays()` | All Overlays in draw order. |
 | `overlay(id)` | Looks up one Overlay by id. |
-| `selected_overlay()` | Currently selected Overlay id, or `None`. |
+| `selected_overlay()` | Primary selected Overlay id, or `None`. |
+| `selected_overlays()` | All selected ids in draw order; hidden objects are excluded. |
+| `select_overlay(id, cx)` | Selects a visible Overlay. |
+| `select_overlays(ids, primary, cx)` | Atomically replaces the selection with deduplicated visible ids and a primary id (falls back to the last selected or `None`). |
+| `toggle_overlay_selection(id, cx)` | Toggles one visible object in the selection; adding makes it primary. |
+| `clear_overlay_selection(cx)` | Clears every selection. |
+| `select_all_overlays(cx)` | Selects all visible Overlays in draw order. |
 | `active_overlay_tool()` | Active one-shot drawing tool, or `None` in selection mode. |
 | `set_overlay_tool(tool, cx)` | Activates a drawing tool or returns to selection mode; resets interaction transient state and clears the crosshair. |
-| `select_overlay(id, cx)` | Selects a visible Overlay. |
-| `delete_selected_overlay(cx)` | Deletes the selected Overlay unless it is locked. |
+| `delete_selected_overlay(cx)` | Deletes the primary selected Overlay unless it is locked (legacy single-target API). |
+| `delete_selected_overlays(cx)` | Deletes every selected unlocked Overlay in one history entry; locked selections remain. |
+| `set_selected_overlays_locked(locked, cx)` / `set_selected_overlays_visible(visible, cx)` | Bulk lock or visibility edit over the selection; returns `true` when anything changed. |
+| `apply_overlay_style_patch_to_selected(patch, cx)` | Applies an `OverlayStylePatch` to every selected unlocked Overlay; only provided fields change. |
 | `remove_overlay(id, cx)` | Deletes the Overlay with that id unless it is locked; an unknown id or a locked object returns `false` without side effects. Deleting the selected Overlay clears the selection; the active drawing tool is kept, any drawing draft is discarded, and pointer transients and the crosshair are reset. Unlike this method, `clear_overlays` still deletes locked objects and clears the active tool. |
 | `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | Query ids or remove deduplicated ids, skipping locked (`skipped_locked`, never forced) and unknown (`skipped_unknown`). Only non-empty removal emits one `OverlaysChanged` then at most one `SelectionChanged`; otherwise zero side effects. |
 | `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | Queries then removes; pass `locked: Some(false)` to avoid matched locked objects. Unlike `clear_overlays`, never force-removes locked objects. |
@@ -172,7 +180,15 @@ Each `scroll_*` / `zoom_at_*` method emits one `ViewportAction` after `VisibleRa
 | `replace_overlays(overlays, cx)` | Atomically replaces the full list; validation failure leaves current state untouched. |
 | `create_overlay(kind, anchors, cx)` | Creates a completed Overlay with data anchors and returns its new id. |
 | `set_overlay_style(id, style, cx)` | Replaces an Overlay's style; `false` for invalid styles, unknown ids or locked objects. |
-| `set_overlay_text(id, text, cx)` | Updates text on an unlocked textual Overlay (non-empty single line, at most 160 characters). |
+| `set_overlay_text(id, text, cx)` | Updates text on an unlocked textual Overlay (non-empty single line, at most 160 Unicode scalars). |
+| `editing_overlay_text()` | Id of the textual Overlay currently waiting for host-modal writeback, or `None`. |
+| `begin_overlay_text_edit(id, cx)` | Enters the host-modal edit state for an existing visible unlocked textual Overlay, blocks undo/redo and gestures, emits `OverlayTextEditRequested`. |
+| `commit_overlay_text_edit(id, text, cx)` | Validates and writes host text through `ChartState::set_overlay_text` (one history entry), clears edit state and emits `OverlaysChanged` then `OverlayTextEditClosed { committed: true }`; invalid/unchanged/hidden/locked cases follow the Overlay guide. |
+| `cancel_overlay_text_edit(cx)` | Clears the edit state without writing and emits `OverlayTextEditClosed { committed: false }`. |
+| `copy_selected_overlays()` | Returns `Option<OverlayClipboard>` for the current selection (including locked/hidden objects); no history change. |
+| `cut_selected_overlays(cx)` | Copies and atomically deletes the selection only when all selected objects are unlocked; otherwise `None` with zero side effects. |
+| `paste_overlays(clipboard, offset, cx)` | Validates the batch, allocates fresh ids, preserves relative geometry/style/text/visibility, unlocks and selects the copies, records one history entry; returns the new ids or `OverlayClipboardError`. |
+| `duplicate_selected_overlays(cx)` | Copy+paste with the fixed ten-bar-equivalent time offset, independent of the crosshair. |
 | `overlay_hit_at(position)` | Hit-tests a scene-local logical point against handles and Overlay bodies. |
 | `overlay_handle_rects()` | Handle rectangles of the selected visible Overlay in scene-local logical px. |
 | `overlay_toolbar_layout()` | Read-only layout of the flat Overlay toolbar in window-local logical px; `None` when disabled or not yet drawn. |
@@ -185,6 +201,32 @@ Each `scroll_*` / `zoom_at_*` method emits one `ViewportAction` after `VisibleRa
 | `overlay_style_editor_control_rect(action)` | Rectangle of one style panel control. |
 | `apply_overlay_style_editor_action(action, cx)` | Applies a style panel action through `set_overlay_style`. |
 | `apply_overlay_toolbar_action(action, cx)` | Applies a toolbar action (Select, Tool, Delete, Lock toggle, Theme toggle) through the public Overlay APIs. |
+
+## History and transactions
+
+| Method | Behavior |
+|---|---|
+| `history_depth()` | Returns `(undo_depth, redo_depth)`. |
+| `can_undo()` / `can_redo()` | Whether one undo or redo entry is available. |
+| `undo(cx)` / `redo(cx)` | Restores the previous/next Overlay and selection snapshot; returns `false` and does nothing while a parameter dialog, host-modal text edit, active pointer session, gesture transaction or divider drag is in progress. |
+| `clear_edit_history(cx)` | Drops both stacks; returns `false` when there is no history. |
+| `begin_edit_transaction()` | Opens a host multi-step edit transaction; returns `false` if one is already active or history is disabled. |
+| `commit_edit_transaction(cx)` | Commits all edits since the transaction began as one undo entry. |
+| `cancel_edit_transaction(cx)` | Restores the pre-transaction snapshot without recording history. |
+
+`ChartConfig::history_capacity` defaults to `DEFAULT_HISTORY_CAPACITY` (100); `0` disables history recording. Pointer drags, drawing and marquee gestures use the same transaction mechanism; selection and history changes emit `SelectionChanged`/`OverlaysChanged`/`HistoryChanged` in the documented order.
+
+## Workspace snapshots
+
+Workspace persistence is provided by free functions re-exported at the crate root (`klinegp::workspace_store`), not by methods on the view:
+
+| Function | Behavior |
+|---|---|
+| `capture_workspace(&view) -> WorkspaceEnvelope` | Captures Overlays (nested format v2), indicators, pane layout and Y axes, `chart_style`, `display` and `theme_overrides`. Excludes data, viewport, selection, active tool, markers interaction, locale, hotkeys and window structure. |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | Strict JSON round-trip with `WorkspaceError`; `WORKSPACE_FORMAT_VERSION = 1`. |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | Atomic restore returning `RestoreReport`; `RestoreStrategy::Strict` rejects every inconsistency, `SkipUnknown` only skips unregistered custom indicators and reports them in `skipped_indicators`. Failure leaves the view untouched. |
+
+Successful restore clears selection, active tool, parameter dialog, style input, marker hover/pin, crosshair, interaction transients and edit history; it cancels a pending text edit with `OverlayTextEditClosed { committed: false }` and keeps series data, viewport, auto-follow, base theme, locale, hotkeys and host markers.
 
 ## Event markers
 

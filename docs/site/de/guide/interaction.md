@@ -1,6 +1,6 @@
 ---
 title: Interaktion & Tastenkürzel
-description: Interaktion mit Zeiger, Rad und Tastatur, Standard-Hotkey-Bindungen, Tastaturnavigation in Dialogen und Werkzeugleiste sowie Interaktionsrangfolge.
+description: Interaktion mit Zeiger, Rad und Tastatur, Standard-Hotkey-Bindungen, Tastaturnavigation in Dialogen und Werkzeugleiste, Textbearbeitungsmodus und Interaktionsrangfolge.
 ---
 
 # Interaktion & Tastenkürzel
@@ -15,10 +15,12 @@ Diese Seite beschreibt, wie der Chart reagiert, sobald er Fokus hat: Maus-, Rad-
 - Ein Klick auf einen Legendeneintrag schaltet die Sichtbarkeit dieser Indikatorausgabe um; der Parametereintrag in der Legende öffnet den Parameterdialog.
 - Ein Bereichstrennbalken kann gezogen werden, wenn der Druck innerhalb der Treffertoleranz des Trennbalkens liegt; `resizing_divider()` meldet das aktive Ziehen eines Trennbalkens.
 - Platzierung, Auswahl, Ziehen des ganzen Objekts, Bearbeiten der Ankergriffe und Sperr-/Ausblendverhalten von Overlays werden in [Zeichnen & Overlays](overlays.md) behandelt; Hover und Klick-zum-Anheften von Markierungen in [Ereignismarkierungen](markers.md).
+- Der primäre Plattform-Modifikator (Command auf macOS, Control anderswo) schaltet zusammen mit einem Klick ein Overlay in der Auswahl um, ohne zu ziehen; Shift+Ziehen auf leerer Zeichenfläche zieht ein Auswahlrechteck auf und wählt beim Loslassen die sichtbaren Objekte aus; das Ziehen eines beliebigen ausgewählten entsperrten Objekts bewegt die Gruppe gemeinsam.
+- Solange eine Textbearbeitung auf die Rückmeldung des Host-Modals wartet, bricht Escape sie ab, ein Klick außerhalb bricht sie ab und wird verbraucht, Fokusverlust bricht sie ab, und andere Zeiger-, Rad- und Tastengesten sind blockiert; siehe [Zeichnen & Overlays](overlays.md).
 - Ein Klick außerhalb des aufgeklappten gruppierten Werkzeugleistenmenüs klappt es ein; das Stilpanel, der Parameterdialog und das aufgeklappte gruppierte Menü erhalten Vorrang vor Klicks auf den Chart.
-- `CandleBarClicked` wird bei einem Linksklick auf eine Kerze im Hauptbereich ausgelöst, der die Schwellenwert- und Trefferprüfungen besteht: Das Haupt-Preis-Pane muss sichtbar sein, Druck und Loslassen müssen denselben Haupt-Kerzen-Slot und dasselbe Pane treffen, und der Zeiger darf sich höchstens `DRAG_START_THRESHOLD_PX` (3 logische px) bewegen; deaktiviertes Zoomen oder Scrollen unterdrückt die Klickbenachrichtigung nicht. Leere Bereiche, Achsen, Legende, ein aktives Overlay-Werkzeug/eine Sitzung, Marker-Bubbles, die Overlay-Werkzeugleiste, der Parameterdialog, gruppierte Menü-/Stilpanel-Popups, das Wiederholungs-Banner, Trennbalken, ein aktiver Marker und ein ausgeblendetes Haupt-Pane lösen nichts aus.
+- `CandleBarClicked` wird bei einem Linksklick auf eine Kerze im Hauptbereich ausgelöst: Das Haupt-Preis-Pane muss sichtbar sein, Druck und Loslassen müssen denselben Haupt-Kerzen-Slot und dasselbe Pane treffen, und der Zeiger darf sich höchstens `DRAG_START_THRESHOLD_PX` (3 logische px) bewegen; deaktiviertes Zoomen oder Scrollen unterdrückt die Klickbenachrichtigung nicht. Leere Bereiche, Achsen, die Legende, ein aktives Overlay-Werkzeug oder eine aktive Sitzung, Marker-Bubbles, die Overlay-Werkzeugleiste, der Parameterdialog, Popups des gruppierten Menüs/Stilpanels, das Wiederholungs-Banner, ein Trennbalken, ein aktiver Marker und ein ausgeblendetes Haupt-Pane lösen es nicht aus.
 - Mausrad-Zoom und Links-Drag-Pan lösen `ViewportAction` nach den Zustandsereignissen (nach `VisibleRangeChanged`) aus, wenn sie den Viewport tatsächlich ändern. Mausrad-Zoom ist `Zoom` auf dem vom Zeiger getroffenen sichtbaren Pane; Links-Drag-Pan ist `Scroll` auf dem Pane, auf dem die Taste gedrückt wurde (Rückfall auf das getroffene Pane). Tastatur `Plus`/`Minus` löst `Zoom` aus, Links-/Rechts-Pfeiltasten / `PageUp` / `PageDown` / `Home` / `End` lösen `Scroll` auf dem ersten sichtbaren Pane des wirksamen Layouts aus; `ViewportActionKind` ist `{ Zoom, Scroll }`. Deaktivierte Schalter und wirkungslose Gesten lösen keine `ViewportAction` aus.
-- Das Ziehen eines Bereichstrennbalkens löst während des Ziehens kein `PanesChanged` aus; bei Loslassen, Maus-Austritt, der das Ziehen beendet, oder Fokusverlust wird zuerst `PanesChanged` nur dann ausgelöst, wenn sich ein Verhältnis geändert hat, und dann genau ein `PaneDividerDragged` (`divider_index` entspricht `resizing_divider()`). Ein Loslassen ohne Bewegung löst nur `PaneDividerDragged` aus.
+- Das Ziehen eines Bereichstrennbalkens löst während des Ziehens kein `PanesChanged` aus; bei Loslassen durch den Benutzer, Maus-Austritt, der das Ziehen beendet, oder Fokusverlust wird zuerst `PanesChanged` nur dann ausgelöst, wenn sich ein Verhältnis geändert hat, und danach genau ein `PaneDividerDragged` (`divider_index` entspricht `resizing_divider()`). Ein Loslassen ohne Bewegung löst nur `PaneDividerDragged` aus.
 
 ## Schalter für Zoom und Schwenken zur Laufzeit
 
@@ -26,7 +28,7 @@ Diese Seite beschreibt, wie der Chart reagiert, sobald er Fokus hat: Maus-, Rad-
 
 - `zoom_enabled`: das Mausrad und die Aktionen `HotkeyAction::ZoomIn` / `ZoomOut`, einschließlich eigener Bindungen.
 - `scroll_enabled`: Schwenken mit Links-Ziehen, Tastaturnavigation mit Pfeiltasten / `PageUp` / `PageDown` / `Home` / `End` und die Aktionen `HotkeyAction::Scroll*`, einschließlich `ScrollToRealTime`.
-- Ist ein Schalter aus, ändert die entsprechende Eingabe den Viewport oder Auto-Follow nicht und liefert ohne aktive Overlay-Sitzung unverbraucht zurück. Programmgesteuertes `zoom_at_*`, `scroll_*` und `set_viewport` funktioniert immer. Deaktiviertes Zoomen oder Scrollen deaktiviert nur die jeweiligen Gestenaktionen und hebt die `CandleBarClicked`-Benachrichtigung nicht auf.
+- Ist ein Schalter aus, ändert die entsprechende Eingabe den Viewport oder Auto-Follow nicht und liefert ohne aktive Overlay-Sitzung unverbraucht zurück. Programmgesteuertes `zoom_at_*`, `scroll_*` und `set_viewport` funktioniert immer. Deaktiviertes Zoomen oder Scrollen deaktiviert nur die jeweiligen Gestenaktionen und hebt `CandleBarClicked`-Benachrichtigungen nicht auf.
 - Die Rangfolge von Parameterdialog, Werkzeugleiste, Overlay-Zeichnen und -Ziehen, Markierungen und Trennlinien-Ziehen bleibt unverändert.
 - Lesen Sie die aktuellen Werte mit `zoom_enabled()` / `scroll_enabled()` und ändern Sie sie mit `set_zoom_enabled(enabled)` / `set_scroll_enabled(enabled)`. Die Setter schreiben nur Konfiguration: Sie zeichnen nicht neu, invalidieren den Szenen-Cache nicht und leeren weder Fadenkreuz noch Auswahl oder aktives Werkzeug; für einen gleichen Wert liefern sie `false`.
 
@@ -70,7 +72,13 @@ Kürzel verwenden normalisierte Tasten und eine feste Aktionsmenge. Die Tasten-E
 | `ZoomIn` | Um die Mitte der Zeichenfläche hineinzoomen (Standard `+`/`=`). |
 | `ZoomOut` | Um die Mitte der Zeichenfläche herauszoomen (Standard `-`/`_`). |
 | `Cancel` | Die aktuelle Interaktion abbrechen oder das Fadenkreuz löschen (Standard Escape). |
-| `DeleteSelectedOverlay` | Das ausgewählte Overlay löschen, wenn es nicht gesperrt ist. |
+| `DeleteSelectedOverlay` | Vermächtnis-Aktion: das primär ausgewählte Overlay löschen, wenn es nicht gesperrt ist. Für bestehenden Host-Code erhalten; in 0.7.0 ohne Standardbindung. |
+| `CopySelectedOverlays` | Alle ausgewählten Overlays in die ansichtsinterne Zwischenablage kopieren (Standard Plattform-Primär+C). |
+| `CutSelectedOverlays` | Alle ausgewählten entsperrten Overlays atomar kopieren und löschen; eine gemischt gesperrte Auswahl wird abgelehnt (Standard Plattform-Primär+X). |
+| `PasteOverlays` | Die ansichtsinterne Zwischenablage mit der Regel `PasteOffset::Auto` einfügen (Standard Plattform-Primär+V). |
+| `DuplicateSelectedOverlays` | Die Auswahl mit einem festen Zeitversatz vervielfältigen (Standard Plattform-Primär+D). |
+| `SelectAllOverlays` | Alle sichtbaren Overlays auswählen (Standard Plattform-Primär+A). |
+| `DeleteSelectedOverlays` | Alle ausgewählten entsperrten Overlays als einen Historieneintrag löschen (Standard Delete und Backspace). |
 | `ToggleTheme` | Zwischen dunklem und hellem Basis-Theme umschalten und Überschreibungen behalten. |
 | `Suppress` | Die Taste schlucken, ohne eine Aktion auszuführen. |
 
@@ -89,9 +97,10 @@ Mit aktivierten integrierten Tasten und ohne eigene Bindungen ordnet der Chart T
 | `Plus` (`+`/`=`) | `ZoomIn` |
 | `Minus` (`-`/`_`) | `ZoomOut` |
 | `Escape` | `Cancel`: bricht die Interaktion ab, schließt Menüs und Dialoge und löscht das Fadenkreuz. |
-| `Delete` | `DeleteSelectedOverlay`: wirkt nur, wenn ein ausgewähltes Overlay entsperrt ist. |
+| Plattform-Primär+C / X / V / D / A | `CopySelectedOverlays` / `CutSelectedOverlays` / `PasteOverlays` / `DuplicateSelectedOverlays` / `SelectAllOverlays`. Der primäre Plattform-Modifikator ist Command auf macOS und Control anderswo. |
+| `Delete` / `Backspace` | `DeleteSelectedOverlays`: entfernt jedes ausgewählte entsperrte Overlay in einem Historieneintrag; gesperrte Auswahlen bleiben erhalten. |
 
-`ScrollToRealTime` und `ToggleTheme` haben keine Standardbindung; binden Sie sie über `with_binding` an Tasten.
+`ScrollToRealTime` und `ToggleTheme` haben keine Standardbindung; binden Sie sie über `with_binding` an Tasten. Es gibt keine standardmäßigen Tastenkürzel für Rückgängig/Wiederholen; Hosts rufen die `undo`/`redo`-APIs der Ansicht auf. Die Plattform-Bearbeitungsstandards werden als separate implizite Standardschicht aufgelöst: `default_action_for(key, modifiers)` fragt sie ab, und die explizite `bindings()`-Liste bleibt leer. Die Auflösungsreihenfolge ist explizites `with_binding` → Anwendungs-`with_custom_binding` → Plattform-Bearbeitungsstandards → integrierte Navigation, wenn `builtin_enabled` wahr ist; `set_builtin_enabled(false)` deaktiviert auch die impliziten Bearbeitungsstandards.
 - Tastaturverschieben bewegt pro Schritt `KEYBOARD_PAN_FRACTION = 0.1` der Zeichenflächenbreite, und Tastaturzoomen multipliziert oder dividiert mit `KEYBOARD_ZOOM_FACTOR = 1.2`; beides sind Konstanten der Kern-Zustandsmaschine.
 
 ### Eigene Bindungen und Ersetzen zur Laufzeit
@@ -99,7 +108,7 @@ Mit aktivierten integrierten Tasten und ohne eigene Bindungen ordnet der Chart T
 - Eine Bindung kombiniert eine `HotkeyKey`, einen `Modifiers`-Wert und eine `HotkeyAction`; `HotkeyBinding::new(key, modifiers, action)` erstellt sie. Für eine Übereinstimmung müssen alle fünf Modifikator-Flags (`control`, `alt`, `shift`, `platform`, `function`) exakt passen.
 `HotkeyBindings::new()` erzeugt die Standardkonfiguration. `with_binding` (Überschreibung für eingebaute Aktionen) ordnet `key + modifiers` einer eingebauten `HotkeyAction` zu; `custom_bindings()` liefert die per `with_custom_binding` hinzugefügten eigenen Aktionsbindungen, und `custom_action_for(key, modifiers)` liefert die zuletzt passende eigene `id` (last-wins: späteres Anhängen derselben `key + modifiers` überschreibt frühere).
 - `ChartConfig.hotkeys` setzt die Anfangsbindungen; `hotkeys()` liest den aktuellen Wert und `set_hotkeys(hotkeys) -> bool` ersetzt ihn zur Laufzeit und liefert `false` bei gleichem Wert.
-Die Tastenauflösung auf dem Chart läuft in dieser Reihenfolge: Fokusprüfung des Charts → Tastaturbearbeitung im modalen Parameterdialog / Hex-Eingabe im Stilpanel / Tastaturnavigation im Gruppen-Toolbar-Menü / Escape in den Marker-Details → explizite `with_binding`-Bindungen (`action_for` → `execute_hotkey_action`) → `with_custom_binding`-Eigenbindungen (last-wins) → `builtin_enabled` für eingebaute Pfeil-, Zoom- und Escape-Navigation. `set_builtin_enabled(false)` schaltet die eingebaute Navigation ab (`builtin_enabled` liest den Schalter), lässt aber Eigenbindungen aktiv, weil sie vor diesem Schalter geprüft werden.
+Die Tastenauflösung auf dem Chart läuft in dieser Reihenfolge: Fokusprüfung des Charts → Tastaturbearbeitung im modalen Parameterdialog / Hex-Eingabe im Stilpanel / Tastaturnavigation im Gruppen-Toolbar-Menü / Escape in den Marker-Details → explizite `with_binding`-Bindungen (`action_for` → `execute_hotkey_action`) → `with_custom_binding`-Eigenbindungen (last-wins) → `builtin_enabled` für eingebaute Pfeil-, Zoom- und Escape-Navigation. `set_builtin_enabled(false)` schaltet die eingebaute Navigation ab (`builtin_enabled` liest den Schalter), ohne Eigenbindungen zu deaktivieren, weil sie vor diesem Schalter geprüft werden.
 
 ```rust
 use klinegp_core::Modifiers;
@@ -183,6 +192,8 @@ let _ = action_id;
 - Die gruppierte Werkzeugleiste hat keine eigenen Gruppen, Neuanordnung oder Suche.
 - Es gibt keinen programmatischen Tastatur-Fokus-Trap, der jedes Steuerelement einzeln durchläuft.
 - Touch- und Schmalbildschirm-Interaktion wird nur von den Vorschau-Hosts bereitgestellt, nicht von der Chart-Ansicht selbst.
+- Standard-Bearbeitungsbindungen werden nicht von `bindings()` zurückgegeben; sie überschreiben weder explizite noch eigene Bindungen, und die ältere Aktion `DeleteSelectedOverlay` hat in 0.7.0 keine Standardtaste.
+- Es gibt keinen eingebauten Inline-Texteditor und keinen IME-Eingabepfad; die Textbearbeitung wird über die Host-Modal-Anfrage- und Rückmeldungs-APIs bereitgestellt (`begin_overlay_text_edit` / `commit_overlay_text_edit` / `cancel_overlay_text_edit`).
 
 ## Verwandte Themen
 

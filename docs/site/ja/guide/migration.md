@@ -1,6 +1,6 @@
 ---
 title: バージョンと互換性
-description: バージョン方針とホストのアップグレードガイド。0.4.0、0.3.0、0.2.0 の変更、互換性メモ、移行手順を説明します。
+description: バージョン方針とホストのアップグレードガイド。0.7.0、0.4.0、0.3.0、0.2.0 の変更、互換性メモ、移行手順を説明します。
 ---
 
 # バージョンと互換性
@@ -22,6 +22,19 @@ KLineGP はセマンティックバージョニングに従います。現在の
 以下の各リリース節は、変更を導入したバージョンごとにまとめた永続的な記録です。新しいバージョンが公開されても、公開済みのアップグレード注記は書き換えられません。
 
 アップグレードで 1 つ以上のマイナーリリースを飛ばす場合は、依存関係、enum、構造体の移行手順を漏らさないよう、間にあるすべての節を順番に確認してください。
+
+## 0.7.0 の破壊的変更と追加
+
+0.7.0 はクリエイティブワークスペースのリリースです。`0.6.0` からアップグレードすると、以下のソースコードレベルの変更と追加が発生します：
+
+1. **`ChartEvent` のペイロードとバリアント：** `SelectionChanged` は `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }`（描画順の完全な選択）を運ぶようになりました。3 つのバリアントが追加されました：`HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`、`OverlayTextEditRequested { overlay, current_text }`、`OverlayTextEditClosed { overlay, committed }`（合計 16 バリアント）。`SelectionChanged` の網羅的な分解を更新し、`#[non_exhaustive]` 列挙型では `_` のフォールバックアームを残してください。
+2. **`ChartSceneInput` のフィールド：** 借用参照の `selected_overlays: &[OverlayId]` と `marquee: Option<Rect>` を追加します。外部の構造体リテラルを更新してください。
+3. **`ChartConfig` のフィールド：** `history_capacity: usize`（既定 `DEFAULT_HISTORY_CAPACITY = 100`、`0` で履歴記録を無効化）を追加します。完全な構造体リテラルを更新するか、`..Default::default()` / `..ChartConfig::single_pane()` を使用してください。
+4. **`HotkeyAction` と既定値：** `CopySelectedOverlays`、`CutSelectedOverlays`、`PasteOverlays`、`DuplicateSelectedOverlays`、`SelectAllOverlays`、`DeleteSelectedOverlays` を追加します。クレート外の網羅的な match には新しいアームが必要です。既定の Delete/Backspace は、従来の `DeleteSelectedOverlay`（プライマリのみ）ではなく `DeleteSelectedOverlays`（選択中のすべての未ロック Overlay、1 つの履歴エントリー）をトリガーするようになりました。従来のバリアントはホストのバインディング用に残りますが、既定のバインディングはありません。プラットフォームのプライマリ+C/X/V/D/A の編集既定値は暗黙のレイヤーとして解決されます（`bindings()` では返されません）。明示的な `with_binding` とカスタムバインディングの後、組み込みナビゲーションの前に評価されます。`default_action_for` がそれを問い合わせ、`set_builtin_enabled(false)` で無効になります。
+5. **ワークスペース永続化：** 新しい `klinegp::workspace_store`（`WORKSPACE_FORMAT_VERSION = 1`、ネストされた overlay ドキュメント v2）が `WorkspaceEnvelope`、`WorkspaceOverlays`、`WorkspacePane`、`WorkspaceIndicator`、`RestoreOptions`、`RestoreStrategy::{Strict, SkipUnknown}`、`RestoreReport`、`SkippedIndicator`、`WorkspaceError`、`capture_workspace`、`serialize_workspace`、`deserialize_workspace`、`apply_workspace` を追加します。Overlays、インジケーター、ペイン/Y 軸、チャートスタイル、表示オプション、テーマ上書きをキャプチャします。データ、ビューポート、選択、ロケール、ホットキー、ウィンドウ構造は永続化しません。`overlay_store` は形式バージョン 2 のままなので、既存の Overlay JSON の移行は不要です。
+6. **Overlay のクリップボードと複製：** `OverlayClipboard`（`OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`）、`OverlayClipboardError`、`PasteOffset::{Auto, None, Data}`、`ClipboardEnvelopeError` を持つファサードの `serialize_overlay_clipboard` / `deserialize_overlay_clipboard`、およびビューメソッド `copy_selected_overlays`、`cut_selected_overlays`、`paste_overlays`、`duplicate_selected_overlays` を追加します。
+7. **テキスト編集（ホストモーダルのフォールバック）：** 0.7.0 の IME スパイクは実際の CJK IME 検証を完了しなかったため IME ゲートは失敗し、キャンバス内のインラインエディターも ASCII のみのエディターも出荷されません。`validate_overlay_text`、`editing_overlay_text`、`begin_overlay_text_edit`、`commit_overlay_text_edit`、`cancel_overlay_text_edit`、および `OverlayTextEditRequested`/`OverlayTextEditClosed` イベントを追加します。ホストは自身のモーダル入力コントロール（IME を含む）でテキストを編集し、commit/cancel を呼び出します。テキストのルールは変わりません（非空、単一行、制御文字なし、最大 160 の Unicode スカラー）。
+8. **追加の選択 API と履歴 API：** `selected_overlays`、`select_overlays`、`toggle_overlay_selection`、`clear_overlay_selection`、`select_all_overlays`、`set_selected_overlays_locked`、`set_selected_overlays_visible`、`apply_overlay_style_patch_to_selected`、`delete_selected_overlays`、`history_depth`、`can_undo`、`can_redo`、`undo`、`redo`、`clear_edit_history`、`begin_edit_transaction`、`commit_edit_transaction`、`cancel_edit_transaction`。プラットフォーム修飾キーのクリックで選択を切り替え、空のプロットで Shift+ドラッグするとマーキー選択が始まり、選択中の未ロックオブジェクトをドラッグするとグループ全体が移動します。
 
 ## 0.4.0 の互換性の変更と追加
 
@@ -130,9 +143,10 @@ let config = ChartConfig {
 1. 依存バージョンを更新します。`klinegp = "0.6.0"` を使用して `gpui = "=0.3.0"` を固定します。計算カーネルだけが必要なホストは `klinegp-core = "0.6.0"` にのみ依存できます。
 2. `#[non_exhaustive]` になった enum（`ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw`、`Period`）の下流の網羅的 match にワイルドカードアーム（`_`）を追加します。
 3. `period as u8` のような `Period` の整数キャストを、明示的な `match`、`label()`、serde に置き換えます。カスタム期間は `PeriodSpec`（`unit: PeriodUnit, span`）と外部タグ形式 JSON `{"Custom": ...}` を使い、`"Min1"` などの既存値は引き続き読み込めます。
-4. 完全な構造体リテラルと網羅的な分解を更新します。`DisplayOptions` には `volume_precision`、`ChartConfig` には `zoom_enabled` と `scroll_enabled` を追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの基点）とパターンの `..` を使います。新しい `SymbolMeta` とビューメソッドの採用は任意です。
-5. `0.2.0` より前（`0.1.0` など）からアップグレードする場合は、上の `0.2.0` の節も適用してください。`Layer` を明示的にマッチさせるときは `Layer::Marker` を処理し、`ChartEvent` の `MarkersChanged` と `MarkerInteractionChanged` をカバーします（明示的なアームまたはワイルドカードアーム）。`replace_markers` と読み取り専用マーカーのモデルは[イベントマーカー](markers.md)を参照してください。
-6. 新しい API を呼び出さないホストに動作変更は必要ありません。`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。追加の完全なリスト（新しい `ChartEvent` バリアントやペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
+4. 完全な構造体リテラルと網羅的な分解を更新します。`DisplayOptions` に `volume_precision`、`ChartConfig` に `zoom_enabled`、`scroll_enabled`、`history_capacity`、`ChartSceneInput` に `selected_overlays`/`marquee` を追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの基点）とパターンの `..` を使用してください。0.7.0 へのアップグレードでは、`SelectionChanged` の分解と、網羅的な `HotkeyAction`/`ChartEvent` の match も更新してください。新しい `SymbolMeta` とビューメソッドの採用は任意です。
+5. Delete/Backspace の 0.7.0 の動作変更を確認してください：既定の一括削除がプライマリのみの削除に代わります。ホストが従来の単一対象の動作を必要とする場合は、`HotkeyAction::DeleteSelectedOverlay` を明示的にバインドするか `delete_selected_overlay` を呼び出してください。従来のアクションに既定のバインディングはありません。
+6. `0.2.0` より前（`0.1.0` など）からアップグレードする場合は、上の `0.2.0` の節も適用してください：明示的な `Layer` の match で `Layer::Marker` を処理し、`ChartEvent` の `MarkersChanged` と `MarkerInteractionChanged` をカバーします（明示的な分岐またはワイルドカードアーム）。`replace_markers` と読み取り専用マーカーのモデルは[イベントマーカー](markers.md)を参照してください。
+7. 新しい API を呼び出さないホストに動作変更は必要ありません。`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。追加の完全なリスト（新しい `ChartEvent` バリアント、ペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
 
 0.2.0 のマーカーイベントを明示的に扱いつつ、追加される `ChartEvent` バリアントにも対応させるには、次のようにワイルドカードアームを残します：
 

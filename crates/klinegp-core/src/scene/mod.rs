@@ -58,7 +58,10 @@ pub use load_status::{
 };
 pub use lod::{LodLevel, decide_lod};
 pub use marker::build_markers;
-pub use overlay::{OverlayRenderContext, build_overlays, build_overlays_with_context};
+pub use overlay::{
+    OverlayRenderContext, build_overlays, build_overlays_with_context,
+    build_overlays_with_selection,
+};
 pub use pane::{
     PriceAxisStyle, build_last_price_line, build_last_price_line_with_style, build_pane_axes,
     build_pane_axes_with_y_axis_ticks, build_pane_axes_with_y_axis_ticks_with_style,

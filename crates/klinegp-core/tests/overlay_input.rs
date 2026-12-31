@@ -195,7 +195,11 @@ impl Fx {
 }
 
 fn mouse_down(pos: Point, button: MouseButton) -> InputEvent {
-    InputEvent::MouseDown { pos, button }
+    InputEvent::MouseDown {
+        pos,
+        button,
+        modifiers: Default::default(),
+    }
 }
 
 fn mouse_move(pos: Point, pressed: Option<MouseButton>) -> InputEvent {
@@ -1281,7 +1285,7 @@ fn delete_only_removes_selected_unlocked_overlay() {
     assert!(
         del.actions
             .iter()
-            .any(|a| matches!(a, Action::DeleteOverlay(del_id) if *del_id == id))
+            .any(|a| matches!(a, Action::DeleteSelectedOverlays))
     );
     assert!(fx.state.overlays().is_empty());
     assert_eq!(fx.state.selected_overlay(), None);
@@ -2976,4 +2980,300 @@ fn text_overlays_draw_with_one_click_and_handle_or_body_drag_keep_text() {
         );
         assert_eq!(fx.state.selected_overlay(), Some(id));
     }
+}
+
+#[test]
+fn shift_blank_drag_marquees_and_cancel_keeps_selection() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let mid = fx.mid_price();
+    let span = fx.scale.max - fx.scale.min;
+    let low = fx.scale.min + span * 0.25;
+    let high = fx.scale.min + span * 0.75;
+    let a = fx.add(OverlayKind::HorizontalLine, &[fx.point(4.0, mid)]);
+    let b = fx.add(OverlayKind::VerticalLine, &[fx.point(10.0, mid)]);
+    assert!(fx.state.apply(Action::SelectOverlay(Some(a))));
+    fx.state.clear_edit_history();
+
+    let start = fx.screen(fx.point(14.0, low));
+    let end = fx.screen(fx.point(6.0, high));
+    let plot = fx.plot();
+    for point in [start, end] {
+        assert!(point.x >= plot.left() && point.x <= plot.right());
+        assert!(point.y >= plot.top() && point.y <= plot.bottom());
+    }
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    let down = fx.send(
+        &mut machine,
+        InputEvent::MouseDown {
+            pos: start,
+            button: MouseButton::Left,
+            modifiers: shift,
+        },
+    );
+    assert!(down.consumed);
+    assert!(matches!(machine.interaction(), Interaction::Marquee { .. }));
+    assert_eq!(
+        fx.state.selected_overlays(),
+        &[a],
+        "selection waits for release"
+    );
+
+    let moved = fx.send(&mut machine, mouse_move(end, Some(MouseButton::Left)));
+    assert!(moved.consumed);
+    let rect = machine
+        .marquee_rect()
+        .expect("marquee rectangle appears after drag");
+    assert!((rect.left() - end.x.min(start.x)).abs() < 1e-9);
+    assert!((rect.right() - end.x.max(start.x)).abs() < 1e-9);
+    assert_eq!(fx.state.selected_overlays(), &[a]);
+
+    let up = fx.send(&mut machine, mouse_up(end, MouseButton::Left));
+    assert!(up.consumed);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert_eq!(machine.marquee_rect(), None);
+    assert_eq!(fx.state.selected_overlays(), &[a, b]);
+    assert_eq!(fx.state.selected_overlay(), Some(b));
+
+    // Shift 点击空白不改变选择。
+    let click = fx.screen(fx.point(16.0, low));
+    assert!(
+        fx.send(
+            &mut machine,
+            InputEvent::MouseDown {
+                pos: click,
+                button: MouseButton::Left,
+                modifiers: shift,
+            },
+        )
+        .consumed
+    );
+    assert_eq!(fx.state.selected_overlays(), &[a, b]);
+    assert!(
+        fx.send(&mut machine, mouse_up(click, MouseButton::Left))
+            .consumed
+    );
+    assert_eq!(fx.state.selected_overlays(), &[a, b]);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+
+    // 无 Shift 的空白拖动仍进入平移并改变视口。
+    let viewport_before = fx.state.viewport();
+    let pan_end = Point {
+        x: click.x + 30.0,
+        y: click.y,
+    };
+    assert!(
+        fx.send(&mut machine, mouse_down(click, MouseButton::Left))
+            .consumed
+    );
+    let pan = fx.send(&mut machine, mouse_move(pan_end, Some(MouseButton::Left)));
+    assert!(pan.consumed);
+    assert!(matches!(machine.interaction(), Interaction::Panning { .. }));
+    assert_ne!(fx.state.viewport(), viewport_before);
+    let _ = fx.send(&mut machine, mouse_up(pan_end, MouseButton::Left));
+    assert_eq!(machine.interaction(), Interaction::Idle);
+
+    // 框选期间 Esc、失焦与右键抬起只取消，不改选择。
+    assert!(fx.state.select_overlays(&[a, b], Some(a)));
+    for cancel_event in [
+        key(Key::Escape),
+        InputEvent::FocusLost,
+        InputEvent::Leave,
+        mouse_up(end, MouseButton::Right),
+    ] {
+        let _ = fx.send(
+            &mut machine,
+            InputEvent::MouseDown {
+                pos: start,
+                button: MouseButton::Left,
+                modifiers: shift,
+            },
+        );
+        let _ = fx.send(&mut machine, mouse_move(end, Some(MouseButton::Left)));
+        assert!(machine.marquee_rect().is_some());
+        let outcome = fx.send(&mut machine, cancel_event);
+        assert!(outcome.consumed);
+        assert_eq!(machine.interaction(), Interaction::Idle);
+        assert_eq!(machine.marquee_rect(), None);
+        assert_eq!(fx.state.selected_overlays(), &[a, b]);
+        assert_eq!(fx.state.selected_overlay(), Some(a));
+    }
+}
+
+#[test]
+fn group_drag_applies_same_delta_to_unlocked_selection_and_cancel_restores() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let span = fx.scale.max - fx.scale.min;
+    let low = fx.scale.min + span * 0.3;
+    let high = fx.scale.min + span * 0.6;
+    let mid = fx.mid_price();
+    let a = fx.add(
+        OverlayKind::TrendLine,
+        &[fx.point(4.0, low), fx.point(8.0, high)],
+    );
+    let b = fx.add(
+        OverlayKind::TrendLine,
+        &[fx.point(12.0, low), fx.point(16.0, high)],
+    );
+    let c = fx.add(OverlayKind::HorizontalLine, &[fx.point(2.0, mid)]);
+    assert!(fx.state.apply(Action::SetOverlayLocked {
+        id: c,
+        locked: true,
+    }));
+    assert!(fx.state.select_overlays(&[a, b, c], Some(a)));
+    fx.state.clear_edit_history();
+
+    let before_a = fx.state.overlay(a).expect("a").clone();
+    let before_b = fx.state.overlay(b).expect("b").clone();
+    let before_c = fx.state.overlay(c).expect("c").clone();
+    let start = fx.screen(before_a.anchors[0]);
+    let end = Point {
+        x: start.x + 30.0,
+        y: start.y - 15.0,
+    };
+    let down = fx.send(&mut machine, mouse_down(start, MouseButton::Left));
+    assert!(down.consumed);
+    assert_eq!(
+        machine.interaction(),
+        Interaction::DraggingOverlay {
+            id: a,
+            anchor: None,
+        }
+    );
+    assert_eq!(fx.state.selected_overlays(), &[a, b, c]);
+    let moved = fx.send(&mut machine, mouse_move(end, Some(MouseButton::Left)));
+    assert!(moved.consumed);
+    let after_a = fx.state.overlay(a).expect("a").clone();
+    let after_b = fx.state.overlay(b).expect("b").clone();
+    let after_c = fx.state.overlay(c).expect("c").clone();
+    let dt = after_a.anchors[0].time_ms - before_a.anchors[0].time_ms;
+    let dp = after_a.anchors[0].price - before_a.anchors[0].price;
+    assert!(dt > 0.0 && dp > 0.0, "drag right/up moves both dimensions");
+    for overlay in [&after_a, &after_b] {
+        let originals = if overlay.id == a {
+            &before_a.anchors
+        } else {
+            &before_b.anchors
+        };
+        for (index, (before, after)) in originals.iter().zip(overlay.anchors.iter()).enumerate() {
+            let time_delta = after.time_ms - before.time_ms;
+            assert!(
+                (time_delta - dt).abs() < 1e-2,
+                "anchor {index} shares time delta"
+            );
+            assert!(
+                ((after.price - before.price) - dp).abs() < 1e-9,
+                "anchor {index} shares price delta"
+            );
+        }
+    }
+    assert_eq!(after_c, before_c, "locked selected objects never move");
+    let up = fx.send(&mut machine, mouse_up(end, MouseButton::Left));
+    assert!(up.consumed);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert_eq!(fx.state.selected_overlays(), &[a, b, c]);
+    assert_eq!(fx.state.selected_overlay(), Some(a));
+
+    // 取消第二次成组拖动：所有对象恢复到本次按下前。
+    let before_cancel_a = fx.state.overlay(a).expect("a").clone();
+    let before_cancel_b = fx.state.overlay(b).expect("b").clone();
+    let start2 = fx.screen(before_cancel_a.anchors[0]);
+    let end2 = Point {
+        x: start2.x + 20.0,
+        y: start2.y - 10.0,
+    };
+    assert!(
+        fx.send(&mut machine, mouse_down(start2, MouseButton::Left))
+            .consumed
+    );
+    let _ = fx.send(&mut machine, mouse_move(end2, Some(MouseButton::Left)));
+    assert_ne!(
+        fx.state.overlay(a).expect("a").anchors,
+        before_cancel_a.anchors
+    );
+    assert!(fx.send(&mut machine, key(Key::Escape)).consumed);
+    assert_eq!(fx.state.overlay(a).expect("a"), &before_cancel_a);
+    assert_eq!(fx.state.overlay(b).expect("b"), &before_cancel_b);
+    assert_eq!(fx.state.selected_overlays(), &[a, b, c]);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+}
+
+#[test]
+fn group_drag_uses_primary_anchor_and_clamps_snapped_vertical_time() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let mid = fx.mid_price();
+    let a = fx.add(OverlayKind::VerticalLine, &[fx.point(5.0, mid)]);
+    let b = fx.add(OverlayKind::VerticalLine, &[fx.point(10.0, mid)]);
+    assert!(fx.state.select_overlays(&[a, b], Some(a)));
+    let before_a = fx.state.overlay(a).expect("a").clone();
+    let before_b = fx.state.overlay(b).expect("b").clone();
+    let start = fx.screen(before_a.anchors[0]);
+    let end = Point {
+        x: fx.plot().right() - 1.0,
+        y: start.y,
+    };
+    assert!(
+        fx.send(&mut machine, mouse_down(start, MouseButton::Left))
+            .consumed
+    );
+    assert!(
+        fx.send(&mut machine, mouse_move(end, Some(MouseButton::Left)))
+            .consumed
+    );
+    let after_a = fx.state.overlay(a).expect("a").clone();
+    let after_b = fx.state.overlay(b).expect("b").clone();
+    let last_index = (COUNT - 1) as f64;
+    let expected_primary_time = fx
+        .series
+        .float_index_to_time(last_index)
+        .expect("last bar time");
+    assert!((after_a.anchors[0].time_ms - expected_primary_time).abs() < 1e-6);
+    let dt = expected_primary_time - before_a.anchors[0].time_ms;
+    assert!((after_b.anchors[0].time_ms - (before_b.anchors[0].time_ms + dt)).abs() < 1e-6);
+    assert_eq!(after_a.anchors[0].price, before_a.anchors[0].price);
+    assert_eq!(after_b.anchors[0].price, before_b.anchors[0].price);
+    let _ = fx.send(&mut machine, mouse_up(end, MouseButton::Left));
+}
+
+#[test]
+fn marquee_does_not_preempt_active_drawing_tool() {
+    let mut fx = Fx::new();
+    let mut machine = InteractionMachine::new();
+    let plot = fx.plot();
+    let pos = Point {
+        x: plot.left() + plot.width * 0.5,
+        y: plot.top() + plot.height * 0.5,
+    };
+    assert!(
+        fx.state
+            .apply(Action::SetOverlayTool(Some(OverlayKind::TrendLine)))
+    );
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    let down = fx.send(
+        &mut machine,
+        InputEvent::MouseDown {
+            pos,
+            button: MouseButton::Left,
+            modifiers: shift,
+        },
+    );
+    assert!(down.consumed);
+    assert!(matches!(
+        machine.interaction(),
+        Interaction::DrawingOverlay { .. }
+    ));
+    assert_eq!(machine.marquee_rect(), None);
+    assert_eq!(fx.state.overlays().len(), 1);
+    let escape = fx.send(&mut machine, key(Key::Escape));
+    assert!(escape.consumed);
+    assert_eq!(machine.interaction(), Interaction::Idle);
+    assert!(fx.state.overlays().is_empty());
 }

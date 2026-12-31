@@ -156,11 +156,19 @@ let svg = view.export_svg(&SvgExportOptions::default());
 |---|---|
 | `overlays()` | 描画順ですべての Overlay。 |
 | `overlay(id)` | id で 1 つの Overlay を検索。 |
-| `selected_overlay()` | 現在選択中の Overlay の id、または `None`。 |
+| `selected_overlay()` | プライマリ選択中の Overlay の id、または `None`。 |
+| `selected_overlays()` | 描画順のすべての選択 id。非表示のオブジェクトは除外されます。 |
+| `select_overlay(id, cx)` | 表示中の Overlay を選択します。 |
+| `select_overlays(ids, primary, cx)` | 選択を、重複除去された表示中の id とプライマリ id（選択された最後の id または `None` にフォールバック）でアトミックに置き換えます。 |
+| `toggle_overlay_selection(id, cx)` | 選択内の表示中の 1 オブジェクトを切り替えます。追加するとプライマリになります。 |
+| `clear_overlay_selection(cx)` | すべての選択をクリアします。 |
+| `select_all_overlays(cx)` | 表示中のすべての Overlay を描画順に選択します。 |
 | `active_overlay_tool()` | アクティブな一度限りの描画ツール、選択モードでは `None`。 |
 | `set_overlay_tool(tool, cx)` | 描画ツールを有効にするか選択モードに戻します。インタラクションの一時状態をリセットし、クロスヘアをクリアします。 |
-| `select_overlay(id, cx)` | 表示中の Overlay を選択します。 |
-| `delete_selected_overlay(cx)` | 選択中の Overlay を削除します。ロックされている場合は削除しません。 |
+| `delete_selected_overlay(cx)` | プライマリ選択中の Overlay をロックされていない場合に削除します（レガシーの単一対象 API）。 |
+| `delete_selected_overlays(cx)` | 選択中のすべての未ロック Overlay を 1 つの履歴エントリーで削除します。ロックされた選択は残ります。 |
+| `set_selected_overlays_locked(locked, cx)` / `set_selected_overlays_visible(visible, cx)` | 選択全体への一括ロック/可視性編集。何かが変わったとき `true` を返します。 |
+| `apply_overlay_style_patch_to_selected(patch, cx)` | 選択中のすべての未ロック Overlay に `OverlayStylePatch` を適用します。指定されたフィールドだけが変わります。 |
 | `remove_overlay(id, cx)` | 指定 id のロックされていない Overlay を削除します。未知の id やロックされたオブジェクトでは副作用なく `false` を返します。選択中の Overlay を削除すると選択をクリアします。アクティブな描画ツールは維持されますが、描画中の草稿は破棄され、ポインターの一時状態とクロスヘアはリセットされます。`clear_overlays` と異なりロックされたオブジェクトは削除できず、`clear_overlays` はロックされたオブジェクトも削除してアクティブなツールをクリアします。 |
 | `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | 一致 id の取得または重複排除した id の削除を行い、ロック中は `skipped_locked`（強制削除なし）、不明 id は `skipped_unknown` に入れます。削除が非空のときだけ `OverlaysChanged` 1 回と最大 1 回の `SelectionChanged` を出し、それ以外は副作用ゼロ。 |
 | `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | 検索してから削除します。ロック中を対象外にするには `locked: Some(false)` を指定。`clear_overlays` と違いロック中を強制削除しません。 |
@@ -172,7 +180,15 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `replace_overlays(overlays, cx)` | リスト全体をアトミックに置き換えます。検証失敗時は現在の状態を変更しません。 |
 | `create_overlay(kind, anchors, cx)` | データアンカーで完成済みの Overlay を作成し、新しい id を返します。 |
 | `set_overlay_style(id, style, cx)` | Overlay のスタイルを置き換えます。不正なスタイル、未知の id、ロックされたオブジェクトでは `false`。 |
-| `set_overlay_text(id, text, cx)` | 未ロックのテキスト系 Overlay のテキストを更新します（非空の単一行、最大 160 文字）。 |
+| `set_overlay_text(id, text, cx)` | 未ロックのテキスト系 Overlay のテキストを更新します（非空の単一行、最大 160 の Unicode スカラー）。 |
+| `editing_overlay_text()` | 現在ホストモーダルの書き戻しを待っているテキスト系 Overlay の id、または `None`。 |
+| `begin_overlay_text_edit(id, cx)` | 既存の表示中で未ロックのテキスト系 Overlay のホストモーダル編集状態に入り、undo/redo とジェスチャーをブロックし、`OverlayTextEditRequested` を発行します。 |
+| `commit_overlay_text_edit(id, text, cx)` | ホストのテキストを `ChartState::set_overlay_text` で検証して書き込み（1 つの履歴エントリー）、編集状態をクリアし、`OverlaysChanged`、その後 `OverlayTextEditClosed { committed: true }` を発行します。無効/未変更/非表示/ロックのケースは Overlay ガイドに従います。 |
+| `cancel_overlay_text_edit(cx)` | 書き込まずに編集状態をクリアし、`OverlayTextEditClosed { committed: false }` を発行します。 |
+| `copy_selected_overlays()` | 現在の選択（ロック済み/非表示のオブジェクトを含む）の `Option<OverlayClipboard>` を返します。履歴は変更しません。 |
+| `cut_selected_overlays(cx)` | 選択中のすべてのオブジェクトが未ロックの場合に限り、選択をコピーしてアトミックに削除します。それ以外は副作用なく `None`。 |
+| `paste_overlays(clipboard, offset, cx)` | バッチを検証し、新しい id を割り当て、相対ジオメトリ/スタイル/テキスト/可視性を保持し、コピーをロック解除して選択し、1 つの履歴エントリーを記録します。新しい id または `OverlayClipboardError` を返します。 |
+| `duplicate_selected_overlays(cx)` | クロスヘアとは無関係に、固定の 10 バー相当の時間オフセットでコピーして貼り付けます。 |
 | `overlay_hit_at(position)` | シーンローカルの論理点をハンドルと Overlay 本体に対してヒットテストします。 |
 | `overlay_handle_rects()` | 選択中の可視 Overlay のハンドル矩形（シーンローカルの論理 px）。 |
 | `overlay_toolbar_layout()` | フラットな Overlay ツールバーの読み取り専用レイアウト（ウィンドウローカルの論理 px）。無効、またはまだ描画されていない場合は `None`。 |
@@ -185,6 +201,32 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `overlay_style_editor_control_rect(action)` | スタイルパネルの 1 つのコントロールの矩形。 |
 | `apply_overlay_style_editor_action(action, cx)` | `set_overlay_style` を通じてスタイルパネルのアクションを適用します。 |
 | `apply_overlay_toolbar_action(action, cx)` | ツールバーのアクション（選択、ツール、削除、ロック切り替え、テーマ切り替え）を公開 Overlay API を通じて適用します。 |
+
+## 履歴とトランザクション
+
+| メソッド | 動作 |
+|---|---|
+| `history_depth()` | `(undo_depth, redo_depth)` を返します。 |
+| `can_undo()` / `can_redo()` | undo または redo エントリーが 1 つ利用可能かどうか。 |
+| `undo(cx)` / `redo(cx)` | 前/次の Overlay と選択のスナップショットを復元します。パラメーターダイアログ、ホストモーダルのテキスト編集、アクティブなポインターセッション、ジェスチャートランザクション、仕切りバーのドラッグの進行中は `false` を返し何もしません。 |
+| `clear_edit_history(cx)` | 両方のスタックを破棄します。履歴がない場合は `false` を返します。 |
+| `begin_edit_transaction()` | ホストの複数ステップ編集トランザクションを開きます。すでにアクティブな場合や履歴が無効な場合は `false` を返します。 |
+| `commit_edit_transaction(cx)` | トランザクション開始以降のすべての編集を 1 つの undo エントリーとしてコミットします。 |
+| `cancel_edit_transaction(cx)` | 履歴を記録せずにトランザクション前のスナップショットに復元します。 |
+
+`ChartConfig::history_capacity` は既定で `DEFAULT_HISTORY_CAPACITY`（100）で、`0` は履歴記録を無効にします。ポインタードラッグ、描画、マーキーのジェスチャーは同じトランザクション機構を使用し、選択と履歴の変更は文書化された順序で `SelectionChanged`/`OverlaysChanged`/`HistoryChanged` を発行します。
+
+## ワークスペーススナップショット
+
+ワークスペースの永続化は、ビューのメソッドではなく、クレートルートで再エクスポートされる自由関数（`klinegp::workspace_store`）が提供します：
+
+| 関数 | 動作 |
+|---|---|
+| `capture_workspace(&view) -> WorkspaceEnvelope` | Overlays（ネストされた v2 形式）、インジケーター、ペインレイアウトと Y 軸、`chart_style`、`display`、`theme_overrides` をキャプチャします。データ、ビューポート、選択、アクティブなツール、マーカーのインタラクション、ロケール、ホットキー、ウィンドウ構造は除外されます。 |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | `WorkspaceError` を使った厳密な JSON ラウンドトリップ。`WORKSPACE_FORMAT_VERSION = 1`。 |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | `RestoreReport` を返すアトミックな復元。`RestoreStrategy::Strict` はすべての不整合を拒否し、`SkipUnknown` は未登録のカスタムインジケーターのみをスキップして `skipped_indicators` に報告します。失敗はビューを変更しません。 |
+
+成功した復元は選択、アクティブなツール、パラメーターダイアログ、スタイル入力、マーカーのホバー/ピン、クロスヘア、インタラクションの一時状態、編集履歴をクリアし、保留中のテキスト編集を `OverlayTextEditClosed { committed: false }` でキャンセルし、シリーズデータ、ビューポート、自動追従、ベーステーマ、ロケール、ホットキー、ホストのマーカーを保持します。
 
 ## イベントマーカー
 

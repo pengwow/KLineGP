@@ -51,7 +51,7 @@ impl InteractionMachine {
         let solved = ctx.solved;
         let mut out = InputOutcome::default();
         match event {
-            InputEvent::MouseDown { pos, button } => {
+            InputEvent::MouseDown { pos, button, .. } => {
                 let hit = hit_plot(solved, pos);
                 let plot = hit.unwrap_or(ZERO_RECT);
                 let event_ctx = InteractionContext { plot, series_len };

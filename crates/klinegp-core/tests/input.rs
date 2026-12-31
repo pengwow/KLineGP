@@ -257,14 +257,17 @@ fn mouse_down_ignored_outside_plot_other_button_empty_or_nonfinite() {
         InputEvent::MouseDown {
             pos: point(-1.0, 10.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
         InputEvent::MouseDown {
             pos: point(10.0, 10.0),
             button: MouseButton::Right,
+            modifiers: Default::default(),
         },
         InputEvent::MouseDown {
             pos: point(f64::NAN, 10.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     ];
     for event in ignored {
@@ -282,6 +285,7 @@ fn mouse_down_ignored_outside_plot_other_button_empty_or_nonfinite() {
         InputEvent::MouseDown {
             pos: point(10.0, 10.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(!outcome.consumed);
@@ -293,6 +297,7 @@ fn mouse_down_ignored_outside_plot_other_button_empty_or_nonfinite() {
         InputEvent::MouseDown {
             pos: point(10.0, 10.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(!outcome.consumed);
@@ -309,6 +314,7 @@ fn mouse_down_in_plot_records_pending_without_actions() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(outcome.consumed);
@@ -332,6 +338,7 @@ fn drag_threshold_uses_euclidean_distance_and_strictly_greater_than_three() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let outcome = machine.handle(
@@ -355,6 +362,7 @@ fn drag_threshold_uses_euclidean_distance_and_strictly_greater_than_three() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let outcome = exact.handle(
@@ -377,6 +385,7 @@ fn drag_threshold_uses_euclidean_distance_and_strictly_greater_than_three() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let outcome = diagonal.handle(
@@ -403,6 +412,7 @@ fn drag_above_threshold_enters_panning_with_start_anchor_and_expected_right() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let outcome = machine.handle(
@@ -459,6 +469,7 @@ fn drag_uses_down_origin_not_cumulative_dx() {
         InputEvent::MouseDown {
             pos: point(200.0, 100.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let moves = [210.0, 240.0, 180.0, 205.0];
@@ -514,6 +525,7 @@ fn drag_clamps_to_min_and_max_and_restores_auto_follow_at_right_edge() {
         InputEvent::MouseDown {
             pos: point(200.0, 100.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let outcome = machine.handle(
@@ -564,6 +576,7 @@ fn mouse_up_after_pan_stops_immediately_without_inertia_or_viewport_change() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let drag = machine.handle(
@@ -630,6 +643,7 @@ fn mouse_up_ignored_for_non_left_or_without_pointer_session() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let outcome = machine.handle(
@@ -656,6 +670,7 @@ fn pending_click_updates_crosshair_on_mouse_up_without_viewport_change() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let before = state.viewport();
@@ -952,6 +967,7 @@ fn wheel_is_ignored_while_pan_is_pending_or_panning() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let wheel = InputEvent::Wheel {
@@ -1358,6 +1374,7 @@ fn keyboard_navigation_ignored_during_pointer_session_or_bad_context() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     let outcome = machine.handle(&state, &ctx, key_event(Key::ArrowLeft));
@@ -1419,6 +1436,7 @@ fn keyboard_delete_other_not_consumed_and_escape_clears_pending_crosshair() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(machine.has_pending_pan());
@@ -1453,6 +1471,7 @@ fn leave_and_focus_lost_reset_transient_state_and_clear_crosshair() {
             InputEvent::MouseDown {
                 pos: point(200.0, 150.0),
                 button: MouseButton::Left,
+                modifiers: Default::default(),
             },
         );
         assert!(machine.has_pending_pan());
@@ -1477,6 +1496,7 @@ fn reset_clears_transient_state_without_touching_chart_state() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     machine.reset();
@@ -1567,6 +1587,7 @@ fn pending_move_without_left_button_clears_pending_and_enters_hover() {
         InputEvent::MouseDown {
             pos: point(200.0, 150.0),
             button: MouseButton::Left,
+            modifiers: Default::default(),
         },
     );
     assert!(machine.has_pending_pan());
