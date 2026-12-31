@@ -26,7 +26,7 @@ use klinegp_core::indicator::{
 };
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::marker::{
-    ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, validate_markers,
+    ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, MarkerLayoutStats, validate_markers,
 };
 use klinegp_core::overlay::{
     DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayClipboard,
@@ -1755,6 +1755,18 @@ impl KLineChartView {
     /// 最近一次完成 paint 的统计快照；尚未绘制时返回默认值。
     pub fn frame_stats(&self) -> FrameStats {
         self.frame_stats.clone()
+    }
+
+    /// 最近一次成功构建的场景中标记布局的统计；尚无场景缓存时返回默认值。
+    ///
+    /// 直接读取 `SceneCache.marker_layout.stats`。`replace_markers`/`clear_markers`
+    /// 与视口变化本身不重置统计，下一次成功 prepaint 后更新；会清空场景缓存的布局
+    /// 变更（如最大化 pane）在该次 prepaint 完成前返回默认值。
+    pub fn marker_layout_stats(&self) -> MarkerLayoutStats {
+        self.scene_cache
+            .as_ref()
+            .map(|cache| cache.marker_layout.stats)
+            .unwrap_or_default()
     }
 
     /// 当前视口快照（逻辑 px 单位），来源为 core `ChartState`。
