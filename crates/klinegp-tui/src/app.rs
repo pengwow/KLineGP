@@ -17,10 +17,10 @@ use klinegp_core::{
     Action, AxisTickFormatters, Bar, BarOutcome, ChartLayout, ChartMarker, ChartSceneInput,
     ChartState, ChartStyle, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions,
     IndicatorBinding, IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError,
-    MarkerFrameLayout, MarkerId, Overlay, OverlayError, OverlayId, Pane, PaneId, PaneKind, Period,
-    Point, PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect as SceneRect, Scene,
-    SceneMetrics, Series, SeriesError, Theme, Tick, TickOutcome, TooltipFormatter, Viewport, YAxis,
-    auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
+    MarkerFrameLayout, MarkerId, MarkerShape, Overlay, OverlayError, OverlayId, Pane, PaneId,
+    PaneKind, Period, Point, PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect as SceneRect,
+    Scene, SceneMetrics, Series, SeriesError, Theme, Tick, TickOutcome, TooltipFormatter, Viewport,
+    YAxis, auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
     default_analysis_indicators, format_price_with_options, hit_marker_bubble, hit_test_overlay,
     layout_marker_frame_panes, solve_layout, validate_markers, visible_range, x_to_index, zoom_at,
 };
@@ -479,7 +479,31 @@ impl TuiApp {
             x: (f64::from(column - inner.x) + 0.5) * CELL_WIDTH,
             y: (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT,
         };
-        if let Some(id) = hit_marker_bubble(layout, point).filter(|id| {
+        let hit = hit_marker_bubble(layout, point).or_else(|| {
+            // Dots are only 8px wide, so a cell-centre hit can miss a dot that
+            // straddles the 16px cell grid. Fall back to a Dot-only cell
+            // overlap so every visibly drawn dot has a hoverable cell without
+            // widening Bubble/Flag hit areas.
+            let cell = SceneRect::new(
+                f64::from(column - inner.x) * CELL_WIDTH,
+                f64::from(row - inner.y) * CELL_HEIGHT,
+                CELL_WIDTH,
+                CELL_HEIGHT,
+            );
+            layout
+                .bubbles
+                .iter()
+                .rev()
+                .filter(|bubble| bubble.shape == MarkerShape::Dot)
+                .find(|bubble| {
+                    bubble.bubble_rect.left() < cell.right()
+                        && cell.left() < bubble.bubble_rect.right()
+                        && bubble.bubble_rect.top() < cell.bottom()
+                        && cell.top() < bubble.bubble_rect.bottom()
+                })
+                .map(|bubble| bubble.id)
+        });
+        if let Some(id) = hit.filter(|id| {
             self.markers
                 .iter()
                 .any(|marker| marker.id == *id && marker.detail.is_some())
@@ -1900,6 +1924,92 @@ mod tests {
         let _ = app.handle_pointer(PointerInput::Move {
             column: dot_column + 1,
             row: dot_row,
+        });
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn dot_marker_straddling_cell_boundary_is_hoverable() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let inner = app.last_inner.expect("rendered inner area");
+        let main_plot = app.last_plot.expect("rendered main plot");
+        let (pane_plot, pane_scale) = pane_plot_and_scale(&app, PaneId(1));
+        let range = visible_range(&app.viewport(), main_plot, app.series().len());
+        let bar = app.series().get(range.end - 1).expect("visible bar");
+        // Anchor exactly on a cell row boundary: the 8px Dot rect straddles two
+        // rows while both rows' cell centres stay 4px outside the rect.
+        let row = inner.y + ((pane_plot.y + pane_plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        let boundary_y = f64::from(row - inner.y) * CELL_HEIGHT;
+        let price = y_to_price(&pane_scale, boundary_y, pane_plot);
+        assert!(price.is_finite(), "pane anchor price must be finite");
+        app.replace_markers(vec![pane_marker(
+            71,
+            PaneId(1),
+            MarkerAnchor::Point {
+                time_ms: bar.ts as f64,
+                price,
+                side: MarkerSide::Above,
+            },
+            "DOTX",
+            MarkerShape::Dot,
+        )])
+        .expect("valid straddling dot marker");
+        let _ = render_text(&mut app, 120, 36);
+
+        let layout = app
+            .last_marker_layout
+            .clone()
+            .expect("marker layout cached");
+        let dot = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(71))
+            .expect("straddling dot placed");
+        assert_eq!(dot.shape, MarkerShape::Dot);
+        assert_eq!(dot.pane, PaneId(1));
+        assert_eq!(dot.anchor.y, boundary_y);
+        assert!(
+            dot.bubble_rect.top() < boundary_y && dot.bubble_rect.bottom() > boundary_y,
+            "dot rect must straddle the cell row boundary"
+        );
+
+        let dot_column = inner.x + (dot.anchor.x / CELL_WIDTH).floor() as u16;
+        let rows = [row - 1, row];
+        for check_row in rows {
+            let center = cell_center(&app, dot_column, check_row);
+            assert!(
+                center.y < dot.bubble_rect.top() || center.y > dot.bubble_rect.bottom(),
+                "cell centre in row {check_row} must lie outside the 8px dot rect"
+            );
+            assert!(
+                hit_marker_bubble(&layout, center).is_none(),
+                "cell-centre hit must miss the straddling dot"
+            );
+        }
+        for check_row in rows {
+            let _ = app.handle_pointer(PointerInput::Leave);
+            assert!(app.handle_pointer(PointerInput::Move {
+                column: dot_column,
+                row: check_row,
+            }));
+            assert_eq!(
+                app.hovered_marker(),
+                Some(MarkerId(71)),
+                "row {check_row} overlaps the dot rect and must hover the dot"
+            );
+        }
+
+        let _ = app.handle_pointer(PointerInput::Leave);
+        let outside_row = row - 2;
+        let outside_cell_bottom = f64::from(outside_row - inner.y + 1) * CELL_HEIGHT;
+        assert!(
+            outside_cell_bottom <= dot.bubble_rect.top(),
+            "cell in row {outside_row} must not overlap the dot rect"
+        );
+        let _ = app.handle_pointer(PointerInput::Move {
+            column: dot_column,
+            row: outside_row,
         });
         assert_eq!(app.hovered_marker(), None);
     }
