@@ -85,6 +85,13 @@ pub enum Action {
     SelectAllOverlays,
     /// 删除全部选中的未锁定对象（一条历史）；锁定对象保留在选择中。
     DeleteSelectedOverlays,
+    /// 把当前全部选中的未锁定对象按同一数据位移平移；原子校验后一次写入。
+    TranslateSelectedOverlays {
+        /// 时间位移（UTC 毫秒）。
+        time_delta_ms: f64,
+        /// 价格位移（原始价格单位）。
+        price_delta: f64,
+    },
     /// 删除未锁定的对象（锁定对象与不存在的 id 被拒绝）。
     DeleteOverlay(OverlayId),
     /// 设置对象锁定状态。
@@ -524,6 +531,7 @@ impl ChartState {
                 | Action::UpdateOverlayAnchor { .. }
                 | Action::AppendOverlayAnchor { .. }
                 | Action::DeleteSelectedOverlays
+                | Action::TranslateSelectedOverlays { .. }
                 | Action::DeleteOverlay(_)
                 | Action::SetOverlayLocked { .. }
                 | Action::SetOverlayVisible { .. }
@@ -746,6 +754,13 @@ impl ChartState {
                     }
                 }
             }
+            Action::TranslateSelectedOverlays {
+                time_delta_ms,
+                price_delta,
+            } => {
+                let ids: Vec<OverlayId> = self.selected_overlays.clone();
+                self.translate_overlays_inner(&ids, time_delta_ms, price_delta)
+            }
         };
         if changed {
             self.revision = self.revision.wrapping_add(1);
@@ -843,6 +858,67 @@ impl ChartState {
             self.push_undo(before);
         }
         Ok(id)
+    }
+
+    /// 把给定 id 中未锁定的对象按同一时间/价格位移平移；未知与锁定对象
+    /// 被跳过。所有可移动对象先校验后再一次写入，任一非法或非有限结果整批拒绝，
+    /// 不改变任何对象。成功时按现有直接编辑入口记录一条历史（事务中合并）并 bump revision。
+    pub fn translate_overlays(
+        &mut self,
+        ids: &[OverlayId],
+        time_delta_ms: f64,
+        price_delta: f64,
+    ) -> bool {
+        let before = (self.transaction_depth == 0 && self.history_capacity > 0)
+            .then(|| self.edit_snapshot());
+        let changed = self.translate_overlays_inner(ids, time_delta_ms, price_delta);
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+            if let Some(before) = before {
+                self.push_undo(before);
+            }
+        }
+        changed
+    }
+
+    /// 原子平移实现：不修改 revision / 历史，供动作与公开方法共享。
+    fn translate_overlays_inner(
+        &mut self,
+        ids: &[OverlayId],
+        time_delta_ms: f64,
+        price_delta: f64,
+    ) -> bool {
+        if !time_delta_ms.is_finite() || !price_delta.is_finite() {
+            return false;
+        }
+        let mut candidates: Vec<(usize, Overlay)> = Vec::new();
+        let mut seen: Vec<OverlayId> = Vec::new();
+        for id in ids {
+            if seen.contains(id) {
+                continue;
+            }
+            seen.push(*id);
+            let Some(index) = self.overlays.iter().position(|overlay| overlay.id == *id) else {
+                continue;
+            };
+            let overlay = &self.overlays[index];
+            if overlay.locked {
+                continue;
+            }
+            let Some(next) = overlay.translate_anchors(time_delta_ms, price_delta) else {
+                return false;
+            };
+            if next != *overlay {
+                candidates.push((index, next));
+            }
+        }
+        if candidates.is_empty() {
+            return false;
+        }
+        for (index, overlay) in candidates {
+            self.overlays[index] = overlay;
+        }
+        true
     }
 }
 
@@ -1454,5 +1530,96 @@ mod selection_tests {
         assert!(state.undo());
         assert_eq!(state.selected_overlays(), &[OverlayId(1), OverlayId(3)]);
         assert_eq!(state.selected_overlay(), Some(OverlayId(1)));
+    }
+
+    #[test]
+    fn translate_overlays_is_atomic_and_single_history_entry() {
+        let mut state = state_with(3);
+        assert!(state.apply(Action::SetOverlayLocked {
+            id: OverlayId(2),
+            locked: true,
+        }));
+        assert!(state.apply(Action::SelectAllOverlays));
+        state.clear_edit_history();
+
+        assert!(state.translate_overlays(
+            &[
+                OverlayId(1),
+                OverlayId(2),
+                OverlayId(3),
+                OverlayId(1),
+                OverlayId(99),
+            ],
+            0.0,
+            5.0,
+        ));
+        let prices = |state: &ChartState| -> Vec<f64> {
+            state
+                .overlays()
+                .iter()
+                .map(|overlay| overlay.anchors[0].price)
+                .collect()
+        };
+        assert_eq!(prices(&state), vec![105.0, 101.0, 107.0]);
+        assert_eq!(
+            state.selected_overlays(),
+            &[OverlayId(1), OverlayId(2), OverlayId(3)]
+        );
+        assert_eq!(state.history_depth(), (1, 0));
+
+        let revision = state.revision();
+        assert!(!state.translate_overlays(&[OverlayId(1)], f64::NAN, 0.0));
+        assert_eq!(state.revision(), revision);
+        assert_eq!(state.history_depth(), (1, 0));
+        assert!(state.undo());
+        assert_eq!(prices(&state), vec![100.0, 101.0, 102.0]);
+        assert_eq!(state.history_depth(), (0, 1));
+
+        // 事务内多次平移只在提交时记一条历史。
+        assert!(state.begin_edit_transaction());
+        assert!(state.translate_overlays(&[OverlayId(1)], 0.0, 1.0));
+        assert!(state.translate_overlays(&[OverlayId(1)], 0.0, 2.0));
+        assert_eq!(state.history_depth(), (0, 1));
+        assert!(state.commit_edit_transaction());
+        assert_eq!(state.history_depth(), (1, 0));
+        assert_eq!(prices(&state), vec![103.0, 101.0, 102.0]);
+        assert!(state.undo());
+        assert_eq!(prices(&state), vec![100.0, 101.0, 102.0]);
+    }
+
+    #[test]
+    fn translate_overlays_rejects_entire_batch_when_any_candidate_fails() {
+        let mut state = ChartState::new(
+            Viewport {
+                right: 10.0,
+                bar_width: 8.0,
+                right_padding_ratio: 0.0,
+            },
+            false,
+        );
+        state
+            .add_overlay(OverlayKind::HorizontalLine, [point(100.0)])
+            .expect("normal overlay adds");
+        state
+            .add_overlay(
+                OverlayKind::HorizontalLine,
+                [DataPoint {
+                    price: f64::MAX,
+                    ..point(100.0)
+                }],
+            )
+            .expect("max-price overlay adds");
+        state.clear_edit_history();
+        let before = state.overlays().to_vec();
+        let revision = state.revision();
+        assert!(!state.translate_overlays(&[OverlayId(1), OverlayId(2)], 0.0, f64::MAX));
+        assert_eq!(state.overlays(), before.as_slice());
+        assert_eq!(state.revision(), revision);
+        assert_eq!(state.history_depth(), (0, 0));
+        assert!(
+            state.overlays()[1]
+                .translate_anchors(0.0, f64::MAX)
+                .is_none()
+        );
     }
 }

@@ -178,6 +178,11 @@ pub enum Interaction {
         /// 手柄锚点下标；整体拖动为 `None`。
         anchor: Option<usize>,
     },
+    /// Shift + 空白处拖动框选中；`start` 为按下时的指针位置。
+    Marquee {
+        /// 框选起点（scene-local 逻辑 px）。
+        start: Point,
+    },
 }
 
 /// 一次状态机调用的几何上下文。
@@ -226,6 +231,8 @@ pub struct InteractionMachine {
     pub(super) overlay_draw: Option<super::overlay::OverlayDrawState>,
     /// P6 overlay 拖动会话（手柄或整体）。
     pub(super) overlay_drag: Option<super::overlay::OverlayDragState>,
+    /// 活动框选矩形（已裁剪到主图 plot）；未达到拖动阈值或未进入框选时为 None。
+    pub(super) marquee_rect: Option<Rect>,
     /// 被 `reset()` 丢弃但尚未从 `ChartState` 删除的草稿 id，下一次 overlay 事件清理。
     pub(super) stale_draft: Option<OverlayId>,
 }
@@ -294,6 +301,12 @@ impl InteractionMachine {
             || self.pending_pan.is_some()
             || self.overlay_draw.is_some()
             || self.overlay_drag.is_some()
+            || matches!(self.interaction, Interaction::Marquee { .. })
+    }
+
+    /// 当前框选矩形（scene-local 逻辑 px）；未在框选拖动中时为 None。
+    pub fn marquee_rect(&self) -> Option<Rect> {
+        self.marquee_rect
     }
 
     /// 处理一个输入事件，返回要应用到 `ChartState` 的动作与 consumed 标志。
@@ -387,6 +400,7 @@ impl InteractionMachine {
             }
         }
         self.overlay_drag = None;
+        self.marquee_rect = None;
         self.interaction = Interaction::Idle;
         self.pending_pan = None;
         self.pan_bar_width = 0.0;

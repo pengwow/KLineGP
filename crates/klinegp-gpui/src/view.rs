@@ -4406,6 +4406,7 @@ impl KLineChartView {
             cx.notify();
         }
         let interaction_before = self.machine.interaction();
+        let marquee_before = self.machine.marquee_rect();
         let history_before = self.state.history_depth();
         let outcome = match overlay_price_scale {
             Some(price_scale) => {
@@ -4454,7 +4455,11 @@ impl KLineChartView {
             }
         }
         let history_changed = history_before != self.state.history_depth();
-        if changed || history_changed {
+        let marquee_changed = marquee_before != self.machine.marquee_rect();
+        if marquee_changed {
+            self.ui_revision = self.ui_revision.wrapping_add(1);
+        }
+        if changed || history_changed || marquee_changed {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
@@ -6101,6 +6106,7 @@ impl KLineChartView {
                 self.state.overlays(),
                 self.state.selected_overlay(),
                 self.state.selected_overlays(),
+                self.machine.marquee_rect(),
                 crosshair,
                 self.param_dialog.as_ref(),
                 &load_status,
@@ -6853,6 +6859,7 @@ fn build_scene_data(
     overlays: &[Overlay],
     selected_overlay: Option<OverlayId>,
     selected_overlays: &[OverlayId],
+    marquee: Option<Rect>,
     crosshair: Option<CrosshairState>,
     dialog: Option<&ParamDialog>,
     load_status: &LoadStatus,
@@ -6879,6 +6886,7 @@ fn build_scene_data(
         overlays,
         selected_overlay,
         selected_overlays,
+        marquee,
         crosshair,
         dialog,
         load_status,

@@ -88,7 +88,7 @@ pub use overlay::{
     OverlayColor, OverlayError, OverlayFilter, OverlayHit, OverlayId, OverlayKind,
     OverlayLineStyle, OverlayPart, OverlayRemoval, OverlayStyle, OverlayStylePatch, SnapOptions,
     fib_levels, format_hex_color, hit_test_overlay, next_overlay_id, overlay_screen_points,
-    parse_hex_color, snap_point, validate_overlays,
+    parse_hex_color, select_overlays_in_rect, snap_point, validate_overlays,
 };
 pub use realtime::DirtyFlag;
 pub use scale::{

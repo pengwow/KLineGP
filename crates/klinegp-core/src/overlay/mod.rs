@@ -5,6 +5,7 @@
 
 pub(crate) mod geometry;
 mod hit;
+pub(crate) mod selection;
 pub mod snap;
 pub(crate) mod text;
 
@@ -18,6 +19,7 @@ use crate::scale::{PriceScale, Viewport};
 use crate::theme::{Color, Theme};
 
 pub use hit::{OverlayHit, OverlayPart, hit_test_overlay};
+pub use selection::select_overlays_in_rect;
 pub use snap::{SnapOptions, snap_point};
 
 /// 选中手柄绘制半径，逻辑 px（手柄直径约 9px）。
@@ -465,6 +467,24 @@ impl Overlay {
     pub fn with_text(mut self, text: impl Into<String>) -> Self {
         self.text = Some(text.into());
         self
+    }
+
+    /// 返回把所有锚点按同一时间/价格位移平移后的副本；非有限位移、溢出或结果
+    /// 校验失败返回 `None`，不修改自身。锁定/可见性由调用方决定（本方法不检查）。
+    pub fn translate_anchors(&self, time_delta_ms: f64, price_delta: f64) -> Option<Self> {
+        if !time_delta_ms.is_finite() || !price_delta.is_finite() {
+            return None;
+        }
+        let mut next = self.clone();
+        for anchor in &mut next.anchors {
+            anchor.time_ms += time_delta_ms;
+            anchor.price += price_delta;
+            if !anchor.time_ms.is_finite() || !anchor.price.is_finite() {
+                return None;
+            }
+        }
+        next.validate().ok()?;
+        Some(next)
     }
 
     /// 完整校验锚点数量、锚点有限性和样式；可重复调用且不修改状态。
