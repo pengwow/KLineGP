@@ -77,6 +77,7 @@ use crate::overlay_toolbar_groups::{
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 use crate::realtime::{RealtimeStatus, SubscriptionGuard};
 use crate::text::{TextCache, TextCacheStats, TextKey};
+use crate::workspace_store::WorkspaceIndicator;
 
 /// KLineChartView 的构造配置（P4 多 pane 与指标、P22 主图形态）。
 #[derive(Clone, Debug)]
@@ -3212,6 +3213,20 @@ impl KLineChartView {
     /// 只读方法：不 bump `ui_revision` / 指标 revision、不失效场景缓存，也不触发 `cx.notify()`。
     pub fn indicator_snapshots(&self) -> Vec<IndicatorSnapshot> {
         self.indicators.snapshots()
+    }
+
+    /// 按当前 `IndicatorSet` 条目顺序导出指标实例 id 与配置快照（供 workspace 捕获）。
+    ///
+    /// 只读方法：不 bump `ui_revision` / 指标 revision、不失效场景缓存，也不触发 `cx.notify()`。
+    pub fn indicator_instances(&self) -> Vec<WorkspaceIndicator> {
+        self.indicators
+            .entries()
+            .iter()
+            .map(|entry| WorkspaceIndicator {
+                id: entry.id(),
+                snapshot: IndicatorSnapshot::from_entry(entry),
+            })
+            .collect()
     }
 
     /// 运行时向 pane 追加一个 Y 轴实例；重复 id 或未知 pane 返回 false 且不修改状态。

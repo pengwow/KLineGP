@@ -52,6 +52,7 @@ pub const FIB_RETRACEMENT_LEVELS: [f64; 7] = [0.0, 0.236, 0.382, 0.5, 0.618, 0.7
 
 /// 画线锚点的持久坐标：连续时间（UTC 毫秒）与原始价格单位。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DataPoint {
     /// 连续时间，UTC 毫秒（允许小数，非有限值非法）。
     pub time_ms: f64,
@@ -324,6 +325,7 @@ impl<'de> Deserialize<'de> for OverlayStyle {
         // 内部 wire 结构，color 与旧字段 color_index 二选一兼容；两者同时存在时以新字段 color 为准。
         // 其余字段不带 serde(default)，与 v1 派生 Deserialize 的必填规则一致。
         #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct Wire {
             color: Option<OverlayColor>,
             color_index: Option<u8>,
@@ -386,6 +388,7 @@ pub fn format_hex_color(color: Color) -> String {
 
 /// 一条持久化 Overlay；只保存时间/价格锚点，不保存屏幕坐标或 bar index。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Overlay {
     /// 稳定标识。
     pub id: OverlayId,

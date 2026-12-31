@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// sRGB 颜色，直通（非预乘）alpha。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Color {
     /// 红通道（0..=255）。
     pub r: u8,
@@ -120,6 +121,7 @@ impl Theme {
 /// 与 [`Theme`] 字段同名同单位（sRGB 直通 alpha）。`series_palette` 只能整体覆盖 8 色，
 /// 不支持单色下标补丁；未覆盖的字段保持不变。默认值所有字段为 `None`，叠加后与基主题相等。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ThemeOverrides {
     /// 绘图区背景色覆盖。
     #[serde(default, skip_serializing_if = "Option::is_none")]

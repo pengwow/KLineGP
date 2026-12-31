@@ -3087,6 +3087,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "klinegp-core",
+ "serde",
  "serde_json",
  "smol_str",
  "thiserror 2.0.21",

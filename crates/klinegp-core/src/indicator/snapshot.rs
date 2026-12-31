@@ -24,6 +24,7 @@ fn default_visible() -> bool {
 
 /// 单个输出的配置快照；默认样式不写入 JSON 的 `style` 字段以保持精简。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IndicatorOutputSnapshot {
     /// 该输出是否可见；缺省为 `true`。
     #[serde(default = "default_visible")]
@@ -63,7 +64,7 @@ impl IndicatorOutputSnapshot {
 /// `params` 应为有限值：正常内置校验与注册表/目录构建产物保证有限；若手工塞入 NaN/Inf，
 /// JSON 会将其序列化为 `null` 而在反序列化时报错。参数范围校验留给重新构建指标时执行。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum IndicatorSnapshotSpec {
     /// 内置指标：种类与同序参数列表。
     Builtin {
@@ -132,6 +133,7 @@ impl From<&IndicatorSpec> for IndicatorSnapshotSpec {
 /// 但写回时会被 [`super::set::IndicatorSet::set_output_style`] 拒绝）；应用快照时由指标构建入口
 /// 与样式设置入口分别校验。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IndicatorSnapshot {
     /// 指标身份与参数。
     pub spec: IndicatorSnapshotSpec,

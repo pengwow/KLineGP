@@ -34,6 +34,7 @@ pub mod realtime;
 pub mod text;
 pub mod theme;
 pub mod view;
+pub mod workspace_store;
 
 pub use chart_events::{
     ChartEvent, ChartEventListener, ChartEventSubscriptionId, ViewportActionKind,
@@ -69,4 +70,9 @@ pub use view::{
     AUTO_LOAD_OLDER_EDGE_BARS, ChartConfig, ChartCoordinate, FrameStats, KLineChartView,
     OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT, OverlayHandleRect, OverlayToolbarAction,
     OverlayToolbarButtonLayout, OverlayToolbarLayout, PaneInsert,
+};
+pub use workspace_store::{
+    RestoreOptions, RestoreReport, RestoreStrategy, SkippedIndicator, WORKSPACE_FORMAT_VERSION,
+    WorkspaceEnvelope, WorkspaceError, WorkspaceIndicator, WorkspaceOverlays, WorkspacePane,
+    capture_workspace, deserialize_workspace, serialize_workspace,
 };
