@@ -4,7 +4,7 @@
 
 Most applications should depend on the `klinegp` facade, which re-exports this crate's public types alongside `klinegp-core`.
 
-Highlights: multi-selection, Shift marquee selection and grouped overlay dragging; bulk lock/visibility/style/delete; undo/redo history with host transactions; versioned Overlay clipboard with `PasteOffset::{Auto, None, Data}` and duplication; host-modal text editing via `OverlayTextEditRequested`/`OverlayTextEditClosed` (IME gate failed in 0.7.0, no inline editor); `workspace_store` v1 capture and atomic restore; and chart event subscriptions including `HistoryChanged` and text-edit events.
+Highlights: multi-selection, Shift marquee selection and grouped overlay dragging; bulk lock/visibility/style/delete; undo/redo history with host transactions; versioned Overlay clipboard with `PasteOffset::{Auto, None, Data}` and duplication; host-modal text editing via `OverlayTextEditRequested`/`OverlayTextEditClosed` (IME gate has not passed, no inline editor); `workspace_store` v1 capture and atomic restore; and chart event subscriptions including `HistoryChanged` and text-edit events.
 
 ## Installation
 
