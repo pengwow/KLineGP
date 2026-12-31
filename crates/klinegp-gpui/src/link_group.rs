@@ -18,12 +18,69 @@ struct LinkGroupInner {
     syncing: bool,
 }
 
-/// 源视图主 pane 的可见时间窗口（UTC 毫秒），联动的换算基准。
+/// 源视图共享给对端的十字光标：吸附 bar 的起始时间与源 plot 内归一化 y 比例。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CrosshairShare {
+    /// 源十字光标吸附 bar 的 `ts`（UTC 毫秒）。
+    pub time_ms: f64,
+    /// 源 plot 内归一化 y 比例，已 clamp 到 `[0, 1]`。
+    pub y_ratio: f64,
+}
+
+/// 源视图主 pane 的可见时间窗口（UTC 毫秒）与十字光标快照，联动的换算基准。
 ///
-/// Task 9 将追加十字光标字段；届时同步轮次复用同一状态快照。
+/// 只有源主 pane plot 有效且时间窗口可换算时才存在；`crosshair` 为 `None` 表示源当前
+/// 没有十字光标，对端应清除自己的十字光标。
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LinkViewState {
     pub time_window: (f64, f64),
+    pub crosshair: Option<CrosshairShare>,
+}
+
+/// 在 `series` 中定位包含 `time_ms` 的 bar：满足 `ts_i <= time_ms` 的最大下标 `i`。
+///
+/// 时间落在 `[ts_i, ts_{i+1})` 内或最后一根及其之后；`time_ms` 早于首根 `ts`、序列为空
+/// 或 `time_ms` 非有限时返回 `None`。二分查找，O(log n)。
+pub(crate) fn containing_bar_index(series: &Series, time_ms: f64) -> Option<usize> {
+    if !time_ms.is_finite() || series.is_empty() {
+        return None;
+    }
+    // 找第一个 `ts > time_ms` 的下标；它前一个就是满足 `ts_i <= time_ms` 的最大下标。
+    let mut low = 0usize;
+    let mut high = series.len();
+    while low < high {
+        let mid = low + (high - low) / 2;
+        let ts = series.get(mid)?.ts as f64;
+        if ts <= time_ms {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    // `then_some` evaluates its argument eagerly, so the `low == 0` case must not subtract.
+    if low > 0 { Some(low - 1) } else { None }
+}
+
+/// 源 plot 内 y 坐标 → 归一化 y 比例（clamp 到 `[0, 1]`）。
+///
+/// plot 无效（含高度非正/非有限）或 `y` 非有限时返回 `None`（调用方视为无有效十字光标）。
+pub(crate) fn crosshair_y_ratio(plot: Rect, y: f64) -> Option<f64> {
+    if !plot.is_valid() || !y.is_finite() {
+        return None;
+    }
+    let ratio = ((y - plot.top()) / plot.height).clamp(0.0, 1.0);
+    ratio.is_finite().then_some(ratio)
+}
+
+/// 源归一化 y 比例 → 目标 plot 内 y 坐标：`plot.top() + y_ratio * plot.height`。
+///
+/// plot 无效或比例/y 非有限时返回 `None`（对端清除十字光标）。
+pub(crate) fn mapped_crosshair_y(plot: Rect, y_ratio: f64) -> Option<f64> {
+    if !plot.is_valid() || !y_ratio.is_finite() {
+        return None;
+    }
+    let y = plot.top() + y_ratio * plot.height;
+    y.is_finite().then_some(y)
 }
 
 /// 用 `series` 与 `plot` 把 `viewport` 的左右边界换算为可见时间窗口 `(t_left, t_right)`。
@@ -530,5 +587,98 @@ mod tests {
                 "origin padding 0.05 must not leak into the target"
             );
         }
+    }
+
+    #[test]
+    fn containing_bar_index_uses_open_time_interval_and_last_bar() {
+        let series = series(Period::Min1, 60_000, 5);
+        let first = BASE_TS as f64;
+        let step = 60_000.0;
+
+        assert_eq!(
+            containing_bar_index(&series, first - 1.0),
+            None,
+            "a timestamp before the first bar has no containing bar"
+        );
+        assert_eq!(
+            containing_bar_index(&series, first),
+            Some(0),
+            "exactly at the first bar ts selects that bar"
+        );
+        assert_eq!(
+            containing_bar_index(&series, first + 1.5 * step),
+            Some(1),
+            "a time in the open interval [ts_1, ts_2) selects bar 1"
+        );
+        assert_eq!(
+            containing_bar_index(&series, first + 2.0 * step - 0.001),
+            Some(1),
+            "just before ts_2 still belongs to bar 1"
+        );
+        assert_eq!(
+            containing_bar_index(&series, first + 2.0 * step),
+            Some(2),
+            "exactly at ts_2 selects bar 2 (half-open interval)"
+        );
+        assert_eq!(
+            containing_bar_index(&series, first + 10.0 * step),
+            Some(4),
+            "after the last bar ts returns the last bar"
+        );
+        assert_eq!(
+            containing_bar_index(&series, first + 4.0 * step),
+            Some(4),
+            "exactly at the last bar ts returns the last bar"
+        );
+        assert_eq!(
+            containing_bar_index(&series, f64::NAN),
+            None,
+            "non-finite time is rejected"
+        );
+        assert_eq!(containing_bar_index(&series, f64::INFINITY), None);
+        assert_eq!(containing_bar_index(&series, f64::NEG_INFINITY), None);
+
+        let empty = Series::new("EMPTY", Period::Min1);
+        assert_eq!(
+            containing_bar_index(&empty, first),
+            None,
+            "an empty series has no containing bar"
+        );
+    }
+
+    #[test]
+    fn crosshair_y_ratio_is_clamped_and_mapped() {
+        let source_plot = Rect::new(10.0, 20.0, 300.0, 200.0);
+        assert_eq!(crosshair_y_ratio(source_plot, 20.0), Some(0.0));
+        assert_eq!(crosshair_y_ratio(source_plot, 120.0), Some(0.5));
+        assert_eq!(crosshair_y_ratio(source_plot, 220.0), Some(1.0));
+        assert_eq!(
+            crosshair_y_ratio(source_plot, -30.0),
+            Some(0.0),
+            "a y above the source plot clamps to ratio 0"
+        );
+        assert_eq!(
+            crosshair_y_ratio(source_plot, 999.0),
+            Some(1.0),
+            "a y below the source plot clamps to ratio 1"
+        );
+        assert_eq!(crosshair_y_ratio(source_plot, f64::NAN), None);
+        assert_eq!(
+            crosshair_y_ratio(Rect::new(0.0, 0.0, 0.0, 200.0), 50.0),
+            None,
+            "a zero-width plot is invalid"
+        );
+
+        let target_plot = Rect::new(0.0, 50.0, 400.0, 100.0);
+        assert_eq!(mapped_crosshair_y(target_plot, 0.0), Some(50.0));
+        assert_eq!(mapped_crosshair_y(target_plot, 0.25), Some(75.0));
+        assert_eq!(mapped_crosshair_y(target_plot, 1.0), Some(150.0));
+        assert_eq!(mapped_crosshair_y(target_plot, f64::NAN), None);
+        assert_eq!(mapped_crosshair_y(target_plot, f64::INFINITY), None);
+        assert_eq!(
+            mapped_crosshair_y(Rect::new(0.0, 0.0, 0.0, 100.0), 0.5),
+            None,
+            "an invalid target plot clears the crosshair"
+        );
     }
 }

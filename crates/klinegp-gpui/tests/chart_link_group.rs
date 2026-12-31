@@ -10,7 +10,8 @@ use gpui::{
     TestAppContext, VisualTestContext, Window, div, point, px, size,
 };
 use klinegp_core::{
-    Bar, PaneId, Period, Rect, Series, Theme, Viewport, clamp_viewport, x_to_index,
+    Bar, CrosshairState, InputEvent, Key, Modifiers as CoreModifiers, PaneId, Period,
+    Point as CorePoint, Rect, Series, Theme, Viewport, clamp_viewport, index_to_x, x_to_index,
 };
 use klinegp_gpui::{ChartConfig, ChartEvent, ChartEventListener, ChartLinkGroup, KLineChartView};
 
@@ -330,13 +331,13 @@ fn clones_share_membership_and_attach_does_not_sync_state(cx: &mut TestAppContex
 
 // ---- Task 8: main-pane time-window viewport sync ----
 
-fn make_period_series(period: Period, step_ms: i64, count: usize) -> Series {
+fn make_period_series_from(period: Period, step_ms: i64, count: usize, start_ts: i64) -> Series {
     let bars: Vec<Bar> = (0..count)
         .map(|index| {
             let open = 100.0 + index as f64 * 0.35 + (index % 5) as f64 * 0.2;
             let close = open + if index.is_multiple_of(2) { 0.4 } else { -0.25 };
             Bar {
-                ts: BASE_TS + index as i64 * step_ms,
+                ts: start_ts + index as i64 * step_ms,
                 open,
                 high: open.max(close) + 0.5,
                 low: open.min(close) - 0.5,
@@ -346,6 +347,10 @@ fn make_period_series(period: Period, step_ms: i64, count: usize) -> Series {
         })
         .collect();
     Series::from_closed("LINK-GROUP", period, bars).expect("valid deterministic series")
+}
+
+fn make_period_series(period: Period, step_ms: i64, count: usize) -> Series {
+    make_period_series_from(period, step_ms, count, BASE_TS)
 }
 
 /// 测试根视图：把多个图表作为子元素放进同一个窗口，`draw` 才能一次性建立各 View 的布局。
@@ -1080,4 +1085,516 @@ fn detach_or_switch_stops_viewport_sync(cx: &mut TestAppContext) {
         "source stays out of the old group"
     );
     assert_eq!(group_two.member_count(), 2, "source joined the new group");
+}
+
+// ---- Task 9: crosshair sync ----
+
+fn crosshair_of(
+    view: &Entity<KLineChartView>,
+    cx: &mut VisualTestContext,
+) -> Option<CrosshairState> {
+    cx.update(|_, cx| view.read_with(cx, |view, _| view.state().crosshair()))
+}
+
+fn send_input(
+    view: &Entity<KLineChartView>,
+    cx: &mut VisualTestContext,
+    event: InputEvent,
+) -> bool {
+    cx.update(|_, cx| view.update(cx, |view, cx| view.handle_input_event(event, cx)))
+}
+
+fn hover_bar(
+    view: &Entity<KLineChartView>,
+    cx: &mut VisualTestContext,
+    plot: Rect,
+    viewport: &Viewport,
+    index: f64,
+    y_fraction: f64,
+) -> bool {
+    let pos = CorePoint {
+        x: index_to_x(viewport, index, plot),
+        y: plot.top() + plot.height * y_fraction,
+    };
+    send_input(view, cx, InputEvent::MouseMove { pos, pressed: None })
+}
+
+fn crosshair_events(events: &[ChartEvent]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, ChartEvent::CrosshairChanged { .. }))
+        .count()
+}
+
+#[gpui::test]
+fn crosshair_maps_to_containing_bar_across_periods(cx: &mut TestAppContext) {
+    let source_series = make_period_series(Period::Min1, STEP_MS, 80);
+    let target_series = make_period_series(Period::Min5, STEP_MS * 5, 20);
+    let (views, cx) = link_host(
+        cx,
+        vec![
+            (source_series, ChartConfig::single_pane(), Some(600.0)),
+            (target_series, ChartConfig::single_pane(), Some(420.0)),
+        ],
+    );
+    let (source, target) = (&views[0], &views[1]);
+    draw(cx);
+    let source_plot = main_plot(source, cx).expect("source main plot");
+    let target_plot = main_plot(target, cx).expect("target main plot");
+    let group = ChartLinkGroup::new();
+    attach(cx, &[source, target], &group);
+    let source_viewport = viewport_of(source, cx);
+
+    // Hover the 1m source bar centered at ts = BASE + 37 min.
+    assert!(
+        hover_bar(source, cx, source_plot, &source_viewport, 37.0, 0.25),
+        "hovering the source plot is consumed"
+    );
+    let source_crosshair = crosshair_of(source, cx).expect("the source hover sets a crosshair");
+    assert_eq!(
+        source_crosshair.index, 37,
+        "the source snaps to the hovered 1m bar"
+    );
+    let target_crosshair =
+        crosshair_of(target, cx).expect("the crosshair was synced to the target");
+    assert_eq!(
+        target_crosshair.index, 7,
+        "ts BASE+37m is contained by the 5m target bar starting at BASE+35m"
+    );
+    let ratio = ((source_crosshair.y - source_plot.top()) / source_plot.height).clamp(0.0, 1.0);
+    let expected_y = target_plot.top() + ratio * target_plot.height;
+    assert!(
+        (target_crosshair.y - expected_y).abs() < 1e-9,
+        "target y {} is the mapped normalized y {} (ratio {ratio})",
+        target_crosshair.y,
+        expected_y
+    );
+
+    // Leaving the source clears both crosshairs.
+    assert!(send_input(source, cx, InputEvent::Leave));
+    assert_eq!(
+        crosshair_of(source, cx),
+        None,
+        "Leave clears the source crosshair"
+    );
+    assert_eq!(
+        crosshair_of(target, cx),
+        None,
+        "Leave clears the target crosshair"
+    );
+
+    // Escape also propagates a clear after re-establishing the crosshair.
+    assert!(hover_bar(
+        source,
+        cx,
+        source_plot,
+        &source_viewport,
+        37.0,
+        0.25
+    ));
+    assert_eq!(
+        crosshair_of(target, cx).map(|crosshair| crosshair.index),
+        Some(7),
+        "re-hovering re-syncs the containing target bar"
+    );
+    assert!(send_input(
+        source,
+        cx,
+        InputEvent::Key {
+            key: Key::Escape,
+            modifiers: CoreModifiers::default(),
+        }
+    ));
+    assert_eq!(
+        crosshair_of(source, cx),
+        None,
+        "Escape clears the source crosshair"
+    );
+    assert_eq!(
+        crosshair_of(target, cx),
+        None,
+        "Escape clears the target crosshair"
+    );
+}
+
+#[gpui::test]
+fn crosshair_clears_when_target_has_no_containing_bar_or_is_out_of_plot(cx: &mut TestAppContext) {
+    let source_series = make_period_series(Period::Min1, STEP_MS, 80);
+    // 5m target whose first bar starts at BASE+20m: early source bars have no containing bar.
+    let late_series =
+        make_period_series_from(Period::Min5, STEP_MS * 5, 20, BASE_TS + 20 * STEP_MS);
+    let same_series = make_period_series(Period::Min1, STEP_MS, 80);
+    let (views, cx) = link_host(
+        cx,
+        vec![
+            (source_series, ChartConfig::single_pane(), Some(420.0)),
+            (late_series, ChartConfig::single_pane(), Some(170.0)),
+            (same_series, ChartConfig::single_pane(), Some(170.0)),
+        ],
+    );
+    let (source, late, same) = (&views[0], &views[1], &views[2]);
+    draw(cx);
+    let source_plot = main_plot(source, cx).expect("source main plot");
+    // right=30.7 with bar_width=20 puts the source window at indices ~[9.7, 30.7].
+    cx.update(|_, cx| {
+        source.update(cx, |view, cx| {
+            view.set_viewport(
+                Viewport {
+                    right: 30.7,
+                    bar_width: 20.0,
+                    right_padding_ratio: 0.08,
+                },
+                cx,
+            )
+        });
+    });
+    let source_viewport = viewport_of(source, cx);
+    assert!(
+        (source_viewport.right - 30.7).abs() < 1e-9,
+        "source viewport is kept: {source_viewport:?}"
+    );
+    let group = ChartLinkGroup::new();
+    attach(cx, &[source, late, same], &group);
+
+    // Bar 25 (ts BASE+25m) maps onto late bar 1 and same-period bar 25.
+    assert!(hover_bar(
+        source,
+        cx,
+        source_plot,
+        &source_viewport,
+        25.0,
+        0.3
+    ));
+    assert_eq!(
+        crosshair_of(late, cx).map(|crosshair| crosshair.index),
+        Some(1),
+        "ts BASE+25m is contained by the late 5m bar starting at BASE+25m"
+    );
+    assert_eq!(
+        crosshair_of(same, cx).map(|crosshair| crosshair.index),
+        Some(25),
+        "the same-period target mirrors bar 25"
+    );
+
+    // Bar 15 (ts BASE+15m) is before the late target's first bar (BASE+20m): clear, not stale.
+    assert!(hover_bar(
+        source,
+        cx,
+        source_plot,
+        &source_viewport,
+        15.0,
+        0.3
+    ));
+    assert_eq!(
+        crosshair_of(source, cx).map(|crosshair| crosshair.index),
+        Some(15),
+        "the source still shows bar 15"
+    );
+    assert_eq!(
+        crosshair_of(late, cx),
+        None,
+        "a timestamp before the target's first bar clears the target crosshair"
+    );
+    assert_eq!(
+        crosshair_of(same, cx).map(|crosshair| crosshair.index),
+        Some(15),
+        "the same-period target still maps bar 15"
+    );
+
+    // Hover at the right edge: x_to_index = 30.695 rounds to source bar 31. Both viewports
+    // end at 30.7, so the same-period target's bar 31 center is outside its plot -> clear.
+    let edge = CorePoint {
+        x: source_plot.right() - 0.1,
+        y: source_plot.top() + source_plot.height * 0.6,
+    };
+    assert!(send_input(
+        source,
+        cx,
+        InputEvent::MouseMove {
+            pos: edge,
+            pressed: None,
+        }
+    ));
+    let source_edge = crosshair_of(source, cx).expect("the source keeps its edge crosshair");
+    assert_eq!(
+        source_edge.index, 31,
+        "the source snaps to bar 31 just past the right boundary"
+    );
+    assert_eq!(
+        crosshair_of(same, cx),
+        None,
+        "a containing bar whose center is outside the target plot clears the target crosshair"
+    );
+    assert_eq!(
+        crosshair_of(late, cx).map(|crosshair| crosshair.index),
+        Some(2),
+        "ts BASE+31m is contained by the late 5m bar starting at BASE+30m, inside its plot"
+    );
+}
+
+#[gpui::test]
+fn crosshair_sync_event_batch_and_no_rebroadcast(cx: &mut TestAppContext) {
+    let source_series = make_period_series(Period::Min1, STEP_MS, 80);
+    let target_series = make_period_series(Period::Min1, STEP_MS, 80);
+    let (views, cx) = link_host(
+        cx,
+        vec![
+            (source_series, ChartConfig::single_pane(), Some(600.0)),
+            (target_series, ChartConfig::single_pane(), Some(380.0)),
+        ],
+    );
+    let (source, target) = (&views[0], &views[1]);
+    draw(cx);
+    let source_plot = main_plot(source, cx).expect("source main plot");
+    let group = ChartLinkGroup::new();
+    attach(cx, &[source, target], &group);
+
+    let source_viewport = viewport_of(source, cx);
+    assert!(hover_bar(
+        source,
+        cx,
+        source_plot,
+        &source_viewport,
+        40.0,
+        0.3
+    ));
+    assert!(
+        crosshair_of(source, cx).is_some(),
+        "the source hover sets a crosshair"
+    );
+    assert!(
+        crosshair_of(target, cx).is_some(),
+        "the target mirrored the crosshair"
+    );
+
+    let source_events = listen(source, cx);
+    let target_events = listen(target, cx);
+    let source_viewport_before = viewport_of(source, cx);
+    let target_viewport_before = viewport_of(target, cx);
+    assert!(
+        crosshair_of(target, cx).is_some(),
+        "the target has a crosshair before the batch"
+    );
+
+    // ArrowLeft pans the source and clears its crosshair in one local input event, so the
+    // broadcast carries both a changed time window and a cleared crosshair.
+    assert!(send_input(
+        source,
+        cx,
+        InputEvent::Key {
+            key: Key::ArrowLeft,
+            modifiers: CoreModifiers::default(),
+        }
+    ));
+    assert_ne!(
+        viewport_of(source, cx),
+        source_viewport_before,
+        "the source window moved"
+    );
+    assert_eq!(
+        crosshair_of(source, cx),
+        None,
+        "ArrowLeft clears the source crosshair"
+    );
+    assert_ne!(
+        viewport_of(target, cx),
+        target_viewport_before,
+        "the target window followed"
+    );
+    assert_eq!(
+        crosshair_of(target, cx),
+        None,
+        "the target crosshair was cleared"
+    );
+
+    let target_taken = take_events(&target_events);
+    assert_eq!(
+        target_taken.len(),
+        2,
+        "the target emits exactly one viewport and one crosshair event: {target_taken:?}"
+    );
+    assert!(
+        matches!(target_taken[0], ChartEvent::VisibleRangeChanged { .. }),
+        "VisibleRangeChanged precedes CrosshairChanged: {target_taken:?}"
+    );
+    assert!(
+        matches!(
+            target_taken[1],
+            ChartEvent::CrosshairChanged { crosshair: None }
+        ),
+        "CrosshairChanged follows with the cleared crosshair: {target_taken:?}"
+    );
+    assert_eq!(
+        viewport_action_events(&target_taken),
+        0,
+        "linked application emits no ViewportAction: {target_taken:?}"
+    );
+    assert_eq!(
+        visible_range_events(&target_taken),
+        1,
+        "the viewport event is emitted once: {target_taken:?}"
+    );
+    assert_eq!(
+        crosshair_events(&target_taken),
+        1,
+        "the crosshair event is emitted once: {target_taken:?}"
+    );
+
+    let source_taken = take_events(&source_events);
+    assert_eq!(
+        visible_range_events(&source_taken),
+        1,
+        "the source emits its own single viewport event: {source_taken:?}"
+    );
+    assert_eq!(
+        crosshair_events(&source_taken),
+        1,
+        "the source gets only its own crosshair clear and no rebroadcast: {source_taken:?}"
+    );
+    assert!(
+        matches!(
+            source_taken
+                .iter()
+                .find(|event| matches!(event, ChartEvent::CrosshairChanged { .. })),
+            Some(ChartEvent::CrosshairChanged { crosshair: None })
+        ),
+        "the source's only crosshair event is its local clear: {source_taken:?}"
+    );
+
+    // Redraw: snapshots already reflect the synced state, so nobody broadcasts again.
+    draw(cx);
+    assert!(
+        take_events(&source_events).is_empty(),
+        "no rebroadcast reaches the source after a redraw"
+    );
+    assert!(
+        take_events(&target_events).is_empty(),
+        "no extra target events after a redraw"
+    );
+}
+
+#[gpui::test]
+fn crosshair_is_not_synced_across_unlinked_views(cx: &mut TestAppContext) {
+    let source_series = make_period_series(Period::Min1, STEP_MS, 80);
+    let peer_series = make_period_series(Period::Min1, STEP_MS, 80);
+    let outsider_series = make_period_series(Period::Min1, STEP_MS, 80);
+    let (views, cx) = link_host(
+        cx,
+        vec![
+            (source_series, ChartConfig::single_pane(), Some(520.0)),
+            (peer_series, ChartConfig::single_pane(), Some(300.0)),
+            (outsider_series, ChartConfig::single_pane(), Some(300.0)),
+        ],
+    );
+    let (source, peer, outsider) = (&views[0], &views[1], &views[2]);
+    draw(cx);
+    let source_plot = main_plot(source, cx).expect("source main plot");
+    cx.update(|_, cx| {
+        source.update(cx, |view, cx| {
+            view.set_viewport(
+                Viewport {
+                    right: 50.0,
+                    bar_width: 10.0,
+                    right_padding_ratio: 0.08,
+                },
+                cx,
+            )
+        });
+    });
+    let group = ChartLinkGroup::new();
+    attach(cx, &[source, peer], &group);
+    let source_viewport = viewport_of(source, cx);
+    let outsider_viewport_before = viewport_of(outsider, cx);
+
+    assert!(hover_bar(
+        source,
+        cx,
+        source_plot,
+        &source_viewport,
+        20.0,
+        0.4
+    ));
+    assert_eq!(
+        crosshair_of(peer, cx).map(|crosshair| crosshair.index),
+        Some(20),
+        "the linked peer mirrors bar 20"
+    );
+    assert_eq!(
+        crosshair_of(outsider, cx),
+        None,
+        "an unlinked view gets no crosshair"
+    );
+    assert_eq!(
+        viewport_of(outsider, cx),
+        outsider_viewport_before,
+        "an unlinked view keeps its viewport"
+    );
+
+    // A view in another group stays unaffected by the source.
+    let other_group = ChartLinkGroup::new();
+    attach(cx, &[outsider], &other_group);
+    assert!(hover_bar(
+        source,
+        cx,
+        source_plot,
+        &source_viewport,
+        30.0,
+        0.4
+    ));
+    assert_eq!(
+        crosshair_of(peer, cx).map(|crosshair| crosshair.index),
+        Some(30),
+        "the linked peer follows to bar 30"
+    );
+    assert_eq!(
+        crosshair_of(outsider, cx),
+        None,
+        "a view in another group stays untouched"
+    );
+    assert_eq!(
+        viewport_of(outsider, cx),
+        outsider_viewport_before,
+        "the other group's viewport is untouched"
+    );
+
+    // After the peer leaves the group, further source changes and clears no longer reach it.
+    let peer_before = crosshair_of(peer, cx);
+    assert!(
+        cx.update(|_, cx| peer.update(cx, |view, cx| view.set_link_group(None, cx))),
+        "the peer leaves the group"
+    );
+    assert!(hover_bar(
+        source,
+        cx,
+        source_plot,
+        &source_viewport,
+        40.0,
+        0.4
+    ));
+    assert_eq!(
+        crosshair_of(peer, cx),
+        peer_before,
+        "a detached peer keeps its last synced crosshair"
+    );
+    assert_eq!(
+        crosshair_of(peer, cx).map(|crosshair| crosshair.index),
+        Some(30),
+        "the detached peer still shows bar 30"
+    );
+    assert!(send_input(source, cx, InputEvent::Leave));
+    assert_eq!(
+        crosshair_of(source, cx),
+        None,
+        "the source cleared its own crosshair"
+    );
+    assert_eq!(
+        crosshair_of(peer, cx),
+        peer_before,
+        "a detached peer does not receive the clear"
+    );
+    assert_eq!(
+        crosshair_of(outsider, cx),
+        None,
+        "the other group never receives the crosshair"
+    );
 }

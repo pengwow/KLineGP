@@ -67,7 +67,8 @@ use crate::event::{
 };
 use crate::hotkeys::{HotkeyAction, HotkeyBindings, HotkeyKey};
 use crate::link_group::{
-    ChartLinkGroup, LinkViewState, time_window_from_viewport, viewport_for_time_window,
+    ChartLinkGroup, CrosshairShare, LinkViewState, containing_bar_index, crosshair_y_ratio,
+    mapped_crosshair_y, time_window_from_viewport, viewport_for_time_window,
 };
 use crate::marker_input::{MarkerClickOutcome, adjacent_marker, resolve_hover, resolve_left_click};
 use crate::overlay_style::{
@@ -1840,7 +1841,10 @@ impl KLineChartView {
         }
     }
 
-    /// 当前主 pane 的可见时间窗口快照；缺少有效主 pane plot 或换算非法时为 None。
+    /// 当前主 pane 的可见时间窗口与十字光标快照；缺少有效主 pane plot 或换算非法时为 None。
+    ///
+    /// 十字光标存在且主 plot 有效、吸附 bar 存在时，共享该 bar 的 `ts` 与源 plot 内
+    /// 归一化 y 比例（clamp 到 [0, 1]）；否则为 `None`（源无十字光标，对端应清除）。
     fn current_link_state(&self) -> Option<LinkViewState> {
         let plot = self
             .last_solved
@@ -1850,7 +1854,18 @@ impl KLineChartView {
             .find(|pane| pane.pane_id == PaneId(0))?
             .plot;
         let time_window = time_window_from_viewport(&self.series, &self.state.viewport(), plot)?;
-        Some(LinkViewState { time_window })
+        let crosshair = self.state.crosshair().and_then(|crosshair| {
+            let bar = self.series.get(crosshair.index)?;
+            let y_ratio = crosshair_y_ratio(plot, crosshair.y)?;
+            Some(CrosshairShare {
+                time_ms: bar.ts as f64,
+                y_ratio,
+            })
+        });
+        Some(LinkViewState {
+            time_window,
+            crosshair,
+        })
     }
 
     /// 本地变化后向联动组广播主 pane 时间窗口。
@@ -1885,13 +1900,19 @@ impl KLineChartView {
         group.sync_from(cx.entity_id(), snapshot, cx);
     }
 
-    /// 应用联动组源视图的主 pane 时间窗口（内部联动应用入口）。
+    /// 应用联动组源视图的主 pane 时间窗口与十字光标（内部联动应用入口）。
     ///
     /// 使用与正常视口路径相同的 `clamp_viewport`/`is_auto_follow` 逻辑，但直接写入
     /// `ChartState`：不调用公开 `set_viewport` 的广播分支、不产生 `ViewportAction`、
     /// 不递归调用 `sync_link_group`。源或目标缺少有效主 pane plot、空序列或换算失败时
     /// 本次跳过该成员且不改状态/快照/事件；否则更新自身快照并仅在状态变化时 notify 与
-    /// 派发一次既有状态事件（通常是一条 `VisibleRangeChanged`）。
+    /// 派发一次既有状态事件（视口与十字光标变化合并在同一批次，保持 `VisibleRangeChanged`
+    /// 在 `CrosshairChanged` 前）。
+    ///
+    /// 十字光标映射：源 `crosshair == None` → 清除目标十字光标；源 `Some(share)` → 在目标
+    /// 序列中定位包含 `share.time_ms` 的 bar，若不存在或该 bar 中心在应用后的目标视口下
+    /// 落在主 plot 外（或 y 非有限）→ 清除目标十字光标；否则按归一化 y 比例映射到目标 plot。
+    /// 仅当值变化才应用；不修改活动标记、Overlay、选择、工具或历史。
     pub(crate) fn apply_linked_state(&mut self, origin: &LinkViewState, cx: &mut Context<Self>) {
         let Some(plot) = self
             .last_solved
@@ -1923,6 +1944,10 @@ impl KLineChartView {
             changed |= self.state.apply(Action::SetViewport(clamped));
         }
         changed |= self.state.apply(Action::SetAutoFollow(auto_follow));
+        let target_crosshair = self.linked_crosshair(origin.crosshair, &clamped, plot);
+        if target_crosshair != self.state.crosshair() {
+            changed |= self.state.apply(Action::SetCrosshair(target_crosshair));
+        }
         // 对端把应用后的窗口记为自身快照，避免下一次触发把同一状态回灌给源。
         self.link_state = self.current_link_state();
         self.link_initialized = true;
@@ -1930,6 +1955,31 @@ impl KLineChartView {
             cx.notify();
             self.emit_chart_events();
         }
+    }
+
+    /// 把源 `crosshair` 映到本视图主 pane 的十字光标（不修改状态）。
+    ///
+    /// `target_viewport` 是本次应用后的目标视口（用于可见性判定：bar 中心必须在主 plot 的
+    /// `[left, right]` 内）。无源十字光标、时间早于目标首根、bar 中心不在 plot 内、或 y
+    /// 比例非有限/映射失败时返回 `None`（调用方据此清除目标十字光标）。
+    fn linked_crosshair(
+        &self,
+        share: Option<CrosshairShare>,
+        target_viewport: &Viewport,
+        target_plot: Rect,
+    ) -> Option<CrosshairState> {
+        let share = share?;
+        if !share.time_ms.is_finite() {
+            return None;
+        }
+        let index = containing_bar_index(&self.series, share.time_ms)?;
+        let center_x = index_to_x(target_viewport, index as f64, target_plot);
+        if !center_x.is_finite() || center_x < target_plot.left() || center_x > target_plot.right()
+        {
+            return None;
+        }
+        let y = mapped_crosshair_y(target_plot, share.y_ratio)?;
+        Some(CrosshairState { index, y })
     }
 
     /// 当前宿主事件监听器。
