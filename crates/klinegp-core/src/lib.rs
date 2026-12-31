@@ -53,10 +53,10 @@ pub use indicator::{
     OutputSpec, ParamDialog, SyncStats, create_indicator, default_analysis_indicators,
 };
 pub use input::{
-    Action, ChartState, CrosshairState, DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome,
-    Interaction, InteractionContext, InteractionMachine, KEYBOARD_PAN_FRACTION,
-    KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton, OverlayInteractionContext,
-    PaneInteractionContext, WHEEL_ZOOM_SENSITIVITY,
+    Action, ChartState, CrosshairState, DEFAULT_HISTORY_CAPACITY, DRAG_START_THRESHOLD_PX,
+    InputEvent, InputOutcome, Interaction, InteractionContext, InteractionMachine,
+    KEYBOARD_PAN_FRACTION, KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton, OverlayEditSnapshot,
+    OverlayInteractionContext, PaneInteractionContext, WHEEL_ZOOM_SENSITIVITY,
 };
 pub use layout::{
     AxisLayoutOptions, AxisRange, COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH,

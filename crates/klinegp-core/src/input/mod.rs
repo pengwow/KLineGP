@@ -9,7 +9,9 @@ pub use crate::layout::PaneId;
 pub use crate::overlay::OverlayId;
 pub use overlay::OverlayInteractionContext;
 pub use pane::PaneInteractionContext;
-pub use state::{Action, ChartState, CrosshairState};
+pub use state::{
+    Action, ChartState, CrosshairState, DEFAULT_HISTORY_CAPACITY, OverlayEditSnapshot,
+};
 pub use state_machine::{
     DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome, Interaction, InteractionContext,
     InteractionMachine, KEYBOARD_PAN_FRACTION, KEYBOARD_ZOOM_FACTOR, Key, Modifiers, MouseButton,
