@@ -392,7 +392,8 @@ fn invalid_markers_and_duplicate_ids_report_index() {
 
     // 带正确 0 基下标的 InvalidMarker：每个用例都放在下标 1（前后都有合法标记）。
     type Mutate = Box<dyn Fn(&mut ChartMarker)>;
-    let cases: Vec<(&str, Mutate, fn(&MarkerError) -> bool)> = vec![
+    type Case = (&'static str, Mutate, fn(&MarkerError) -> bool);
+    let cases: Vec<Case> = vec![
         (
             "blank label",
             Box::new(|marker| marker.label = "   ".to_owned()),
