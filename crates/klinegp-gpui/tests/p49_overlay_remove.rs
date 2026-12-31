@@ -214,6 +214,7 @@ fn remove_overlay_by_id_deletes_selected_and_unselected_with_existing_event_orde
             },
             ChartEvent::SelectionChanged {
                 selected_overlay: None,
+                selected_overlays: Vec::new(),
             },
             ChartEvent::HistoryChanged {
                 can_undo: true,

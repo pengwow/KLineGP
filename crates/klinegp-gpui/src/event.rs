@@ -167,10 +167,20 @@ fn core_point(position: Point<f64>) -> CorePoint {
 }
 
 /// 将 GPUI 的 MouseDown 转为 scene-local 的 core [`InputEvent::MouseDown`]。
+///
+/// 鼠标选择只识别平台主修饰键：macOS 取 Command，其他平台取 Ctrl，并统一映射到
+/// core `Modifiers.platform`；Shift/Alt/Fn 等其他修饰键不触发多选切换。
 pub fn mouse_down_core(event: &MouseDownEvent, origin: Point<Pixels>) -> InputEvent {
+    let mut modifiers = modifiers_to_core(&event.modifiers);
+    modifiers.platform = if cfg!(target_os = "macos") {
+        event.modifiers.platform
+    } else {
+        event.modifiers.control
+    };
     InputEvent::MouseDown {
         pos: core_point(local_position(event.position, origin)),
         button: mouse_button_to_core(event.button),
+        modifiers,
     }
 }
 
@@ -333,6 +343,7 @@ mod tests {
             InputEvent::MouseDown {
                 pos: CorePoint { x: 100.0, y: 50.0 },
                 button: CoreMouseButton::Left,
+                modifiers: CoreModifiers::default(),
             }
         );
         let moved = MouseMoveEvent {

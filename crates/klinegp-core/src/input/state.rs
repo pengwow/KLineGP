@@ -29,8 +29,10 @@ pub const DEFAULT_HISTORY_CAPACITY: usize = 100;
 pub struct OverlayEditSnapshot {
     /// 快照时刻的全部 Overlay（绘制顺序）。
     pub overlays: Vec<Overlay>,
-    /// 快照时刻的选择 id 列表（0.7 多选后继续使用；Task 2 为 0 或 1 个）。
+    /// 快照时刻的选择 id 列表（按 Overlay 绘制顺序）。
     pub selected: Vec<OverlayId>,
+    /// 快照时刻的 primary id；`None` 表示没有主选对象。
+    pub primary: Option<OverlayId>,
 }
 
 /// `ChartState::apply` 接受的状态动作；由 `InteractionMachine` 产出，不直接修改状态。
@@ -75,6 +77,14 @@ pub enum Action {
     },
     /// 选中或取消选中对象；不存在或不可见的 id 视作取消选择。
     SelectOverlay(Option<OverlayId>),
+    /// 切换某个可见对象的选择状态（仅该对象；primary 随添加/移除更新）。
+    ToggleOverlaySelection(OverlayId),
+    /// 清空全部选择；无选择时为无变化。
+    ClearOverlaySelection,
+    /// 选中全部可见对象；primary 取绘制顺序最后一个。
+    SelectAllOverlays,
+    /// 删除全部选中的未锁定对象（一条历史）；锁定对象保留在选择中。
+    DeleteSelectedOverlays,
     /// 删除未锁定的对象（锁定对象与不存在的 id 被拒绝）。
     DeleteOverlay(OverlayId),
     /// 设置对象锁定状态。
@@ -107,7 +117,8 @@ pub struct ChartState {
     auto_follow: bool,
     crosshair: Option<CrosshairState>,
     overlays: Vec<Overlay>,
-    selected_overlay: Option<OverlayId>,
+    selected_overlays: Vec<OverlayId>,
+    selected_primary: Option<OverlayId>,
     active_overlay_tool: Option<OverlayKind>,
     revision: u64,
     undo_stack: VecDeque<OverlayEditSnapshot>,
@@ -147,7 +158,8 @@ impl ChartState {
             auto_follow,
             crosshair: None,
             overlays: Vec::new(),
-            selected_overlay: None,
+            selected_overlays: Vec::new(),
+            selected_primary: None,
             active_overlay_tool: None,
             revision: 0,
             undo_stack: VecDeque::new(),
@@ -183,9 +195,112 @@ impl ChartState {
         self.overlays.iter().find(|overlay| overlay.id == id)
     }
 
-    /// 当前选中的 overlay id（`None` 表示没有选择）。
+    /// 当前选中的 primary overlay id（`None` 表示没有选择）；兼容单选接口。
     pub fn selected_overlay(&self) -> Option<OverlayId> {
-        self.selected_overlay
+        self.selected_primary
+    }
+
+    /// 当前选中的全部 overlay id，按 Overlay 绘制顺序排列且无重复。
+    pub fn selected_overlays(&self) -> &[OverlayId] {
+        &self.selected_overlays
+    }
+
+    /// 用候选列表设置选择：去重、丢弃未知/隐藏 id 并按绘制顺序排序；
+    /// `primary` 不在结果中时取最后一个选中对象或 `None`。返回是否发生变化。
+    pub fn select_overlays(&mut self, ids: &[OverlayId], primary: Option<OverlayId>) -> bool {
+        let changed = self.set_selection_inner(ids, primary);
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        changed
+    }
+
+    /// 切换单个可见对象的选择状态；未知/隐藏 id 返回 false。
+    /// 添加时成为 primary；移除 primary 时改取绘制顺序最后一个，移除其它对象不影响 primary。
+    pub fn toggle_overlay_selection(&mut self, id: OverlayId) -> bool {
+        let Some(overlay) = self.overlays.iter().find(|overlay| overlay.id == id) else {
+            return false;
+        };
+        if !overlay.visible {
+            return false;
+        }
+        let mut ids = self.selected_overlays.clone();
+        let primary = if let Some(index) = ids.iter().position(|selected| *selected == id) {
+            ids.remove(index);
+            if self.selected_primary == Some(id) {
+                None
+            } else {
+                self.selected_primary
+            }
+        } else {
+            ids.push(id);
+            Some(id)
+        };
+        let changed = self.set_selection_inner(&ids, primary);
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        changed
+    }
+
+    /// 清空当前选择；本来没有选择时返回 false。
+    pub fn clear_overlay_selection(&mut self) -> bool {
+        let changed = !self.selected_overlays.is_empty() || self.selected_primary.is_some();
+        self.selected_overlays.clear();
+        self.selected_primary = None;
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        changed
+    }
+
+    /// 选中全部可见对象，primary 取绘制顺序最后一个；无可见对象时清空选择。
+    pub fn select_all_overlays(&mut self) -> bool {
+        let ids: Vec<OverlayId> = self
+            .overlays
+            .iter()
+            .filter(|overlay| overlay.visible)
+            .map(|overlay| overlay.id)
+            .collect();
+        let primary = ids.last().copied();
+        let changed = self.set_selection_inner(&ids, primary);
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        changed
+    }
+
+    /// 归一化并写入选择状态，不 bump revision；供内部动作与公开方法共享。
+    fn set_selection_inner(&mut self, ids: &[OverlayId], primary: Option<OverlayId>) -> bool {
+        let selected: Vec<OverlayId> = self
+            .overlays
+            .iter()
+            .filter(|overlay| overlay.visible && ids.contains(&overlay.id))
+            .map(|overlay| overlay.id)
+            .collect();
+        let primary = primary
+            .filter(|id| selected.contains(id))
+            .or_else(|| selected.last().copied());
+        if self.selected_overlays == selected && self.selected_primary == primary {
+            return false;
+        }
+        self.selected_overlays = selected;
+        self.selected_primary = primary;
+        true
+    }
+
+    /// 从选择中移除一个已删除/隐藏的对象，并在必要时把 primary 回退到最后一个。
+    fn remove_from_selection(&mut self, id: OverlayId) {
+        if let Some(index) = self
+            .selected_overlays
+            .iter()
+            .position(|selected| *selected == id)
+        {
+            self.selected_overlays.remove(index);
+        }
+        if self.selected_primary == Some(id) {
+            self.selected_primary = self.selected_overlays.last().copied();
+        }
     }
 
     /// 当前活动画线工具（`None` 表示处于选择模式）。
@@ -332,7 +447,8 @@ impl ChartState {
     fn edit_snapshot(&self) -> OverlayEditSnapshot {
         OverlayEditSnapshot {
             overlays: self.overlays.clone(),
-            selected: self.selected_overlay.into_iter().collect(),
+            selected: self.selected_overlays.clone(),
+            primary: self.selected_primary,
         }
     }
 
@@ -362,16 +478,23 @@ impl ChartState {
     }
 
     fn restore_edit_snapshot(&mut self, snapshot: OverlayEditSnapshot) {
-        let next_selected = snapshot
+        let next_selected: Vec<OverlayId> = snapshot
             .overlays
             .iter()
-            .find(|overlay| overlay.visible && snapshot.selected.contains(&overlay.id))
-            .map(|overlay| overlay.id);
+            .filter(|overlay| overlay.visible && snapshot.selected.contains(&overlay.id))
+            .map(|overlay| overlay.id)
+            .collect();
+        let next_primary = snapshot
+            .primary
+            .filter(|id| next_selected.contains(id))
+            .or_else(|| next_selected.last().copied());
         let changed = self.overlays != snapshot.overlays
-            || self.selected_overlay != next_selected
+            || self.selected_overlays != next_selected
+            || self.selected_primary != next_primary
             || self.active_overlay_tool.is_some();
         self.overlays = snapshot.overlays;
-        self.selected_overlay = next_selected;
+        self.selected_overlays = next_selected;
+        self.selected_primary = next_primary;
         self.active_overlay_tool = None;
         if changed {
             self.revision = self.revision.wrapping_add(1);
@@ -400,6 +523,7 @@ impl ChartState {
             Action::BeginOverlay { .. }
                 | Action::UpdateOverlayAnchor { .. }
                 | Action::AppendOverlayAnchor { .. }
+                | Action::DeleteSelectedOverlays
                 | Action::DeleteOverlay(_)
                 | Action::SetOverlayLocked { .. }
                 | Action::SetOverlayVisible { .. }
@@ -434,13 +558,14 @@ impl ChartState {
                 }
             }
             Action::SetOverlayTool(tool) => {
-                let clears_selection = tool.is_some() && self.selected_overlay.is_some();
+                let clears_selection = tool.is_some() && !self.selected_overlays.is_empty();
                 if self.active_overlay_tool == tool && !clears_selection {
                     false
                 } else {
                     self.active_overlay_tool = tool;
                     if clears_selection {
-                        self.selected_overlay = None;
+                        self.selected_overlays.clear();
+                        self.selected_primary = None;
                     }
                     true
                 }
@@ -453,7 +578,8 @@ impl ChartState {
                     match Overlay::new(id, kind, anchors) {
                         Ok(overlay) => {
                             self.overlays.push(overlay);
-                            self.selected_overlay = Some(id);
+                            self.selected_overlays = vec![id];
+                            self.selected_primary = Some(id);
                             self.active_overlay_tool = None;
                             true
                         }
@@ -507,11 +633,69 @@ impl ChartState {
                         .iter()
                         .any(|overlay| overlay.id == *id && overlay.visible)
                 });
-                if next != self.selected_overlay {
-                    self.selected_overlay = next;
-                    true
-                } else {
+                let ids: Vec<OverlayId> = next.into_iter().collect();
+                self.set_selection_inner(&ids, next)
+            }
+            Action::ToggleOverlaySelection(id) => {
+                let visible = self
+                    .overlays
+                    .iter()
+                    .any(|overlay| overlay.id == id && overlay.visible);
+                if !visible {
                     false
+                } else {
+                    let mut ids = self.selected_overlays.clone();
+                    let primary =
+                        if let Some(index) = ids.iter().position(|selected| *selected == id) {
+                            ids.remove(index);
+                            if self.selected_primary == Some(id) {
+                                None
+                            } else {
+                                self.selected_primary
+                            }
+                        } else {
+                            ids.push(id);
+                            Some(id)
+                        };
+                    self.set_selection_inner(&ids, primary)
+                }
+            }
+            Action::ClearOverlaySelection => {
+                let changed = !self.selected_overlays.is_empty() || self.selected_primary.is_some();
+                self.selected_overlays.clear();
+                self.selected_primary = None;
+                changed
+            }
+            Action::SelectAllOverlays => {
+                let ids: Vec<OverlayId> = self
+                    .overlays
+                    .iter()
+                    .filter(|overlay| overlay.visible)
+                    .map(|overlay| overlay.id)
+                    .collect();
+                let primary = ids.last().copied();
+                self.set_selection_inner(&ids, primary)
+            }
+            Action::DeleteSelectedOverlays => {
+                let removable: Vec<OverlayId> = self
+                    .selected_overlays
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        self.overlays
+                            .iter()
+                            .any(|overlay| overlay.id == *id && !overlay.locked)
+                    })
+                    .collect();
+                if removable.is_empty() {
+                    false
+                } else {
+                    self.overlays
+                        .retain(|overlay| !removable.contains(&overlay.id));
+                    for id in removable {
+                        self.remove_from_selection(id);
+                    }
+                    true
                 }
             }
             Action::DeleteOverlay(id) => {
@@ -522,9 +706,7 @@ impl ChartState {
                 {
                     Some(index) => {
                         self.overlays.remove(index);
-                        if self.selected_overlay == Some(id) {
-                            self.selected_overlay = None;
-                        }
+                        self.remove_from_selection(id);
                         true
                     }
                     None => false,
@@ -543,8 +725,8 @@ impl ChartState {
                 match self.overlays.iter().position(|overlay| overlay.id == id) {
                     Some(index) if self.overlays[index].visible != visible => {
                         self.overlays[index].visible = visible;
-                        if !visible && self.selected_overlay == Some(id) {
-                            self.selected_overlay = None;
+                        if !visible {
+                            self.remove_from_selection(id);
                         }
                         true
                     }
@@ -589,10 +771,12 @@ impl ChartState {
     pub fn replace_overlays(&mut self, overlays: Vec<Overlay>) -> Result<(), OverlayError> {
         validate_overlays(&overlays)?;
         let changed = self.overlays != overlays
-            || self.selected_overlay.is_some()
+            || !self.selected_overlays.is_empty()
+            || self.selected_primary.is_some()
             || self.active_overlay_tool.is_some();
         self.overlays = overlays;
-        self.selected_overlay = None;
+        self.selected_overlays.clear();
+        self.selected_primary = None;
         self.active_overlay_tool = None;
         self.undo_stack.clear();
         self.redo_stack.clear();
@@ -1112,5 +1296,163 @@ mod history_tests {
         assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
         assert!(state.undo(), "undo lock edit");
         assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    use crate::scale::Viewport;
+
+    fn point(price: f64) -> DataPoint {
+        DataPoint {
+            time_ms: 1_704_067_200_000.0,
+            price,
+        }
+    }
+
+    fn state_with(count: usize) -> ChartState {
+        let mut state = ChartState::new(
+            Viewport {
+                right: 10.0,
+                bar_width: 8.0,
+                right_padding_ratio: 0.0,
+            },
+            false,
+        );
+        for index in 0..count {
+            state
+                .add_overlay(OverlayKind::HorizontalLine, [point(100.0 + index as f64)])
+                .expect("overlay adds");
+        }
+        state.clear_edit_history();
+        state
+    }
+
+    #[test]
+    fn selection_order_primary_toggle_and_filtering() {
+        let mut state = state_with(4);
+        // 隐藏 3 号：传入候选应被丢弃。
+        assert!(state.apply(Action::SetOverlayVisible {
+            id: OverlayId(3),
+            visible: false,
+        }));
+        assert!(state.select_overlays(
+            &[
+                OverlayId(4),
+                OverlayId(2),
+                OverlayId(2),
+                OverlayId(99),
+                OverlayId(3),
+            ],
+            Some(OverlayId(99)),
+        ));
+        assert_eq!(
+            state.selected_overlays(),
+            &[OverlayId(2), OverlayId(4)],
+            "dedupe, filter and order by draw order"
+        );
+        assert_eq!(state.selected_overlay(), Some(OverlayId(4)));
+        assert!(!state.select_overlays(&[OverlayId(2), OverlayId(4)], Some(OverlayId(4)),));
+
+        // 旧单选动作保持单选语义。
+        assert!(state.apply(Action::SelectOverlay(Some(OverlayId(2)))));
+        assert_eq!(state.selected_overlays(), &[OverlayId(2)]);
+        assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+
+        // 切换添加成为 primary；移除 primary 回退到最后一个；移除其它不改变 primary。
+        assert!(state.toggle_overlay_selection(OverlayId(4)));
+        assert_eq!(state.selected_overlays(), &[OverlayId(2), OverlayId(4)]);
+        assert_eq!(state.selected_overlay(), Some(OverlayId(4)));
+        assert!(state.toggle_overlay_selection(OverlayId(2)));
+        assert_eq!(state.selected_overlays(), &[OverlayId(4)]);
+        assert_eq!(state.selected_overlay(), Some(OverlayId(4)));
+        assert!(state.toggle_overlay_selection(OverlayId(4)));
+        assert!(state.selected_overlays().is_empty());
+        assert_eq!(state.selected_overlay(), None);
+        assert!(
+            !state.toggle_overlay_selection(OverlayId(3)),
+            "hidden cannot toggle"
+        );
+        assert!(!state.toggle_overlay_selection(OverlayId(99)));
+
+        // SelectAll 只选可见对象；隐藏 primary 后回退，删除后选择清理。
+        assert!(state.apply(Action::SelectAllOverlays));
+        assert_eq!(
+            state.selected_overlays(),
+            &[OverlayId(1), OverlayId(2), OverlayId(4)]
+        );
+        assert_eq!(state.selected_overlay(), Some(OverlayId(4)));
+        assert!(state.apply(Action::SetOverlayVisible {
+            id: OverlayId(4),
+            visible: false,
+        }));
+        assert_eq!(state.selected_overlays(), &[OverlayId(1), OverlayId(2)]);
+        assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+        assert!(state.apply(Action::DeleteOverlay(OverlayId(1))));
+        assert_eq!(state.selected_overlays(), &[OverlayId(2)]);
+        assert!(state.apply(Action::ClearOverlaySelection));
+        assert!(state.selected_overlays().is_empty());
+        assert!(!state.apply(Action::ClearOverlaySelection));
+    }
+
+    #[test]
+    fn delete_selected_action_keeps_locked_and_is_single_history_entry() {
+        let mut state = state_with(4);
+        assert!(state.apply(Action::SelectAllOverlays));
+        assert!(state.apply(Action::SetOverlayLocked {
+            id: OverlayId(2),
+            locked: true,
+        }));
+        assert_eq!(state.history_depth(), (1, 0));
+        let revision = state.revision();
+        assert!(state.apply(Action::DeleteSelectedOverlays));
+        assert_eq!(state.revision(), revision.wrapping_add(1));
+        let remaining: Vec<OverlayId> = state.overlays().iter().map(|o| o.id).collect();
+        assert_eq!(remaining, vec![OverlayId(2)]);
+        assert_eq!(state.selected_overlays(), &[OverlayId(2)]);
+        assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+        assert_eq!(state.history_depth(), (2, 0), "one batch entry");
+        assert!(state.undo());
+        let restored: Vec<OverlayId> = state.overlays().iter().map(|o| o.id).collect();
+        assert_eq!(
+            restored,
+            vec![OverlayId(1), OverlayId(2), OverlayId(3), OverlayId(4)]
+        );
+        assert_eq!(
+            state.selected_overlays(),
+            &[OverlayId(1), OverlayId(2), OverlayId(3), OverlayId(4)]
+        );
+        assert_eq!(state.selected_overlay(), Some(OverlayId(4)));
+    }
+
+    #[test]
+    fn history_snapshot_restores_multi_selection_and_primary_after_filtering() {
+        let mut state = state_with(4);
+        assert!(state.select_overlays(
+            &[OverlayId(1), OverlayId(2), OverlayId(3)],
+            Some(OverlayId(2)),
+        ));
+        assert!(state.apply(Action::SetOverlayLocked {
+            id: OverlayId(1),
+            locked: true,
+        }));
+        assert!(state.select_overlays(&[OverlayId(4)], Some(OverlayId(4))));
+        assert!(state.undo());
+        assert_eq!(
+            state.selected_overlays(),
+            &[OverlayId(1), OverlayId(2), OverlayId(3)]
+        );
+        assert_eq!(state.selected_overlay(), Some(OverlayId(2)));
+        assert!(state.select_overlays(&[OverlayId(1), OverlayId(3)], Some(OverlayId(1))));
+        assert!(state.apply(Action::SetOverlayVisible {
+            id: OverlayId(1),
+            visible: false,
+        }));
+        assert_eq!(state.selected_overlays(), &[OverlayId(3)]);
+        assert_eq!(state.selected_overlay(), Some(OverlayId(3)));
+        assert!(state.undo());
+        assert_eq!(state.selected_overlays(), &[OverlayId(1), OverlayId(3)]);
+        assert_eq!(state.selected_overlay(), Some(OverlayId(1)));
     }
 }

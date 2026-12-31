@@ -14,7 +14,7 @@ use super::pane::PaneInteractionContext;
 use super::state::{Action, ChartState};
 use super::state_machine::{
     DRAG_START_THRESHOLD_PX, InputEvent, InputOutcome, Interaction, InteractionMachine, Key,
-    MouseButton, point_in_rect,
+    Modifiers, MouseButton, point_in_rect,
 };
 
 /// P6 overlay 交互所需的几何/数据上下文；两个引用都指向主图（`solved.panes.first()`）。
@@ -178,8 +178,29 @@ impl InteractionMachine {
         event: InputEvent,
     ) -> Option<InputOutcome> {
         match event {
-            InputEvent::MouseDown { pos, button } => {
-                self.overlay_mouse_down(state, ctx, octx, main_plot, pos, button)
+            InputEvent::MouseDown {
+                pos,
+                button,
+                modifiers,
+            } => {
+                if let Some(out) =
+                    self.overlay_mouse_down(state, ctx, octx, main_plot, pos, button, modifiers)
+                {
+                    return Some(out);
+                }
+                // 空白处左键：保留原有平移/十字光标路径，同时在按下时清空选择。
+                let clears_selection = button == MouseButton::Left
+                    && self.overlay_drag.is_none()
+                    && self.overlay_draw.is_none()
+                    && state.active_overlay_tool().is_none()
+                    && main_plot.is_valid()
+                    && point_in_rect(main_plot, pos)
+                    && !state.selected_overlays().is_empty();
+                let mut out = self.handle_layout(state, ctx, event);
+                if clears_selection {
+                    out.actions.insert(0, Action::ClearOverlaySelection);
+                }
+                Some(out)
             }
             InputEvent::MouseMove { pos, pressed } => {
                 self.overlay_mouse_move(state, octx, main_plot, pos, pressed)
@@ -194,6 +215,7 @@ impl InteractionMachine {
     }
 
     /// overlay 鼠标按下：先活动会话，再活动工具绘制，最后命中选择/拖动。
+    #[expect(clippy::too_many_arguments)]
     fn overlay_mouse_down(
         &mut self,
         state: &ChartState,
@@ -202,6 +224,7 @@ impl InteractionMachine {
         main_plot: Rect,
         pos: Point,
         button: MouseButton,
+        modifiers: Modifiers,
     ) -> Option<InputOutcome> {
         let mut out = InputOutcome::default();
 
@@ -296,7 +319,9 @@ impl InteractionMachine {
         }
         let hit = hit_test_overlay(
             state.overlays(),
-            state.selected_overlay(),
+            (state.selected_overlays().len() == 1)
+                .then(|| state.selected_overlay())
+                .flatten(),
             octx.series,
             &viewport,
             main_plot,
@@ -304,7 +329,15 @@ impl InteractionMachine {
             pos,
         )?;
         let overlay = state.overlay(hit.id)?;
-        if state.selected_overlay() != Some(hit.id) {
+        if modifiers.platform {
+            // 平台主修饰键点击只切换选择，不进入拖动；Shift 不参与多选。
+            out.actions.push(Action::ToggleOverlaySelection(hit.id));
+            out.consumed = true;
+            return Some(out);
+        }
+        if state.selected_overlays() != std::slice::from_ref(&hit.id)
+            || state.selected_overlay() != Some(hit.id)
+        {
             out.actions.push(Action::SelectOverlay(Some(hit.id)));
         }
         if !overlay.locked {
@@ -615,10 +648,16 @@ impl InteractionMachine {
                 if self.has_active_pointer_session() {
                     return None;
                 }
-                let id = state.selected_overlay()?;
+                if state.selected_overlays().is_empty() {
+                    return None;
+                }
                 let mut out = InputOutcome::default();
-                if state.overlay(id).is_some_and(|overlay| !overlay.locked) {
-                    out.actions.push(Action::DeleteOverlay(id));
+                if state
+                    .selected_overlays()
+                    .iter()
+                    .any(|id| state.overlay(*id).is_some_and(|overlay| !overlay.locked))
+                {
+                    out.actions.push(Action::DeleteSelectedOverlays);
                 }
                 out.consumed = true;
                 Some(out)

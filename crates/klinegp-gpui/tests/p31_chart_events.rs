@@ -407,7 +407,8 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     assert_eq!(
         take_events(&events),
         vec![ChartEvent::SelectionChanged {
-            selected_overlay: Some(id)
+            selected_overlay: Some(id),
+            selected_overlays: vec![id],
         }]
     );
 
@@ -440,7 +441,8 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     assert_eq!(
         changed[1],
         ChartEvent::SelectionChanged {
-            selected_overlay: None
+            selected_overlay: None,
+            selected_overlays: Vec::new(),
         },
         "second event clears the hidden selection"
     );
@@ -479,7 +481,8 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     assert_eq!(
         changed[0],
         ChartEvent::SelectionChanged {
-            selected_overlay: None
+            selected_overlay: None,
+            selected_overlays: Vec::new(),
         }
     );
     assert_eq!(
@@ -519,7 +522,8 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     assert_eq!(
         changed[1],
         ChartEvent::SelectionChanged {
-            selected_overlay: None
+            selected_overlay: None,
+            selected_overlays: Vec::new(),
         }
     );
     assert_eq!(

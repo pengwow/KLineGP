@@ -91,6 +91,7 @@ fn mouse_down(
         InputEvent::MouseDown {
             pos: CorePoint { x, y },
             button,
+            modifiers: Default::default(),
         },
     );
     draw(cx);

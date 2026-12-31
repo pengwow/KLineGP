@@ -30,8 +30,8 @@ use klinegp_core::marker::{
 };
 use klinegp_core::overlay::{
     DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayColor, OverlayError, OverlayFilter,
-    OverlayHit, OverlayId, OverlayKind, OverlayRemoval, OverlayStyle, hit_test_overlay,
-    overlay_screen_points,
+    OverlayHit, OverlayId, OverlayKind, OverlayRemoval, OverlayStyle, OverlayStylePatch,
+    hit_test_overlay, overlay_screen_points,
 };
 use klinegp_core::{
     Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome, BuiltScene,
@@ -613,6 +613,7 @@ struct EventSnapshot {
     crosshair: Option<CrosshairState>,
     overlays: Vec<Overlay>,
     selected: Option<OverlayId>,
+    selected_overlays: Vec<OverlayId>,
     tool: Option<OverlayKind>,
     markers_revision: u64,
     hovered_marker: Option<MarkerId>,
@@ -1791,6 +1792,7 @@ impl KLineChartView {
             crosshair: self.state.crosshair(),
             overlays: self.state.overlays().to_vec(),
             selected: self.state.selected_overlay(),
+            selected_overlays: self.state.selected_overlays().to_vec(),
             tool: self.state.active_overlay_tool(),
             markers_revision: self.markers_revision,
             hovered_marker: self.hovered_marker,
@@ -1826,6 +1828,7 @@ impl KLineChartView {
         let bar_count = self.series.len();
         let crosshair = self.state.crosshair();
         let selected = self.state.selected_overlay();
+        let selected_overlays = self.state.selected_overlays().to_vec();
         let tool = self.state.active_overlay_tool();
         let mut events = Vec::new();
         if previous.viewport != viewport
@@ -1848,9 +1851,10 @@ impl KLineChartView {
             previous.overlays = overlays.clone();
             events.push(ChartEvent::OverlaysChanged { overlays });
         }
-        if previous.selected != selected {
+        if previous.selected != selected || previous.selected_overlays != selected_overlays {
             events.push(ChartEvent::SelectionChanged {
                 selected_overlay: selected,
+                selected_overlays: selected_overlays.clone(),
             });
         }
         if previous.tool != tool {
@@ -1918,6 +1922,7 @@ impl KLineChartView {
         previous.bar_count = bar_count;
         previous.crosshair = crosshair;
         previous.selected = selected;
+        previous.selected_overlays = selected_overlays;
         previous.tool = tool;
         previous.hovered_marker = hovered_marker;
         previous.active_marker = active_marker;
@@ -2587,6 +2592,151 @@ impl KLineChartView {
         changed
     }
 
+    /// 当前全部选中的 Overlay id，按绘制顺序排列；空表示无选择。
+    pub fn selected_overlays(&self) -> &[OverlayId] {
+        self.state.selected_overlays()
+    }
+
+    /// 用候选列表设置选择：去重、丢弃未知/隐藏 id 并按绘制顺序排序；
+    /// `primary` 不在结果中时取最后一个选中对象或 `None`。变化时走统一收尾并派发事件。
+    pub fn select_overlays(
+        &mut self,
+        ids: &[OverlayId],
+        primary: Option<OverlayId>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.state.select_overlays(ids, primary) {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 切换单个可见对象的选择状态；未知/隐藏 id 返回 false。
+    pub fn toggle_overlay_selection(&mut self, id: OverlayId, cx: &mut Context<Self>) -> bool {
+        if !self.state.toggle_overlay_selection(id) {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 清空全部选择；本来没有选择时返回 false。
+    pub fn clear_overlay_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.clear_overlay_selection() {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 选中全部可见对象，primary 取绘制顺序最后一个；无变化时返回 false。
+    pub fn select_all_overlays(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.select_all_overlays() {
+            return false;
+        }
+        self.after_overlay_change(cx);
+        true
+    }
+
+    /// 在单个历史事务中应用一组选中对象编辑；无变化时不产生历史且不触发收尾。
+    fn apply_selected_overlay_edit<F>(&mut self, cx: &mut Context<Self>, edit: F) -> bool
+    where
+        F: FnOnce(&mut ChartState) -> bool,
+    {
+        let began = self.state.begin_edit_transaction();
+        let changed = edit(&mut self.state);
+        if began {
+            let _ = self.state.commit_edit_transaction();
+        }
+        if changed {
+            self.after_overlay_change(cx);
+        }
+        changed
+    }
+
+    /// 删除全部选中的未锁定 Overlay；锁定对象保留并保持选中。
+    /// 所有删除合并为一条历史；没有可删除对象时返回 false 且无副作用。
+    pub fn delete_selected_overlays(&mut self, cx: &mut Context<Self>) -> bool {
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.is_empty() {
+            return false;
+        }
+        self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                if state.overlay(id).is_some_and(|overlay| !overlay.locked) {
+                    changed |= state.apply(Action::DeleteOverlay(id));
+                }
+            }
+            changed
+        })
+    }
+
+    /// 设置或取消全部选中对象的锁定状态；与目标值相同的对象自然跳过。
+    /// 所有变更合并为一条历史；没有变化时返回 false。
+    pub fn set_selected_overlays_locked(&mut self, locked: bool, cx: &mut Context<Self>) -> bool {
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.is_empty() {
+            return false;
+        }
+        self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                changed |= state.apply(Action::SetOverlayLocked { id, locked });
+            }
+            changed
+        })
+    }
+
+    /// 设置全部选中对象的可见性；隐藏后对象从选择中移除，锁定对象同样生效。
+    /// 所有变更合并为一条历史；没有变化时返回 false。
+    pub fn set_selected_overlays_visible(&mut self, visible: bool, cx: &mut Context<Self>) -> bool {
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.is_empty() {
+            return false;
+        }
+        self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                changed |= state.apply(Action::SetOverlayVisible { id, visible });
+            }
+            changed
+        })
+    }
+
+    /// 对全部选中的未锁定对象应用样式补丁：只修改补丁给出的字段，锁定对象跳过。
+    /// 所有变更合并为一条历史；补丁非法或没有变化时返回 false 且无副作用。
+    pub fn apply_overlay_style_patch_to_selected(
+        &mut self,
+        patch: OverlayStylePatch,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.is_empty() {
+            return false;
+        }
+        self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                let Some(next) = state
+                    .overlay(id)
+                    .filter(|overlay| !overlay.locked)
+                    .map(|overlay| patch.apply_to(&overlay.style))
+                else {
+                    continue;
+                };
+                if state
+                    .overlay(id)
+                    .is_some_and(|overlay| overlay.style != next)
+                {
+                    changed |= state.apply(Action::SetOverlayStyle { id, style: next });
+                }
+            }
+            changed
+        })
+    }
+
     /// 删除当前选中的未锁定 Overlay；无选择或锁定/无变化时返回 false。
     pub fn delete_selected_overlay(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(id) = self.state.selected_overlay() else {
@@ -2809,9 +2959,12 @@ impl KLineChartView {
         }
         let plot = cache.solved.panes.first()?.plot;
         let price_scale = cache.axis_scales.first()?.primary()?.scale;
+        let selected = (self.state.selected_overlays().len() == 1)
+            .then(|| self.state.selected_overlay())
+            .flatten();
         hit_test_overlay(
             self.state.overlays(),
-            self.state.selected_overlay(),
+            selected,
             &self.series,
             &self.state.viewport(),
             plot,
@@ -2826,6 +2979,9 @@ impl KLineChartView {
     /// 返回（次要颜色），但 core 不会把手柄命中用于拖拽。画笔没有逐点手柄，始终返回空；
     /// 尚未绘制时为空。
     pub fn overlay_handle_rects(&self) -> Vec<OverlayHandleRect> {
+        if self.state.selected_overlays().len() != 1 {
+            return Vec::new();
+        }
         let Some(overlay_id) = self.state.selected_overlay() else {
             return Vec::new();
         };
@@ -3190,15 +3346,17 @@ impl KLineChartView {
         let changed = match action {
             OverlayToolbarAction::Select => self.set_overlay_tool(None, cx),
             OverlayToolbarAction::Tool(tool) => self.set_overlay_tool(Some(tool), cx),
-            OverlayToolbarAction::DeleteSelected => self.delete_selected_overlay(cx),
+            OverlayToolbarAction::DeleteSelected => self.delete_selected_overlays(cx),
             OverlayToolbarAction::ToggleSelectedLocked => {
-                let Some(id) = self.state.selected_overlay() else {
+                if self.state.selected_overlays().is_empty() {
                     return false;
-                };
-                let Some(locked) = self.state.overlay(id).map(|overlay| overlay.locked) else {
-                    return false;
-                };
-                self.set_overlay_locked(id, !locked, cx)
+                }
+                let all_locked = self.state.selected_overlays().iter().all(|id| {
+                    self.state
+                        .overlay(*id)
+                        .is_some_and(|overlay| overlay.locked)
+                });
+                self.set_selected_overlays_locked(!all_locked, cx)
             }
             OverlayToolbarAction::ToggleTheme => self.toggle_theme(cx),
         };
@@ -4304,6 +4462,7 @@ impl KLineChartView {
             InputEvent::MouseDown {
                 pos,
                 button: CoreMouseButton::Left,
+                ..
             } if !had_session => {
                 self.viewport_gesture_pane = pane_at_plot(&solved, pos);
             }
@@ -4934,6 +5093,7 @@ impl KLineChartView {
             InputEvent::MouseDown {
                 pos,
                 button: CoreMouseButton::Left,
+                ..
             } if !self.config.scroll_enabled => self.overlay_input_active_at(pos),
             InputEvent::MouseMove {
                 pressed: Some(CoreMouseButton::Left),
@@ -5376,6 +5536,7 @@ impl KLineChartView {
                     InputEvent::MouseDown {
                         pos: gesture.start,
                         button: CoreMouseButton::Left,
+                        modifiers: Modifiers::default(),
                     },
                     cx,
                 );
@@ -5427,6 +5588,7 @@ impl KLineChartView {
                     InputEvent::MouseDown {
                         pos: position,
                         button: CoreMouseButton::Left,
+                        modifiers: Modifiers::default(),
                     },
                     cx,
                 );
@@ -5938,6 +6100,7 @@ impl KLineChartView {
                 &self.indicators,
                 self.state.overlays(),
                 self.state.selected_overlay(),
+                self.state.selected_overlays(),
                 crosshair,
                 self.param_dialog.as_ref(),
                 &load_status,
@@ -6689,6 +6852,7 @@ fn build_scene_data(
     indicators: &IndicatorSet,
     overlays: &[Overlay],
     selected_overlay: Option<OverlayId>,
+    selected_overlays: &[OverlayId],
     crosshair: Option<CrosshairState>,
     dialog: Option<&ParamDialog>,
     load_status: &LoadStatus,
@@ -6714,6 +6878,7 @@ fn build_scene_data(
         indicators,
         overlays,
         selected_overlay,
+        selected_overlays,
         crosshair,
         dialog,
         load_status,

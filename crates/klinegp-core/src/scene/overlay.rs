@@ -32,6 +32,8 @@ const DOT_ON: f64 = 1.5;
 const DOT_OFF: f64 = 3.0;
 const LABEL_RIGHT_PADDING: f64 = 4.0;
 const PRICE_LABEL_PAD_X: f64 = 8.0;
+const SELECTION_FRAME_PADDING: f64 = 4.0;
+const SELECTION_FRAME_WIDTH: f64 = 1.0;
 
 /// 渲染 Overlay 时与价格轴标签相关的附加几何/格式上下文（`klinegp-gpui` 在完整场景中传入）。
 ///
@@ -581,6 +583,73 @@ fn draw_handles(
     count
 }
 
+/// 多选时围绕对象投影锚点包围盒绘制一个细边框，不显示逐点手柄。
+fn draw_selection_frame(
+    builder: &mut SceneBuilder,
+    clip: ClipId,
+    plot: Rect,
+    points: &[Point],
+    color: Color,
+) -> usize {
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for point in points {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            continue;
+        }
+        min_x = min_x.min(point.x);
+        max_x = max_x.max(point.x);
+        min_y = min_y.min(point.y);
+        max_y = max_y.max(point.y);
+    }
+    if !min_x.is_finite() || !min_y.is_finite() {
+        return 0;
+    }
+    let left = (min_x - SELECTION_FRAME_PADDING).max(plot.left());
+    let right = (max_x + SELECTION_FRAME_PADDING).min(plot.right());
+    let top = (min_y - SELECTION_FRAME_PADDING).max(plot.top());
+    let bottom = (max_y + SELECTION_FRAME_PADDING).min(plot.bottom());
+    if right <= left || bottom <= top {
+        return 0;
+    }
+    let corners = [
+        (Point { x: left, y: top }, Point { x: right, y: top }),
+        (
+            Point { x: right, y: top },
+            Point {
+                x: right,
+                y: bottom,
+            },
+        ),
+        (
+            Point {
+                x: right,
+                y: bottom,
+            },
+            Point { x: left, y: bottom },
+        ),
+        (Point { x: left, y: bottom }, Point { x: left, y: top }),
+    ];
+    let mut count = 0_usize;
+    for (from, to) in corners {
+        builder.push(
+            Layer::Overlay,
+            Some(clip),
+            Prim::Line {
+                from,
+                to,
+                width: SELECTION_FRAME_WIDTH,
+                color,
+                dash: Some(Dash { on: 4.0, off: 3.0 }),
+            },
+        );
+        count += 1;
+    }
+    count
+}
+
 /// 把所有可见 Overlay 追加到 `SceneBuilder` 的 `Layer::Overlay` 并裁剪到主图 `plot`。
 ///
 /// - `overlays` 按数组顺序即绘制顺序；所有图元 `layer = Layer::Overlay` 且
@@ -645,6 +714,38 @@ pub fn build_overlays_with_context(
     theme: &Theme,
     context: Option<&OverlayRenderContext<'_>>,
 ) -> usize {
+    let single: &[OverlayId] = selected.as_slice();
+    build_overlays_with_selection(
+        builder,
+        overlays,
+        selected,
+        single,
+        series,
+        viewport,
+        plot,
+        price_scale,
+        theme,
+        context,
+    )
+}
+
+/// 与 [`build_overlays_with_context`] 相同，并接收完整多选列表。
+///
+/// 单选（列表恰有一个且等于 `selected`）绘制逐点手柄；多选绘制非手柄的虚线
+/// 包围框，不绘制逐点手柄；`selected` 为 `None` 时不绘制手柄。
+#[expect(clippy::too_many_arguments)]
+pub fn build_overlays_with_selection(
+    builder: &mut SceneBuilder,
+    overlays: &[Overlay],
+    selected: Option<OverlayId>,
+    selected_overlays: &[OverlayId],
+    series: &Series,
+    viewport: &Viewport,
+    plot: Rect,
+    price_scale: &PriceScale,
+    theme: &Theme,
+    context: Option<&OverlayRenderContext<'_>>,
+) -> usize {
     if !frame_is_valid(viewport, plot, price_scale) || overlays.is_empty() {
         return 0;
     }
@@ -656,6 +757,8 @@ pub fn build_overlays_with_context(
     }
     let clip = builder.clip(plot);
     let mut count = 0_usize;
+    let multi_selected = selected_overlays.len() > 1;
+    let single_selected = selected_overlays.len() == 1;
 
     for overlay in overlays {
         if !overlay.visible || overlay.validate().is_err() {
@@ -681,7 +784,14 @@ pub fn build_overlays_with_context(
         };
         count += painter.draw_body(overlay, &points);
 
-        if selected == Some(overlay.id) && !overlay.kind.is_freehand() {
+        if multi_selected && selected_overlays.contains(&overlay.id) {
+            count += draw_selection_frame(builder, clip, plot, &points, color);
+        }
+        if single_selected
+            && selected == Some(overlay.id)
+            && selected_overlays.contains(&overlay.id)
+            && !overlay.kind.is_freehand()
+        {
             count += draw_handles(builder, clip, &points, color, overlay.locked, theme);
         }
     }

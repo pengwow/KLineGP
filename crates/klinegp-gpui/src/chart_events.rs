@@ -70,8 +70,10 @@ pub enum ChartEvent {
     },
     /// 当前选中的 Overlay 变化（含取消选择）。
     SelectionChanged {
-        /// 变化后的选中 id；`None` 表示无选择。
+        /// 变化后的 primary 选中 id；`None` 表示无选择。
         selected_overlay: Option<OverlayId>,
+        /// 变化后的全部选中 id（按 Overlay 绘制顺序）；空表示无选择。
+        selected_overlays: Vec<OverlayId>,
     },
     /// 当前活动画线工具变化（含切回选择模式）。
     OverlayToolChanged {

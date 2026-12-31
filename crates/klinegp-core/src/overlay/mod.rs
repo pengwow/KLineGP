@@ -317,6 +317,34 @@ impl OverlayStyle {
     }
 }
 
+/// 多选样式应用的补丁：仅覆盖显式给出的字段，`None` 保持各对象原值。
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverlayStylePatch {
+    /// 新颜色；`None` 不修改。
+    pub color: Option<OverlayColor>,
+    /// 新线宽；`None` 不修改。
+    pub line_width: Option<f64>,
+    /// 新线型；`None` 不修改。
+    pub line_style: Option<OverlayLineStyle>,
+    /// 是否填充内部区域；`None` 不修改。
+    pub fill: Option<bool>,
+    /// 是否显示 Fibonacci 标签；`None` 不修改。
+    pub show_labels: Option<bool>,
+}
+
+impl OverlayStylePatch {
+    /// 将补丁应用到给定样式，返回新的完整样式；未指定的字段保持原值。
+    pub fn apply_to(&self, style: &OverlayStyle) -> OverlayStyle {
+        OverlayStyle {
+            color: self.color.unwrap_or(style.color),
+            line_width: self.line_width.unwrap_or(style.line_width),
+            line_style: self.line_style.unwrap_or(style.line_style),
+            fill: self.fill.unwrap_or(style.fill),
+            show_labels: self.show_labels.unwrap_or(style.show_labels),
+        }
+    }
+}
+
 impl<'de> Deserialize<'de> for OverlayStyle {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where

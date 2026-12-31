@@ -372,6 +372,7 @@ fn remove_overlays_clears_selection_with_single_merged_event_batch(cx: &mut Test
             },
             ChartEvent::SelectionChanged {
                 selected_overlay: None,
+                selected_overlays: Vec::new(),
             },
             ChartEvent::HistoryChanged {
                 can_undo: true,

@@ -95,6 +95,8 @@ pub enum InputEvent {
         pos: Point,
         /// 按下的按钮。
         button: MouseButton,
+        /// 修饰键快照；`platform` 为平台主修饰键（macOS Command / 其他平台 Ctrl）。
+        modifiers: Modifiers,
     },
     /// 指针移动。
     MouseMove {
@@ -306,7 +308,7 @@ impl InteractionMachine {
     ) -> InputOutcome {
         let mut out = InputOutcome::default();
         match event {
-            InputEvent::MouseDown { pos, button } => {
+            InputEvent::MouseDown { pos, button, .. } => {
                 self.on_mouse_down(state, ctx, pos, button, &mut out);
             }
             InputEvent::MouseMove { pos, pressed } => {

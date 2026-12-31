@@ -21,7 +21,7 @@ use crate::scene::{
     build_indicator_histogram_with_style, build_indicator_lines_with_blocks_and_style,
     build_indicator_lines_with_style, build_indicator_step, build_indicator_step_with_blocks,
     build_last_price_line_with_style, build_legends_with_locale_and_crosshair,
-    build_load_banner_with_locale, build_markers, build_overlays_with_context,
+    build_load_banner_with_locale, build_markers, build_overlays_with_selection,
     build_pane_axes_with_y_axis_ticks_with_style, build_pane_background,
     build_pane_crosshair_with_options_and_tooltip_formatter_and_style, build_pane_grid,
     build_param_dialog, last_price_tag_geometry_with_style,
@@ -75,6 +75,8 @@ pub struct ChartSceneInput<'a> {
     pub overlays: &'a [crate::overlay::Overlay],
     /// 当前选中的叠加层。
     pub selected_overlay: Option<crate::overlay::OverlayId>,
+    /// 当前全部选中的叠加层（按绘制顺序）；多选时绘制非手柄高亮。
+    pub selected_overlays: &'a [crate::overlay::OverlayId],
     /// 当前十字光标状态。
     pub crosshair: Option<crate::input::CrosshairState>,
     /// 参数弹窗状态。
@@ -142,6 +144,7 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
     let indicators = input.indicators;
     let overlays = input.overlays;
     let selected_overlay = input.selected_overlay;
+    let selected_overlays = input.selected_overlays;
     let crosshair = input.crosshair;
     let dialog = input.dialog;
     let load_status = input.load_status;
@@ -470,10 +473,11 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
             price_axis: primary_price_axis,
             display: display_options,
         };
-        let _ = build_overlays_with_context(
+        let _ = build_overlays_with_selection(
             &mut builder,
             overlays,
             selected_overlay,
+            selected_overlays,
             series,
             viewport,
             plot,
@@ -756,6 +760,7 @@ mod tests {
             indicators: &indicators,
             overlays: &[],
             selected_overlay: None,
+            selected_overlays: &[],
             crosshair: None,
             dialog: None,
             load_status: &load_status,

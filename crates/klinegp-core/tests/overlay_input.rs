@@ -195,7 +195,11 @@ impl Fx {
 }
 
 fn mouse_down(pos: Point, button: MouseButton) -> InputEvent {
-    InputEvent::MouseDown { pos, button }
+    InputEvent::MouseDown {
+        pos,
+        button,
+        modifiers: Default::default(),
+    }
 }
 
 fn mouse_move(pos: Point, pressed: Option<MouseButton>) -> InputEvent {
@@ -1281,7 +1285,7 @@ fn delete_only_removes_selected_unlocked_overlay() {
     assert!(
         del.actions
             .iter()
-            .any(|a| matches!(a, Action::DeleteOverlay(del_id) if *del_id == id))
+            .any(|a| matches!(a, Action::DeleteSelectedOverlays))
     );
     assert!(fx.state.overlays().is_empty());
     assert_eq!(fx.state.selected_overlay(), None);

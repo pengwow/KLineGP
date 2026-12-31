@@ -354,6 +354,7 @@ fn auto_paging_loads_once_at_left_edge_rearms_after_leaving_and_keeps_manual_ret
             InputEvent::MouseDown {
                 pos: start,
                 button: MouseButton::Left,
+                modifiers: Default::default(),
             },
             cx,
         )
