@@ -66,7 +66,7 @@ pub enum MarkerSide {
 
 /// 标记锚点：精确 bar 高/低点，或精确时间 + 价格点。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarkerAnchor {
     /// 贴靠指定时间戳对应 bar 的 high/low；时间必须精确命中当前 Series 的一根 bar。
     Bar {

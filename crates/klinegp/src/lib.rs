@@ -5,10 +5,15 @@
 //! 同一套 core/gpui 类型。
 
 pub mod clipboard_store;
+pub mod marker_store;
 pub mod overlay_store;
 
 pub use clipboard_store::{
     ClipboardEnvelopeError, deserialize_overlay_clipboard, serialize_overlay_clipboard,
+};
+pub use marker_store::{
+    MARKER_FORMAT_VERSION, MarkerEnvelope, MarkerEnvelopeError, deserialize_markers,
+    serialize_markers,
 };
 pub use overlay_store::{
     OVERLAY_FORMAT_VERSION, OverlayEnvelope, OverlayEnvelopeError, deserialize_overlays,

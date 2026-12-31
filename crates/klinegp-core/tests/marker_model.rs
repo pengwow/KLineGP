@@ -428,3 +428,44 @@ fn marker_serde_roundtrip_and_unknown_fields_rejected() {
         .remove("lines");
     assert!(serde_json::from_value::<Vec<ChartMarker>>(missing_lines).is_err());
 }
+
+#[test]
+fn marker_anchor_struct_variants_reject_unknown_fields() {
+    let bar = json!({"bar": {"time_ms": 1_704_067_200_000.0, "side": "above"}});
+    let point =
+        json!({"point": {"time_ms": 1_704_067_200_000.5, "price": 100.25, "side": "below"}});
+
+    // 合法形状仍无损往返。
+    assert_eq!(
+        serde_json::from_value::<MarkerAnchor>(bar.clone()).expect("bar anchor"),
+        MarkerAnchor::Bar {
+            time_ms: 1_704_067_200_000.0,
+            side: MarkerSide::Above,
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(
+            serde_json::from_value::<MarkerAnchor>(point.clone()).expect("point anchor")
+        )
+        .expect("serialize point anchor"),
+        point
+    );
+
+    // Bar / Point 结构体变体内部的未知字段都必须拒绝。
+    let mut bar_extra = bar.clone();
+    bar_extra["bar"]["extra"] = json!(1);
+    assert!(
+        serde_json::from_value::<MarkerAnchor>(bar_extra).is_err(),
+        "MarkerAnchor::Bar must deny unknown fields"
+    );
+    let mut point_extra = point.clone();
+    point_extra["point"]["extra"] = json!(1);
+    assert!(
+        serde_json::from_value::<MarkerAnchor>(point_extra).is_err(),
+        "MarkerAnchor::Point must deny unknown fields"
+    );
+    // 嵌套锚点在 ChartMarker 中也同样拒绝。
+    let mut marker_value = serde_json::to_value(marker(8, "anchor")).expect("marker value");
+    marker_value["anchor"]["bar"]["extra"] = json!(1);
+    assert!(serde_json::from_value::<ChartMarker>(marker_value).is_err());
+}
