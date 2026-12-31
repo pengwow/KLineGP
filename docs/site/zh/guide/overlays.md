@@ -241,7 +241,7 @@ view.replace_overlays(restored, cx).expect("valid overlays");
 
 - `begin_overlay_text_edit(id, cx)` 仅接受当前存在、可见、未锁定的 `SimpleAnnotation` 或 `SimpleTag`；否则返回 false 且零副作用。成功时设置等待宿主回写的编辑状态、阻止撤销/重做与画布手势，并派发 `OverlayTextEditRequested { overlay, current_text }`。双击文本类 Overlay 也走同一入口。
 - 宿主使用任意模态输入控件（含其自身的 IME 处理）编辑文本，然后调用 `commit_overlay_text_edit(id, text, cx)` 或 `cancel_overlay_text_edit(cx)`。提交先用 `validate_overlay_text` 与 `Overlay::validate` 校验（非空、单行且不含控制字符、最多 160 个 Unicode 标量；换行被拒绝），再通过 `ChartState::set_overlay_text` 写入并记录一条历史。成功清编辑态，先派发 `OverlaysChanged`，再派发 `OverlayTextEditClosed { overlay, committed: true }`；非法文本、隐藏/锁定对象或 id 不匹配返回 false 并保持编辑态。提交与当前相同的文本关闭编辑但 `committed: false` 且不写历史。取消不写回，派发 `OverlayTextEditClosed { overlay, committed: false }`。
-- Escape、失焦、点击外部（画布任意鼠标按下）、对象删除/隐藏/锁定以及成功的工作区恢复都会自动取消编辑，并只派发一次 `OverlayTextEditClosed { committed: false }`。失败的工作区恢复保持编辑态。等待期间其他键盘、滚轮与指针手势被阻止；`editing_overlay_text()` 返回目标 id。
+- Escape、点击外部（画布任意鼠标按下）、对象删除/隐藏/锁定以及成功的工作区恢复都会自动取消编辑，并只派发一次 `OverlayTextEditClosed { committed: false }`。失焦不会取消编辑：宿主模态通常位于独立窗口并获得焦点，由宿主通过提交或取消结束会话。失败的工作区恢复保持编辑态。等待期间其他键盘、滚轮与指针手势被阻止；`editing_overlay_text()` 返回目标 id。
 - 文本仍为固定 12 px 的单行纯文本，不支持富文本、多行或字体/字号控制；`Overlay::validate` 校验规则不变。
 
 ## 工作区快照

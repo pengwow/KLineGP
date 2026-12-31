@@ -33,14 +33,14 @@ KLineGP 通过 16 个 `ChartEvent` 变体通知宿主代码。其中 10 个变�
 | `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | 用户结束窗格分隔条拖动（鼠标松开、结束拖动的鼠标离开或失焦）。每次拖动恰好一次；`divider_index` 与 `resizing_divider()` 一致，`left` / `right` 是拖动开始时的相邻窗格 id。拖动期间不派发 `PanesChanged`；结束时仅当比例实际变化才先派发 `PanesChanged`，再派发 `PaneDividerDragged`。 |
 | `CustomHotkey` | `{ id: SmolStr }` | `CustomHotkeyBinding`（`with_custom_binding`）组合匹配且未被模态/`with_binding` 消费。单独派发，不属于状态快照批次。 |
 | `OverlayTextEditRequested` | `{ overlay: OverlayId, current_text: String }` | 宿主模态文本编辑恢复路径对当前存在、可见、未锁定的文本类 Overlay 进入编辑（`begin_overlay_text_edit` 或双击）。View 等待宿主调用 `commit_overlay_text_edit` 或 `cancel_overlay_text_edit`，不创建内联编辑器。 |
-| `OverlayTextEditClosed` | `{ overlay: OverlayId, committed: bool }` | 文本编辑会话结束。仅提交成功且文本发生变化时 `committed: true`；取消、同值提交、Escape、失焦、点击外部、对象删除/隐藏/锁定与工作区恢复均为 `committed: false`。每次会话恰好一次，并排在同一操作产生的状态事件之后。 |
+| `OverlayTextEditClosed` | `{ overlay: OverlayId, committed: bool }` | 文本编辑会话结束。仅提交成功且文本发生变化时 `committed: true`；取消、同值提交、Escape、点击外部、对象删除/隐藏/锁定与工作区恢复均为 `committed: false`。每次会话恰好一次，并排在同一操作产生的状态事件之后。 |
 
 ## 派发顺序与规则
 
 - 固定状态批次顺序为 `VisibleRangeChanged` → `CrosshairChanged` → `OverlaysChanged` → `SelectionChanged` → `OverlayToolChanged` → `MarkersChanged` → `MarkerInteractionChanged` → `RealtimeStatusChanged` → `PanesChanged` → `HistoryChanged`。
 - `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`、`OverlayTextEditRequested` 与 `OverlayTextEditClosed` 是追加在同一操作状态事件之后的动作事件（提交时为 `HistoryChanged`、`OverlaysChanged`，随后是 `OverlayTextEditClosed { committed: true }`）。`CustomHotkey` 在 `with_custom_binding` 热键匹配时单独派发。
 - 拖动窗格分隔条期间不派发 `PanesChanged`。用户松开、结束拖动的鼠标离开或失焦时，仅当比例变化才先派发 `PanesChanged`，随后恰好一次 `PaneDividerDragged`；无位移的松开只派发 `PaneDividerDragged`。程序化结束或取消结束拖动但不派发 `PaneDividerDragged`。
-- 文本编辑等待宿主回写期间，Escape/点击外部/失焦会取消并派发一次 `OverlayTextEditClosed { committed: false }`，其他手势被阻止。对象删除、隐藏或锁定会在结果 `OverlaysChanged`/`SelectionChanged` 同批取消编辑。成功的工作区恢复清空编辑历史，按需派发 `HistoryChanged`、`OverlaysChanged`/`SelectionChanged`，最后在存在待处理编辑时派发 `OverlayTextEditClosed { committed: false }`。失败的恢复不改变状态也不派发事件。
+- 文本编辑等待宿主回写期间，Escape/点击外部会取消并派发一次 `OverlayTextEditClosed { committed: false }`；失焦保留编辑态以便宿主模态提交或取消，其他手势被阻止。对象删除、隐藏或锁定会在结果 `OverlaysChanged`/`SelectionChanged` 同批取消编辑。成功的工作区恢复清空编辑历史，按需派发 `HistoryChanged`、`OverlaysChanged`/`SelectionChanged`，最后在存在待处理编辑时派发 `OverlayTextEditClosed { committed: false }`。失败的恢复不改变状态也不派发事件。
 - 派发是同步的，按监听器注册顺序广播到 `subscribe_chart_events` 订阅和 `ChartEventListener` 回调，包括 `CustomHotkey`。
 - 回调应快速返回，且不得在回调内同步修改当前 View 或触发同一 Entity 的重入更新。
 - 事件快照只保存标记修订号与悬停/固定标记 id，因此宿主从未调用 `replace_markers` 时不会收到标记事件。
