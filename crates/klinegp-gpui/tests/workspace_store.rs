@@ -2,21 +2,24 @@
 //! 0.7.0 Task 1：workspace v1 捕获、严格 JSON 编解码与校验。
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 use klinegp_core::indicator::{
     Indicator, IndicatorBuildError, IndicatorDefinition, IndicatorParamSpec, IndicatorParams,
     IndicatorState, OutputColor, OutputDraw, OutputId, OutputSpec,
 };
 use klinegp_core::{
-    Bar, ChartLayout, ChartStyle, Color, CustomIndicatorKey, DataPoint, DisplayOptions,
-    IndicatorId, IndicatorOutputStyle, IndicatorSnapshotSpec, Overlay, OverlayId, OverlayKind,
-    OverlayStyle, PaneId, PaneKind, Period, PriceScaleMode, Series, Theme, ThemeOverrides,
-    TimeZoneOffset, YAxis, YAxisId, YAxisSide,
+    AxisRange, Bar, ChartLayout, ChartMarker, ChartStyle, Color, CustomIndicatorKey, DataPoint,
+    DisplayOptions, IndicatorDefId, IndicatorId, IndicatorOutputSnapshot, IndicatorOutputStyle,
+    IndicatorSnapshotSpec, InputEvent, Layer, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide,
+    Overlay, OverlayId, OverlayKind, OverlayStyle, PaneId, PaneKind, Period, Point as CorePoint,
+    PriceScaleMode, Prim, Series, Theme, ThemeOverrides, TimeZoneOffset, YAxis, YAxisId, YAxisSide,
 };
 use klinegp_gpui::{
-    ChartConfig, KLineChartView, WORKSPACE_FORMAT_VERSION, WorkspaceError, capture_workspace,
-    deserialize_workspace, serialize_workspace,
+    ChartConfig, KLineChartView, PaneInsert, RestoreOptions, RestoreReport, RestoreStrategy,
+    WORKSPACE_FORMAT_VERSION, WorkspaceEnvelope, WorkspaceError, apply_workspace,
+    capture_workspace, deserialize_workspace, serialize_workspace,
 };
 use serde_json::{Value, json};
 
@@ -679,5 +682,537 @@ fn capture_does_not_mutate_view(cx: &mut TestAppContext) {
     assert_eq!(
         read(cx, &view, |view| view.indicator_instances()),
         before_indicators
+    );
+}
+
+fn series_summary(view: &KLineChartView) -> (usize, Period, usize, u64, u64) {
+    let series = view.series();
+    (
+        series.len(),
+        series.period(),
+        series.len_closed(),
+        series.revision(),
+        series.epoch(),
+    )
+}
+
+fn marker_scene_position(view: &KLineChartView, label: &str) -> Option<(f64, f64)> {
+    let scene = view.scene_for_tests()?;
+    scene
+        .prims
+        .iter()
+        .find_map(|item| match (&item.prim, item.layer) {
+            (Prim::Text { text, pos, .. }, Layer::Marker) if text.as_str() == label => {
+                Some((pos.x, pos.y))
+            }
+            _ => None,
+        })
+}
+
+fn apply_strict(
+    view: &Entity<KLineChartView>,
+    cx: &mut VisualTestContext,
+    envelope: &WorkspaceEnvelope,
+) -> Result<RestoreReport, WorkspaceError> {
+    view.update(cx, |view, cx| {
+        apply_workspace(view, cx, envelope, &RestoreOptions::default())
+    })
+}
+
+#[gpui::test]
+fn workspace_roundtrip_apply_restores_capture_equality(cx: &mut TestAppContext) {
+    let (view, cx) = rich_view(cx);
+    let envelope = read(cx, &view, capture_workspace);
+    let series_before = read(cx, &view, series_summary);
+    let viewport_before = read(cx, &view, |view| view.viewport());
+    let locale_before = read(cx, &view, |view| view.locale());
+    let hotkeys_before = read(cx, &view, |view| view.hotkeys().clone());
+    view.update(cx, |view, cx| {
+        assert!(view.set_overlay_tool(Some(OverlayKind::Rect), cx));
+        assert!(view.select_overlay(OverlayId(1), cx));
+        assert!(view.set_overlay_locked(OverlayId(1), true, cx));
+        assert!(view.open_param_dialog(IndicatorId(0), cx));
+    });
+    draw(cx);
+    assert_eq!(
+        read(cx, &view, |view| view.selected_overlay()),
+        Some(OverlayId(1))
+    );
+    assert_eq!(
+        read(cx, &view, |view| view.active_overlay_tool()),
+        Some(OverlayKind::Rect)
+    );
+    assert!(read(cx, &view, |view| view.param_dialog().is_some()));
+    assert!(read(cx, &view, |view| view.state().history_depth().0 > 0));
+    let report = apply_strict(&view, cx, &envelope).expect("roundtrip restores");
+    assert!(report.skipped_indicators.is_empty());
+    assert_eq!(read(cx, &view, |view| view.selected_overlay()), None);
+    assert_eq!(read(cx, &view, |view| view.active_overlay_tool()), None);
+    assert!(read(cx, &view, |view| view.param_dialog().is_none()));
+    assert_eq!(read(cx, &view, |view| view.state().history_depth()), (0, 0));
+    assert_eq!(read(cx, &view, |view| view.state().crosshair()), None);
+    assert_eq!(read(cx, &view, capture_workspace), envelope);
+    assert_eq!(read(cx, &view, series_summary), series_before);
+    assert_eq!(read(cx, &view, |view| view.viewport()), viewport_before);
+    assert_eq!(read(cx, &view, |view| view.locale()), locale_before);
+    assert_eq!(
+        read(cx, &view, |view| view.hotkeys().clone()),
+        hotkeys_before
+    );
+}
+
+#[gpui::test]
+fn strict_failure_is_atomic_and_silent(cx: &mut TestAppContext) {
+    let (view, cx) = rich_view(cx);
+    view.update(cx, |view, cx| {
+        assert!(view.set_overlay_tool(Some(OverlayKind::Rect), cx));
+        assert!(view.select_overlay(OverlayId(1), cx));
+        assert!(view.set_overlay_locked(OverlayId(1), true, cx));
+        assert!(view.open_param_dialog(IndicatorId(0), cx));
+    });
+    draw(cx);
+    let before = read(cx, &view, capture_workspace);
+    let revision = read(cx, &view, |view| view.state().revision());
+    let history = read(cx, &view, |view| view.state().history_depth());
+    let selection = read(cx, &view, |view| view.selected_overlay());
+    let tool = read(cx, &view, |view| view.active_overlay_tool());
+    let dialog_open = read(cx, &view, |view| view.param_dialog().is_some());
+    let scene = read(cx, &view, |view| {
+        view.scene_for_tests().expect("scene cached")
+    });
+    let counter = Arc::new(AtomicUsize::new(0));
+    let sink = Arc::clone(&counter);
+    view.update(cx, |view, _| {
+        view.subscribe_chart_events(move |_| {
+            sink.fetch_add(1, Ordering::SeqCst);
+        });
+    });
+    assert_eq!(counter.load(Ordering::SeqCst), 0);
+    let check = |cx: &mut VisualTestContext| {
+        assert_eq!(read(cx, &view, capture_workspace), before);
+        assert_eq!(read(cx, &view, |view| view.state().revision()), revision);
+        assert_eq!(
+            read(cx, &view, |view| view.state().history_depth()),
+            history
+        );
+        assert_eq!(read(cx, &view, |view| view.selected_overlay()), selection);
+        assert_eq!(read(cx, &view, |view| view.active_overlay_tool()), tool);
+        assert_eq!(
+            read(cx, &view, |view| view.param_dialog().is_some()),
+            dialog_open
+        );
+        let after_scene = read(cx, &view, |view| {
+            view.scene_for_tests().expect("scene cached")
+        });
+        assert!(Arc::ptr_eq(&scene, &after_scene));
+        assert_eq!(counter.load(Ordering::SeqCst), 0);
+    };
+    let strict = RestoreOptions {
+        strategy: RestoreStrategy::Strict,
+    };
+    let try_apply = |cx: &mut VisualTestContext, env: &WorkspaceEnvelope| {
+        view.update(cx, |view, cx| apply_workspace(view, cx, env, &strict))
+    };
+    let mut invalid = before.clone();
+    invalid.panes[0].height_ratio = 0.0;
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::InvalidHeightRatio { index: 0, .. })
+    ));
+    check(cx);
+    let mut invalid = before.clone();
+    invalid.panes[0].y_axes[0].range = AxisRange::Fixed {
+        min: 120.0,
+        max: 100.0,
+    };
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::InvalidYAxis { .. })
+    ));
+    check(cx);
+    let mut invalid = before.clone();
+    invalid.panes.swap(0, 1);
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::PaneMismatch { .. })
+    ));
+    check(cx);
+    let mut invalid = before.clone();
+    invalid.indicators[1].id = invalid.indicators[0].id;
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::DuplicateIndicatorId { index: 1, .. })
+    ));
+    check(cx);
+    let mut invalid = before.clone();
+    invalid.indicators[0]
+        .snapshot
+        .outputs
+        .push(IndicatorOutputSnapshot::default());
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::InvalidIndicator { index: 0, .. })
+    ));
+    check(cx);
+    let mut invalid = before.clone();
+    invalid.indicators[0].snapshot.outputs[0].style = Some(IndicatorOutputStyle {
+        color: None,
+        line_width: Some(99.0),
+    });
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::InvalidIndicator { index: 0, .. })
+    ));
+    check(cx);
+    let mut invalid = before.clone();
+    let custom_index = invalid
+        .indicators
+        .iter()
+        .position(|indicator| {
+            matches!(
+                indicator.snapshot.spec,
+                IndicatorSnapshotSpec::Custom { .. }
+            )
+        })
+        .expect("custom indicator present");
+    invalid.indicators[custom_index].snapshot.spec = IndicatorSnapshotSpec::Custom {
+        definition: IndicatorDefId::new("missing.workspace.def"),
+        params: vec![2.0],
+    };
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::UnknownIndicator { index, id, .. })
+            if index == custom_index && id == IndicatorId(5)
+    ));
+    check(cx);
+    let mut invalid = before.clone();
+    invalid.panes[0].kind = PaneKind::Indicator(IndicatorId(0));
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::PaneMismatch { .. })
+    ));
+    check(cx);
+    assert!(matches!(
+        deserialize_workspace("{"),
+        Err(WorkspaceError::Json(_))
+    ));
+    check(cx);
+}
+
+#[gpui::test]
+fn skip_unknown_reports_and_applies_rest_atomically(cx: &mut TestAppContext) {
+    let envelope = {
+        let (source, cx) = rich_view(cx);
+        read(cx, &source, capture_workspace)
+    };
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(make_series(120), rich_config(), Theme::dark(), cx)
+    });
+    draw(cx);
+    view.update(cx, |view, cx| {
+        view.replace_overlays(all_overlays().into_iter().take(1).collect(), cx)
+            .expect("valid overlays");
+        assert!(view.set_overlay_tool(Some(OverlayKind::Rect), cx));
+        assert!(view.select_overlay(OverlayId(1), cx));
+        assert!(view.set_overlay_locked(OverlayId(1), true, cx));
+        assert!(view.open_param_dialog(IndicatorId(0), cx));
+    });
+    let plot = read(cx, &view, |view| {
+        view.solved_layout().expect("solved after draw").panes[0].plot
+    });
+    view.update(cx, |view, cx| {
+        assert!(view.handle_input_event(
+            InputEvent::MouseMove {
+                pos: CorePoint {
+                    x: plot.left() + plot.width * 0.5,
+                    y: plot.top() + plot.height * 0.5,
+                },
+                pressed: None,
+            },
+            cx,
+        ));
+    });
+    assert!(read(cx, &view, |view| view.state().crosshair().is_some()));
+    let series_before = read(cx, &view, series_summary);
+    let viewport_before = read(cx, &view, |view| view.viewport());
+    let locale_before = read(cx, &view, |view| view.locale());
+    let hotkeys_before = read(cx, &view, |view| view.hotkeys().clone());
+    let markers_before = read(cx, &view, |view| view.markers().to_vec());
+    let before = read(cx, &view, capture_workspace);
+    let revision = read(cx, &view, |view| view.state().revision());
+    let history = read(cx, &view, |view| view.state().history_depth());
+    let selection = read(cx, &view, |view| view.selected_overlay());
+    let tool = read(cx, &view, |view| view.active_overlay_tool());
+    let dialog_open = read(cx, &view, |view| view.param_dialog().is_some());
+    assert!(dialog_open);
+    let strict = RestoreOptions {
+        strategy: RestoreStrategy::Strict,
+    };
+    let result = view.update(cx, |view, cx| apply_workspace(view, cx, &envelope, &strict));
+    assert!(matches!(
+        result,
+        Err(WorkspaceError::UnknownIndicator {
+            index: 5,
+            id: IndicatorId(5),
+            ..
+        })
+    ));
+    assert_eq!(read(cx, &view, capture_workspace), before);
+    assert_eq!(read(cx, &view, |view| view.state().revision()), revision);
+    assert_eq!(
+        read(cx, &view, |view| view.state().history_depth()),
+        history
+    );
+    assert_eq!(read(cx, &view, |view| view.selected_overlay()), selection);
+    assert_eq!(read(cx, &view, |view| view.active_overlay_tool()), tool);
+    assert_eq!(
+        read(cx, &view, |view| view.param_dialog().is_some()),
+        dialog_open
+    );
+    assert!(read(cx, &view, |view| view.state().crosshair().is_some()));
+    let options = RestoreOptions {
+        strategy: RestoreStrategy::SkipUnknown,
+    };
+    let report = view
+        .update(cx, |view, cx| {
+            apply_workspace(view, cx, &envelope, &options)
+        })
+        .expect("skip-unknown applies");
+    assert_eq!(report.skipped_indicators.len(), 1);
+    let skipped = &report.skipped_indicators[0];
+    assert_eq!(skipped.index, 5);
+    assert_eq!(skipped.id, IndicatorId(5));
+    assert_eq!(skipped.definition, Some(IndicatorDefId::new(CUSTOM_ID)));
+    assert!(!skipped.reason.is_empty());
+    let applied = read(cx, &view, capture_workspace);
+    assert_eq!(applied.overlays, envelope.overlays);
+    assert_eq!(applied.panes, envelope.panes);
+    assert_eq!(applied.chart_style, envelope.chart_style);
+    assert_eq!(applied.display, envelope.display);
+    assert_eq!(applied.theme_overrides, envelope.theme_overrides);
+    let expected: Vec<_> = envelope
+        .indicators
+        .iter()
+        .filter(|indicator| indicator.id != IndicatorId(5))
+        .cloned()
+        .collect();
+    assert_eq!(applied.indicators, expected);
+    assert_eq!(read(cx, &view, |view| view.selected_overlay()), None);
+    assert_eq!(read(cx, &view, |view| view.active_overlay_tool()), None);
+    assert!(read(cx, &view, |view| view.param_dialog().is_none()));
+    assert_eq!(read(cx, &view, |view| view.state().crosshair()), None);
+    assert_eq!(read(cx, &view, |view| view.state().history_depth()), (0, 0));
+    assert_eq!(read(cx, &view, series_summary), series_before);
+    assert_eq!(read(cx, &view, |view| view.viewport()), viewport_before);
+    assert_eq!(read(cx, &view, |view| view.locale()), locale_before);
+    assert_eq!(
+        read(cx, &view, |view| view.hotkeys().clone()),
+        hotkeys_before
+    );
+    assert_eq!(
+        read(cx, &view, |view| view.markers().to_vec()),
+        markers_before
+    );
+}
+
+#[gpui::test]
+fn skipped_indicator_in_use_is_hard_error(cx: &mut TestAppContext) {
+    let (layout, envelope) = {
+        let (source, cx) = cx.add_window_view(|_window, cx| {
+            KLineChartView::new(
+                make_series(120),
+                ChartConfig::single_pane(),
+                Theme::dark(),
+                cx,
+            )
+        });
+        source
+            .update(cx, |view, _| view.register_indicator(Arc::new(ProbeDef)))
+            .expect("valid custom definition");
+        source
+            .update(cx, |view, cx| {
+                view.create_registered_indicator_pane(
+                    CustomIndicatorKey::new(CUSTOM_ID, [2.0]),
+                    PaneInsert::End,
+                    cx,
+                )
+            })
+            .expect("custom indicator pane creates");
+        draw(cx);
+        let layout = read(cx, &source, |view| view.layout().clone());
+        let envelope = read(cx, &source, capture_workspace);
+        (layout, envelope)
+    };
+    assert_eq!(envelope.panes.len(), 2);
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(
+            make_series(120),
+            ChartConfig {
+                layout,
+                indicators: Vec::new(),
+                ..ChartConfig::single_pane()
+            },
+            Theme::dark(),
+            cx,
+        )
+    });
+    draw(cx);
+    let before = read(cx, &view, capture_workspace);
+    let revision = read(cx, &view, |view| view.state().revision());
+    let history = read(cx, &view, |view| view.state().history_depth());
+    let strict = RestoreOptions {
+        strategy: RestoreStrategy::Strict,
+    };
+    let result = view.update(cx, |view, cx| apply_workspace(view, cx, &envelope, &strict));
+    assert!(matches!(
+        result,
+        Err(WorkspaceError::UnknownIndicator {
+            index: 0,
+            id: IndicatorId(0),
+            ..
+        })
+    ));
+    let options = RestoreOptions {
+        strategy: RestoreStrategy::SkipUnknown,
+    };
+    let result = view.update(cx, |view, cx| {
+        apply_workspace(view, cx, &envelope, &options)
+    });
+    match result {
+        Err(WorkspaceError::SkippedIndicatorInUse { index, id, pane }) => {
+            assert_eq!(index, 0);
+            assert_eq!(id, IndicatorId(0));
+            assert_eq!(pane, PaneId(1));
+        }
+        other => panic!(
+            "expected SkippedIndicatorInUse, got {:?}",
+            other.map(|_| ())
+        ),
+    }
+    assert_eq!(read(cx, &view, capture_workspace), before);
+    assert_eq!(read(cx, &view, |view| view.state().revision()), revision);
+    assert_eq!(
+        read(cx, &view, |view| view.state().history_depth()),
+        history
+    );
+}
+
+#[gpui::test]
+fn restore_clears_edit_state_and_does_not_touch_data_or_viewport(cx: &mut TestAppContext) {
+    let (view, cx) = rich_view(cx);
+    let envelope = read(cx, &view, capture_workspace);
+    let original_viewport = read(cx, &view, |view| view.viewport());
+    let mut changed = original_viewport;
+    changed.bar_width = (changed.bar_width * 1.25).clamp(2.0, 40.0);
+    changed.right = (changed.right - 8.0).max(1.0);
+    view.update(cx, |view, cx| view.set_viewport(changed, cx));
+    draw(cx);
+    let viewport_before = read(cx, &view, |view| view.viewport());
+    assert_ne!(viewport_before, original_viewport);
+    let series_before = read(cx, &view, series_summary);
+    let locale_before = read(cx, &view, |view| view.locale());
+    let hotkeys_before = read(cx, &view, |view| view.hotkeys().clone());
+    let markers = vec![
+        ChartMarker::new(
+            MarkerId(1),
+            MarkerAnchor::Bar {
+                time_ms: (BASE_TS + 110 * STEP) as f64,
+                side: MarkerSide::Above,
+            },
+            "事件 A",
+        )
+        .expect("valid marker")
+        .with_detail(MarkerDetail {
+            title: Some("事件 A 标题".to_owned()),
+            summary: Some("摘要".to_owned()),
+            lines: vec!["详情".to_owned()],
+        }),
+    ];
+    view.update(cx, |view, cx| {
+        view.replace_markers(markers.clone(), cx)
+            .expect("valid markers");
+    });
+    draw(cx);
+    let marker_pos =
+        read(cx, &view, |view| marker_scene_position(view, "事件 A")).expect("marker renders");
+    cx.simulate_mouse_move(
+        point(px(marker_pos.0 as f32), px(marker_pos.1 as f32)),
+        None,
+        Modifiers::none(),
+    );
+    assert_eq!(
+        read(cx, &view, |view| view.hovered_marker()),
+        Some(MarkerId(1))
+    );
+    view.update(cx, |view, cx| {
+        assert!(view.set_overlay_tool(Some(OverlayKind::Rect), cx));
+        assert!(view.select_overlay(OverlayId(1), cx));
+        assert!(view.set_overlay_locked(OverlayId(1), true, cx));
+        assert!(view.open_param_dialog(IndicatorId(0), cx));
+    });
+    assert!(read(cx, &view, |view| view.param_dialog().is_some()));
+    let plot = read(cx, &view, |view| {
+        view.solved_layout().expect("solved layout").panes[0].plot
+    });
+    view.update(cx, |view, cx| {
+        assert!(view.handle_input_event(
+            InputEvent::MouseMove {
+                pos: CorePoint {
+                    x: plot.left() + plot.width * 0.5,
+                    y: plot.top() + plot.height * 0.5,
+                },
+                pressed: None,
+            },
+            cx,
+        ));
+    });
+    assert!(read(cx, &view, |view| view.state().crosshair().is_some()));
+    assert!(read(cx, &view, |view| view.state().history_depth().0 > 0));
+    let report = apply_strict(&view, cx, &envelope).expect("restore applies");
+    assert!(report.skipped_indicators.is_empty());
+    assert_eq!(read(cx, &view, |view| view.selected_overlay()), None);
+    assert_eq!(read(cx, &view, |view| view.active_overlay_tool()), None);
+    assert!(read(cx, &view, |view| view.param_dialog().is_none()));
+    assert_eq!(read(cx, &view, |view| view.hovered_marker()), None);
+    assert_eq!(read(cx, &view, |view| view.active_marker()), None);
+    assert_eq!(read(cx, &view, |view| view.state().crosshair()), None);
+    assert_eq!(read(cx, &view, |view| view.state().history_depth()), (0, 0));
+    assert_eq!(read(cx, &view, capture_workspace), envelope);
+    assert_eq!(read(cx, &view, series_summary), series_before);
+    assert_eq!(read(cx, &view, |view| view.viewport()), viewport_before);
+    assert_eq!(read(cx, &view, |view| view.locale()), locale_before);
+    assert_eq!(
+        read(cx, &view, |view| view.hotkeys().clone()),
+        hotkeys_before
+    );
+    assert_eq!(read(cx, &view, |view| view.markers().to_vec()), markers);
+    // 第二段：悬停/固定 Marker 状态同样在恢复时清空，宿主 markers 列表保留。
+    draw(cx);
+    let marker_pos = read(cx, &view, |view| marker_scene_position(view, "事件 A"))
+        .expect("marker renders after restore");
+    let at = point(px(marker_pos.0 as f32), px(marker_pos.1 as f32));
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    assert_eq!(
+        read(cx, &view, |view| view.hovered_marker()),
+        Some(MarkerId(1))
+    );
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    assert_eq!(
+        read(cx, &view, |view| view.active_marker()),
+        Some(MarkerId(1))
+    );
+    let report = apply_strict(&view, cx, &envelope).expect("second restore applies");
+    assert!(report.skipped_indicators.is_empty());
+    assert_eq!(read(cx, &view, |view| view.hovered_marker()), None);
+    assert_eq!(read(cx, &view, |view| view.active_marker()), None);
+    assert_eq!(read(cx, &view, |view| view.markers().to_vec()), markers);
+    assert_eq!(read(cx, &view, capture_workspace), envelope);
+    assert_eq!(read(cx, &view, series_summary), series_before);
+    assert_eq!(read(cx, &view, |view| view.viewport()), viewport_before);
+    assert_eq!(read(cx, &view, |view| view.locale()), locale_before);
+    assert_eq!(
+        read(cx, &view, |view| view.hotkeys().clone()),
+        hotkeys_before
     );
 }

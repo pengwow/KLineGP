@@ -22,7 +22,7 @@ use gpui::{
 use klinegp_core::indicator::{
     CustomIndicatorKey, IndicatorBuildError, IndicatorCatalog, IndicatorDefId, IndicatorDefinition,
     IndicatorDefinitionError, IndicatorId, IndicatorKey, IndicatorOutputStyle, IndicatorRegistry,
-    IndicatorRuntime, IndicatorSnapshot, IndicatorSpec,
+    IndicatorRuntime, IndicatorSnapshot, IndicatorSnapshotSpec, IndicatorSpec,
 };
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::marker::{
@@ -77,7 +77,10 @@ use crate::overlay_toolbar_groups::{
 use crate::painter::{PaintContext, PaintStats, ShapedTextMap, paint_scene};
 use crate::realtime::{RealtimeStatus, SubscriptionGuard};
 use crate::text::{TextCache, TextCacheStats, TextKey};
-use crate::workspace_store::WorkspaceIndicator;
+use crate::workspace_store::{
+    RestoreOptions, RestoreReport, RestoreStrategy, SkippedIndicator, WorkspaceEnvelope,
+    WorkspaceError, WorkspaceIndicator,
+};
 
 /// KLineChartView 的构造配置（P4 多 pane 与指标、P22 主图形态）。
 #[derive(Clone, Debug)]
@@ -3229,6 +3232,210 @@ impl KLineChartView {
             .collect()
     }
 
+    /// 将已通过格式校验的工作区快照原子恢复到当前 View（由 [`crate::workspace_store::apply_workspace`] 调用）。
+    ///
+    /// 所有布局/指标构建与校验在提交前完成；任何错误都不修改 View。提交只替换工作区纳入的字段，
+    /// 并清理选择/工具/参数弹窗/悬停标记/十字光标/交互暂态；保留数据、视口、自动跟随、
+    /// 主题基色、语言、快捷键与宿主 markers 列表。
+    pub(crate) fn apply_workspace_state(
+        &mut self,
+        envelope: &WorkspaceEnvelope,
+        options: &RestoreOptions,
+        cx: &mut Context<Self>,
+    ) -> Result<RestoreReport, WorkspaceError> {
+        if envelope.panes.len() != self.layout.panes.len() {
+            return Err(WorkspaceError::PaneMismatch {
+                reason: format!(
+                    "expected {} panes, found {}",
+                    self.layout.panes.len(),
+                    envelope.panes.len()
+                ),
+            });
+        }
+        for (index, (current, restored)) in
+            self.layout.panes.iter().zip(&envelope.panes).enumerate()
+        {
+            if current.id != restored.pane {
+                return Err(WorkspaceError::PaneMismatch {
+                    reason: format!(
+                        "pane at index {index} id mismatch: expected {}, found {}",
+                        current.id.0, restored.pane.0
+                    ),
+                });
+            }
+            if current.kind != restored.kind {
+                return Err(WorkspaceError::PaneMismatch {
+                    reason: format!("pane {} kind mismatch", current.id.0),
+                });
+            }
+        }
+
+        let mut restored_indicators = IndicatorSet::new();
+        let mut skipped = Vec::new();
+        let mut skipped_ids = Vec::new();
+        for (index, indicator) in envelope.indicators.iter().enumerate() {
+            let snapshot = &indicator.snapshot;
+            let runtime = match &snapshot.spec {
+                IndicatorSnapshotSpec::Builtin { .. } => {
+                    let key = snapshot
+                        .spec
+                        .builtin_key()
+                        .expect("builtin snapshot always has a key");
+                    match IndicatorRuntime::from_key(&key) {
+                        Some(runtime) => runtime,
+                        None => {
+                            return Err(WorkspaceError::InvalidIndicator {
+                                index,
+                                id: indicator.id,
+                                reason: "invalid builtin indicator params".to_owned(),
+                            });
+                        }
+                    }
+                }
+                IndicatorSnapshotSpec::Custom { definition, params } => {
+                    let key = CustomIndicatorKey::new(definition.clone(), params.iter().copied());
+                    match self.build_registered_runtime(&key) {
+                        Ok(runtime) => runtime,
+                        Err(IndicatorBuildError::UnknownDefinition(missing)) => {
+                            if options.strategy == RestoreStrategy::SkipUnknown {
+                                skipped.push(SkippedIndicator {
+                                    index,
+                                    id: indicator.id,
+                                    definition: Some(missing.clone()),
+                                    reason: format!(
+                                        "unknown indicator definition `{}`",
+                                        missing.as_str()
+                                    ),
+                                });
+                                skipped_ids.push((index, indicator.id));
+                                continue;
+                            }
+                            return Err(WorkspaceError::UnknownIndicator {
+                                index,
+                                id: indicator.id,
+                                definition: Some(missing),
+                                reason: "unknown indicator definition".to_owned(),
+                            });
+                        }
+                        Err(other) => {
+                            return Err(WorkspaceError::InvalidIndicator {
+                                index,
+                                id: indicator.id,
+                                reason: other.to_string(),
+                            });
+                        }
+                    }
+                }
+            };
+            let output_len = runtime.outputs().len();
+            if snapshot.outputs.len() > output_len {
+                return Err(WorkspaceError::InvalidIndicator {
+                    index,
+                    id: indicator.id,
+                    reason: format!(
+                        "outputs length {} exceeds runtime outputs {output_len}",
+                        snapshot.outputs.len()
+                    ),
+                });
+            }
+            if !restored_indicators.add_runtime_with_axis(
+                indicator.id,
+                snapshot.pane,
+                runtime,
+                snapshot.y_axis_id,
+            ) {
+                return Err(WorkspaceError::InvalidIndicator {
+                    index,
+                    id: indicator.id,
+                    reason: "indicator id is duplicated or invalid".to_owned(),
+                });
+            }
+            for (output, entry) in snapshot.outputs.iter().enumerate() {
+                let _ = restored_indicators.set_visible(indicator.id, output, entry.visible);
+                if let Some(style) = entry.style {
+                    let _ = restored_indicators.set_output_style(indicator.id, output, style);
+                }
+            }
+        }
+
+        for (index, id) in &skipped_ids {
+            if let Some(pane) = envelope
+                .panes
+                .iter()
+                .find(|pane| matches!(pane.kind, PaneKind::Indicator(target) if target == *id))
+            {
+                return Err(WorkspaceError::SkippedIndicatorInUse {
+                    index: *index,
+                    id: *id,
+                    pane: pane.pane,
+                });
+            }
+            if let Some(pane) = self
+                .layout
+                .panes
+                .iter()
+                .find(|pane| pane.indicators.contains(id))
+            {
+                return Err(WorkspaceError::SkippedIndicatorInUse {
+                    index: *index,
+                    id: *id,
+                    pane: pane.id,
+                });
+            }
+        }
+
+        let mut layout = self.layout.clone();
+        for (pane, restored) in layout.panes.iter_mut().zip(&envelope.panes) {
+            pane.height_ratio = restored.height_ratio;
+            pane.y_axes = restored.y_axes.clone();
+            pane.indicators = envelope
+                .indicators
+                .iter()
+                .filter(|indicator| {
+                    indicator.snapshot.pane == pane.id
+                        && !skipped_ids
+                            .iter()
+                            .any(|(_, skipped)| *skipped == indicator.id)
+                })
+                .map(|indicator| indicator.id)
+                .collect();
+        }
+        let _ = restored_indicators.sync_all(&self.series);
+
+        self.state
+            .replace_overlays(envelope.overlays.overlays.clone())
+            .map_err(|source| WorkspaceError::InvalidOverlay { index: 0, source })?;
+        let _ = self.state.apply(Action::SetCrosshair(None));
+        self.layout = layout;
+        self.indicators = restored_indicators;
+        self.config.chart_style = envelope.chart_style;
+        self.config.display = envelope.display;
+        self.config.theme_overrides = envelope.theme_overrides;
+        self.theme = envelope.theme_overrides.apply_to(&self.theme_base);
+        self.theme_revision = self.theme_revision.wrapping_add(1);
+        self.text_cache.clear();
+        self.machine.reset();
+        self.param_dialog = None;
+        self.overlay_style_input = None;
+        self.divider = DividerMachine::new();
+        self.hovered_marker = None;
+        self.active_marker = None;
+        self.viewport_gesture_pane = None;
+        self.candle_click = None;
+        self.touch_overlay_gesture = None;
+        self.armed_brush_click = None;
+        self.open_overlay_toolbar_group = None;
+        self.open_overlay_toolbar_group_from_hover = false;
+        self.open_overlay_toolbar_menu_index = None;
+        self.refresh_solved_for_layout();
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        Ok(RestoreReport {
+            skipped_indicators: skipped,
+        })
+    }
     /// 运行时向 pane 追加一个 Y 轴实例；重复 id 或未知 pane 返回 false 且不修改状态。
     ///
     /// 成功时清理场景缓存、递增 ui revision、按最近可用矩形刷新布局并请求重绘；

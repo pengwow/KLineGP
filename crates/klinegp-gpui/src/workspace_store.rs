@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use gpui::Context;
 use klinegp_core::{
     AxisRange, ChartStyle, DisplayOptions, IndicatorDefId, IndicatorId, IndicatorRuntime,
     IndicatorSnapshot, MAX_PRICE_PRECISION, Overlay, OverlayError, OverlayId, PaneId, PaneKind,
@@ -793,4 +794,19 @@ pub fn serialize_workspace(envelope: &WorkspaceEnvelope) -> Result<String, Works
 pub fn deserialize_workspace(json: &str) -> Result<WorkspaceEnvelope, WorkspaceError> {
     let wire: WorkspaceEnvelopeWire = serde_json::from_str(json).map_err(WorkspaceError::Json)?;
     WorkspaceEnvelope::try_from(wire)
+}
+
+/// 将工作区快照原子恢复到 View；任何校验或构建失败都保持 View 不变。
+///
+/// Strict 拒绝任何未知/非法项；SkipUnknown 仅跳过未注册的自定义指标定义并在报告中记录，
+/// 若被跳过的指标仍被 `PaneKind::Indicator(id)` 或当前布局绑定引用则为硬错误。
+/// 恢复不改数据、视口、自动跟随、主题基色、语言、快捷键或宿主 markers 列表。
+pub fn apply_workspace(
+    view: &mut KLineChartView,
+    cx: &mut Context<KLineChartView>,
+    envelope: &WorkspaceEnvelope,
+    options: &RestoreOptions,
+) -> Result<RestoreReport, WorkspaceError> {
+    validate_envelope(envelope)?;
+    view.apply_workspace_state(envelope, options, cx)
 }
