@@ -32,7 +32,7 @@ use klinegp_core::overlay::{
     DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayClipboard,
     OverlayClipboardError as CoreOverlayClipboardError, OverlayColor, OverlayError, OverlayFilter,
     OverlayHit, OverlayId, OverlayKind, OverlayRemoval, OverlayStyle, OverlayStylePatch,
-    allocate_overlay_ids, hit_test_overlay, overlay_screen_points,
+    allocate_overlay_ids, hit_test_overlay, overlay_screen_points, validate_overlay_text,
 };
 use klinegp_core::{
     Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome, BuiltScene,
@@ -634,6 +634,8 @@ pub struct KLineChartView {
     gesture_transaction_active: bool,
     /// View 内部最近一次复制/剪切片段，供热键粘贴使用；不进入持久化或事件。
     overlay_clipboard: Option<OverlayClipboard>,
+    /// 恢复路径（宿主模态回写）下正在等待宿主提交/取消的文本类 Overlay。
+    overlay_text_edit: Option<OverlayId>,
 }
 
 /// 样式面板 hex 输入框的目标对象、临时文本缓冲与校验失败标记。
@@ -756,6 +758,7 @@ impl KLineChartView {
             armed_brush_click: None,
             gesture_transaction_active: false,
             overlay_clipboard: None,
+            overlay_text_edit: None,
         }
     }
 
@@ -2483,6 +2486,7 @@ impl KLineChartView {
 
     fn history_operation_blocked(&self) -> bool {
         self.param_dialog.is_some()
+            || self.overlay_text_edit.is_some()
             || self.machine.has_active_pointer_session()
             || self.gesture_transaction_active
             || self.divider.is_dragging()
@@ -3221,6 +3225,111 @@ impl KLineChartView {
         true
     }
 
+    /// 当前处于“等待宿主回写”编辑状态的文本类 Overlay；未编辑时为 `None`。
+    pub fn editing_overlay_text(&self) -> Option<OverlayId> {
+        self.overlay_text_edit
+    }
+
+    /// 请求编辑指定文本类 Overlay（恢复路径：宿主模态回写）。
+    ///
+    /// 仅当前存在、可见、未锁定且 `kind.is_textual()` 的对象可进入；未知/非文本/隐藏/
+    /// 锁定或已在编辑中返回 false 且零副作用。成功时设置等待宿主回写的编辑状态、阻止
+    /// 撤销/重做与其他画布手势，并派发 `OverlayTextEditRequested { overlay, current_text }`。
+    /// View 不创建内联输入框、不消费字符输入；宿主使用任意模态输入控件编辑后调用
+    /// [`Self::commit_overlay_text_edit`] 或 [`Self::cancel_overlay_text_edit`]。
+    pub fn begin_overlay_text_edit(&mut self, id: OverlayId, cx: &mut Context<Self>) -> bool {
+        if self.overlay_text_edit.is_some() {
+            return false;
+        }
+        let Some(overlay) = self.state.overlay(id) else {
+            return false;
+        };
+        if !overlay.visible || overlay.locked || !overlay.kind.is_textual() {
+            return false;
+        }
+        let current_text = overlay.text.clone().unwrap_or_default();
+        // 编辑会话期间不允许残留的样式输入/弹窗/菜单与画布手势竞争输入。
+        self.param_dialog = None;
+        self.overlay_style_input = None;
+        self.open_overlay_toolbar_group = None;
+        self.open_overlay_toolbar_group_from_hover = false;
+        self.open_overlay_toolbar_menu_index = None;
+        self.candle_click = None;
+        self.overlay_text_edit = Some(id);
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events_with(vec![ChartEvent::OverlayTextEditRequested {
+            overlay: id,
+            current_text,
+        }]);
+        true
+    }
+
+    /// 提交宿主回写的文本；仅当前编辑对象有效。
+    ///
+    /// 文本先经 core [`validate_overlay_text`] 校验，再经 [`ChartState::set_overlay_text`]
+    /// 写入（一条历史、bump 状态 revision、失效场景缓存）；成功时清编辑状态并依次派发
+    /// `OverlaysChanged` 与 `OverlayTextEditClosed { committed: true }`。校验失败、不可见、
+    /// 锁定或 id 不是当前编辑对象时返回 false、保持编辑状态且零状态副作用。提交与当前
+    /// 文本相同视为无变化关闭：不写历史、发 `Closed { committed: false }` 并返回 true。
+    pub fn commit_overlay_text_edit(
+        &mut self,
+        id: OverlayId,
+        text: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.overlay_text_edit != Some(id) {
+            return false;
+        }
+        let Some(overlay) = self.state.overlay(id) else {
+            return false;
+        };
+        if !overlay.visible || overlay.locked || !overlay.kind.is_textual() {
+            return false;
+        }
+        let text = text.into();
+        if overlay.text.as_deref() == Some(text.as_str()) {
+            return self.finish_overlay_text_edit(id, false, cx);
+        }
+        if validate_overlay_text(overlay.kind, &text).is_err() {
+            return false;
+        }
+        if !self.state.set_overlay_text(id, text) {
+            return false;
+        }
+        self.scene_cache = None;
+        self.finish_overlay_text_edit(id, true, cx)
+    }
+
+    /// 取消本次文本编辑并清编辑状态，不写回、不产生历史；无编辑会话返回 false。
+    /// 成功时派发 `OverlayTextEditClosed { overlay, committed: false }`。
+    pub fn cancel_overlay_text_edit(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.overlay_text_edit else {
+            return false;
+        };
+        self.finish_overlay_text_edit(id, false, cx)
+    }
+
+    /// 文本编辑会话唯一收尾：清编辑态、请求重绘并派发 Closed 事件（排在状态事件之后）。
+    fn finish_overlay_text_edit(
+        &mut self,
+        id: OverlayId,
+        committed: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.overlay_text_edit != Some(id) {
+            return false;
+        }
+        self.overlay_text_edit = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events_with(vec![ChartEvent::OverlayTextEditClosed {
+            overlay: id,
+            committed,
+        }]);
+        true
+    }
+
     /// 用当前主图 plot、viewport 与 price scale 对场景局部逻辑 px 点做 Overlay 命中。
     ///
     /// 未绘制（无 scene cache）或没有主图时返回 None。命中顺序与绘制一致：先当前选中
@@ -3720,6 +3829,21 @@ impl KLineChartView {
     }
 
     fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
+        // 对象在编辑期间被删除/隐藏/锁定（或替换为不可编辑对象）时自动取消编辑；
+        // 仍可编辑则保持等待宿主回写。Closed 事件与本次状态事件同批、排在状态事件之后。
+        let mut trailing = Vec::new();
+        if let Some(id) = self.overlay_text_edit {
+            let still_editable = self.state.overlay(id).is_some_and(|overlay| {
+                overlay.visible && !overlay.locked && overlay.kind.is_textual()
+            });
+            if !still_editable {
+                self.overlay_text_edit = None;
+                trailing.push(ChartEvent::OverlayTextEditClosed {
+                    overlay: id,
+                    committed: false,
+                });
+            }
+        }
         // 公开编辑 API 在手势进行中调用时，把手势已产生的编辑与会话一并提交，
         // 随后重置指针暂态，避免事务悬挂。工具切换已在入口取消事务。
         let _ = self.commit_gesture_transaction();
@@ -3753,7 +3877,7 @@ impl KLineChartView {
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
-        self.emit_chart_events();
+        self.emit_chart_events_with(trailing);
     }
 
     /// 切换指标单输出的可见性；实际变化时递增 ui_revision 并请求重绘。
@@ -4022,6 +4146,13 @@ impl KLineChartView {
         self.machine.clear_stale_draft();
         self.param_dialog = None;
         self.overlay_style_input = None;
+        let mut trailing = Vec::new();
+        if let Some(id) = self.overlay_text_edit.take() {
+            trailing.push(ChartEvent::OverlayTextEditClosed {
+                overlay: id,
+                committed: false,
+            });
+        }
         self.divider = DividerMachine::new();
         self.hovered_marker = None;
         self.active_marker = None;
@@ -4036,7 +4167,7 @@ impl KLineChartView {
         self.scene_cache = None;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
-        self.emit_chart_events();
+        self.emit_chart_events_with(trailing);
         Ok(RestoreReport {
             skipped_indicators: skipped,
         })
@@ -4642,6 +4773,26 @@ impl KLineChartView {
     /// 返回 false 且不进入状态机、不改视口或自动跟随；程序化 API 不经过此门控。
     /// Overlay 绘制/拖动、弹窗、工具栏、图例、标记与分隔条在调用方保留既有优先级。
     pub fn handle_input_event(&mut self, event: InputEvent, cx: &mut Context<Self>) -> bool {
+        if self.overlay_text_edit.is_some() {
+            match event {
+                InputEvent::FocusLost => {
+                    // 失焦取消编辑，随后继续原有 FocusLost 清理路径。
+                    let _ = self.cancel_overlay_text_edit(cx);
+                }
+                InputEvent::Key {
+                    key: Key::Escape, ..
+                } => {
+                    let _ = self.cancel_overlay_text_edit(cx);
+                    return true;
+                }
+                InputEvent::MouseDown { .. } => {
+                    // 点击外部（画布任意位置）取消编辑并消费，不启动任何手势。
+                    let _ = self.cancel_overlay_text_edit(cx);
+                    return true;
+                }
+                _ => return false,
+            }
+        }
         if matches!(
             event,
             InputEvent::Leave
@@ -5420,6 +5571,12 @@ impl KLineChartView {
         let position = core_local_point(event.position, origin);
         self.candle_click = None;
         self.armed_brush_click = None;
+        // 文本编辑等待宿主回写期间，任意画布按下都视为点击外部：取消编辑并消费，
+        // 不穿透到选择/拖动/绘制/框选。
+        if self.overlay_text_edit.is_some() {
+            let _ = self.cancel_overlay_text_edit(cx);
+            return;
+        }
         if self.param_dialog.is_some() {
             let dialog_layout = self
                 .scene_cache
@@ -5508,6 +5665,21 @@ impl KLineChartView {
                     self.set_marker_interaction(None, None, cx);
                 }
             }
+            window.focus(&self.focus_handle, cx);
+            return;
+        }
+        // 双击文本类 Overlay 进入同一编辑入口（恢复路径下发 Requested 事件）；
+        // 非文本或该对象不可编辑时继续原有单击/拖动路径。
+        if event.button == GpuiMouseButton::Left
+            && event.click_count >= 2
+            && self.overlay_text_edit.is_none()
+            && let Some(hit) = self.overlay_hit_at(position)
+            && self
+                .state
+                .overlay(hit.id)
+                .is_some_and(|overlay| overlay.kind.is_textual())
+            && self.begin_overlay_text_edit(hit.id, cx)
+        {
             window.focus(&self.focus_handle, cx);
             return;
         }
@@ -5633,6 +5805,9 @@ impl KLineChartView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.overlay_text_edit.is_some() {
+            return;
+        }
         let position = core_local_point(event.position, origin);
         let clear_candidate = match self.candle_click.as_ref() {
             Some(candidate) => {
@@ -5715,6 +5890,9 @@ impl KLineChartView {
     ) {
         let click = self.candle_click.take();
         let armed_brush_click = self.armed_brush_click.take();
+        if self.overlay_text_edit.is_some() {
+            return;
+        }
         let position = core_local_point(event.position, origin);
         if self.divider.is_dragging() {
             self.finish_divider_drag(cx);
@@ -5900,6 +6078,10 @@ impl KLineChartView {
             cx.stop_propagation();
             return;
         }
+        if self.overlay_text_edit.is_some() {
+            cx.stop_propagation();
+            return;
+        }
         let consumed =
             self.handle_input_event(scroll_core(event, origin, window.line_height()), cx);
         if consumed {
@@ -5944,6 +6126,14 @@ impl KLineChartView {
         // 焦点时不抢键、不 stop_propagation，把 Enter/Space 留给按钮的激活逻辑。
         if !self.focus_handle.is_focused(window) {
             return false;
+        }
+        // 文本编辑等待宿主回写时吞掉全部按键；Esc 取消本次编辑，其余键不触发画布动作。
+        if self.overlay_text_edit.is_some() {
+            cx.stop_propagation();
+            if HotkeyKey::from_keystroke(&event.keystroke) == Some(HotkeyKey::Escape) {
+                let _ = self.cancel_overlay_text_edit(cx);
+            }
+            return true;
         }
         // 参数弹窗分支会提前 return，面板隐藏时残留的 hex 输入态必须在弹窗分支前清理。
         if self.overlay_style_input.is_some()

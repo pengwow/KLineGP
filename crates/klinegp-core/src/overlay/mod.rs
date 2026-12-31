@@ -25,6 +25,7 @@ pub use clipboard::{
 pub use hit::{OverlayHit, OverlayPart, hit_test_overlay};
 pub use selection::select_overlays_in_rect;
 pub use snap::{SnapOptions, snap_point};
+pub use text::validate_overlay_text;
 
 /// 选中手柄绘制半径，逻辑 px（手柄直径约 9px）。
 pub const OVERLAY_HANDLE_RADIUS: f64 = 4.5;
@@ -536,17 +537,7 @@ impl Overlay {
             let Some(text) = self.text.as_deref() else {
                 return Err(OverlayError::InvalidText { kind: self.kind });
             };
-            if text.trim().is_empty() || text.chars().any(char::is_control) {
-                return Err(OverlayError::InvalidText { kind: self.kind });
-            }
-            let length = text.chars().count();
-            if length > OVERLAY_TEXT_MAX_CHARS {
-                return Err(OverlayError::TextTooLong {
-                    kind: self.kind,
-                    maximum: OVERLAY_TEXT_MAX_CHARS,
-                    length,
-                });
-            }
+            crate::overlay::text::validate_overlay_text(self.kind, text)?;
         } else if self.text.is_some() {
             return Err(OverlayError::UnexpectedText { kind: self.kind });
         }

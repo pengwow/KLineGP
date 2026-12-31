@@ -1,7 +1,7 @@
 //! 文本类 Overlay 的共享单行布局：场景绘制与命中测试使用同一矩形，避免两处几何漂移。
 
 use super::geometry::point_in_rect;
-use super::{OVERLAY_TEXT_FONT_SIZE, Overlay, OverlayKind};
+use super::{OVERLAY_TEXT_FONT_SIZE, OVERLAY_TEXT_MAX_CHARS, Overlay, OverlayError, OverlayKind};
 use crate::geometry::{Point, Rect};
 
 /// 文本标签盒高度，逻辑 px。
@@ -65,6 +65,28 @@ fn is_wide_char(ch: char) -> bool {
             | 0x1F300..=0x1FAFF
             | 0x20000..=0x3FFFD
     )
+}
+
+/// 校验文本类 Overlay 的文本内容（非文本类返回 [`OverlayError::UnexpectedText`]）。
+///
+/// 规则与 [`Overlay::validate`] 完全一致：文本类必须非空、非纯空白、不含控制字符
+/// （因此单行）、Unicode 标量数不超过 [`OVERLAY_TEXT_MAX_CHARS`]。不修改任何状态。
+pub fn validate_overlay_text(kind: OverlayKind, text: &str) -> Result<(), OverlayError> {
+    if !kind.is_textual() {
+        return Err(OverlayError::UnexpectedText { kind });
+    }
+    if text.trim().is_empty() || text.chars().any(char::is_control) {
+        return Err(OverlayError::InvalidText { kind });
+    }
+    let length = text.chars().count();
+    if length > OVERLAY_TEXT_MAX_CHARS {
+        return Err(OverlayError::TextTooLong {
+            kind,
+            maximum: OVERLAY_TEXT_MAX_CHARS,
+            length,
+        });
+    }
+    Ok(())
 }
 
 /// 为文本类 Overlay 计算单锚点文本盒与实际引线终点。

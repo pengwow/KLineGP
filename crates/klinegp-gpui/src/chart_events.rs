@@ -37,6 +37,8 @@ pub enum ViewportActionKind {
 /// 的固定顺序派发状态批次。
 /// `CustomHotkey`（枚举顺序位于 `PaneDividerDragged` 之后）在自定义热键命中时单独派发，
 /// 不参与状态快照批次。
+/// `OverlayTextEditRequested` 与 `OverlayTextEditClosed` 同样作为动作事件派发：
+/// 请求只带当前文本，不修改图表状态；关闭事件排在本次提交产生的状态事件之后。
 /// 同一次状态操作同时产生状态事件与动作事件时，状态事件在前、动作事件在后。
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -149,6 +151,23 @@ pub enum ChartEvent {
     CustomHotkey {
         /// 应用自定义动作标识。
         id: SmolStr,
+    },
+    /// 恢复路径（宿主模态回写）下请求宿主编辑指定文本类 Overlay。
+    ///
+    /// 携带进入编辑时的文本；View 不创建内联输入框、不消费字符输入，等待宿主调用
+    /// `commit_overlay_text_edit` 或 `cancel_overlay_text_edit` 结束本次编辑。
+    OverlayTextEditRequested {
+        /// 进入编辑的文本类 Overlay。
+        overlay: OverlayId,
+        /// 进入编辑时的当前文本。
+        current_text: String,
+    },
+    /// 一次文本编辑会话结束（提交、取消或对象失效/工作区恢复导致自动取消）。
+    OverlayTextEditClosed {
+        /// 本次编辑会话的对象。
+        overlay: OverlayId,
+        /// 是否按宿主提交写回了文本；取消/自动取消/同值关闭为 false。
+        committed: bool,
     },
 }
 
