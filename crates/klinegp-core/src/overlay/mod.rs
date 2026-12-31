@@ -3,6 +3,7 @@
 //! 所有几何坐标为 scene-local 逻辑 px；索引只是由 `Series` 时间映射派生的投影值，
 //! 不保存在 `Overlay` 中。
 
+pub mod clipboard;
 pub(crate) mod geometry;
 mod hit;
 pub(crate) mod selection;
@@ -18,6 +19,9 @@ use crate::geometry::{Point, Rect};
 use crate::scale::{PriceScale, Viewport};
 use crate::theme::{Color, Theme};
 
+pub use clipboard::{
+    OVERLAY_CLIPBOARD_FORMAT_VERSION, OverlayClipboard, OverlayClipboardError, allocate_overlay_ids,
+};
 pub use hit::{OverlayHit, OverlayPart, hit_test_overlay};
 pub use selection::select_overlays_in_rect;
 pub use snap::{SnapOptions, snap_point};

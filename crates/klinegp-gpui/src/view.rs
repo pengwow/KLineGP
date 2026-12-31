@@ -29,9 +29,10 @@ use klinegp_core::marker::{
     ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, validate_markers,
 };
 use klinegp_core::overlay::{
-    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayColor, OverlayError, OverlayFilter,
+    DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayClipboard,
+    OverlayClipboardError as CoreOverlayClipboardError, OverlayColor, OverlayError, OverlayFilter,
     OverlayHit, OverlayId, OverlayKind, OverlayRemoval, OverlayStyle, OverlayStylePatch,
-    hit_test_overlay, overlay_screen_points,
+    allocate_overlay_ids, hit_test_overlay, overlay_screen_points,
 };
 use klinegp_core::{
     Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome, BuiltScene,
@@ -193,6 +194,43 @@ impl ChartConfig {
             ..Self::default()
         }
     }
+}
+
+/// 粘贴偏移模式。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PasteOffset {
+    /// 有主图十字光标时把片段锚点包围盒中心映射到十字光标时间/价格；
+    /// 否则按相邻 closed bar 跨度中位数 ×10 平移时间、价格不变。
+    Auto,
+    /// 保持原始锚点坐标。
+    None,
+    /// 所有锚点统一平移给定的时间（毫秒）与价格位移。
+    Data {
+        /// 时间位移（UTC 毫秒）。
+        time_ms: f64,
+        /// 价格位移（原始价格单位）。
+        price: f64,
+    },
+}
+
+/// Overlay 剪贴板/再制失败原因；所有失败路径均零副作用。
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum OverlayClipboardError {
+    /// 片段版本不受支持、为空或 id 重复。
+    #[error("invalid overlay clipboard")]
+    InvalidClipboard,
+    /// 非有限或平移后越界的数据位移。
+    #[error("invalid paste offset")]
+    InvalidOffset,
+    /// 无十字光标且 closed bar 不足两根、周期又没有固定名义跨度。
+    #[error("insufficient bar spacing to place pasted overlays")]
+    InsufficientBarSpacing,
+    /// 单个 Overlay 校验失败。
+    #[error(transparent)]
+    Overlay(#[from] OverlayError),
+    /// 可用 OverlayId 不足。
+    #[error("overlay id space is exhausted")]
+    IdExhausted,
 }
 
 /// 新建指标窗格的插入位置。
@@ -594,6 +632,8 @@ pub struct KLineChartView {
     /// 当前 Overlay 指针手势是否拥有 ChartState 编辑事务（拖动/多锚点或画笔绘制）。
     /// 宿主显式事务不置位；手势结束时据此提交或取消。
     gesture_transaction_active: bool,
+    /// View 内部最近一次复制/剪切片段，供热键粘贴使用；不进入持久化或事件。
+    overlay_clipboard: Option<OverlayClipboard>,
 }
 
 /// 样式面板 hex 输入框的目标对象、临时文本缓冲与校验失败标记。
@@ -715,6 +755,7 @@ impl KLineChartView {
             touch_overlay_gesture: None,
             armed_brush_click: None,
             gesture_transaction_active: false,
+            overlay_clipboard: None,
         }
     }
 
@@ -2671,6 +2712,238 @@ impl KLineChartView {
             }
             changed
         })
+    }
+
+    /// 复制全部选中对象为剪贴板片段；保留原始 id、样式、文本、锚点、锁定与可见性。
+    /// 无选择时返回 None；不修改状态或历史。
+    pub fn copy_selected_overlays(&self) -> Option<OverlayClipboard> {
+        let overlays: Vec<Overlay> = self
+            .state
+            .selected_overlays()
+            .iter()
+            .filter_map(|id| self.state.overlay(*id).cloned())
+            .collect();
+        if overlays.is_empty() {
+            return None;
+        }
+        OverlayClipboard::new(overlays).ok()
+    }
+
+    /// 剪切全部选中的未锁定对象：成功后以一个事务删除并记住片段供热键粘贴；
+    /// 含任何锁定对象或没有选择时返回 None，且不改变选择、Overlay、历史或内部片段。
+    pub fn cut_selected_overlays(&mut self, cx: &mut Context<Self>) -> Option<OverlayClipboard> {
+        let clipboard = self.copy_selected_overlays()?;
+        let ids: Vec<OverlayId> = self.state.selected_overlays().to_vec();
+        if ids.iter().any(|id| {
+            self.state
+                .overlay(*id)
+                .is_some_and(|overlay| overlay.locked)
+        }) {
+            return None;
+        }
+        let changed = self.apply_selected_overlay_edit(cx, |state| {
+            let mut changed = false;
+            for id in ids {
+                changed |= state.apply(Action::DeleteOverlay(id));
+            }
+            changed
+        });
+        if !changed {
+            return None;
+        }
+        self.overlay_clipboard = Some(clipboard.clone());
+        Some(clipboard)
+    }
+
+    /// 把剪贴板片段中的全部对象按当前最大 id 之后分配新 id 并原子粘贴。
+    ///
+    /// 保留样式、文本、相对锚点与可见性，统一置为未锁定；新对象被选中（primary 为
+    /// 最后一个可见新对象）。整批校验、结果与新 id 全部分配成功后才写入；整批一条历史。
+    /// 任一失败（非法片段、非法偏移、id 耗尽）均零副作用。
+    pub fn paste_overlays(
+        &mut self,
+        clipboard: &OverlayClipboard,
+        offset: PasteOffset,
+        cx: &mut Context<Self>,
+    ) -> Result<Vec<OverlayId>, OverlayClipboardError> {
+        clipboard
+            .validate()
+            .map_err(Self::map_clipboard_validation_error)?;
+        let (time_delta, price_delta) = self.resolve_paste_offset(clipboard, offset)?;
+        if !time_delta.is_finite() || !price_delta.is_finite() {
+            return Err(OverlayClipboardError::InvalidOffset);
+        }
+        let ids = allocate_overlay_ids(self.state.overlays(), clipboard.overlays.len())
+            .ok_or(OverlayClipboardError::IdExhausted)?;
+        let mut pasted = Vec::with_capacity(clipboard.overlays.len());
+        for (source, id) in clipboard.overlays.iter().zip(ids.iter().copied()) {
+            let mut overlay = source
+                .translate_anchors(time_delta, price_delta)
+                .ok_or(OverlayClipboardError::InvalidOffset)?;
+            overlay.id = id;
+            overlay.locked = false;
+            overlay.validate().map_err(OverlayClipboardError::Overlay)?;
+            pasted.push(overlay);
+        }
+        let began = self.state.begin_edit_transaction();
+        if let Err(error) = self.state.insert_overlays(pasted) {
+            if began {
+                let _ = self.state.cancel_edit_transaction();
+            }
+            return Err(OverlayClipboardError::Overlay(error));
+        }
+        let _ = self.state.select_overlays(&ids, ids.last().copied());
+        if began {
+            let _ = self.state.commit_edit_transaction();
+        }
+        self.after_overlay_change(cx);
+        Ok(ids)
+    }
+
+    /// 再制全部选中对象：等价于不经系统剪贴板的复制+粘贴，时间偏移为当前序列相邻
+    /// closed bar 时间跨度中位数 ×10、价格不变；不足两根时用 `Period::nominal_ms() × 10`，
+    /// 无固定名义跨度时返回 `InsufficientBarSpacing`。不依赖十字光标，一条历史。
+    pub fn duplicate_selected_overlays(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Result<Vec<OverlayId>, OverlayClipboardError> {
+        let clipboard = self
+            .copy_selected_overlays()
+            .ok_or(OverlayClipboardError::InvalidClipboard)?;
+        let time_ms = self
+            .ten_bar_time_offset()
+            .ok_or(OverlayClipboardError::InsufficientBarSpacing)?;
+        self.paste_overlays(
+            &clipboard,
+            PasteOffset::Data {
+                time_ms,
+                price: 0.0,
+            },
+            cx,
+        )
+    }
+
+    fn map_clipboard_validation_error(error: CoreOverlayClipboardError) -> OverlayClipboardError {
+        match error {
+            CoreOverlayClipboardError::InvalidOverlay { source, .. } => {
+                OverlayClipboardError::Overlay(source)
+            }
+            CoreOverlayClipboardError::UnsupportedVersion { .. }
+            | CoreOverlayClipboardError::Empty
+            | CoreOverlayClipboardError::DuplicateId { .. } => {
+                OverlayClipboardError::InvalidClipboard
+            }
+        }
+    }
+
+    fn resolve_paste_offset(
+        &self,
+        clipboard: &OverlayClipboard,
+        offset: PasteOffset,
+    ) -> Result<(f64, f64), OverlayClipboardError> {
+        match offset {
+            PasteOffset::None => Ok((0.0, 0.0)),
+            PasteOffset::Data { time_ms, price } => {
+                if time_ms.is_finite() && price.is_finite() {
+                    Ok((time_ms, price))
+                } else {
+                    Err(OverlayClipboardError::InvalidOffset)
+                }
+            }
+            PasteOffset::Auto => {
+                if let Some((time_delta, price_delta)) = self.crosshair_paste_offset(clipboard) {
+                    if time_delta.is_finite() && price_delta.is_finite() {
+                        return Ok((time_delta, price_delta));
+                    }
+                    return Err(OverlayClipboardError::InvalidOffset);
+                }
+                let time_delta = self
+                    .ten_bar_time_offset()
+                    .ok_or(OverlayClipboardError::InsufficientBarSpacing)?;
+                Ok((time_delta, 0.0))
+            }
+        }
+    }
+
+    /// Auto 偏移在存在主图十字光标时的包围盒中心映射；无十字光标或几何不可用时返回 None。
+    fn crosshair_paste_offset(&self, clipboard: &OverlayClipboard) -> Option<(f64, f64)> {
+        if !self.main_chart_visible() {
+            return None;
+        }
+        let crosshair = self.state.crosshair()?;
+        let cache = self.scene_cache.as_ref()?;
+        if !cache.main_visible {
+            return None;
+        }
+        let main_pane = self
+            .layout
+            .panes
+            .iter()
+            .find(|pane| matches!(pane.kind, PaneKind::Main))?
+            .id;
+        let pane_index = cache
+            .solved
+            .panes
+            .iter()
+            .position(|pane| pane.pane_id == main_pane)?;
+        let plot = cache.solved.panes[pane_index].plot;
+        let scale = cache.axis_scales.get(pane_index)?.primary()?.scale;
+        let target_time = self.series.float_index_to_time(crosshair.index as f64)?;
+        let target_price = y_to_price(&scale, crosshair.y, plot);
+        if !target_time.is_finite() || !target_price.is_finite() {
+            return None;
+        }
+        let mut min_time = f64::INFINITY;
+        let mut max_time = f64::NEG_INFINITY;
+        let mut min_price = f64::INFINITY;
+        let mut max_price = f64::NEG_INFINITY;
+        for overlay in &clipboard.overlays {
+            for anchor in &overlay.anchors {
+                if !anchor.time_ms.is_finite() || !anchor.price.is_finite() {
+                    return None;
+                }
+                min_time = min_time.min(anchor.time_ms);
+                max_time = max_time.max(anchor.time_ms);
+                min_price = min_price.min(anchor.price);
+                max_price = max_price.max(anchor.price);
+            }
+        }
+        if !min_time.is_finite() || !max_time.is_finite() {
+            return None;
+        }
+        let center_time = min_time / 2.0 + max_time / 2.0;
+        let center_price = min_price / 2.0 + max_price / 2.0;
+        Some((target_time - center_time, target_price - center_price))
+    }
+
+    /// 当前序列相邻 closed bar 时间跨度中位数 ×10；不足两根回退 `Period::nominal_ms() ×10`。
+    fn ten_bar_time_offset(&self) -> Option<f64> {
+        let closed = self.series.closed();
+        if closed.len() >= 2 {
+            let mut deltas: Vec<f64> = closed
+                .windows(2)
+                .map(|pair| pair[1].ts as f64 - pair[0].ts as f64)
+                .filter(|delta| delta.is_finite())
+                .collect();
+            if !deltas.is_empty() {
+                deltas.sort_by(f64::total_cmp);
+                let middle = deltas.len() / 2;
+                let median = if deltas.len().is_multiple_of(2) {
+                    deltas[middle - 1] / 2.0 + deltas[middle] / 2.0
+                } else {
+                    deltas[middle]
+                };
+                let offset = median * 10.0;
+                if offset.is_finite() {
+                    return Some(offset);
+                }
+            }
+        }
+        self.series
+            .period()
+            .nominal_ms()
+            .map(|ms| ms as f64 * 10.0)
+            .filter(|offset| offset.is_finite())
     }
 
     /// 设置或取消全部选中对象的锁定状态；与目标值相同的对象自然跳过。
@@ -5869,6 +6142,13 @@ impl KLineChartView {
                 self.emit_chart_events_with(vec![ChartEvent::CustomHotkey { id }]);
                 return true;
             }
+            if let Some(action) = self.config.hotkeys.default_action_for(key, modifiers) {
+                let consumed = self.execute_hotkey_action(action, cx);
+                if consumed {
+                    cx.stop_propagation();
+                }
+                return consumed;
+            }
         }
         if !self.config.hotkeys.builtin_enabled() {
             return false;
@@ -5886,8 +6166,9 @@ impl KLineChartView {
     /// 执行快捷键动作；返回是否消费该键。
     ///
     /// 平移类动作需要 `scroll_enabled`，缩放类动作需要 `zoom_enabled`，禁用时
-    /// 返回 false 且不改视口/自动跟随；Cancel / DeleteSelectedOverlay / ToggleTheme /
-    /// Suppress 始终返回 true。启用的导航/缩放动作仍经 `handle_input_event`
+    /// 返回 false 且不改视口/自动跟随；Cancel / DeleteSelectedOverlay / 编辑类动作 /
+    /// ToggleTheme / Suppress 通常消费该键（活动指针会话中的批量删除除外）。
+    /// 启用的导航/缩放动作仍经 `handle_input_event`
     /// 走原路径，自定义绑定保持“命中即消费”。
     fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) -> bool {
         let scroll_action = matches!(
@@ -5924,6 +6205,39 @@ impl KLineChartView {
             }
             HotkeyAction::DeleteSelectedOverlay => {
                 let _ = self.delete_selected_overlay(cx);
+                None
+            }
+            HotkeyAction::CopySelectedOverlays => {
+                if let Some(clipboard) = self.copy_selected_overlays() {
+                    self.overlay_clipboard = Some(clipboard);
+                }
+                None
+            }
+            HotkeyAction::CutSelectedOverlays => {
+                if let Some(clipboard) = self.cut_selected_overlays(cx) {
+                    self.overlay_clipboard = Some(clipboard);
+                }
+                None
+            }
+            HotkeyAction::PasteOverlays => {
+                if let Some(clipboard) = self.overlay_clipboard.clone() {
+                    let _ = self.paste_overlays(&clipboard, PasteOffset::Auto, cx);
+                }
+                None
+            }
+            HotkeyAction::DuplicateSelectedOverlays => {
+                let _ = self.duplicate_selected_overlays(cx);
+                None
+            }
+            HotkeyAction::SelectAllOverlays => {
+                let _ = self.select_all_overlays(cx);
+                None
+            }
+            HotkeyAction::DeleteSelectedOverlays => {
+                if self.machine.has_active_pointer_session() {
+                    return false;
+                }
+                let _ = self.delete_selected_overlays(cx);
                 None
             }
             HotkeyAction::ToggleTheme => {

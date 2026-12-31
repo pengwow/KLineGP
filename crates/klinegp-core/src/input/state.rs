@@ -860,6 +860,38 @@ impl ChartState {
         Ok(id)
     }
 
+    /// 原子追加一批已完成的 Overlay（宿主粘贴/再制入口）。
+    ///
+    /// 先校验每个对象合法且 id 在批次内与现有列表中均唯一；任一失败不修改状态。
+    /// 成功时按给定顺序追加、bump revision；不在事务中时记录一条历史。
+    /// 不改变选择、活动工具或视口。
+    pub fn insert_overlays(&mut self, overlays: Vec<Overlay>) -> Result<(), OverlayError> {
+        validate_overlays(&overlays)?;
+        for (index, overlay) in overlays.iter().enumerate() {
+            if self
+                .overlays
+                .iter()
+                .any(|existing| existing.id == overlay.id)
+            {
+                return Err(OverlayError::DuplicateId {
+                    index,
+                    id: overlay.id,
+                });
+            }
+        }
+        if overlays.is_empty() {
+            return Ok(());
+        }
+        let before = (self.transaction_depth == 0 && self.history_capacity > 0)
+            .then(|| self.edit_snapshot());
+        self.overlays.extend(overlays);
+        self.revision = self.revision.wrapping_add(1);
+        if let Some(before) = before {
+            self.push_undo(before);
+        }
+        Ok(())
+    }
+
     /// 把给定 id 中未锁定的对象按同一时间/价格位移平移；未知与锁定对象
     /// 被跳过。所有可移动对象先校验后再一次写入，任一非法或非有限结果整批拒绝，
     /// 不改变任何对象。成功时按现有直接编辑入口记录一条历史（事务中合并）并 bump revision。
@@ -1621,5 +1653,49 @@ mod selection_tests {
                 .translate_anchors(0.0, f64::MAX)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn insert_overlays_is_atomic_and_single_history_entry() {
+        let mut state = state_with(2);
+        let before = state.overlays().to_vec();
+        let revision = state.revision();
+        let incoming = Overlay::new(OverlayId(10), OverlayKind::HorizontalLine, [point(200.0)])
+            .expect("incoming overlay");
+        let mut duplicate = incoming.clone();
+        duplicate.id = OverlayId(2);
+        assert_eq!(
+            state.insert_overlays(vec![incoming.clone(), duplicate]),
+            Err(OverlayError::DuplicateId {
+                index: 1,
+                id: OverlayId(2),
+            })
+        );
+        assert_eq!(state.overlays(), before.as_slice());
+        assert_eq!(state.revision(), revision);
+        assert_eq!(state.history_depth(), (0, 0));
+
+        assert!(state.insert_overlays(vec![incoming.clone()]).is_ok());
+        assert_eq!(state.overlays().len(), 3);
+        assert_eq!(state.history_depth(), (1, 0));
+        assert!(state.undo());
+        assert_eq!(state.overlays(), before.as_slice());
+        assert_eq!(state.history_depth(), (0, 1));
+
+        assert!(state.begin_edit_transaction());
+        assert!(state.insert_overlays(vec![incoming]).is_ok());
+        assert!(
+            state
+                .insert_overlays(vec![
+                    Overlay::new(OverlayId(11), OverlayKind::HorizontalLine, [point(201.0)],)
+                        .expect("second incoming overlay"),
+                ])
+                .is_ok()
+        );
+        assert!(state.commit_edit_transaction());
+        assert_eq!(state.overlays().len(), 4);
+        assert_eq!(state.history_depth(), (1, 0));
+        assert!(state.undo());
+        assert_eq!(state.overlays(), before.as_slice());
     }
 }

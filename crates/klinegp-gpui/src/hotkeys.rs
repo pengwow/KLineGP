@@ -1,6 +1,7 @@
 //! 图表焦点内的可配置快捷键绑定。
 //!
-//! 默认不添加显式自定义绑定、保留原有方向键/翻页/缩放/Escape 行为。两类显式绑定：
+//! 默认不添加显式自定义绑定、保留原有方向键/翻页/缩放/Escape 行为，并提供隐式的
+//! 平台主修饰键编辑绑定（复制/剪切/粘贴/再制/全选）与 Delete/Backspace 批量删除。两类显式绑定：
 //! `with_binding` 映射到内置 `HotkeyAction` 并直接执行图表动作（同键下优先）；
 //! `with_custom_binding` 映射到应用自定义动作 id，命中后发出 `ChartEvent::CustomHotkey`。
 //! 也可通过 `with_builtin_enabled(false)` 关闭兜底的内置键处理（不影响两类显式绑定）。
@@ -123,7 +124,20 @@ pub enum HotkeyAction {
     /// 取消交互/清除十字光标（默认 Escape）。
     Cancel,
     /// 删除当前选中的未锁定 Overlay。
+    /// 兼容旧宿主；不再带默认键位，默认 Delete/Backspace 使用 [`Self::DeleteSelectedOverlays`]。
     DeleteSelectedOverlay,
+    /// 复制全部选中对象到 View 内部剪贴板片段。
+    CopySelectedOverlays,
+    /// 剪切全部选中的未锁定对象；含锁定对象时整体拒绝。
+    CutSelectedOverlays,
+    /// 将 View 内部片段粘贴到当前序列。
+    PasteOverlays,
+    /// 再制全部选中对象（时间偏移为相邻 closed bar 跨度中位数 ×10）。
+    DuplicateSelectedOverlays,
+    /// 选中全部可见对象。
+    SelectAllOverlays,
+    /// 删除全部选中的未锁定对象。
+    DeleteSelectedOverlays,
     /// 切换深色/浅色基主题（保留主题覆盖）。
     ToggleTheme,
     /// 吞掉该键但不执行动作。
@@ -214,10 +228,81 @@ impl Default for HotkeyBindings {
     }
 }
 
+/// 平台主修饰键：macOS 为 Command，其他平台为 Control。
+fn platform_primary_modifiers() -> Modifiers {
+    if cfg!(target_os = "macos") {
+        Modifiers {
+            platform: true,
+            ..Modifiers::default()
+        }
+    } else {
+        Modifiers {
+            control: true,
+            ..Modifiers::default()
+        }
+    }
+}
+
 impl HotkeyBindings {
     /// 与 default 相同：启用内置导航键，无自定义绑定。
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 当前平台的默认编辑绑定表：主修饰键 + C/X/V/D/A，以及 Delete/Backspace。
+    ///
+    /// 这些绑定不属于显式 [`Self::bindings`] 列表；View 在显式动作绑定与自定义绑定
+    /// 均未命中后才查询，因此不会覆盖用户自定义绑定。每个按键组合只出现一次。
+    pub fn default_bindings() -> Vec<HotkeyBinding> {
+        let primary = platform_primary_modifiers();
+        vec![
+            HotkeyBinding::new(
+                HotkeyKey::Character('c'),
+                primary,
+                HotkeyAction::CopySelectedOverlays,
+            ),
+            HotkeyBinding::new(
+                HotkeyKey::Character('x'),
+                primary,
+                HotkeyAction::CutSelectedOverlays,
+            ),
+            HotkeyBinding::new(
+                HotkeyKey::Character('v'),
+                primary,
+                HotkeyAction::PasteOverlays,
+            ),
+            HotkeyBinding::new(
+                HotkeyKey::Character('d'),
+                primary,
+                HotkeyAction::DuplicateSelectedOverlays,
+            ),
+            HotkeyBinding::new(
+                HotkeyKey::Character('a'),
+                primary,
+                HotkeyAction::SelectAllOverlays,
+            ),
+            HotkeyBinding::new(
+                HotkeyKey::Delete,
+                Modifiers::default(),
+                HotkeyAction::DeleteSelectedOverlays,
+            ),
+            HotkeyBinding::new(
+                HotkeyKey::Backspace,
+                Modifiers::default(),
+                HotkeyAction::DeleteSelectedOverlays,
+            ),
+        ]
+    }
+
+    /// 查询当前平台默认编辑动作；关闭内置键处理后返回 `None`。
+    pub fn default_action_for(&self, key: HotkeyKey, modifiers: Modifiers) -> Option<HotkeyAction> {
+        if !self.builtin_enabled {
+            return None;
+        }
+        Self::default_bindings()
+            .into_iter()
+            .find(|binding| binding.key == key && binding.modifiers == modifiers)
+            .map(|binding| binding.action)
     }
 
     /// 是否在未命中显式绑定（含内置动作绑定与应用自定义绑定）时继续执行原有内置键盘导航。
@@ -430,5 +515,61 @@ mod tests {
             None,
             "id longer than 128 bytes must be skipped even when constructed via struct literal"
         );
+    }
+
+    #[test]
+    fn default_edit_bindings_use_platform_primary_and_stay_separate() {
+        let bindings = HotkeyBindings::new();
+        assert!(bindings.bindings().is_empty());
+        let primary = super::platform_primary_modifiers();
+        for (key, action) in [
+            (
+                HotkeyKey::Character('c'),
+                HotkeyAction::CopySelectedOverlays,
+            ),
+            (HotkeyKey::Character('x'), HotkeyAction::CutSelectedOverlays),
+            (HotkeyKey::Character('v'), HotkeyAction::PasteOverlays),
+            (
+                HotkeyKey::Character('d'),
+                HotkeyAction::DuplicateSelectedOverlays,
+            ),
+            (HotkeyKey::Character('a'), HotkeyAction::SelectAllOverlays),
+        ] {
+            assert_eq!(bindings.default_action_for(key, primary), Some(action));
+            assert_eq!(
+                bindings.default_action_for(key, Modifiers::default()),
+                None,
+                "plain keys must not trigger default edits"
+            );
+            assert_eq!(
+                bindings.action_for(key, primary),
+                None,
+                "defaults are not explicit bindings"
+            );
+        }
+        for key in [HotkeyKey::Delete, HotkeyKey::Backspace] {
+            assert_eq!(
+                bindings.default_action_for(key, Modifiers::default()),
+                Some(HotkeyAction::DeleteSelectedOverlays)
+            );
+            assert_eq!(
+                bindings.default_action_for(key, primary),
+                None,
+                "Delete/Backspace defaults are not primary-modified"
+            );
+        }
+        let disabled = bindings.clone().with_builtin_enabled(false);
+        assert_eq!(
+            disabled.default_action_for(HotkeyKey::Character('c'), primary),
+            None,
+            "builtin_enabled(false) also disables default edits"
+        );
+        let defaults = HotkeyBindings::default_bindings();
+        assert_eq!(defaults.len(), 7);
+        for (index, first) in defaults.iter().enumerate() {
+            for second in &defaults[index + 1..] {
+                assert_ne!((first.key, first.modifiers), (second.key, second.modifiers));
+            }
+        }
     }
 }

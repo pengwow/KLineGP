@@ -68,8 +68,9 @@ pub use text::{
 pub use theme::{hsla, rgba};
 pub use view::{
     AUTO_LOAD_OLDER_EDGE_BARS, ChartConfig, ChartCoordinate, FrameStats, KLineChartView,
-    OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT, OverlayHandleRect, OverlayToolbarAction,
-    OverlayToolbarButtonLayout, OverlayToolbarLayout, PaneInsert,
+    OVERLAY_TOOLBAR_BUTTON_WIDTH, OVERLAY_TOOLBAR_HEIGHT, OverlayClipboardError, OverlayHandleRect,
+    OverlayToolbarAction, OverlayToolbarButtonLayout, OverlayToolbarLayout, PaneInsert,
+    PasteOffset,
 };
 pub use workspace_store::{
     RestoreOptions, RestoreReport, RestoreStrategy, SkippedIndicator, WORKSPACE_FORMAT_VERSION,
