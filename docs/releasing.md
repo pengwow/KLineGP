@@ -40,6 +40,8 @@ workspace 内的所有 crate 共用同一个版本；crates.io 发布清单是 `
 | `dry_run` | `true` | 只跑检查、递增、提交与打包（提交只存在于临时 runner 上），不推送、不发布 |
 | `extra_notes` | Markdown 字符串（可选） | 追加到自动生成的 `### Changes` 之后的附加说明（例如 `### Compatibility` 兼容性清单），同时写入 `CHANGELOG.md` 新版本段与 GitHub Release 说明 |
 
+> `extra_notes` 包含多行 Markdown 时，请通过 API 或 `gh workflow run release.yml --ref main -f bump=minor -f extra_notes="$(cat notes.md)"` 传入；GitHub Actions 网页端的 string 输入框是单行的，直接粘贴多行内容会把换行折叠成空格。
+
 ## 一次成功运行会做什么
 
 1. 运行与 `ci.yml` 对应的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试（使用 `--tests` 跑全部测试目标）、依赖守卫、发布脚本单测与文档站单元测试（`npm ci && npm run test:unit`）。
