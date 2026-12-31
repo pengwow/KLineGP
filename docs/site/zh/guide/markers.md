@@ -192,7 +192,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 - 标记可以指向有效布局中的任意窗格，但锚定只使用该窗格的主价格轴；次级 Y 轴不锚定标记。因最大化其他窗格而被隐藏的窗格在该帧跳过。
 - 只有三种内置形状（`Bubble`、`Dot`、`Flag`）；不支持自定义形状、图标、图片、富文本或动画，Dot 有意不绘制标签文本。
 - 颜色为 8 色 `series_palette` 的 `OverlayColor::Palette(index)` 或 `OverlayColor::Custom(Color)` RGBA。
-- 键盘导航（`[`/`]`）与固定详情卡片仅 GPUI 支持；TUI 没有固定详情卡片、标记键盘导航或 `ChartLinkGroup` 联动（见[终端 TUI](terminal.md)）。不提供 Tab 聚焦、逐标记无障碍语义或程序化打开/选择 API。
+- 键盘导航（`[`/`]`）、悬停摘要卡片与固定详情卡片仅 GPUI 支持；TUI 会跟踪标记悬停状态但不绘制悬停摘要卡片，也没有固定详情卡片、标记键盘导航或 `ChartLinkGroup` 联动（见[终端 TUI](terminal.md)）。不提供 Tab 聚焦、逐标记无障碍语义或程序化打开/选择 API。
 - 标记不写入 `overlay_store` 或 `workspace_store`。`Series` 变化后宿主必须按时间语义重新提交标记；失效锚点在该帧跳过。如需持久化，请使用宿主侧的 `marker_store`。
 - 卡片文本按估算宽度截断且不支持滚动；高密度标记可能在绘图区边缘被跳过。
 

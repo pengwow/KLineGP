@@ -192,7 +192,7 @@ See [Events](events.md) for payloads, dispatch order and subscription APIs. Host
 - Markers can target any pane in the effective layout, but anchoring uses only that pane's primary price axis; secondary Y axes do not anchor markers. Panes hidden by maximizing another pane are skipped for the frame.
 - Only the three built-in shapes are available (`Bubble`, `Dot`, `Flag`); there are no custom shapes, icons, images, rich text or animations, and Dot intentionally draws no label text.
 - Colours are `OverlayColor::Palette(index)` for the 8-colour `series_palette` or `OverlayColor::Custom(Color)` RGBA.
-- Keyboard navigation (`[`/`]`) and pinned detail cards are GPUI-only; the TUI has no fixed detail card, keyboard marker navigation or `ChartLinkGroup` linking (see [Terminal TUI](terminal.md)). There is no Tab focus, per-marker accessibility semantics or programmatic open/select API.
+- Keyboard navigation (`[`/`]`), hover summary cards and pinned detail cards are GPUI-only; the TUI tracks marker hover state without drawing a hover summary card, and has no fixed detail card, keyboard marker navigation or `ChartLinkGroup` linking (see [Terminal TUI](terminal.md)). There is no Tab focus, per-marker accessibility semantics or programmatic open/select API.
 - Markers are not written to `overlay_store` or `workspace_store`. After the `Series` changes the host must re-submit markers according to time semantics; stale anchors are skipped for the frame. Use `marker_store` (host-side) if persistence is needed.
 - Card text uses estimated widths and truncation, with no scrolling; dense markers may be skipped at the plot edges.
 

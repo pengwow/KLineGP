@@ -14,7 +14,7 @@ description: "终端只读分析指南：klinegp-tui 与 klinegp CLI 的安装�
 | 场景渲染 | 同一套 core 场景：主图 + 成交量两窗格、MA(20)/MA(60)/VOL、蜡烛、坐标轴、图例、LOD、truecolor/256/16/mono 调色板与 CJK 宽度文本 | 只读渲染端；不新增终端专属图表语义 |
 | 十字光标与 tooltip | 键盘 `H`/`L`/`K`/`J` 与 `c`、指针悬停；图例数值与 tooltip 来自共享场景 | 只读；不固定 tooltip |
 | Overlay | 宿主通过 `replace_overlays` 提供列表；点击或 `set_selected_overlay` 选择单个 | 终端内不创建、不拖动、不编辑锚点或文本、不持久化 |
-| 事件 Marker | 宿主通过 `replace_markers` 提供列表；0.8.0 通过 `layout_marker_frame_panes` 在每个有效窗格上布局并命中测试标记，通过共享 core 场景渲染 `Bubble`/`Dot`/`Flag` 形状与调色板或自定义 RGBA 颜色，并为带 `detail` 的 Marker 显示悬停预览 | 不显示固定详情卡片、不支持固定、编辑或标记键盘导航 |
+| 事件 Marker | 宿主通过 `replace_markers` 提供列表；0.8.0 通过 `layout_marker_frame_panes` 在每个有效窗格上布局并命中测试标记，通过共享 core 场景渲染 `Bubble`/`Dot`/`Flag` 形状与调色板或自定义 RGBA 颜色，并为带 `detail` 的 Marker 更新悬停状态（不绘制可见的悬停摘要或卡片） | 不显示固定详情卡片、不支持固定、编辑或标记键盘导航 |
 | Marker 键盘导航与视图联动 | 不支持 | `PreviousMarker`/`NextMarker` 与 `ChartLinkGroup` 仅 GPUI 支持；TUI 没有 `HotkeyAction` 标记导航，也没有组联动 |
 | Marker 持久化 | 仅宿主侧：宿主可用 `klinegp::marker_store` v1 JSON | 未接入 CLI/TUI；宿主自行校验、存储并通过 `replace_markers` 重新提交标记 |
 | 鼠标 | 移动悬停十字光标或 Marker 气泡；左键选择 Overlay | 无拖拽编辑、滚轮缩放或完整鼠标交互 |
@@ -44,7 +44,7 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 
 ## 宿主提供的 Overlay 与 Marker
 
-两个列表均由宿主拥有；终端应用只做校验、保存与渲染。`replace_overlays` 委托给 `ChartState`，`replace_markers` 通过 `validate_markers` 校验；被拒绝的输入不会改动之前的列表与悬停状态。替换 Marker 列表时，若悬停 id 不再存在或没有 `detail`，悬停会被清除。标记可以指向有效布局中的任意窗格（默认 `PaneId(0)`）；TUI 使用多窗格 core 入口布局它们并对最终布局做命中测试，因此因最大化其他窗格而被隐藏的窗格在该帧没有标记悬停。三种形状与自定义 RGBA 颜色都通过同一套 core 场景渲染；低色数终端按既有颜色模式规则量化自定义 RGB。TUI 不实现固定详情卡片、标记键盘导航或视图联动。
+两个列表均由宿主拥有；终端应用只做校验、保存与渲染。`replace_overlays` 委托给 `ChartState`，`replace_markers` 通过 `validate_markers` 校验；被拒绝的输入不会改动之前的列表与悬停状态。替换 Marker 列表时，若悬停 id 不再存在或没有 `detail`，悬停会被清除。标记可以指向有效布局中的任意窗格（默认 `PaneId(0)`）；TUI 使用多窗格 core 入口布局它们并对最终布局做命中测试，因此因最大化其他窗格而被隐藏的窗格在该帧没有标记悬停。三种形状与自定义 RGBA 颜色都通过同一套 core 场景渲染；低色数终端按既有颜色模式规则量化自定义 RGB。TUI 会跟踪标记悬停状态（`hovered_marker()`），但不绘制可见的悬停摘要；固定详情卡片、标记键盘导航与视图联动在 TUI 中均未实现。
 
 ```rust
 use klinegp_core::{

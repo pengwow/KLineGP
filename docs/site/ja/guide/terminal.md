@@ -14,7 +14,7 @@ description: "klinegp-tui と klinegp CLI による読み取り専用の端末�
 | シーン描画 | 同一の core シーン：メイン + 出来高の 2 ペイン、MA(20)/MA(60)/VOL、ローソク、軸、凡例、LOD、truecolor/256/16/mono パレット、CJK 対応テキスト | 読み取り専用レンダラー。端末専用のチャート意味論はなし |
 | 十字カーソルとツールチップ | キーボード `H`/`L`/`K`/`J` と `c`、ポインターホバー。凡例値とツールチップは共有シーンから | 読み取り専用。ツールチップの固定表示なし |
 | Overlay | `replace_overlays` でホスト提供リストを設定。クリックまたは `set_selected_overlay` で 1 件選択 | 端末内での作成、ドラッグ、アンカー/テキスト編集、永続化なし |
-| イベント Marker | `replace_markers` でホスト提供リストを設定。0.8.0 は `layout_marker_frame_panes` を通じてすべての実効ペインで Marker をレイアウトしヒットテストし、共有 core シーンを通じて `Bubble`/`Dot`/`Flag` 形状とパレットまたはカスタム RGBA 色を描画し、`detail` 付き Marker のホバープレビューを表示 | 詳細カード固定表示なし、ピン留めなし、編集なし、Marker 単位のキーボード移動なし |
+| イベント Marker | `replace_markers` でホスト提供リストを設定。0.8.0 は `layout_marker_frame_panes` を通じてすべての実効ペインで Marker をレイアウトしヒットテストし、共有 core シーンを通じて `Bubble`/`Dot`/`Flag` 形状とパレットまたはカスタム RGBA 色を描画し、`detail` 付き Marker のホバー状態を更新（表示されるホバー概要やカードなし） | 詳細カード固定表示なし、ピン留めなし、編集なし、Marker 単位のキーボード移動なし |
 | Marker のキーボード移動とビューリンク | 非対応 | `PreviousMarker`/`NextMarker` と `ChartLinkGroup` は GPUI 専用。TUI には `HotkeyAction` の Marker 移動もグループリンクもありません |
 | Marker の永続化 | ホスト側のみ：`klinegp::marker_store` v1 JSON をホストが利用可能 | CLI/TUI には配線されていません。ホストが検証・保存し、`replace_markers` で再提出します |
 | マウス | 移動で十字カーソルまたは Marker バブルをホバー。左クリックで Overlay を選択 | ドラッグ編集、ホイールズーム、完全なマウス操作なし |
@@ -44,7 +44,7 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 
 ## ホスト提供の Overlay と Marker
 
-両リストはホストが所有し、端末アプリは検証、保持、描画のみを行います。`replace_overlays` は `ChartState` に委譲し、`replace_markers` は `validate_markers` で検証します。拒否された入力は以前のリストとホバー状態を変更しません。Marker リスト置換時、存在しない id または `detail` のない id のホバーは解除されます。Marker は実効レイアウト内の任意のペインを対象とできます（既定 `PaneId(0)`）。TUI はマルチペインの core 入口でレイアウトし、最終レイアウトに対してヒットテストするため、別のペインを最大化して隠れているペインにはそのフレームで Marker ホバーがありません。3 つの形状すべてとカスタム RGBA 色は同じ core シーンを通じて描画され、低色数の端末は既存のカラーモード規則に従ってカスタム RGB を量子化します。固定詳細カード、キーボードによる Marker 移動、ビューリンクは TUI に実装されていません。
+両リストはホストが所有し、端末アプリは検証、保持、描画のみを行います。`replace_overlays` は `ChartState` に委譲し、`replace_markers` は `validate_markers` で検証します。拒否された入力は以前のリストとホバー状態を変更しません。Marker リスト置換時、存在しない id または `detail` のない id のホバーは解除されます。Marker は実効レイアウト内の任意のペインを対象とできます（既定 `PaneId(0)`）。TUI はマルチペインの core 入口でレイアウトし、最終レイアウトに対してヒットテストするため、別のペインを最大化して隠れているペインにはそのフレームで Marker ホバーがありません。3 つの形状すべてとカスタム RGBA 色は同じ core シーンを通じて描画され、低色数の端末は既存のカラーモード規則に従ってカスタム RGB を量子化します。TUI は Marker のホバー状態（`hovered_marker()`）を追跡しますが、表示されるホバー概要は描画しません。固定詳細カード、キーボードによる Marker 移動、ビューリンクは TUI に実装されていません。
 
 ```rust
 use klinegp_core::{

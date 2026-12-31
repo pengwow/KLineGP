@@ -14,7 +14,7 @@ description: "klinegp-tui와 klinegp CLI로 읽기 전용 터미널 분석: 설�
 | 씬 렌더링 | 동일한 core 씬: 메인 + 거래량 2개 페인, MA(20)/MA(60)/VOL, 캔들, 축, 범례, LOD, truecolor/256/16/mono 팔레트, CJK 인식 텍스트 | 읽기 전용 렌더러; 터미널 전용 차트 의미 없음 |
 | 십자 커서와 툴팁 | 키보드 `H`/`L`/`K`/`J`와 `c`, 포인터 호버; 범례 값과 툴팁은 공유 씬에서 | 읽기 전용; 고정 툴팁 없음 |
 | Overlay | `replace_overlays`로 호스트 제공 목록 설정; 클릭 또는 `set_selected_overlay`로 하나 선택 | 터미널 내 생성, 드래그, 앵커/텍스트 편집, 영속화 없음 |
-| 이벤트 Marker | `replace_markers`로 호스트 제공 목록 설정; 0.8.0은 `layout_marker_frame_panes`로 모든 유효 패널에 Marker를 배치하고 히트 테스트하며, 공유 core 씬을 통해 `Bubble`/`Dot`/`Flag` 모양과 팔레트 또는 사용자 지정 RGBA 색상을 렌더링하고 `detail`이 있는 Marker는 호버 미리보기 | 고정 상세 카드, 고정하기, 편집, Marker 단위 키보드 탐색 없음 |
+| 이벤트 Marker | `replace_markers`로 호스트 제공 목록 설정; 0.8.0은 `layout_marker_frame_panes`로 모든 유효 패널에 Marker를 배치하고 히트 테스트하며, 공유 core 씬을 통해 `Bubble`/`Dot`/`Flag` 모양과 팔레트 또는 사용자 지정 RGBA 색상을 렌더링하고 `detail`이 있는 Marker의 호버 상태를 갱신(보이는 호버 요약이나 카드 없음) | 고정 상세 카드, 고정하기, 편집, Marker 단위 키보드 탐색 없음 |
 | Marker 키보드 탐색과 뷰 연결 | 지원 안 함 | `PreviousMarker`/`NextMarker`와 `ChartLinkGroup`은 GPUI 전용; TUI에는 `HotkeyAction` Marker 탐색도 그룹 연결도 없음 |
 | Marker 영속화 | 호스트 측 전용: `klinegp::marker_store` v1 JSON을 호스트가 사용 가능 | CLI/TUI에 연결되지 않음; 호스트가 검증, 저장, `replace_markers`로 재제출 |
 | 마우스 | 이동으로 십자 커서 또는 Marker 버블 호버; 왼쪽 클릭으로 Overlay 선택 | 드래그 편집, 휠 확대/축소, 전체 마우스 상호작용 없음 |
@@ -44,7 +44,7 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 
 ## 호스트 제공 Overlay와 Marker
 
-두 목록 모두 호스트가 소유합니다. 터미널 앱은 검증, 저장, 렌더링만 합니다. `replace_overlays`는 `ChartState`로 위임하고 `replace_markers`는 `validate_markers`로 검증합니다. 거부된 입력은 이전 목록과 호버 상태를 변경하지 않습니다. Marker 목록을 교체할 때 더 이상 존재하지 않거나 `detail`이 없는 id의 호버는 해제됩니다. Marker는 유효 레이아웃의 모든 패널(기본값 `PaneId(0)`)을 대상으로 할 수 있으며, TUI는 다중 패널 core 진입점으로 배치하고 최종 레이아웃을 히트 테스트하므로 다른 패널을 최대화하여 숨겨진 패널은 해당 프레임에서 Marker 호버가 없습니다. 세 가지 모양과 사용자 지정 RGBA 색상은 모두 같은 core 씬을 통해 렌더링되며, 저색상 터미널은 기존 색상 모드 규칙에 따라 사용자 지정 RGB를 양자화합니다. 고정 상세 카드, 키보드 Marker 탐색, 뷰 연결은 TUI에 구현되어 있지 않습니다.
+두 목록 모두 호스트가 소유합니다. 터미널 앱은 검증, 저장, 렌더링만 합니다. `replace_overlays`는 `ChartState`로 위임하고 `replace_markers`는 `validate_markers`로 검증합니다. 거부된 입력은 이전 목록과 호버 상태를 변경하지 않습니다. Marker 목록을 교체할 때 더 이상 존재하지 않거나 `detail`이 없는 id의 호버는 해제됩니다. Marker는 유효 레이아웃의 모든 패널(기본값 `PaneId(0)`)을 대상으로 할 수 있으며, TUI는 다중 패널 core 진입점으로 배치하고 최종 레이아웃을 히트 테스트하므로 다른 패널을 최대화하여 숨겨진 패널은 해당 프레임에서 Marker 호버가 없습니다. 세 가지 모양과 사용자 지정 RGBA 색상은 모두 같은 core 씬을 통해 렌더링되며, 저색상 터미널은 기존 색상 모드 규칙에 따라 사용자 지정 RGB를 양자화합니다. TUI는 마커 호버 상태(`hovered_marker()`)를 추적하지만 보이는 호버 요약을 그리지 않으며, 고정 상세 카드, 키보드 Marker 탐색, 뷰 연결은 TUI에 구현되어 있지 않습니다.
 
 ```rust
 use klinegp_core::{
