@@ -91,9 +91,7 @@ pub(crate) fn adjacent_marker(
                 .iter()
                 .enumerate()
                 .find(|(_, marker)| marker.id == bubble.id)?;
-            if marker.detail.is_none() {
-                return None;
-            }
+            marker.detail.as_ref()?;
             let time_ms = match marker.anchor {
                 MarkerAnchor::Bar { time_ms, .. } | MarkerAnchor::Point { time_ms, .. } => time_ms,
             };
