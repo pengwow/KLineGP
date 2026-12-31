@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -385,6 +386,8 @@ pub struct PreviewApp {
     /// 自定义热键回调只入队动作 id，由 `hotkey_task` 定时消费并更新 View。
     pending_hotkeys: Arc<Mutex<Vec<String>>>,
     hotkey_task: Option<Task<()>>,
+    /// `HistoryChanged` 只置脏标记，由同一个 50 ms 轮询通知 PreviewApp 刷新 Undo/Redo 按钮。
+    history_dirty: Arc<AtomicBool>,
     /// 宿主操作/自定义热键的轻量反馈（显示为底部浮层提示）。
     notice: Option<SharedString>,
 }
@@ -1353,6 +1356,7 @@ fn new_workbench_chart(
     selection: &IndicatorSelection,
     catalog: &Arc<IndicatorCatalog>,
     pending_hotkeys: &Arc<Mutex<Vec<String>>>,
+    history_dirty: &Arc<AtomicBool>,
     seed_demo: bool,
     cx: &mut Context<PreviewApp>,
 ) -> Entity<KLineChartView> {
@@ -1372,15 +1376,21 @@ fn new_workbench_chart(
                 .expect("bundled STEPBAND must build from the shared catalog");
         }
         let _ = view.set_hotkeys(build_demo_hotkeys());
-        // 事件回调是 Fn(&ChartEvent) 且不得重入修改 View：只把动作 id 入队，由宿主定时任务消费。
+        // 事件回调是 Fn(&ChartEvent) 且不得重入修改 View：热键只入队，历史变化只置脏，
+        // 统一由宿主 50 ms 轮询在安全时机消费。
         let queue = Arc::clone(pending_hotkeys);
-        view.subscribe_chart_events(move |event| {
-            if let ChartEvent::CustomHotkey { id } = event {
+        let history_dirty = Arc::clone(history_dirty);
+        view.subscribe_chart_events(move |event| match event {
+            ChartEvent::CustomHotkey { id } => {
                 let mut pending = queue
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 pending.push(id.to_string());
             }
+            ChartEvent::HistoryChanged { .. } => {
+                history_dirty.store(true, Ordering::Relaxed);
+            }
+            _ => {}
         });
         // 嵌入预览（文档中心首页终端）保持精简，不预置演示画线，避免样式面板默认弹出遮挡小图。
         if seed_demo {
@@ -1473,6 +1483,33 @@ pub(crate) fn action_button(
         })
         .focus_visible(|style| style.border_color(rgb(FOCUS_RING)))
         .child(label)
+}
+
+/// 历史按钮沿用操作按钮外观；不可用时降低不透明度，点击仍给出“没有可撤销/可重做”的提示。
+fn history_action_button(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    enabled: bool,
+) -> Stateful<Div> {
+    let button = action_button(id, label, false);
+    if enabled { button } else { button.opacity(0.4) }
+}
+
+/// Undo/Redo 成功与空栈时的本地化提示文本（纯映射，便于单测）。
+fn history_action_notice(redo: bool, changed: bool, locale: Locale) -> &'static str {
+    let en = match (redo, changed) {
+        (false, true) => "Undid last overlay edit",
+        (false, false) => "Nothing to undo",
+        (true, true) => "Redid last overlay edit",
+        (true, false) => "Nothing to redo",
+    };
+    let zh = match (redo, changed) {
+        (false, true) => "已撤销上一步画线编辑",
+        (false, false) => "没有可撤销的操作",
+        (true, true) => "已重做上一步画线编辑",
+        (true, false) => "没有可重做的操作",
+    };
+    localized(locale, en, zh)
 }
 
 fn sync_document_language(locale: Locale) {
@@ -1594,6 +1631,7 @@ impl PreviewApp {
         let playback = PlaybackState::new(&state, &series);
         let catalog = data::build_demo_catalog();
         let pending_hotkeys = Arc::new(Mutex::new(Vec::new()));
+        let history_dirty = Arc::new(AtomicBool::new(false));
         let chart = new_workbench_chart(
             series,
             config,
@@ -1602,6 +1640,7 @@ impl PreviewApp {
             &state.indicators,
             &catalog,
             &pending_hotkeys,
+            &history_dirty,
             embed_mode.is_none(),
             cx,
         );
@@ -1632,6 +1671,7 @@ impl PreviewApp {
             catalog,
             pending_hotkeys,
             hotkey_task: None,
+            history_dirty,
             notice: None,
         };
         app.sync_symbol_meta(cx);
@@ -1639,9 +1679,11 @@ impl PreviewApp {
         app
     }
 
-    /// 周期 50 ms 消费自定义热键动作队列；回调本身只入队，这里在安全时机修改 View。
+    /// 周期 50 ms 消费自定义热键动作队列与历史脏标记；回调本身只入队/置脏，这里在安全时机
+    /// 修改 View 或通知顶栏刷新 Undo/Redo 按钮。
     fn spawn_hotkey_loop(&mut self, cx: &mut Context<Self>) {
         let pending = Arc::clone(&self.pending_hotkeys);
+        let history_dirty = Arc::clone(&self.history_dirty);
         let task = cx.spawn(async move |weak, cx| {
             loop {
                 cx.background_executor()
@@ -1653,11 +1695,15 @@ impl PreviewApp {
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     std::mem::take(&mut *queue)
                 };
-                if actions.is_empty() {
+                let history_changed = history_dirty.swap(false, Ordering::Relaxed);
+                if actions.is_empty() && !history_changed {
                     continue;
                 }
                 let alive = weak
                     .update(cx, |app, cx| {
+                        if history_changed {
+                            cx.notify();
+                        }
                         for action in actions {
                             app.handle_custom_hotkey_action(&action, cx);
                         }
@@ -1680,6 +1726,20 @@ impl PreviewApp {
                 cx,
             ),
         }
+    }
+
+    /// 宿主提供的撤销入口：Undo/Redo 没有默认快捷键，由顶栏按钮调用 View API。
+    fn undo_overlay_edit(&mut self, cx: &mut Context<Self>) {
+        let changed = self.chart.update(cx, |chart, cx| chart.undo(cx));
+        let text = history_action_notice(false, changed, self.state.locale);
+        self.set_notice(text, cx);
+    }
+
+    /// 宿主提供的重做入口；门禁与通知方式同 Undo。
+    fn redo_overlay_edit(&mut self, cx: &mut Context<Self>) {
+        let changed = self.chart.update(cx, |chart, cx| chart.redo(cx));
+        let text = history_action_notice(true, changed, self.state.locale);
+        self.set_notice(text, cx);
     }
 
     fn set_notice(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -2146,6 +2206,7 @@ impl PreviewApp {
             &self.state.indicators,
             &self.catalog,
             &self.pending_hotkeys,
+            &self.history_dirty,
             self.embed_mode.is_none(),
             cx,
         );
@@ -3367,6 +3428,22 @@ impl PreviewApp {
         let fullscreen =
             action_button("preview-fullscreen", self.both("Fullscreen", "全屏"), false)
                 .on_click(cx.listener(|_view, _, _, _| toggle_fullscreen()));
+        let can_undo = self.chart.read(cx).can_undo();
+        let can_redo = self.chart.read(cx).can_redo();
+        let undo =
+            history_action_button("preview-undo-overlay", self.both("Undo", "撤销"), can_undo)
+                .aria_label(self.both(
+                    "Undo last overlay edit (no default shortcut)",
+                    "撤销上一步画线编辑（无默认快捷键）",
+                ))
+                .on_click(cx.listener(|view, _, _, cx| view.undo_overlay_edit(cx)));
+        let redo =
+            history_action_button("preview-redo-overlay", self.both("Redo", "重做"), can_redo)
+                .aria_label(self.both(
+                    "Redo last overlay edit (no default shortcut)",
+                    "重做上一步画线编辑（无默认快捷键）",
+                ))
+                .on_click(cx.listener(|view, _, _, cx| view.redo_overlay_edit(cx)));
 
         let mut actions = div().flex().items_center().gap(px(5.));
         if compact {
@@ -3389,6 +3466,8 @@ impl PreviewApp {
             actions = actions.flex_wrap().gap_y(px(4.));
         }
         actions = actions
+            .child(undo)
+            .child(redo)
             .child(indicators)
             .child(timezone)
             .child(settings)
@@ -3783,6 +3862,15 @@ impl PreviewApp {
                     .child(self.both(
                         "Hotkeys: b cycles STEPBAND UPPER style; Ctrl+L clears unlocked overlays. Style presets cycle Default → Accent → Alternate.",
                         "热键：b 切换 STEPBAND 上轨样式；Ctrl+L 清除未锁定画线。样式预设按 默认 → 强调 → 粗线 循环。",
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(MUTED))
+                    .child(self.both(
+                        "Undo / Redo have no default shortcut: use the Undo / Redo buttons in the top action bar. Web selection: Ctrl+click to toggle, Shift+drag to marquee; Ctrl+C/X/V/D edit overlays.",
+                        "撤销 / 重做没有默认快捷键：请使用顶栏的“撤销 / 重做”按钮。Web 端选择：Ctrl+点击切换多选、Shift+拖动框选；Ctrl+C/X/V/D 编辑画线。",
                     )),
             )
             .child(
@@ -4326,6 +4414,26 @@ impl Render for PreviewApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_notice_is_localized_and_distinguishes_noop() {
+        assert_eq!(
+            history_action_notice(false, true, Locale::EnUs),
+            "Undid last overlay edit"
+        );
+        assert_eq!(
+            history_action_notice(false, false, Locale::EnUs),
+            "Nothing to undo"
+        );
+        assert_eq!(
+            history_action_notice(true, true, Locale::ZhCn),
+            "已重做上一步画线编辑"
+        );
+        assert_eq!(
+            history_action_notice(true, false, Locale::ZhCn),
+            "没有可重做的操作"
+        );
+    }
 
     #[test]
     fn pane_ratios_matches_the_layout_formula() {
