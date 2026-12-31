@@ -12,7 +12,7 @@
 | Event markers | Host-provided list through `replace_markers`; 0.8.0 lays out and hit-tests markers on every effective pane via `layout_marker_frame_panes`, renders `Bubble`/`Dot`/`Flag` shapes and palette or custom RGBA colours through the shared core scene, and updates hover state for markers with `detail` (no visible hover summary or card) | No fixed detail card, pinning, editing or keyboard marker navigation |
 | Marker keyboard navigation and view linking | Not supported | `PreviousMarker`/`NextMarker` and `ChartLinkGroup` are GPUI-only; the TUI has no `HotkeyAction` marker navigation and no group linking |
 | Marker persistence | Host-side only: `klinegp::marker_store` v1 JSON is available to the host | Not wired into the CLI/TUI; the host validates, stores and re-submits markers with `replace_markers` |
-| Mouse | Move hovers the crosshair or a marker bubble; left click selects an overlay | No drag editing, wheel zoom or full mouse interaction |
+| Mouse | Move hovers the crosshair or a marker shape (a Dot also hits when its 8px rectangle overlaps the cell); left click selects an overlay | No drag editing, wheel zoom or full mouse interaction |
 | Controls | Play/pause, speed 1×/4×/16×, dark/light theme, nine-period cycle, reset, pan, zoom, follow | Synthetic playback only in the CLI; the host owns real data |
 | Host updates | `apply_tick` and `apply_bar` forward to `Series` and refresh indicators | The host aligns ticks to bar buckets and owns the feed |
 | Snapshots | `--once` and `--ansi` keep the 0.5.0 byte output for default flags | `--play`/`--speed` are rejected with `--csv` |
@@ -35,7 +35,7 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 - `Space` toggles synthetic playback; `s` cycles speed 1× → 4× → 16×; `t` toggles the dark/light theme; `p` cycles the nine display periods; `r` resets data and viewport.
 - `h`/`l`, `a`/`d` or the arrow keys pan; `+`/`=` and `-`/`_` zoom in one-cell steps; `f` follows the latest bar; `q`, `Esc` or `Ctrl-C` quits.
 - `H`/`L`/`K`/`J` move the crosshair one visible bar left/right or one cell up/down; `c` clears it. Panning, zooming, resetting, changing period and host data updates clear stale focus.
-- Mouse move maps the cell centre to the main plot: a marker bubble with `detail` wins over the crosshair, otherwise the crosshair snaps to the nearest bar. Left click selects the topmost overlay under the pointer, and clicking empty plot space clears the selection. Leaving the area or losing terminal focus clears pointer state.
+- Mouse move maps the cell centre to the main plot: a marker shape with `detail` wins over the crosshair, otherwise the crosshair snaps to the nearest bar. Dot markers are only 8px wide, so when the cell-centre hit finds no marker the TUI also matches any Dot whose 8px hit rectangle strictly overlaps the hovered cell — every visibly drawn dot has a hoverable cell, while Bubble/Flag hit areas stay cell-centre only. Left click selects the topmost overlay under the pointer, and clicking empty plot space clears the selection. Leaving the area or losing terminal focus clears pointer state.
 
 ## Host-provided overlays and markers
 
