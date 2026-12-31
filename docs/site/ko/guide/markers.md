@@ -117,7 +117,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 
 - **Bubble**(기본값): 12px 텍스트, 높이 22px, 좌우 패딩 8px, 모서리 반경 11px, 앵커까지 간격 8px, 리더 선 1px. 레이블은 앵커 x에 가운데 정렬되고 가로로 그리기 영역 안쪽 4px에 클램프됩니다. Above 상단은 `anchor.y - 8 - 22`, Below 상단은 `anchor.y + 8`입니다. Bubble은 레이블 모양이며 회피에 참여합니다.
 - **Dot**: 앵커 투영 지점에 중심을 둔 고정 `8 × 8` 점(반지름 4)입니다. 텍스트도 리더도 그리지 않고 다른 모양을 회피하거나 밀어내지 않으며, 히트 직사각형은 점의 경계 상자입니다. `label`은 여전히 필요하며 세부 카드 제목 폴백으로 사용됩니다.
-- **Flag**: 간결한 직사각형 레이블로 높이 18px, 좌우 패딩 6px, 모서리 반경 2px이며 앵커 x에 가운데 정렬되고 가로로 그리기 영역 안쪽 4px에 클램프됩니다. 같은 8px 간격을 사용하고 긴 리더 대신 1px 짧은 줄기를 씁니다. Flag는 레이블 모양이며 회피에 참여합니다.
+- **Flag**: 간결한 직사각형 레이블로 높이 18px, 좌우 패딩 6px, 모서리 반경 2px이며 앵커 x에 가운데 정렬되고 가로로 그리기 영역 안쪽 4px에 클램프됩니다. 같은 8px 간격과 Bubble과 동일한 1px 앵커-레이블 리더 선을 사용합니다. Flag는 레이블 모양이며 회피에 참여합니다.
 - `klinegp-core`가 내보내는 기하 상수: `MARKER_DOT_DIAMETER` (8.0), `MARKER_FLAG_HEIGHT` (18.0), `MARKER_FLAG_PAD_X` (6.0), `MARKER_FLAG_RADIUS` (2.0), `MARKER_BUBBLE_HEIGHT` (22.0), `MARKER_BUBBLE_PAD_X` (8.0), `MARKER_BUBBLE_RADIUS` (11.0), `MARKER_ANCHOR_GAP` (8.0), `MARKER_STACK_GAP` (4.0), `MARKER_EDGE_MARGIN` (4.0), `MARKER_LEADER_WIDTH` (1.0).
 - 회피는 `(pane, side)`별로 그룹화됩니다. 서로 다른 패널의 마커는 충돌하지 않으며 각 패널은 `Above`와 `Below` 그룹으로 나뉩니다. 레이블 모양(Bubble과 Flag)은 **호스트 목록 순서**대로 하나씩 배치됩니다. 직사각형이 이미 배치된 것과 교차하면, 그리기 영역의 4px 안쪽 여백을 넘거나 벗어날 때까지 앵커에서 멀리 밀려납니다. 같은 높이일 때 각 단계는 모양 자체의 높이에 `MARKER_STACK_GAP`을 더한 값입니다(Bubble 26px, Flag 22px). 높이가 섞인 경우 블로커의 바깥쪽 가장자리가 기준입니다. Above 상단 = `blocker.top - MARKER_STACK_GAP - own height`, Below 상단 = `blocker.bottom + MARKER_STACK_GAP`이며 이웃 사이에 최소 4px를 유지합니다. 공간이 없는 마커는 해당 프레임에서 건너뛰어지고(`no_slot`), 결코 반대쪽으로 뒤집히지 않으며 이미 배치된 모양을 이동시키지 않습니다. Dot은 다른 모양을 회피하지도 막지도 않으므로 점과 레이블이 겹칠 수 있습니다.
 - `plot.width - 2 × 4px`보다 넓은 레이블은 건너뛰어지고 `too_wide`로 집계됩니다.
@@ -143,7 +143,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 | `skipped_no_slot` | 그리기 영역 안에 회피 위치가 없음. |
 | `max_stack_depth` | 하나의 `(pane, side)`에 성공적으로 배치된 레이블 모양의 최대 수(첫 항목 포함). 레이블 모양이 없으면 0. 배치 수이며 충돌 체인 깊이에 대한 주장이 아닙니다. |
 
-- 모든 프레임의 불변식: `total == placed + skipped`, `skipped == skipped_* 필드의 합`, `placed == bubbles + dots + flags`.
+- 모든 프레임의 불변식: `total == placed + skipped`, `skipped == sum of skipped_* fields`, `placed == bubbles + dots + flags`.
 - 생명주기: `layout_marker_frame*`은 통계를 `MarkerFrameLayout.stats`에 붙이고, `BuiltScene.marker_layout`이 씬과 함께 캐시합니다. `replace_markers`/`clear_markers`와 뷰포트 변경은 통계를 초기화하지 않으며 다음 성공한 prepaint 이후 갱신됩니다. 씬 캐시를 지우는 레이아웃 변경은 씬이 다시 빌드될 때까지 기본값을 반환합니다.
 
 ## 인터랙션

@@ -17,7 +17,7 @@ description: "终端只读分析指南：klinegp-tui 与 klinegp CLI 的安装�
 | 事件 Marker | 宿主通过 `replace_markers` 提供列表；0.8.0 通过 `layout_marker_frame_panes` 在每个有效窗格上布局并命中测试标记，通过共享 core 场景渲染 `Bubble`/`Dot`/`Flag` 形状与调色板或自定义 RGBA 颜色，并为带 `detail` 的 Marker 更新悬停状态（不绘制可见的悬停摘要或卡片） | 不显示固定详情卡片、不支持固定、编辑或标记键盘导航 |
 | Marker 键盘导航与视图联动 | 不支持 | `PreviousMarker`/`NextMarker` 与 `ChartLinkGroup` 仅 GPUI 支持；TUI 没有 `HotkeyAction` 标记导航，也没有组联动 |
 | Marker 持久化 | 仅宿主侧：宿主可用 `klinegp::marker_store` v1 JSON | 未接入 CLI/TUI；宿主自行校验、存储并通过 `replace_markers` 重新提交标记 |
-| 鼠标 | 移动悬停十字光标或 Marker 气泡；左键选择 Overlay | 无拖拽编辑、滚轮缩放或完整鼠标交互 |
+| 鼠标 | 移动悬停十字光标或 Marker 形状（Dot 的 8px 矩形与单元格重叠时也会命中）；左键选择 Overlay | 无拖拽编辑、滚轮缩放或完整鼠标交互 |
 | 控制 | 播放/暂停、1×/4×/16× 速度、明/暗主题、九周期循环、重置、平移、缩放、跟随 | CLI 中仅合成数据回放；真实数据由宿主负责 |
 | 宿主更新 | `apply_tick` 与 `apply_bar` 转发到 `Series` 并刷新指标 | 宿主负责把 tick 对齐到 bar 桶并提供数据源 |
 | 快照 | 默认参数下 `--once` 与 `--ansi` 保持 0.5.0 字节输出 | `--play`/`--speed` 与 `--csv` 同时出现会被拒绝 |
@@ -40,7 +40,7 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 - `Space` 切换合成回放；`s` 循环速度 1× → 4× → 16×；`t` 切换明/暗主题；`p` 循环九个显示周期；`r` 重置数据与视口。
 - `h`/`l`、`a`/`d` 或方向键平移；`+`/`=` 与 `-`/`_` 按一格步进缩放；`f` 跟随最新 bar；`q`、`Esc` 或 `Ctrl-C` 退出。
 - `H`/`L`/`K`/`J` 让十字光标左/右移动一个可见 bar 或上/下移动一格；`c` 清除。平移、缩放、重置、切换周期以及宿主数据更新都会清除失效的焦点状态。
-- 鼠标移动把单元格中心映射到主图：带 `detail` 的 Marker 气泡优先于十字光标，否则十字光标吸附到最近的 bar。左键选择指针下最上层 Overlay，点击主图空白处清除选择。离开区域或终端失去焦点会清除指针状态。
+- 鼠标移动把单元格中心映射到主图：带 `detail` 的 Marker 形状优先于十字光标，否则十字光标吸附到最近的 bar。Dot 标记只有 8px 宽，因此当单元格中心命中没有找到标记时，TUI 还会匹配 8px 命中矩形与悬停单元格严格重叠的任意 Dot——每个可见绘制的圆点都有可悬停的单元格，而 Bubble/Flag 的命中区域仍仅按单元格中心判定。左键选择指针下最上层 Overlay，点击主图空白处清除选择。离开区域或终端失去焦点会清除指针状态。
 
 ## 宿主提供的 Overlay 与 Marker
 

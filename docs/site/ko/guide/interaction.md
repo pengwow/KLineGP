@@ -104,7 +104,7 @@ description: 포인터, 휠, 키보드 상호작용, 기본 단축키 바인딩,
 | `[` | `PreviousMarker`: 상세 카드가 있는 이전 배치 마커를 선택합니다. |
 | `]` | `NextMarker`: 상세 카드가 있는 다음 배치 마커를 선택합니다. |
 
-`ScrollToRealTime`과 `ToggleTheme`에는 기본 바인딩이 없으며 `with_binding`으로 키에 바인딩하세요. 기본 실행 취소/다시 실행 키 바인딩은 없으며 호스트가 뷰의 `undo`/`redo` API를 호출합니다. 플랫폼 편집 기본값과 `[`/`]` 마커 기본값은 `HotkeyBindings::default_bindings()`가 노출하는 별도의 암시적 기본 레이어로 해석됩니다: `default_action_for(key, modifiers)`가 이를 조회하고(`builtin_enabled`가 거짓이면 `None` 반환) 명시적 `bindings()` 목록은 비어 있습니다. 해석 순서는 명시적 `with_binding` → 애플리케이션 `with_custom_binding` → `builtin_enabled`가 true인 동안의 기본 레이어(플랫폼 편집 키와 `[`/`]` 마커 탐색) → `builtin_enabled`가 true일 때 내장 코어 탐색입니다. `set_builtin_enabled(false)`는 암시적 기본값도 비활성화하지만, `[` 또는 `]`에 대한 명시적 `with_binding`은 먼저 검사되므로 여전히 동작합니다.
+`ScrollToRealTime`과 `ToggleTheme`에는 기본 바인딩이 없으며 `with_binding`으로 키에 바인딩하세요. 기본 실행 취소/다시 실행 키 바인딩은 없으며 호스트가 뷰의 `undo`/`redo` API를 호출합니다. 플랫폼 편집 기본값과 `[`/`]` 마커 기본값은 `HotkeyBindings::default_bindings()`가 노출하는 별도의 암시적 기본 레이어로 해석됩니다: `default_action_for(key, modifiers)`가 이를 조회하고(`builtin_enabled`가 거짓이면 `None` 반환) 명시적 `bindings()` 목록은 비어 있습니다. 해석 순서는 명시적 `with_binding` → 애플리케이션 `with_custom_binding` → `builtin_enabled`가 true인 동안의 기본 레이어(플랫폼 편집 키와 `[`/`]` 마커 탐색) → `builtin_enabled`가 true일 때 내장 코어 탐색입니다. `HotkeyBindings::with_builtin_enabled(false)`는 암시적 기본값도 비활성화하지만(반환된 바인딩을 `set_hotkeys`로 적용하거나 `ChartConfig.hotkeys`로 전달하세요), `[` 또는 `]`에 대한 명시적 `with_binding`은 먼저 검사되므로 여전히 동작합니다.
 - 키보드 팬은 단계마다 플롯 너비의 `KEYBOARD_PAN_FRACTION = 0.1`만큼 이동하고, 키보드 확대는 `KEYBOARD_ZOOM_FACTOR = 1.2`를 곱하거나 나눕니다. 둘 다 코어 상태 머신 상수입니다.
 
 ### 사용자 정의 바인딩과 런타임 교체
@@ -112,7 +112,7 @@ description: 포인터, 휠, 키보드 상호작용, 기본 단축키 바인딩,
 - 바인딩은 `HotkeyKey`, `Modifiers` 값, `HotkeyAction`을 묶은 것이며 `HotkeyBinding::new(key, modifiers, action)`으로 생성합니다. 매칭에는 다섯 수정자 플래그(`control`, `alt`, `shift`, `platform`, `function`)가 모두 정확히 일치해야 합니다.
 `HotkeyBindings::new()`는 기본 구성을 만듭니다. `with_binding`(내장 동작 재정의 바인딩)은 `key + modifiers`를 내장 `HotkeyAction`에 매핑하고, `custom_bindings()`는 `with_custom_binding`으로 추가한 앱 사용자 지정 동작 바인딩을 반환하며, `custom_action_for(key, modifiers)`는 마지막으로 일치한 커스텀 `id`를 반환합니다(last-wins: 같은 `key + modifiers`는 나중에 추가한 것이 우선).
 - `ChartConfig.hotkeys`는 초기 바인딩을 설정합니다. `hotkeys()`는 현재 값을 읽고 `set_hotkeys(hotkeys) -> bool`은 런타임에 교체하며 같은 값이면 `false`를 반환합니다.
-차트에서 키 이벤트를 처리할 때 해석 순서는 차트 포커스 확인 → 모달 파라미터 대화상자 키보드 편집 / 스타일 편집기 hex 입력 / 그룹형 도구 모음 메뉴 키보드 탐색 / 마커 상세 Escape(마커가 활성일 때) → 명시적 `with_binding` 재정의(`action_for` → `execute_hotkey_action`) → `with_custom_binding` 사용자 지정 동작 바인딩(last-wins) → `default_action_for`로 조회한 기본 바인딩(플랫폼 편집 키, `[`/`]` 마커 탐색; `builtin_enabled`가 true일 때만) → `builtin_enabled` 내장 방향키·확대/축소·Escape 탐색 순입니다. `set_builtin_enabled(false)`는 기본 레이어와 내장 코어 탐색을 끄며(`builtin_enabled`가 스위치를 읽음) 명시적 재정의나 사용자 지정 바인딩은 비활성화하지 않습니다. 이들은 그 스위치보다 먼저 검사됩니다.
+차트에서 키 이벤트를 처리할 때 해석 순서는 차트 포커스 확인 → 모달 파라미터 대화상자 키보드 편집 / 스타일 편집기 hex 입력 / 그룹형 도구 모음 메뉴 키보드 탐색 / 마커 상세 Escape(마커가 활성일 때) → 명시적 `with_binding` 재정의(`action_for` → `execute_hotkey_action`) → `with_custom_binding` 사용자 지정 동작 바인딩(last-wins) → `default_action_for`로 조회한 기본 바인딩(플랫폼 편집 키, `[`/`]` 마커 탐색; `builtin_enabled`가 true일 때만) → `builtin_enabled` 내장 방향키·확대/축소·Escape 탐색 순입니다. `HotkeyBindings::with_builtin_enabled(false)`는 기본 레이어와 내장 코어 탐색을 끄며(`builtin_enabled`가 스위치를 읽음) 명시적 재정의나 사용자 지정 바인딩은 비활성화하지 않습니다. 이들은 그 스위치보다 먼저 검사됩니다. 바인딩은 `set_hotkeys` 또는 `ChartConfig.hotkeys`를 통해 적용하세요.
 
 ```rust
 use klinegp_core::Modifiers;
@@ -175,8 +175,8 @@ let _ = action_id;
 - 후보는 앵커 시간(`time_ms`) 오름차순으로 정렬되며 동률은 호스트 목록 순서를 유지합니다. 패널 순서, 모양, 레이아웃 순서는 탐색 순서에 영향을 주지 않습니다. 탐색은 양 끝에서 순환하며 후보가 하나뿐이면 두 방향 모두 그 후보를 선택합니다.
 - `active_marker`가 후보 집합에 속해 있으면 Next는 다음 항목을, Previous는 이전 항목을 선택합니다. 활성 마커가 없거나 활성 id가 오래되었거나 집합에 없으면 Next는 첫 항목, Previous는 마지막 항목을 선택합니다.
 - 선택은 `active_marker = Some(id)`를 설정하고 `hovered_marker`를 지우며 UI 리비전을 증가시키고(씬 캐시 키가 바뀌므로 다음 prepaint가 재빌드됨) 다시 그리기를 요청한 뒤 기존 마커 이벤트 경로를 통해 정확히 한 번 `MarkerInteractionChanged`를 발생시킵니다. Overlay 기록을 쓰거나 뷰포트, Overlay, 활성 도구, 테마, 마커 목록을 변경하지 않습니다.
-- 씬이 없거나 배치된 후보가 없거나 세부를 가진 마커가 없으면 동작은 `false`를 반환하고 키는 소비되지 않으므로 일반 처리가 계속됩니다. 우선순위가 더 높은 모달/오버레이(파라미터 대화상자, 펼쳐진 그룹형 도구 모음 메뉴, 열린 스타일 편집기)가 여전히 먼저 실행됩니다. 고정 카드는 기존 `marker_cards_allowed`와 입력 양보 규칙을 따르며, 카드가 숨겨져 있어도 활성 마커는 선택된 상태로 남습니다.
-- 기본 `[`/`]` 바인딩은 암시적 기본 바인딩 레이어에 있습니다: `default_action_for`는 `builtin_enabled`가 true일 때 이를 반환하고, `set_builtin_enabled(false)`는 이를 끄며, 같은 키에 대한 명시적 `with_binding`(예: `]`을 `PreviousMarker`로 재매핑)은 기본값을 덮어쓰고 내장 기본값이 비활성일 때도 동작합니다. 프로그래밍 방식의 마커 열기/선택 API는 없으며 `HotkeyBindings::with_binding`으로 키를 구성하거나 GPUI 키 이벤트를 보내야 합니다. TUI 호스트는 이 탐색을 구현하지 않습니다([터미널 TUI](terminal.md) 참조).
+- 씬이 없거나 배치된 후보가 없거나 세부를 가진 마커가 없으면 동작은 `false`를 반환하고 키는 소비되지 않으므로 일반 처리가 계속됩니다. 매개변수 대화상자와 스타일 패널의 hex 입력은 단축키보다 먼저 키보드 입력을 소비하므로 활성인 동안에는 `[`/`]`이 탐색하지 않습니다. 그룹형 도구 모음 메뉴가 펼쳐진 경우에도 `[`/`]`은 계속 탐색(마커 선택)하지만 고정 카드는 숨겨진 채로 유지됩니다(매개변수 대화상자, 그룹 메뉴 또는 스타일 패널이 열려 있는 동안 `marker_cards_allowed`는 거짓). 고정 카드는 기존 `marker_cards_allowed`와 입력 양보 규칙을 따르며, 카드가 숨겨져 있어도 활성 마커는 선택된 상태로 남습니다.
+- 기본 `[`/`]` 바인딩은 암시적 기본 바인딩 레이어에 있습니다: `default_action_for`는 `builtin_enabled`가 true일 때 이를 반환하고, `HotkeyBindings::with_builtin_enabled(false)`는 이를 끄며(`set_hotkeys` 또는 `ChartConfig.hotkeys`로 적용), 같은 키에 대한 명시적 `with_binding`(예: `]`을 `PreviousMarker`로 재매핑)은 기본값을 덮어쓰고 내장 기본값이 비활성일 때도 동작합니다. 프로그래밍 방식의 마커 열기/선택 API는 없으며 `HotkeyBindings::with_binding`으로 키를 구성하거나 GPUI 키 이벤트를 보내야 합니다. TUI 호스트는 이 탐색을 구현하지 않습니다([터미널 TUI](terminal.md) 참조).
 
 ## 대화상자, 메뉴와 그룹형 도구 모음 키보드
 

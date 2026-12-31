@@ -117,7 +117,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 
 - **Bubble**（既定）：12px テキスト、高さ 22px、左右パディング 8px、角丸 11px、アンカーとの間隔 8px、引出線の幅 1px。ラベルはアンカー x を中心に配置され、水平方向はプロット内側 4px にクランプされます。Above の上端は `anchor.y - 8 - 22`、Below の上端は `anchor.y + 8` です。Bubble はラベル形状であり、回避に参加します。
 - **Dot**：アンカー投影を中心とする固定の `8 × 8` ドット（半径 4）。テキストも引出線も描かず、他の形状を避けたり押したりしません。ヒット矩形はドットのバウンディングボックスです。`label` は引き続き必須で、詳細カードのタイトルフォールバックとして使われます。
-- **Flag**：高さ 18px、左右パディング 6px、角丸 2px のコンパクトな矩形ラベルで、アンカー x を中心に配置され、水平方向はプロット内側 4px にクランプされます。同じ 8px の間隔と、長い引出線の代わりに 1px の短いステムを使います。Flag はラベル形状であり、回避に参加します。
+- **Flag**：高さ 18px、左右パディング 6px、角丸 2px のコンパクトな矩形ラベルで、アンカー x を中心に配置され、水平方向はプロット内側 4px にクランプされます。同じ 8px の間隔と、Bubble と同じアンカーからラベルへの 1px の引出線を使います。Flag はラベル形状であり、回避に参加します。
 - `klinegp-core` がエクスポートするジオメトリ定数：`MARKER_DOT_DIAMETER`（8.0）、`MARKER_FLAG_HEIGHT`（18.0）、`MARKER_FLAG_PAD_X`（6.0）、`MARKER_FLAG_RADIUS`（2.0）、`MARKER_BUBBLE_HEIGHT`（22.0）、`MARKER_BUBBLE_PAD_X`（8.0）、`MARKER_BUBBLE_RADIUS`（11.0）、`MARKER_ANCHOR_GAP`（8.0）、`MARKER_STACK_GAP`（4.0）、`MARKER_EDGE_MARGIN`（4.0）、`MARKER_LEADER_WIDTH`（1.0）。
 - 回避は `(pane, side)` ごとにグループ化されます：異なるペインのマーカーは決して衝突せず、各ペインは `Above` と `Below` のグループに分かれます。ラベル形状（Bubble と Flag）は **ホストリスト順** に 1 つずつ配置され、矩形が配置済みのものと交差する場合は、解消するかプロットの 4px インセットを超えるまでアンカーから押し離されます。同じ高さの場合、各ステップは形状自身の高さに `MARKER_STACK_GAP` を加えた値です（Bubble は 26px、Flag は 22px）。高さが混在する場合、ブロッカーの外側の端が基準になります：Above の上端 = `blocker.top - MARKER_STACK_GAP - own height`、Below の上端 = `blocker.bottom + MARKER_STACK_GAP` で、隣り合うものの間は少なくとも 4px 保たれます。余地のないマーカーはそのフレームだけスキップされ（`no_slot`）、側を反転することはなく、配置済みの形状を動かすこともありません。Dot は他の形状を避けずブロックもしないため、ドットとラベルは重なることがあります。
 - `plot.width - 2 × 4px` より幅が広いラベルはスキップされ、`too_wide` として数えられます。

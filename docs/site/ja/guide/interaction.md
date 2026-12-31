@@ -104,7 +104,7 @@ description: ポインター、ホイール、キーボード操作、既定の�
 | `[` | `PreviousMarker`：詳細カードを持つ前の配置済みマーカーを選択します。 |
 | `]` | `NextMarker`：詳細カードを持つ次の配置済みマーカーを選択します。 |
 
-`ScrollToRealTime` と `ToggleTheme` には既定のバインドがありません。`with_binding` でキーに割り当てます。既定の Undo/Redo キーバインディングはありません。ホストはビューの `undo`/`redo` API を呼び出します。プラットフォームの編集既定値と `[`/`]` のマーカー既定値は、`HotkeyBindings::default_bindings()` が公開する別の暗黙の既定レイヤーとして解決されます：`default_action_for(key, modifiers)` がそれを問い合わせ（`builtin_enabled` が false の場合は `None` を返します）、明示的な `bindings()` リストは空のままです。解決順序は明示的な `with_binding` → アプリケーションの `with_custom_binding` → `builtin_enabled` が true の間の既定レイヤー（プラットフォームの編集キーと `[`/`]` マーカーナビゲーション） → `builtin_enabled` が true のときの組み込みコアナビゲーションです。`set_builtin_enabled(false)` は暗黙の既定値も無効にしますが、`[` や `]` に対する明示的な `with_binding` は先に確認されるため引き続き機能します。
+`ScrollToRealTime` と `ToggleTheme` には既定のバインドがありません。`with_binding` でキーに割り当てます。既定の Undo/Redo キーバインディングはありません。ホストはビューの `undo`/`redo` API を呼び出します。プラットフォームの編集既定値と `[`/`]` のマーカー既定値は、`HotkeyBindings::default_bindings()` が公開する別の暗黙の既定レイヤーとして解決されます：`default_action_for(key, modifiers)` がそれを問い合わせ（`builtin_enabled` が false の場合は `None` を返します）、明示的な `bindings()` リストは空のままです。解決順序は明示的な `with_binding` → アプリケーションの `with_custom_binding` → `builtin_enabled` が true の間の既定レイヤー（プラットフォームの編集キーと `[`/`]` マーカーナビゲーション） → `builtin_enabled` が true のときの組み込みコアナビゲーションです。`HotkeyBindings::with_builtin_enabled(false)` は暗黙の既定値も無効にします（返されたバインディングを `set_hotkeys` で適用するか、`ChartConfig.hotkeys` で渡します）が、`[` や `]` に対する明示的な `with_binding` は先に確認されるため引き続き機能します。
 - キーボードのパンは 1 ステップあたりプロット幅の `KEYBOARD_PAN_FRACTION = 0.1` 移動し、キーボードのズームは `KEYBOARD_ZOOM_FACTOR = 1.2` を乗算または除算します。どちらもコアのステートマシン定数です。
 
 ### カスタムバインディングと実行時の置き換え
@@ -112,7 +112,7 @@ description: ポインター、ホイール、キーボード操作、既定の�
 - バインディングは `HotkeyKey`、`Modifiers` 値、`HotkeyAction` を組み合わせたもので、`HotkeyBinding::new(key, modifiers, action)` で構築します。マッチングには 5 つすべての修飾キーフラグ（`control`、`alt`、`shift`、`platform`、`function`）が完全一致する必要があります。
 `HotkeyBindings::new()` は既定の設定を生成します。`with_binding`（組み込みアクションの上書きバインド）は `key + modifiers` を組み込みの `HotkeyAction` に対応づけ、`custom_bindings()` は `with_custom_binding` で追加したアプリ独自アクションのバインドを返し、`custom_action_for(key, modifiers)` は最後に一致したカスタム `id` を返します（last-wins：同じ `key + modifiers` は後から追加した方が優先されます）。
 - `ChartConfig.hotkeys` は初期バインディングを設定します。`hotkeys()` は現在の値を読み、`set_hotkeys(hotkeys) -> bool` は実行時に置き換えます。同じ値の場合は `false` を返します。
-チャートでキーイベントを処理する際の優先順位は、チャートのフォーカス確認 → モーダルなパラメーターダイアログのキー編集 / スタイルパネルの hex 入力 / グループツールバーメニューのキーナビゲーション / マーカー詳細の Escape（マーカーがアクティブなとき） → `with_binding` の明示的なバインド（`action_for` → `execute_hotkey_action`） → `with_custom_binding` のカスタムアクションのバインド（last-wins） → `default_action_for` を通じて照会される既定バインディング（プラットフォームの編集キー、`[`/`]` マーカーナビゲーション、いずれも `builtin_enabled` が true の間のみ） → `builtin_enabled` による組み込みの矢印・ズーム・Escape ナビゲーション、の順です。`set_builtin_enabled(false)` は既定レイヤーと組み込みコアナビゲーションを無効化しますが（`builtin_enabled` がこのスイッチを読みます）、明示的な上書きやカスタムバインドはそのスイッチ判定より前に確認されるため有効なままです。
+チャートでキーイベントを処理する際の優先順位は、チャートのフォーカス確認 → モーダルなパラメーターダイアログのキー編集 / スタイルパネルの hex 入力 / グループツールバーメニューのキーナビゲーション / マーカー詳細の Escape（マーカーがアクティブなとき） → `with_binding` の明示的なバインド（`action_for` → `execute_hotkey_action`） → `with_custom_binding` のカスタムアクションのバインド（last-wins） → `default_action_for` を通じて照会される既定バインディング（プラットフォームの編集キー、`[`/`]` マーカーナビゲーション、いずれも `builtin_enabled` が true の間のみ） → `builtin_enabled` による組み込みの矢印・ズーム・Escape ナビゲーション、の順です。`HotkeyBindings::with_builtin_enabled(false)` は既定レイヤーと組み込みコアナビゲーションを無効化しますが（`builtin_enabled` がこのスイッチを読みます）、明示的な上書きやカスタムバインドはそのスイッチ判定より前に確認されるため有効なままです。バインディングは `set_hotkeys` または `ChartConfig.hotkeys` を通じて適用します。
 
 ```rust
 use klinegp_core::Modifiers;
@@ -175,8 +175,8 @@ let _ = action_id;
 - 候補はアンカー時刻（`time_ms`）の昇順で並び、同値の場合はホストリスト順を維持します。ペイン順、形状、レイアウト順はナビゲーション順に影響しません。ナビゲーションは両端でラップし、候補が 1 つだけの場合は両方向ともそれを選択します。
 - `active_marker` が候補集合に含まれる場合、Next は次のエントリを、Previous は前のエントリを選択します。アクティブなマーカーがない場合、またはアクティブ id が古いか集合に含まれない場合、Next は最初のエントリを、Previous は最後のエントリを選択します。
 - 選択すると `active_marker = Some(id)` を設定し、`hovered_marker` をクリアし、UI リビジョンをインクリメントし（シーンキャッシュキーが変わるため次の描画前処理で再構築されます）、再描画を要求した後、既存のマーカーイベントパスを通じて `MarkerInteractionChanged` を正確に 1 回発行します。Overlay 履歴の書き込みや、ビューポート、Overlay、アクティブツール、テーマ、マーカーリストの変更は行いません。
-- シーンがない場合、配置された候補がない場合、detail を持つマーカーがない場合、アクションは `false` を返しキーは消費されないため、通常の処理が続きます。優先度の高いモーダル/オーバーレイ（パラメーターダイアログ、展開されたグループ化ツールバーメニュー、開いているスタイルエディター）が先に実行されます。固定カードは既存の `marker_cards_allowed` と入力譲渡のルールに従い、カードが隠れている間もアクティブなマーカーは選択されたまま残ります。
-- 既定の `[`/`]` バインディングは暗黙の既定バインディングレイヤーにあります：`default_action_for` は `builtin_enabled` が true のときにそれらを返し、`set_builtin_enabled(false)` で無効になり、同じキーに対する明示的な `with_binding`（例えば `]` を `PreviousMarker` に再マッピングする）は既定を上書きし、組み込み既定が無効でも引き続き機能します。プログラムによるマーカーのオープン/選択 API はありません。キーは `HotkeyBindings::with_binding` で設定するか、GPUI のキーイベントを送信してください。TUI ホストはこのナビゲーションを実装していません（[ターミナル TUI](terminal.md)を参照）。
+- シーンがない場合、配置された候補がない場合、detail を持つマーカーがない場合、アクションは `false` を返しキーは消費されないため、通常の処理が続きます。パラメーターダイアログとスタイルパネルの hex 入力はホットキーより前にキーボード入力を消費するため、それらがアクティブな間は `[`/`]` はナビゲートしません。グループ化ツールバーメニューが展開されている場合も `[`/`]` は引き続きナビゲート（マーカーを選択）しますが、固定カードは隠れたままです（パラメーターダイアログ、グループ化メニュー、スタイルパネルが開いている間は `marker_cards_allowed` が false です）。固定カードは既存の `marker_cards_allowed` と入力譲渡のルールに従い、カードが隠れている間もアクティブなマーカーは選択されたまま残ります。
+- 既定の `[`/`]` バインディングは暗黙の既定バインディングレイヤーにあります：`default_action_for` は `builtin_enabled` が true のときにそれらを返し、`HotkeyBindings::with_builtin_enabled(false)` で無効になり（`set_hotkeys` または `ChartConfig.hotkeys` を通じて適用）、同じキーに対する明示的な `with_binding`（例えば `]` を `PreviousMarker` に再マッピングする）は既定を上書きし、組み込み既定が無効でも引き続き機能します。プログラムによるマーカーのオープン/選択 API はありません。キーは `HotkeyBindings::with_binding` で設定するか、GPUI のキーイベントを送信してください。TUI ホストはこのナビゲーションを実装していません（[ターミナル TUI](terminal.md)を参照）。
 
 ## ダイアログ、メニュー、グループ化ツールバーのキーボード
 

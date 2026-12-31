@@ -117,7 +117,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 
 - **Bubble**（默认）：12px 文本、22px 高度、左右内边距 8px、圆角 11px、与锚点间距 8px、引线宽 1px。标签以锚点 x 为中心并水平 clamp 到绘图区内缩 4px 处；Above 顶部为 `anchor.y - 8 - 22`，Below 顶部为 `anchor.y + 8`。Bubble 是标签形状，参与避让。
 - **Dot**：以锚点投影为中心的固定 `8 × 8` 圆点（半径 4）。不绘制文本与引线，不避让也不推动其他形状，其命中矩形为圆点的包围盒。它的 `label` 仍为必填，并用作详情卡片标题的回退。
-- **Flag**：紧凑矩形标签，高 18px、左右内边距 6px、圆角 2px，以锚点 x 为中心并水平 clamp 到绘图区内缩 4px 处；使用相同的 8px 间距，并以 1px 短杆代替长引线。Flag 是标签形状，参与避让。
+- **Flag**：紧凑矩形标签，高 18px、左右内边距 6px、圆角 2px，以锚点 x 为中心并水平 clamp 到绘图区内缩 4px 处；使用相同的 8px 间距，以及与 Bubble 相同的 1px 锚点到标签引线。Flag 是标签形状，参与避让。
 - `klinegp-core` 导出的几何常量：`MARKER_DOT_DIAMETER`（8.0）、`MARKER_FLAG_HEIGHT`（18.0）、`MARKER_FLAG_PAD_X`（6.0）、`MARKER_FLAG_RADIUS`（2.0）、`MARKER_BUBBLE_HEIGHT`（22.0）、`MARKER_BUBBLE_PAD_X`（8.0）、`MARKER_BUBBLE_RADIUS`（11.0）、`MARKER_ANCHOR_GAP`（8.0）、`MARKER_STACK_GAP`（4.0）、`MARKER_EDGE_MARGIN`（4.0）与 `MARKER_LEADER_WIDTH`（1.0）。
 - 避让按 `(pane, side)` 分组：不同窗格的标记从不碰撞，每个窗格又拆分为 `Above` 与 `Below` 两组。标签形状（Bubble 与 Flag）按**宿主列表顺序**逐个放置；当矩形与已放置矩形相交时，它会被推离锚点，直到不再相交或超出绘图区 4px 内缩范围。高度相同时每步等于形状自身高度加 `MARKER_STACK_GAP`（Bubble 26px、Flag 22px）；高度混合时以阻挡者的外边缘为基准：Above 顶部 = `blocker.top - MARKER_STACK_GAP - own height`，Below 顶部 = `blocker.bottom + MARKER_STACK_GAP`，相邻之间至少保持 4px。没有空间的标记会在该帧跳过（`no_slot`）；它从不翻转侧别，也从不移动已放置的形状。Dot 既不避让也不阻挡其他形状，因此圆点与标签可以重叠。
 - 宽于 `plot.width - 2 × 4px` 的标签会被跳过并计入 `too_wide`。

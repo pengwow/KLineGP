@@ -104,7 +104,7 @@ description: 鼠标、滚轮与键盘交互、默认快捷键、弹窗与工具�
 | `[` | `PreviousMarker`：选中上一个已放置且带详情卡片的标记。 |
 | `]` | `NextMarker`：选中下一个已放置且带详情卡片的标记。 |
 
-`ScrollToRealTime` 和 `ToggleTheme` 没有默认绑定；可通过 `with_binding` 把它们绑定到按键。默认没有 Undo/Redo 键位，宿主直接调用 View 的 `undo` / `redo`。平台编辑默认绑定与 `[`/`]` 标记默认绑定是独立的隐式默认层，由 `HotkeyBindings::default_bindings()` 暴露：`default_action_for(key, modifiers)` 查询它（`builtin_enabled` 为 false 时返回 `None`），显式 `bindings()` 仍为空。解析顺序为显式 `with_binding` → 应用 `with_custom_binding` → `builtin_enabled` 为 true 时的默认层（平台编辑键与 `[`/`]` 标记导航）→ `builtin_enabled` 为 true 时的内置核心导航；`set_builtin_enabled(false)` 同时关闭隐式默认绑定，但针对 `[` 或 `]` 的显式 `with_binding` 仍然有效，因为它会先被检查。
+`ScrollToRealTime` 和 `ToggleTheme` 没有默认绑定；可通过 `with_binding` 把它们绑定到按键。默认没有 Undo/Redo 键位，宿主直接调用 View 的 `undo` / `redo`。平台编辑默认绑定与 `[`/`]` 标记默认绑定是独立的隐式默认层，由 `HotkeyBindings::default_bindings()` 暴露：`default_action_for(key, modifiers)` 查询它（`builtin_enabled` 为 false 时返回 `None`），显式 `bindings()` 仍为空。解析顺序为显式 `with_binding` → 应用 `with_custom_binding` → `builtin_enabled` 为 true 时的默认层（平台编辑键与 `[`/`]` 标记导航）→ `builtin_enabled` 为 true 时的内置核心导航；`HotkeyBindings::with_builtin_enabled(false)` 同时关闭隐式默认绑定（通过 `set_hotkeys` 应用返回的绑定，或经由 `ChartConfig.hotkeys` 传入），但针对 `[` 或 `]` 的显式 `with_binding` 仍然有效，因为它会先被检查。
 - 键盘平移每步移动绘图区宽度的 `KEYBOARD_PAN_FRACTION = 0.1`，键盘缩放每步乘以或除以 `KEYBOARD_ZOOM_FACTOR = 1.2`；两者都是 core 状态机常量。
 
 ### 自定义绑定与运行时替换
@@ -112,7 +112,7 @@ description: 鼠标、滚轮与键盘交互、默认快捷键、弹窗与工具�
 - 一条绑定由 `HotkeyKey`、`Modifiers` 值与 `HotkeyAction` 组成，通过 `HotkeyBinding::new(key, modifiers, action)` 构造。匹配要求五个修饰键标志（`control`、`alt`、`shift`、`platform`、`function`）全部精确相等。
 `HotkeyBindings::new()` 生成默认配置。`with_binding`（内置动作覆盖绑定）把 `key + modifiers` 映射到内置 `HotkeyAction`；`custom_bindings()` 返回通过 `with_custom_binding` 追加的应用自定义动作绑定，`custom_action_for(key, modifiers)` 返回最后匹配到的自定义 `id`（last-wins：相同 `key + modifiers` 后追加的覆盖先追加的）。
 - `ChartConfig.hotkeys` 设置初始绑定；`hotkeys()` 读取当前值，`set_hotkeys(hotkeys) -> bool` 在运行时替换，等值返回 `false`。
-图表处理按键事件时的判定顺序为：图表焦点检查 → 模态参数弹窗键盘编辑 / 样式面板 hex 输入态 / 分组工具栏菜单键盘导航 / marker 详情 Esc（有活动标记时） → `with_binding` 显式绑定（`action_for` → `execute_hotkey_action`） → `with_custom_binding` 自定义动作绑定（last-wins） → 通过 `default_action_for` 查询的默认绑定（平台编辑键、`[`/`]` 标记导航，仅当 `builtin_enabled` 为 true） → `builtin_enabled` 内置方向键、缩放与 Escape 导航。`set_builtin_enabled(false)` 关闭默认层与内置核心导航（`builtin_enabled` 读取该开关），但不关闭显式覆盖或自定义动作绑定，因为它们在开关判断之前执行。
+图表处理按键事件时的判定顺序为：图表焦点检查 → 模态参数弹窗键盘编辑 / 样式面板 hex 输入态 / 分组工具栏菜单键盘导航 / marker 详情 Esc（有活动标记时） → `with_binding` 显式绑定（`action_for` → `execute_hotkey_action`） → `with_custom_binding` 自定义动作绑定（last-wins） → 通过 `default_action_for` 查询的默认绑定（平台编辑键、`[`/`]` 标记导航，仅当 `builtin_enabled` 为 true） → `builtin_enabled` 内置方向键、缩放与 Escape 导航。`HotkeyBindings::with_builtin_enabled(false)` 关闭默认层与内置核心导航（`builtin_enabled` 读取该开关），但不关闭显式覆盖或自定义动作绑定，因为它们在开关判断之前执行；通过 `set_hotkeys` 或 `ChartConfig.hotkeys` 应用绑定。
 
 ```rust
 use klinegp_core::Modifiers;
@@ -175,8 +175,8 @@ let _ = action_id;
 - 候选按锚点时间（`time_ms`）升序排列；时间相同时保持宿主列表顺序。窗格顺序、形状与布局顺序不影响导航顺序。导航在两端循环；只有一个候选时两个方向都选中它。
 - 当 `active_marker` 在候选集合中时，Next 选中下一项，Previous 选中上一项。没有活动标记，或活动 id 已失效或不在集合中时，Next 选中第一项，Previous 选中最后一项。
 - 选中会设置 `active_marker = Some(id)`、清除 `hovered_marker`、递增 UI revision（场景缓存键变化，因此下一次 prepaint 会重建）并请求重绘，然后通过既有标记事件路径恰好派发一次 `MarkerInteractionChanged`。它不写入 Overlay 历史，也不改变视口、Overlay、活动工具、主题或标记列表。
-- 没有场景、没有已放置候选或没有带 detail 的标记时，动作返回 `false` 且按键不被消费，正常处理继续。更高优先级的模态/浮层（参数弹窗、展开的分组工具栏菜单或打开中的样式面板）仍先执行；固定卡片遵循既有的 `marker_cards_allowed` 与输入让位规则，卡片隐藏时活动标记保持选中。
-- 默认 `[`/`]` 绑定位于隐式默认绑定层：`builtin_enabled` 为 true 时 `default_action_for` 返回它们，`set_builtin_enabled(false)` 会关闭它们，而针对同一按键的显式 `with_binding`（例如把 `]` 重映射为 `PreviousMarker`）会覆盖默认值，并在内置默认绑定被禁用时仍然有效。没有程序化的打开/选择标记 API；请通过 `HotkeyBindings::with_binding` 配置按键，或发送 GPUI 按键事件。TUI 宿主不实现此导航（见[终端 TUI](terminal.md)）。
+- 没有场景、没有已放置候选或没有带 detail 的标记时，动作返回 `false` 且按键不被消费，正常处理继续。参数弹窗与样式面板 hex 输入会在快捷键之前消费键盘输入，因此它们在活动状态时 `[`/`]` 不会导航；分组工具栏菜单展开时，`[`/`]` 仍会导航（选中标记），但固定卡片保持隐藏（参数弹窗、分组菜单或样式面板打开时 `marker_cards_allowed` 为 false）。固定卡片遵循既有的 `marker_cards_allowed` 与输入让位规则，卡片隐藏时活动标记保持选中。
+- 默认 `[`/`]` 绑定位于隐式默认绑定层：`builtin_enabled` 为 true 时 `default_action_for` 返回它们，`HotkeyBindings::with_builtin_enabled(false)` 会关闭它们（通过 `set_hotkeys` 或 `ChartConfig.hotkeys` 应用），而针对同一按键的显式 `with_binding`（例如把 `]` 重映射为 `PreviousMarker`）会覆盖默认值，并在内置默认绑定被禁用时仍然有效。没有程序化的打开/选择标记 API；请通过 `HotkeyBindings::with_binding` 配置按键，或发送 GPUI 按键事件。TUI 宿主不实现此导航（见[终端 TUI](terminal.md)）。
 
 ## 弹窗、菜单与分组工具栏键盘
 
