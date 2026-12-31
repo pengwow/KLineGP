@@ -66,6 +66,7 @@ use crate::event::{
     mouse_up_core, scroll_core,
 };
 use crate::hotkeys::{HotkeyAction, HotkeyBindings, HotkeyKey};
+use crate::link_group::ChartLinkGroup;
 use crate::marker_input::{MarkerClickOutcome, adjacent_marker, resolve_hover, resolve_left_click};
 use crate::overlay_style::{
     OverlayStyleEditorAction, OverlayStyleEditorLayout, apply_style_action,
@@ -636,6 +637,8 @@ pub struct KLineChartView {
     overlay_clipboard: Option<OverlayClipboard>,
     /// 恢复路径（宿主模态回写）下正在等待宿主提交/取消的文本类 Overlay。
     overlay_text_edit: Option<OverlayId>,
+    /// 当前所属联动组句柄；未加入时为 None。组内只保存本视图的弱引用。
+    link_group: Option<ChartLinkGroup>,
 }
 
 /// 样式面板 hex 输入框的目标对象、临时文本缓冲与校验失败标记。
@@ -759,6 +762,7 @@ impl KLineChartView {
             gesture_transaction_active: false,
             overlay_clipboard: None,
             overlay_text_edit: None,
+            link_group: None,
         }
     }
 
@@ -1777,6 +1781,47 @@ impl KLineChartView {
     /// 当前 core 图表状态（视口、auto_follow、crosshair 与 revision）。
     pub fn state(&self) -> &ChartState {
         &self.state
+    }
+
+    /// 当前所属联动组；未加入时为 None。
+    pub fn link_group(&self) -> Option<&ChartLinkGroup> {
+        self.link_group.as_ref()
+    }
+
+    /// 加入/切换/离开联动组；同一共享组返回 false（无操作）。
+    ///
+    /// `Some(group)` 时先从旧组移除，再以 `cx.weak_entity()` 登记到新组；`None` 仅移除。
+    /// 本入口不立即同步视口/十字光标、不 notify、不改场景缓存或 `ChartState`。
+    pub fn set_link_group(
+        &mut self,
+        group: Option<ChartLinkGroup>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match group {
+            Some(group) => {
+                if self
+                    .link_group
+                    .as_ref()
+                    .is_some_and(|current| current.same_group(&group))
+                {
+                    return false;
+                }
+                let id = cx.entity_id();
+                if let Some(old) = self.link_group.take() {
+                    old.unregister(id);
+                }
+                group.register(cx.weak_entity());
+                self.link_group = Some(group);
+                true
+            }
+            None => match self.link_group.take() {
+                Some(old) => {
+                    old.unregister(cx.entity_id());
+                    true
+                }
+                None => false,
+            },
+        }
     }
 
     /// 当前宿主事件监听器。
