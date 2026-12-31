@@ -1,6 +1,6 @@
 ---
 title: View API 빠른 참조
-description: 데이터 로드와 뷰포트 제어부터 지표, 오버레이, 마커, 이벤트, 내보내기까지 KLineChartView 메서드를 그룹별로 정리한 빠른 참조입니다.
+description: 데이터 로드와 뷰포트 제어부터 지표, 오버레이, 실행 취소, 워크스페이스 스냅샷, 마커, 이벤트, 내보내기까지 KLineChartView 메서드를 그룹별로 정리한 빠른 참조입니다.
 ---
 
 # View API 빠른 참조
@@ -156,15 +156,23 @@ let svg = view.export_svg(&SvgExportOptions::default());
 |---|---|
 | `overlays()` | 그리기 순서로 모든 Overlay. |
 | `overlay(id)` | id로 Overlay 하나 조회. |
-| `selected_overlay()` | 현재 선택된 Overlay id 또는 `None`. |
+| `selected_overlay()` | 기본 선택 Overlay id 또는 `None`. |
+| `selected_overlays()` | 선택된 모든 id를 그리기 순서대로 반환합니다. 숨겨진 객체는 제외됩니다. |
+| `select_overlay(id, cx)` | 표시 중인 Overlay를 선택합니다. |
+| `select_overlays(ids, primary, cx)` | 선택을 중복 제거된 표시 중 id와 기본 id로 원자적으로 교체합니다(마지막으로 선택된 id 또는 `None`으로 폴백). |
+| `toggle_overlay_selection(id, cx)` | 선택에서 표시 중인 객체 하나를 토글합니다. 추가하면 해당 객체가 기본 선택이 됩니다. |
+| `clear_overlay_selection(cx)` | 모든 선택을 해제합니다. |
+| `select_all_overlays(cx)` | 그리기 순서대로 표시 중인 모든 Overlay를 선택합니다. |
 | `active_overlay_tool()` | 활성 일회성 그리기 도구, 선택 모드에서는 `None`. |
 | `set_overlay_tool(tool, cx)` | 그리기 도구를 활성화하거나 선택 모드로 되돌립니다. 상호작용 임시 상태를 재설정하고 십자선을 지웁니다. |
-| `select_overlay(id, cx)` | 표시 중인 Overlay를 선택합니다. |
-| `delete_selected_overlay(cx)` | 잠겨 있지 않으면 선택된 Overlay를 삭제합니다. |
-| `remove_overlay(id, cx)` | 지정한 id의 잠금 해제된 Overlay를 삭제합니다. 알 수 없는 id나 잠긴 객체는 부작용 없이 `false`를 반환합니다. 선택된 Overlay를 삭제하면 선택이 해제됩니다. 활성 그리기 도구는 유지되지만 그리는 중인 초안은 버려지고 포인터 임시 상태와 십자선이 초기화됩니다. `clear_overlays`와 달리 잠긴 객체는 삭제할 수 없으며, `clear_overlays`는 잠긴 객체도 삭제하고 활성 도구를 초기화합니다. |
-| `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | 일치 id 조회 또는 중복 제거한 id 삭제를 수행하고 잠긴 객체는 `skipped_locked`(강제 삭제 없음), 모르는 id는 `skipped_unknown`에 담습니다. 삭제가 있을 때만 `OverlaysChanged` 1회와 최대 1회의 `SelectionChanged`를 내고, 아니면 부작용이 없습니다. |
-| `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | 조회 후 삭제합니다. 잠긴 객체를 제외하려면 `locked: Some(false)`를 넘기세요. `clear_overlays`와 달리 잠긴 객체를 강제 삭제하지 않습니다. |
-| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | 선택된 미잠금 Overlay에 `#RRGGBB`/`#RRGGBBAA` 적용(형식 오류 `Err`, 미선택/잠금/미변경 `Ok(false)`). |
+| `delete_selected_overlay(cx)` | 잠겨 있지 않으면 기본 선택 Overlay를 삭제합니다(레거시 단일 대상 API). |
+| `delete_selected_overlays(cx)` | 선택된 잠금 해제 Overlay를 모두 하나의 기록 항목으로 삭제합니다. 잠긴 선택은 남습니다. |
+| `set_selected_overlays_locked(locked, cx)` / `set_selected_overlays_visible(visible, cx)` | 선택에 대해 잠금 또는 표시 여부를 일괄 편집합니다. 무언가 바뀌면 `true`를 반환합니다. |
+| `apply_overlay_style_patch_to_selected(patch, cx)` | 선택된 잠금 해제 Overlay 모두에 `OverlayStylePatch`를 적용합니다. 제공된 필드만 바뀝니다. |
+| `remove_overlay(id, cx)` | 지정한 id의 잠금 해제된 Overlay를 삭제합니다. 알 수 없는 id나 잠긴 객체는 부작용 없이 `false`를 반환합니다. 선택된 Overlay를 삭제하면 선택이 해제됩니다. 활성 그리기 도구는 유지되고 그리는 중인 초안은 버려지며 포인터 임시 상태와 십자선이 초기화됩니다. 이 메서드와 달리 `clear_overlays`는 잠긴 객체도 삭제하고 활성 도구를 초기화합니다. |
+| `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | id를 조회하거나 중복 제거한 id를 삭제하며 잠긴 객체(`skipped_locked`, 절대 강제 삭제 않음)와 알 수 없는 id(`skipped_unknown`)를 건너뜁니다. 삭제가 비어 있지 않을 때만 `OverlaysChanged` 1회와 최대 1회의 `SelectionChanged`를 발생시키며, 그 외에는 부작용이 없습니다. |
+| `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | 조회 후 삭제합니다. 일치하는 잠긴 객체를 피하려면 `locked: Some(false)`를 전달하세요. `clear_overlays`와 달리 잠긴 객체를 절대 강제 삭제하지 않습니다. |
+| `set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` | 선택된 잠금 해제 Overlay에 `#RRGGBB`/`#RRGGBBAA` 적용(형식 오류 `Err`, 미선택/잠금/미변경 `Ok(false)`). |
 | `overlay_style_hex_input_rect()` / `overlay_style_hex_input_state()` | 읽기 전용 hex 입력 상자 `Option<Rect>`와 `Option<(&str, bool)>`(패널 숨김 시 `None`). |
 | `set_overlay_locked(id, locked, cx)` | 잠금 상태를 설정합니다. |
 | `set_overlay_visible(id, visible, cx)` | 표시 여부를 설정합니다. 선택된 객체를 숨기면 선택도 해제됩니다. |
@@ -172,7 +180,15 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `replace_overlays(overlays, cx)` | 목록 전체를 원자적으로 교체합니다. 검증 실패 시 현재 상태 유지. |
 | `create_overlay(kind, anchors, cx)` | 데이터 앵커로 완성된 Overlay를 생성하고 새 id를 반환합니다. |
 | `set_overlay_style(id, style, cx)` | Overlay 스타일을 교체합니다. 잘못된 스타일, 알 수 없는 id, 잠긴 객체는 `false`. |
-| `set_overlay_text(id, text, cx)` | 잠금 해제된 텍스트 Overlay의 텍스트를 업데이트합니다(비어 있지 않은 단일 줄, 최대 160자). |
+| `set_overlay_text(id, text, cx)` | 잠금 해제된 텍스트 Overlay의 텍스트를 업데이트합니다(비어 있지 않은 단일 줄, 최대 160 유니코드 스칼라 값). |
+| `editing_overlay_text()` | 현재 호스트 모달 쓰기 되돌림을 기다리는 텍스트 Overlay의 id, 또는 `None`. |
+| `begin_overlay_text_edit(id, cx)` | 기존의 표시 중이고 잠금 해제된 텍스트 Overlay에 대해 호스트 모달 편집 상태에 들어가고, 실행 취소/다시 실행과 제스처를 차단하며 `OverlayTextEditRequested`를 발생시킵니다. |
+| `commit_overlay_text_edit(id, text, cx)` | 호스트 텍스트를 검증하고 `ChartState::set_overlay_text`를 통해 기록하며(하나의 기록 항목), 편집 상태를 지우고 `OverlaysChanged`를 `OverlayTextEditClosed { committed: true }`보다 먼저 발생시킵니다. 잘못됨/변경 없음/숨김/잠금 경우는 Overlay 가이드를 따릅니다. |
+| `cancel_overlay_text_edit(cx)` | 쓰기 없이 편집 상태를 지우고 `OverlayTextEditClosed { committed: false }`를 발생시킵니다. |
+| `copy_selected_overlays()` | 현재 선택(잠김/숨김 객체 포함)에 대해 `Option<OverlayClipboard>`를 반환합니다. 기록은 바뀌지 않습니다. |
+| `cut_selected_overlays(cx)` | 선택된 모든 객체가 잠금 해제되어 있을 때만 선택을 복사하고 원자적으로 삭제합니다. 그렇지 않으면 부작용 없이 `None`. |
+| `paste_overlays(clipboard, offset, cx)` | 배치를 검증하고 새 id를 할당하며 상대 기하, 스타일, 텍스트, 표시 여부를 유지하고 복사본의 잠금을 해제하고 선택하며 하나의 기록 항목을 남깁니다. 새 id 또는 `OverlayClipboardError`를 반환합니다. |
+| `duplicate_selected_overlays(cx)` | 십자선과 무관하게 고정된 10바 상당 시간 오프셋으로 복사 후 붙여넣습니다. |
 | `overlay_hit_at(position)` | 씬 로컬 논리 지점을 핸들과 Overlay 본체에 대해 히트 테스트합니다. |
 | `overlay_handle_rects()` | 선택된 표시 Overlay의 핸들 사각형(씬 로컬 논리 px). |
 | `overlay_toolbar_layout()` | 플랫 Overlay 도구 모음의 읽기 전용 레이아웃(창 로컬 논리 px). 비활성 상태이거나 아직 그리지 않았으면 `None`. |
@@ -185,6 +201,32 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `overlay_style_editor_control_rect(action)` | 스타일 패널 컨트롤 하나의 사각형. |
 | `apply_overlay_style_editor_action(action, cx)` | `set_overlay_style`을 통해 스타일 패널 작업을 적용합니다. |
 | `apply_overlay_toolbar_action(action, cx)` | 도구 모음 작업(선택, 도구, 삭제, 잠금 전환, 테마 전환)을 공개 Overlay API를 통해 적용합니다. |
+
+## 기록과 트랜잭션
+
+| 메서드 | 동작 |
+|---|---|
+| `history_depth()` | `(undo_depth, redo_depth)`를 반환합니다. |
+| `can_undo()` / `can_redo()` | 실행 취소 또는 다시 실행 항목을 하나 사용할 수 있는지 여부. |
+| `undo(cx)` / `redo(cx)` | 이전/다음 Overlay와 선택 스냅샷을 복원합니다. 파라미터 대화상자, 호스트 모달 텍스트 편집, 활성 포인터 세션, 제스처 트랜잭션, 구분선 드래그가 진행 중이면 `false`를 반환하고 아무것도 하지 않습니다. |
+| `clear_edit_history(cx)` | 두 스택을 버립니다. 기록이 없으면 `false`를 반환합니다. |
+| `begin_edit_transaction()` | 호스트 다단계 편집 트랜잭션을 엽니다. 이미 활성 상태이거나 기록이 비활성화되어 있으면 `false`를 반환합니다. |
+| `commit_edit_transaction(cx)` | 트랜잭션 시작 이후의 모든 편집을 하나의 실행 취소 항목으로 커밋합니다. |
+| `cancel_edit_transaction(cx)` | 기록을 남기지 않고 트랜잭션 전 스냅샷을 복원합니다. |
+
+`ChartConfig::history_capacity`의 기본값은 `DEFAULT_HISTORY_CAPACITY`(100)이며 `0`은 기록을 비활성화합니다. 포인터 드래그, 그리기, 마퀴 제스처도 같은 트랜잭션 메커니즘을 사용합니다. 선택과 기록 변경은 문서화된 순서로 `SelectionChanged`/`OverlaysChanged`/`HistoryChanged`를 발생시킵니다.
+
+## 워크스페이스 스냅샷
+
+워크스페이스 영속화는 뷰의 메서드가 아니라 크레이트 루트(`klinegp::workspace_store`)에서 다시 내보내는 자유 함수로 제공됩니다:
+
+| 함수 | 동작 |
+|---|---|
+| `capture_workspace(&view) -> WorkspaceEnvelope` | Overlay(중첩 형식 v2), 지표, 패널 레이아웃과 Y축, `chart_style`, `display`, `theme_overrides`를 캡처합니다. 데이터, 뷰포트, 선택, 활성 도구, 마커 상호작용, 로케일, 단축키, 창 구조는 제외합니다. |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | `WorkspaceError`를 사용하는 엄격한 JSON 왕복; `WORKSPACE_FORMAT_VERSION = 1`. |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | `RestoreReport`를 반환하는 원자적 복원. `RestoreStrategy::Strict`는 모든 불일치를 거부하고, `SkipUnknown`은 등록되지 않은 사용자 지정 지표만 건너뛰고 `skipped_indicators`에 보고합니다. 실패 시 뷰는 변경되지 않습니다. |
+
+성공한 복원은 선택, 활성 도구, 파라미터 대화상자, 스타일 입력, 마커 호버/고정, 십자선, 상호작용 임시 상태, 편집 기록을 지웁니다. 대기 중인 텍스트 편집을 `OverlayTextEditClosed { committed: false }`로 취소하고 시리즈 데이터, 뷰포트, 자동 추적, 기본 테마, 로케일, 단축키, 호스트 마커는 유지합니다.
 
 ## 이벤트 마커
 

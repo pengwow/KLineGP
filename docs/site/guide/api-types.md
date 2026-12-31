@@ -78,6 +78,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `DataPoint` | `{ time_ms: f64, price: f64 }`: continuous UTC-millisecond time and raw price. |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }` with a default tolerance of 8 logical px. |
 | `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`; `OVERLAY_FORMAT_VERSION` is `2` on write and `deserialize_overlays` accepts `1..=2` (`1` and `2`). |
+| `OverlayClipboard` | `{ version: u32, overlays: Vec<Overlay> }`; `OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`; `OverlayClipboard::new(overlays)` validates non-empty, each Overlay and unique ids, preserving original ids in the payload. |
+| `OverlayClipboardError` | GPUI paste/duplicate failure: `InvalidClipboard`, `InvalidOffset`, `InsufficientBarSpacing`, `Overlay(OverlayError)` or `IdExhausted`; every failure path has zero side effects. |
+| `ClipboardEnvelopeError` | Facade JSON error: `Json`, `UnsupportedVersion { found, expected }`, `Empty`, `InvalidOverlay { index, source }` or `DuplicateId { index, id }`; `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` expose the v1 envelope. |
+| `PasteOffset` | `{ Auto, None, Data { time_ms, price } }` for `paste_overlays`; `Auto` maps the clipboard bounding-box centre to the crosshair or falls back to a ten-bar-equivalent time shift, `None` keeps anchors, `Data` adds a uniform finite delta. |
+| `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>`; shared textual rule used by `Overlay::validate` and host-modal commits (non-empty, no control characters/newlines, at most `OVERLAY_TEXT_MAX_CHARS = 160` Unicode scalars; non-textual kinds return `UnexpectedText`). |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`; read-only host-owned marker data. |
 | `MarkerId` | `pub struct MarkerId(pub u64)`, assigned by the host and unique within a marker list. |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` or `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
@@ -103,6 +108,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }` in logical px. |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`. |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`. |
+| `ChartSceneInput` | Public scene-composition input; since 0.7.0 includes `selected_overlays: &[OverlayId]` (draw-order multi-selection) and `marquee: Option<Rect>` (active marquee rectangle). Update external struct literals; both fields are borrowed references. |
 
 ## Theme, display and formatting types
 
@@ -126,7 +132,10 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | Type | Fields and semantics |
 |---|---|
-| `ChartEvent` | Thirteen variants: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, plus standalone `CustomHotkey`. |
+| `ChartEvent` | Sixteen variants: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged { selected_overlay, selected_overlays }`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, `CustomHotkey`, `OverlayTextEditRequested { overlay, current_text }` and `OverlayTextEditClosed { overlay, committed }`. |
+| `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`; `RestoreStrategy` is `{ Strict, SkipUnknown }` (default `Strict`). `SkipUnknown` skips only unregistered custom indicator definitions and records `SkippedIndicator { index, id, definition, reason }` in `RestoreReport`. |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`; `WORKSPACE_FORMAT_VERSION = 1`, nested overlay version `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`. `WorkspacePane` holds `{ pane, kind, height_ratio, y_axes }`. |
+| `WorkspaceError` | Strict codec/restore failure variants including `Json`, `UnsupportedVersion`, `UnsupportedOverlayVersion`, `InvalidOverlay`, `DuplicateOverlayId`, `DuplicateIndicatorId`, `DuplicatePaneId`, `UnknownPane`, `UnknownIndicatorInPane`, `UnknownIndicator` and parameter/range errors; any failure leaves the view unchanged. |
 | `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`; `new` rejects blank id (`EmptyId`) or `> 128` bytes (`IdTooLong`). Bound via `HotkeyBindings::with_custom_binding` (unlike built-in `with_binding`); emits `ChartEvent::CustomHotkey { id: SmolStr }`. |
 | `ViewportActionKind` | `{ Zoom, Scroll }`; the kind of a `ViewportAction`. |
 | `ChartEventListener` | Cloneable callback table with `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler` and `dispatch`. |

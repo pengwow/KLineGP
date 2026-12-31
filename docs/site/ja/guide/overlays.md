@@ -29,7 +29,7 @@ KLineGP はチャート上に描画するための 18 種の組み込み Overlay
 | `ParallelChannel` | 3 | 平行チャネル：最初の 2 つのアンカーが基準線を決め、3 番目が平行線を決めます。`fill` をサポート。 |
 | `ParallelStraightLine` | 3 | 平行直線：最初の 2 つのアンカーが最初の無限直線を決め、3 番目が平行線を決めます。 |
 | `Brush` | 1..=1024 | フリーハンドブラシ：時刻/価格アンカーの連続列。逐点ハンドルはなく、ストローク全体をドラッグ、ロック、非表示、削除できます。 |
-| `SimpleAnnotation` | 1 | テキスト注釈：アンカーの点、引出線、背景なしのテキスト。単一行、最大 160 文字。 |
+| `SimpleAnnotation` | 1 | テキスト注釈：アンカーの点、引出線、プレーンテキスト。単一行、最大 160 文字。 |
 | `SimpleTag` | 1 | タグ：アンカーの点、引出線、テーマ色の背景を持つ角丸タグ。単一行、最大 160 文字。 |
 
 `HorizontalRay` と `VerticalRay` では、2 番目のアンカーは方向だけを決めます（水平レイは右または一致で右、垂直レイは下または一致で下）。`ParallelChannel` と `ParallelStraightLine` は 3 つのアンカーを順番に受け取ります：最初の 2 つが方向を決め、3 番目が平行線を位置づけます。
@@ -132,7 +132,7 @@ let id = view
 
 `set_overlay_style(id, style, cx) -> bool` は新しいスタイルを検証して適用します。不正なスタイル、未知の id、ロックされたオブジェクトでは状態を変更せず `false` を返します。`set_overlay_text(id, text, cx) -> bool` は未ロックのテキスト系 Overlay のテキストを更新します。テキストは非空、単一行、最大 160 文字である必要があります。
 
-`OverlayColor::resolve(theme)` は `Palette(index)` を `theme.series_palette[index % 8]`（範囲外安全）に解決し、`Custom(color)` はそのまま返します。`OverlayColor::validate()` は `index >= 8` の `Palette` を `OverlayError::InvalidColorIndex` として拒否します。`Custom` の RGBA はパレット制限を受けず、塗りつぶしは従来の固定アルファ規則を維持します。旧 `color_index: 0` は `color: OverlayColor::Palette(0)` と同義です。hex ユーティリティ：`parse_hex_color(&str) -> Result<Color, HexColorError>` は trim 後に ASCII hex の `#RRGGBB`（アルファ 255）または `#RRGGBBAA` のみを受理し、それ以外は `HexColorError::InvalidFormat`（マルチバイト UTF-8 でも安全）を返します。`format_hex_color(Color) -> String` はアルファを無視した大文字の `#RRGGBB` を返します。
+`OverlayColor::resolve(theme)` は `Palette(index)` を `theme.series_palette[index % 8]` に解決し、`Custom(color)` はそのまま返します。`OverlayColor::validate()` は `index >= 8` の `Palette` を `OverlayError::InvalidColorIndex` として拒否します。`Custom` の RGBA はパレット制限を受けず、塗りつぶしは従来の固定アルファ規則を維持します。旧 `color_index: 0` は `OverlayColor::Palette(0)` と同義です。hex ユーティリティ：`parse_hex_color(&str) -> Result<Color, HexColorError>` は trim 後に ASCII hex の `#RRGGBB`（アルファ 255）または `#RRGGBBAA` のみを受理し、それ以外は `HexColorError::InvalidFormat`（マルチバイト UTF-8 でも安全）を返します。`format_hex_color(Color) -> String` はアルファを無視した大文字の `#RRGGBB` を返します。
 
 ```rust
 use klinegp_core::{OverlayColor, OverlayLineStyle, OverlayStyle, format_hex_color, parse_hex_color};
@@ -151,11 +151,11 @@ assert!(style.validate().is_ok());
 
 - パネルのアクションコントロールは 18 個（`controls.len() == 18`、末尾は `Close`）です：8 色のスウォッチ、3 つの等幅線種ボタン（`Solid` / `Dashed` / `Dotted`）、3 つの線幅プリセット（`1.5`、`3.0`、`6.0`）、塗りつぶし、パーセントラベル、リセット。`OverlayStyleEditorAction::SetCustomColor(Color)` でカスタム色を適用し、`SetLineWidth(width)` は `0.5..=8.0` の任意の有限値を受け付け、NaN や範囲外では `false` を返します。現在のツールに適用されないコントロールやロック中オブジェクトのコントロールは無効化されます。
 - 下部の hex 入力欄（`OverlayStyleEditorLayout::hex_input_rect`）はクリックするとチャートにフォーカスし、バッファは空から始まります。`#RRGGBB` または `#RRGGBBAA` を入力でき（Enter 時に `#` がなければ自動補完）、有効な Enter で確定して入力状態を終了します。無効な入力は枠線が赤くなり、Overlay を変更せず入力状態を維持します。Backspace で削除してエラーを消し、Escape でキャンセルします。入力中は Delete と矢印キーを消費して Overlay の誤削除や移動を防ぎます。別のボタンをクリック、パネルを閉じる、選択変更、パラメーターダイアログを開く、ウィンドウ縮小でパネルが非表示になると入力状態を終了します。ロック中のオブジェクトでは hex 欄は半透明でクリックできません。
-- ホスト向けヘルパー：`set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` は形式不正で `Err`（状態変更なし）、未選択・ロック中・色が未変化の場合に `Ok(false)`、新しい色を適用すると `Ok(true)` を返します。読み取り専用の `overlay_style_hex_input_rect()` と `overlay_style_hex_input_state() -> Option<(&str, bool)>`（`(バッファ, エラー有無)`）はパネル非表示時に `None` を返し、古いバッファは返しません。
+- ホスト向けヘルパー：`set_selected_overlay_hex_color(hex, cx) -> Result<bool, HexColorError>` は形式不正で `Err`（状態変更なし）、未選択・ロック中・色が未変化の場合に `Ok(false)`、新しい色を適用すると `Ok(true)` を返します。読み取り専用の `overlay_style_hex_input_rect()` と `overlay_style_hex_input_state() -> Option<(&str, bool)>`（`(buffer, has_error)`）はパネル非表示時に `None` を返し、古いバッファは返しません。
 
 ## 一括クエリと削除
 
-- `OverlayFilter { kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }` の `Default` はすべて `None` で、`matches(&Overlay) -> bool` は `Some` の条件をすべて AND 評価します。`view.overlay_ids(&filter) -> Vec<OverlayId>` は描画順に一致する id を副作用なしで返します。
+- `OverlayFilter { kind: Option<OverlayKind>, locked: Option<bool>, visible: Option<bool> }` の `Default` はすべて `None` で、`matches(&Overlay)` は `Some` の条件をすべて AND 評価します。`view.overlay_ids(&filter) -> Vec<OverlayId>` は描画順に一致する id を副作用なしで返します。
 - `view.remove_overlays(ids: &[OverlayId], cx) -> OverlayRemoval` は初出順に重複を除去し、`OverlayRemoval { removed, skipped_locked, skipped_unknown }` を返します（各リストも初出入力順・重複なし）。ロック中のオブジェクトは強制削除されず `skipped_locked` に入り、存在しない id は `skipped_unknown` に入ります。`removed` が空でない場合のみ一度の後始末を行い、`OverlaysChanged` 1 回と最大 1 回の `SelectionChanged`（選択中の Overlay が削除された場合のみ選択解除）を `OverlaysChanged` → `SelectionChanged` の順で発行します。空入力またはすべてスキップされた場合は副作用ゼロ（revision 不変、`notify` なし、イベントなし、十字線やドラフトも消去しません）です。
 - `view.remove_overlays_matching(&filter, cx) -> OverlayRemoval` は `overlay_ids(&filter)` で id を求めてから `remove_overlays` を呼びます。`locked: None` でロック中オブジェクトに一致した場合は `skipped_locked` に報告されるため、ロック解除済みのみ削除するには `OverlayFilter { locked: Some(false), ..Default::default() }` を渡してください。これらと異なり、`clear_overlays` はロック中を含むすべての Overlay を強制削除します。
 
@@ -212,14 +212,55 @@ view.replace_overlays(restored, cx).expect("valid overlays");
 
 JSON テキストの永続化（ファイル、データベース列、ホスト設定）はホストの責務です。`overlay_store` は I/O を行いません。
 
+## 選択、マーキー、グループドラッグ
+
+- 選択は描画順で順序付けられます。`selected_overlays()` は選択中のすべての id を返し、`selected_overlay()` はプライマリ id（最後に選択された id、またはハンドルを表示しているオブジェクト）です。非表示のオブジェクトは決して選択されず、候補 id は重複除去され、表示中のオブジェクトに絞り込まれます。
+- `select_overlays(ids, primary, cx)` は選択をアトミックに置き換えます。`toggle_overlay_selection(id, cx)` は表示中の 1 つのオブジェクトの選択を切り替えます。`clear_overlay_selection(cx)` と `select_all_overlays(cx)` は一括選択を提供します。いずれも状態が変化したかどうかを返します。
+- プラットフォームのプライマリ修飾キー（macOS では Command、それ以外では Control）を押しながら Overlay をクリックすると、ドラッグを開始せずに選択を切り替えます。空のプロット上で Shift+ドラッグするとマーキーが描かれ、解放時に矩形と交差する表示中の Overlay を選択します。空のマーキーは選択をクリアします。空のプロット上の通常のクリックも引き続き選択をクリアします。
+- 選択中の未ロックのオブジェクトをドラッグすると、選択グループ全体が同じスナップ済みの時間/価格差分だけ移動します。ロックされたメンバーは固定されたままです。アンカーハンドルは単一オブジェクトの編集に引き続き利用できます。
+- 一括編集：`set_selected_overlays_locked`、`set_selected_overlays_visible`、`apply_overlay_style_patch_to_selected`、`delete_selected_overlays`。スタイルパッチは指定されたフィールドだけを変更し、該当する場合はロックされたオブジェクトがスキップされます。選択中のオブジェクトをロック、非表示、削除するとプライマリ選択が更新されます（最後に選択された id または `None` にフォールバック）。
+
+## 元に戻す、やり直し、トランザクション
+
+- 状態を変えるすべての Overlay 変更は、トランザクション外では履歴に記録されます：作成、削除、アンカードラッグ、描画、スタイル、テキスト、ロック、可視性、それらの操作によって引き起こされる選択変更、一括編集、カット/ペースト/複製、ワークスペースの復元（履歴をクリアします）。
+- `history_depth()` は `(undo, redo)` を返します。`can_undo()` / `can_redo()` は利用可否を問い合わせます。`undo(cx)` / `redo(cx)` は Overlay と選択を復元します。`clear_edit_history(cx)` は両方のスタックを破棄します。`ChartConfig::history_capacity` は既定で `DEFAULT_HISTORY_CAPACITY`（100）で、`0` は直接編集を許可したまま記録を無効にします。
+- ホストの複数ステップ編集は `begin_edit_transaction()` を呼び、続けて `commit_edit_transaction(cx)` で行ってすべての変更を 1 つの undo エントリーにまとめるか、`cancel_edit_transaction(cx)` でトランザクション前のスナップショットに復元します。ポインタードラッグ、描画、マーキーのジェスチャーも同じトランザクション機構を使用します。
+- `undo` と `redo` は、パラメーターダイアログが開いているとき、テキスト編集がホストを待っているとき、アクティブなポインターセッションまたはジェスチャートランザクションが存在するとき、ペインの仕切りバーをドラッグしているときは `false` を返し何も変更しません。新しい編集は redo スタックをクリアします。実際の変更は `OverlaysChanged` および/または `SelectionChanged` を発行し、スタックの深さが変わったときはさらに `HistoryChanged` を発行します。
+
+## クリップボード、オフセット、複製
+
+- `copy_selected_overlays()` は現在の選択（ロック済みまたは非表示のオブジェクトを含む）の `Option<OverlayClipboard>` を返し、履歴は変更しません。選択がなければ `None` を返します。ビュー内のコピーは貼り付けホットキーのソースでもあります。
+- `cut_selected_overlays(cx)` は、選択中のすべてのオブジェクトが未ロックで選択が空でない場合に限り、選択をアトミックにコピーして削除します。ロック中と未ロックが混在する選択では副作用なく `None` を返します。`paste_overlays(&clipboard, offset, cx)` は最初にペイロード全体を検証し、現在の最大 id の後に新しい id を割り当て、相対アンカー、スタイル、テキスト、可視性を保持し、コピーをロック解除して選択し（プライマリは最後の新しい id）、1 つの履歴エントリーを記録します。`duplicate_selected_overlays(cx)` はクロスヘアとは無関係に、固定の時間オフセットでコピーして貼り付けます。
+- `PasteOffset` の選択肢：`None` はアンカーを変更しません。`Data { time_ms, price }` はすべてのアンカーを同じ有限の差分だけシフトします（非有限またはオーバーフローする結果は拒否されます）。`Auto` はメインのクロスヘアがある場合にそれを使い、クリップボードのアンカーのバウンディングボックスの中心をクロスヘアの時間と価格にマッピングします。クロスヘアがない場合は隣接する確定バーの中央値間隔の 10 倍だけシフトし、バーが 2 本未満の場合は `Period::nominal_ms() × 10` にフォールバックし、公称スパンのない週/月/年期間では `OverlayClipboardError::InsufficientBarSpacing` を返します。どの失敗も状態、選択、履歴を変更しません。
+- `OverlayClipboard { version, overlays }` は `OVERLAY_CLIPBOARD_FORMAT_VERSION = 1` を使用します。`OverlayClipboard::new` は空のリスト、無効な Overlay、重複した id を拒否しつつ、ペイロードの元の id を保持します。ファサード経由では `serialize_overlay_clipboard` / `deserialize_overlay_clipboard` が JSON エンベロープを生成・解析し、JSON、バージョン、空、無効な Overlay、重複 id のエラーに対して `ClipboardEnvelopeError` を返します。`color_index` のような旧 v1 の Overlay フィールドは引き続き読み込めます。
+- クリップボード JSON はホストが管理します。ホストはシステムクリップボードやストレージを介して往復させ、このビューまたは別のビューに貼り付けることができます。最大 id が異なるビューに貼り付けても、新しい id が割り当てられます。内部のコピースロットは永続化されず、ワークスペーススナップショットの一部でもありません。
+
+## テキスト編集と IME ゲート
+
+0.7.0 の IME スパイクは対応プラットフォームで実際の CJK IME 検証を完了しなかったため IME ゲートは失敗し、リリースは ASCII のみのインラインエディターではなく、ホストモーダルのフォールバックを出荷します。
+
+- `begin_overlay_text_edit(id, cx)` は既存の、表示中で未ロックの `SimpleAnnotation` または `SimpleTag` のみを受け付けます。それ以外は副作用なく false を返します。成功時はホスト待ちの編集状態を設定し、undo/redo とキャンバスのジェスチャーをブロックし、`OverlayTextEditRequested { overlay, current_text }` を発行します。テキスト系 Overlay のダブルクリックも同じ入口を使用します。
+- ホストは任意のモーダル入力コントロール（独自の IME 処理を含む）で編集し、`commit_overlay_text_edit(id, text, cx)` または `cancel_overlay_text_edit(cx)` を呼び出します。コミットは `validate_overlay_text` と `Overlay::validate` で検証し（非空、制御文字なしの単一行、最大 160 の Unicode スカラー。改行は拒否されます）、`ChartState::set_overlay_text` を通じて書き込み、1 つの履歴エントリーを記録します。成功すると編集状態をクリアし、`OverlaysChanged` を `OverlayTextEditClosed { overlay, committed: true }` より先に発行します。無効なテキスト、非表示/ロックされたオブジェクト、id の不一致は false を返し、編集状態を保持します。現在のテキストをコミットすると `committed: false` で閉じ、履歴は記録されません。キャンセルは決して書き込まず、`OverlayTextEditClosed { overlay, committed: false }` を発行します。
+- Escape、フォーカス喪失、外側のクリック（任意のキャンバス mousedown）、オブジェクトの削除/非表示/ロック、成功したワークスペース復元は、編集を自動的にキャンセルし、正確に 1 回の `OverlayTextEditClosed { committed: false }` を発行します。失敗したワークスペース復元は編集状態を保持します。待機中はその他のキーボード、ホイール、ポインターのジェスチャーがブロックされ、`editing_overlay_text()` は対象の id を返します。
+- テキストは固定 12 px の単一行プレーンテキストのままで、リッチテキスト、複数行、フォント/サイズの制御はありません。`Overlay::validate` のルールは変更されていません。
+
+## ワークスペーススナップショット
+
+`klinegp::workspace_store` は編集可能なワークスペースをバージョン付き JSON としてキャプチャして復元します（`WORKSPACE_FORMAT_VERSION = 1`、ネストされた Overlay ドキュメントのバージョン `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`）：
+
+- `capture_workspace(&view) -> WorkspaceEnvelope` は Overlays、インジケーターインスタンスと設定、ペインレイアウト（高さ比率と Y 軸）、`chart_style`、`display` オプション、`theme_overrides` を含みます。市場データ、ビューポート、自動追従、選択、アクティブなツール、マーカーのホバー/ピン、ロケール、ホットキー、`SymbolMeta`、ウィンドウ構造は除外されます。
+- `serialize_workspace(&envelope) -> Result<String, WorkspaceError>` と `deserialize_workspace(&str) -> Result<WorkspaceEnvelope, WorkspaceError>` はエンベロープ全体を厳密に検証します。未知のフィールド、未対応のバージョン、無効な Overlay、重複した id、無効な値は部分的な結果を残さずに拒否されます。
+- `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy }) -> Result<RestoreReport, WorkspaceError>` はアトミックに復元します。`RestoreStrategy::Strict`（既定）はあらゆる不整合を拒否します。`RestoreStrategy::SkipUnknown` は未登録のカスタムインジケーター定義のみをスキップし、`RestoreReport.skipped_indicators` に報告します。スキップされたインジケーターがペインやレイアウトから参照されている場合はエラーになります。検証/構築の失敗はビューを変更しません。成功するとワークスペースのフィールドを置き換え、選択、アクティブなツール、パラメーターダイアログ、スタイル入力、マーカーのホバー/ピン、クロスヘア、インタラクションの一時状態、編集履歴をクリアし、保留中のテキスト編集をキャンセルし、シリーズデータ、ビューポート、自動追従、ベーステーマ、ロケール、ホットキー、ホストのマーカーを保持します。
+
 ## 制限
 
 - カスタム Overlay の登録はありません。18 種の組み込みツールは固定で、イベントマーカーは別のレイヤーであり `overlay_store` に保存されません。
-- テキスト系ツールにはキャンバス内エディター、IME 変換のサポート、フォントやサイズの制御がありません。テキストは単一行のプレーンテキストで、12 px 固定、最大 160 文字です。
+- 0.7.0 では IME ゲートに合格しなかったため、テキスト編集はホストモーダルのフォールバックです。キャンバス内のインラインエディターや IME 合成はありません。テキストは単一行のプレーンテキストで、12 px 固定、最大 160 文字、フォントやサイズの制御はありません。
 - `Brush` は最大 1024 個のアンカーを保持し、逐点ハンドル、筆圧、消しゴムはありません。
-- 複数選択、スタイルのコピー、元に戻すスタックはありません。線幅は `0.5..=8.0` の有限値である必要があります（パネルのプリセットは 1.5 / 3 / 6、または `SetLineWidth` やコードで範囲内の任意値を指定）。`OverlayColor::Custom` で任意の RGBA を指定でき、塗りつぶしのアルファは固定で、独立した全体の不透明度コントロールはありません。
+- 線幅は `0.5..=8.0` の有限値である必要があります（パネルのプリセットは 1.5 / 3 / 6、または `SetLineWidth` やコードで範囲内の任意値を指定）。`OverlayColor::Custom` で任意の RGBA を指定でき、塗りつぶしの不透明度は固定で、独立した全体の不透明度コントロールはありません。
+- undo 履歴はメモリ内のみです（既定容量 100、ワークスペーススナップショットには永続化されません）。既定の Undo/Redo キーバインディングはないため、ホストは `undo`/`redo` を直接呼び出します。
 - グループ化ツールバーはカスタムのグループ化、並べ替え、検索を追加しません。
-- スタイルの編集、テキストの編集、ロックの変更は自動的に永続化されません。保存したいときはホストが `serialize_overlays` を呼びます。
+- スタイルの編集、テキストの編集、ロックの変更は自動的に永続化されません。ホストが保存したいときは `serialize_overlays` または `capture_workspace` を呼び出します。
 
 ## 関連リンク
 

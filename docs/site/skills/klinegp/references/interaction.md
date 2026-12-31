@@ -10,6 +10,8 @@ This page describes how the chart responds once it has focus: mouse, wheel and k
 - Clicking a legend entry toggles that indicator output's visibility; the legend parameter entry opens the parameter dialog.
 - A pane divider can be dragged when the press lands within the divider hit tolerance; `resizing_divider()` reports the active divider drag.
 - Overlay placement, selection, whole-object dragging, anchor-handle editing and lock/hide behaviour are covered in [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html); marker hover and click-to-pin are covered in [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html).
+- The platform primary modifier (Command on macOS, Control elsewhere) plus click toggles an Overlay in the selection without dragging; Shift+drag on empty plot draws a marquee and selects visible objects on release; dragging any selected unlocked object moves the group together.
+- While a text edit is waiting for the host modal writeback, Escape cancels it, a click outside cancels it and is consumed, focus loss cancels it, and other pointer/wheel/key gestures are blocked; see [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html).
 - Clicking outside the expanded grouped toolbar menu collapses it; the style panel, the parameter dialog and the expanded grouped menu take precedence over chart clicks.
 - `CandleBarClicked` is emitted for a left click that hits a main-pane candle: the main price pane must be visible, press and release must hit the same main-pane candle slot and pane, and the pointer must move at most `DRAG_START_THRESHOLD_PX` (3 logical px); disabling zoom or scroll does not suppress the click notification. Blank areas, axes, the legend, an active Overlay tool or session, marker bubbles, the Overlay toolbar, the parameter dialog, grouped menu / style panel popups, the retry banner, a divider, an active marker and a hidden main pane do not emit it.
 - Wheel zoom and left-drag panning emit `ViewportAction` after the state events (after `VisibleRangeChanged`) when they actually change the viewport. Wheel zoom is `Zoom` on the pointer-hit visible pane; a left-drag pan is `Scroll` on the pane where the button went down (falling back to the hit pane). Keyboard `Plus`/`Minus` emits `Zoom`, while Left/Right arrows / `PageUp` / `PageDown` / `Home` / `End` emit `Scroll` on the first visible pane of the effective layout; `ViewportActionKind` is `{ Zoom, Scroll }`. Disabled switches and gestures with no effect emit no `ViewportAction`.
@@ -65,7 +67,13 @@ Shortcuts use normalized keys and a fixed action set. The key enum keeps named k
 | `ZoomIn` | Zoom in around the plot centre (default `+`/`=`). |
 | `ZoomOut` | Zoom out around the plot centre (default `-`/`_`). |
 | `Cancel` | Cancel the current interaction or clear the crosshair (default Escape). |
-| `DeleteSelectedOverlay` | Delete the selected Overlay when it is not locked. |
+| `DeleteSelectedOverlay` | Legacy action: delete the primary selected Overlay when it is not locked. Retained for existing host code; no default binding in 0.7.0. |
+| `CopySelectedOverlays` | Copy all selected Overlays to the in-view clipboard (default platform primary+C). |
+| `CutSelectedOverlays` | Copy and delete all selected unlocked Overlays atomically; a mixed locked selection is rejected (default platform primary+X). |
+| `PasteOverlays` | Paste the in-view clipboard with the `PasteOffset::Auto` rule (default platform primary+V). |
+| `DuplicateSelectedOverlays` | Duplicate the selection with a fixed time offset (default platform primary+D). |
+| `SelectAllOverlays` | Select all visible Overlays (default platform primary+A). |
+| `DeleteSelectedOverlays` | Delete all selected unlocked Overlays as one history entry (default Delete and Backspace). |
 | `ToggleTheme` | Switch between the dark and light base themes, keeping overrides. |
 | `Suppress` | Swallow the key without running any action. |
 
@@ -84,9 +92,10 @@ With built-in keys enabled and no custom bindings, the chart maps keys as follow
 | `Plus` (`+`/`=`) | `ZoomIn` |
 | `Minus` (`-`/`_`) | `ZoomOut` |
 | `Escape` | `Cancel`: cancels the interaction, closes menus and dialogs, and clears the crosshair. |
-| `Delete` | `DeleteSelectedOverlay`: acts only when a selected Overlay is unlocked. |
+| Platform primary+C / X / V / D / A | `CopySelectedOverlays` / `CutSelectedOverlays` / `PasteOverlays` / `DuplicateSelectedOverlays` / `SelectAllOverlays`. The platform primary modifier is Command on macOS and Control elsewhere. |
+| `Delete` / `Backspace` | `DeleteSelectedOverlays`: removes every selected unlocked Overlay in one history entry; locked selections are preserved. |
 
-`ScrollToRealTime` and `ToggleTheme` have no default binding; bind them to keys through `with_binding`.
+`ScrollToRealTime` and `ToggleTheme` have no default binding; bind them to keys through `with_binding`. There are no default Undo/Redo key bindings; hosts call the view's `undo`/`redo` APIs. The platform edit defaults are resolved as a separate implicit default layer: `default_action_for(key, modifiers)` queries it and the explicit `bindings()` list stays empty. Resolution order is explicit `with_binding` → application `with_custom_binding` → platform edit defaults → built-in navigation when `builtin_enabled` is true; `set_builtin_enabled(false)` disables the implicit edit defaults as well.
 - Keyboard panning moves by `KEYBOARD_PAN_FRACTION = 0.1` of the plot width per step, and keyboard zooming multiplies or divides by `KEYBOARD_ZOOM_FACTOR = 1.2`; both are core state-machine constants.
 
 ### Custom bindings and runtime replacement
@@ -178,6 +187,8 @@ let _ = action_id;
 - The grouped toolbar has no custom groups, reordering or search.
 - There is no programmatic keyboard focus trap that walks each control one by one.
 - Touch and narrow-screen interaction is provided only by the preview hosts, not by the chart view itself.
+- Default edit bindings are not returned by `bindings()`; they do not override explicit or custom bindings, and the older `DeleteSelectedOverlay` action has no default key in 0.7.0.
+- There is no built-in inline text editor or IME input path; text editing is delivered through the host-modal request/writeback APIs (`begin_overlay_text_edit` / `commit_overlay_text_edit` / `cancel_overlay_text_edit`).
 
 ## Related
 

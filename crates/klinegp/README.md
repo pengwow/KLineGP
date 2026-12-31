@@ -22,6 +22,8 @@ The host must use the same `gpui` version as `klinegp-gpui`. For data, indicator
 
 - 27 built-in indicators plus compile-time Rust custom indicators (`IndicatorDefinition` / `IndicatorState`)
 - 18 built-in overlays with editing, snapping, styles, persistent JSON storage and optional grouped toolbars
+- Creative workspace: multi-selection, marquee, grouped dragging, bulk edits, undo/redo transactions, versioned clipboard with paste offsets and duplication, and host-modal text editing with request/writeback events (IME gate failed in 0.7.0; no inline editor)
+- Versioned `workspace_store` v1 snapshots for Overlays, indicators, panes, chart style, display options and theme overrides with atomic `Strict`/`SkipUnknown` restore
 - Candlestick, OHLC and area chart styles; multiple panes and independent Y axes
 - Incremental ticks, forming bars, asynchronous data loading and 100k-bar-friendly level of detail
 - Keyboard and pointer input, crosshair, hotkeys, localized UI and light/dark themes

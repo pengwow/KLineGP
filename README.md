@@ -23,11 +23,12 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 ## Highlights
 
 - **Charting:** four-pane analysis or single-pane layout, six main-chart styles, 27 built-in indicators, compile-time Rust custom indicators, and 18 built-in Overlays with creation, editing, locking, visibility, and styling.
+- **Creative workspace:** multi-selection with platform-modifier toggles, Shift marquee selection, grouped dragging, bulk lock/visibility/style/delete, in-memory undo/redo with host transactions (`history_capacity`), versioned clipboard copy/cut/paste (`PasteOffset::{Auto, None, Data}`), duplication, and host-modal text editing via request/writeback events (the IME gate failed in 0.7.0, so no inline editor is shipped).
 - **Event markers:** a read-only, host-owned marker layer on the main price pane — `ChartMarker` bubbles with bar or point anchors, hover and pinned detail cards, and separate `MarkersChanged` / `MarkerInteractionChanged` chart events. Not part of `Overlay` or `overlay_store`; see the Capabilities guide for behavior and limits.
 - **Host integration:** multiple independent Y axes, English/Chinese UI, dark/light themes, injectable tick and tooltip formatters, chart events, hotkeys, and SVG export of the solved scene.
 - **Data and scale:** closed and forming bars, asynchronous history loading through `DataLoader`, tick merging through `push_tick`, four LOD levels, and 64-bar block summaries for large series.
 - **Terminal charts:** `klinegp-tui` maps shared core scenes to `ratatui-core` buffers with truecolor/256/16/mono palettes, CJK-aware text and mono shape redundancy; `klinegp-cli` adds a two-pane chart, synthetic/CSV input, keyboard pan/zoom/follow/reset, a keyboard crosshair with legend values and tooltips, read-only pointer hover and overlay selection, playback/speed/theme/period/reset controls, and `--once`/`--ansi` snapshots. Hosts can pass read-only Overlays and Markers via `replace_overlays`/`replace_markers` and push updates with `apply_tick`/`apply_bar`. Overlays and markers remain host-owned: editing, parameter dialogs, fixed marker detail cards and built-in live feeds are not supported.
-- **Persistence:** versioned `overlay_store` JSON for Overlays, rejecting unknown versions and duplicate ids.
+- **Persistence:** versioned `overlay_store` v2 JSON for Overlays (reading v1), and `workspace_store` v1 snapshots for Overlays, indicators, panes/Y axes, chart style, display options and theme overrides with `Strict`/`SkipUnknown` atomic restore; both reject unknown versions and duplicate ids.
 
 ## Install
 

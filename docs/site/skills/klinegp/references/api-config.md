@@ -29,6 +29,7 @@
 | `hotkeys` | `HotkeyBindings` | default | Built-in navigation keys enabled, with no `with_binding` overrides and no `with_custom_binding` application hotkeys. |
 | `zoom_enabled` | `bool` | `true` | Allows user gestures and shortcuts to zoom (wheel, keyboard zoom and `ZoomIn`/`ZoomOut`); programmatic `zoom_at_*` stays available. |
 | `scroll_enabled` | `bool` | `true` | Allows user gestures and shortcuts to pan (left-drag, keyboard navigation and `Scroll*`); programmatic `scroll_*` and `set_viewport` stay available. |
+| `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY` (100) | Overlay edit history capacity; `0` disables history recording. See [Overlays & Drawing](https://pengwow.github.io/KLineGP/guide/overlays.html). |
 
 `display` is the global fallback, including for `price_precision` and `volume_precision`. `SymbolMeta` is not part of `ChartConfig`; install it at runtime with `set_symbol_meta(meta, cx)`. Symbol precision overrides the matching global precision, while unset symbol fields fall back to `display`.
 

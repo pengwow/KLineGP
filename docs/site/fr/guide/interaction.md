@@ -15,6 +15,8 @@ Cette page décrit comment le graphique réagit une fois qu’il a le focus : en
 - Cliquer sur une entrée de légende bascule la visibilité de cette sortie d’indicateur ; l’entrée de paramètres de la légende ouvre le dialogue de paramètres.
 - Un séparateur de panneau peut être glissé quand l’appui tombe dans la tolérance de ciblage du séparateur ; `resizing_divider()` signale le glissement actif d’un séparateur.
 - Le placement, la sélection, le glissement global, l’édition des poignées d’ancrage et le comportement de verrouillage/masquage des Overlays sont couverts dans [Dessin et Overlays](overlays.md) ; le survol et l’épinglage au clic des marqueurs dans [Marqueurs d’événements](markers.md).
+- Le modificateur principal de la plateforme (Command sur macOS, Control ailleurs) plus un clic bascule un Overlay dans la sélection sans le glisser ; Shift+glisser sur une zone vide du tracé trace un rectangle de sélection et sélectionne les objets visibles au relâchement ; glisser n’importe quel objet sélectionné non verrouillé déplace le groupe ensemble.
+- Tant qu’une édition de texte attend l’écriture de retour par fenêtre modale de l’hôte, Échap l’annule, un clic à l’extérieur l’annule et est consommé, la perte de focus l’annule, et les autres gestes pointeur/molette/clavier sont bloqués ; voir [Dessin et Overlays](overlays.md).
 - Un clic à l’extérieur du menu groupé déroulé le replie ; le panneau de style, le dialogue de paramètres et le menu groupé déroulé prennent le pas sur les clics dans le graphique.
 - `CandleBarClicked` est émis pour un clic gauche qui touche une bougie du panneau principal : le panneau de prix principal doit être visible, l’appui et le relâchement doivent toucher le même emplacement de bougie principal et le même panneau, et le pointeur ne doit pas bouger de plus de `DRAG_START_THRESHOLD_PX` (3 px logiques) ; désactiver le zoom ou le défilement ne supprime pas la notification de clic. Les zones vides, les axes, la légende, un outil/une session Overlay active, les bulles de marqueur, la barre d’outils Overlay, le dialogue de paramètres, les popups du menu groupé/panneau de style, la bannière de nouvelle tentative, un séparateur, un marqueur actif et un panneau principal masqué ne l’émettent pas.
 - Le zoom à la molette et le défilement par glissement gauche émettent `ViewportAction` après les événements d’état (après `VisibleRangeChanged`) lorsqu’ils changent réellement le viewport. Le zoom à la molette est `Zoom` sur le panneau visible touché par le pointeur ; le glissement gauche est `Scroll` sur le panneau où le bouton a été enfoncé (repli sur le panneau touché). Le clavier `Plus`/`Minus` émet `Zoom`, les flèches gauche/droite / `PageUp` / `PageDown` / `Home` / `End` émettent `Scroll` sur le premier panneau visible de la disposition effective ; `ViewportActionKind` est `{ Zoom, Scroll }`. Les interrupteurs désactivés et les gestes sans effet n’émettent aucune `ViewportAction`.
@@ -70,7 +72,13 @@ Les raccourcis utilisent des touches normalisées et un ensemble fixe d’action
 | `ZoomIn` | Zoome autour du centre de la zone de tracé (défaut `+`/`=`). |
 | `ZoomOut` | Dézoome autour du centre de la zone de tracé (défaut `-`/`_`). |
 | `Cancel` | Annule l’interaction courante ou efface le réticule (défaut Échap). |
-| `DeleteSelectedOverlay` | Supprime l’Overlay sélectionné quand il n’est pas verrouillé. |
+| `DeleteSelectedOverlay` | Action héritée : supprime l’Overlay sélectionné principal lorsqu’il n’est pas verrouillé. Conservée pour le code hôte existant ; aucune liaison par défaut en 0.7.0. |
+| `CopySelectedOverlays` | Copie tous les Overlays sélectionnés dans le presse-papiers de la vue (défaut platform primary+C). |
+| `CutSelectedOverlays` | Copie et supprime atomiquement tous les Overlays sélectionnés non verrouillés ; une sélection mixte avec verrouillage est rejetée (défaut platform primary+X). |
+| `PasteOverlays` | Colle le presse-papiers de la vue avec la règle `PasteOffset::Auto` (défaut platform primary+V). |
+| `DuplicateSelectedOverlays` | Duplique la sélection avec un décalage temporel fixe (défaut platform primary+D). |
+| `SelectAllOverlays` | Sélectionne tous les Overlays visibles (défaut platform primary+A). |
+| `DeleteSelectedOverlays` | Supprime tous les Overlays sélectionnés non verrouillés en une seule entrée d’historique (défaut Delete et Backspace). |
 | `ToggleTheme` | Bascule entre les thèmes de base sombre et clair en conservant les surcharges. |
 | `Suppress` | Avale la touche sans exécuter d’action. |
 
@@ -89,9 +97,10 @@ Avec les touches intégrées activées et sans liaison personnalisée, le graphi
 | `Plus` (`+`/`=`) | `ZoomIn` |
 | `Minus` (`-`/`_`) | `ZoomOut` |
 | `Escape` | `Cancel` : annule l’interaction, ferme les menus et dialogues et efface le réticule. |
-| `Delete` | `DeleteSelectedOverlay` : n’agit que si un Overlay sélectionné est déverrouillé. |
+| Platform primary+C / X / V / D / A | `CopySelectedOverlays` / `CutSelectedOverlays` / `PasteOverlays` / `DuplicateSelectedOverlays` / `SelectAllOverlays`. Le modificateur principal de la plateforme est Command sur macOS et Control ailleurs. |
+| `Delete` / `Backspace` | `DeleteSelectedOverlays` : supprime tous les Overlays sélectionnés non verrouillés en une seule entrée d’historique ; les sélections verrouillées sont conservées. |
 
-`ScrollToRealTime` et `ToggleTheme` n’ont pas de raccourci par défaut ; liez-les à des touches via `with_binding`.
+`ScrollToRealTime` et `ToggleTheme` n’ont pas de liaison par défaut ; liez-les à des touches via `with_binding`. Il n’existe pas de liaison clavier Annuler/Rétablir par défaut ; les hôtes appellent les API `undo`/`redo` de la vue. Les valeurs par défaut d’édition de la plateforme sont résolues comme une couche implicite distincte : `default_action_for(key, modifiers)` les interroge et la liste explicite `bindings()` reste vide. L’ordre de résolution est `with_binding` explicite → `with_custom_binding` applicatif → valeurs par défaut d’édition de la plateforme → navigation intégrée quand `builtin_enabled` est true ; `set_builtin_enabled(false)` désactive aussi les valeurs par défaut d’édition implicites.
 - Le défilement au clavier avance de `KEYBOARD_PAN_FRACTION = 0.1` de la largeur de la zone de tracé par pas, et le zoom au clavier multiplie ou divise par `KEYBOARD_ZOOM_FACTOR = 1.2` ; ce sont deux constantes de la machine à états du cœur.
 
 ### Liaisons personnalisées et remplacement à l’exécution
@@ -183,6 +192,8 @@ let _ = action_id;
 - La barre d’outils groupée n’a pas de groupes personnalisés, de réordonnancement ni de recherche.
 - Il n’y a pas de piège de focus clavier programmatique qui parcourt chaque contrôle un par un.
 - L’interaction tactile et petits écrans n’est fournie que par les hôtes d’aperçu, pas par la vue du graphique elle-même.
+- Les liaisons d’édition par défaut ne sont pas renvoyées par `bindings()` ; elles ne remplacent ni les liaisons explicites ni les liaisons personnalisées, et l’ancienne action `DeleteSelectedOverlay` n’a pas de touche par défaut en 0.7.0.
+- Il n’existe ni éditeur de texte en ligne intégré ni chemin de saisie IME ; l’édition de texte passe par les API requête/retour de l’hôte par fenêtre modale (`begin_overlay_text_edit` / `commit_overlay_text_edit` / `cancel_overlay_text_edit`).
 
 ## Voir aussi
 

@@ -78,6 +78,11 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `DataPoint` | `{ time_ms: f64, price: f64 }`：连续 UTC 毫秒时间与原始价格。 |
 | `SnapOptions` | `{ snap_ohlc, price_step, bar_center, crosshair, tolerance_px }`，默认容差为 8 逻辑 px。 |
 | `OverlayEnvelope` | `{ version: u32, overlays: Vec<Overlay> }`；写入版本 `OVERLAY_FORMAT_VERSION` 为 `2`，`deserialize_overlays` 接受 `1..=2`（`1` 与 `2`）。 |
+| `OverlayClipboard` | `{ version: u32, overlays: Vec<Overlay> }`；`OVERLAY_CLIPBOARD_FORMAT_VERSION = 1`；`OverlayClipboard::new(overlays)` 校验非空、每个 Overlay 合法与 id 唯一，并在负载中保留原始 id。 |
+| `OverlayClipboardError` | GPUI 粘贴/再制错误：`InvalidClipboard`、`InvalidOffset`、`InsufficientBarSpacing`、`Overlay(OverlayError)` 或 `IdExhausted`；所有失败路径零副作用。 |
+| `ClipboardEnvelopeError` | 门面 JSON 错误：`Json`、`UnsupportedVersion { found, expected }`、`Empty`、`InvalidOverlay { index, source }` 或 `DuplicateId { index, id }`；`serialize_overlay_clipboard` / `deserialize_overlay_clipboard` 暴露 v1 信封。 |
+| `PasteOffset` | `{ Auto, None, Data { time_ms, price } }`，用于 `paste_overlays`；`Auto` 将剪贴板包围盒中心映射到十字光标，或在无十字光标时回退到十 bar 等效时间偏移；`None` 保持锚点；`Data` 添加统一有限位移。 |
+| `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>`；供 `Overlay::validate` 与宿主模态提交共用的文本规则（非空、不含控制字符/换行、最多 `OVERLAY_TEXT_MAX_CHARS = 160` 个 Unicode 标量；非文本类返回 `UnexpectedText`）。 |
 | `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`；宿主拥有的只读标记数据。 |
 | `MarkerId` | `pub struct MarkerId(pub u64)`，由宿主分配并在标记列表内唯一。 |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` 或 `Point { time_ms: f64, price: f64, side: MarkerSide }`。 |
@@ -103,6 +108,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`，单位为逻辑 px。 |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`。 |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`。 |
+| `ChartSceneInput` | 公开场景组合输入；自 0.7.0 起包含 `selected_overlays: &[OverlayId]`（按绘制顺序的多选）与 `marquee: Option<Rect>`（活动框选矩形）。外部结构体字面量需同步更新；两个字段都是借用引用。 |
 
 ## 主题、显示与格式类型
 
@@ -126,7 +132,10 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 
 | 类型 | 字段与语义 |
 |---|---|
-| `ChartEvent` | 13 个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`，以及单独派发的 `CustomHotkey`。 |
+| `ChartEvent` | 16 个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged { selected_overlay, selected_overlays }`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`、`CustomHotkey`、`OverlayTextEditRequested { overlay, current_text }` 与 `OverlayTextEditClosed { overlay, committed }`。 |
+| `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`；`RestoreStrategy` 为 `{ Strict, SkipUnknown }`（默认 `Strict`）。`SkipUnknown` 仅跳过未注册自定义指标定义，并在 `RestoreReport` 中记录 `SkippedIndicator { index, id, definition, reason }`。 |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`；`WORKSPACE_FORMAT_VERSION = 1`，内嵌 Overlay 版本 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`。`WorkspacePane` 包含 `{ pane, kind, height_ratio, y_axes }`。 |
+| `WorkspaceError` | 严格编解码/恢复错误，包括 `Json`、`UnsupportedVersion`、`UnsupportedOverlayVersion`、`InvalidOverlay`、`DuplicateOverlayId`、`DuplicateIndicatorId`、`DuplicatePaneId`、`UnknownPane`、`UnknownIndicatorInPane`、`UnknownIndicator` 以及参数/范围错误；任何失败都不修改 View。 |
 | `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`；`new` 拒绝空白 id（`EmptyId`）或超过 128 字节（`IdTooLong`）。用 `HotkeyBindings::with_custom_binding` 绑定（区别于内置 `with_binding`），触发 `ChartEvent::CustomHotkey { id: SmolStr }`。 |
 | `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` 的动作类型。 |
 | `ChartEventListener` | 可克隆的回调表，提供 `new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler` 与 `dispatch`。 |

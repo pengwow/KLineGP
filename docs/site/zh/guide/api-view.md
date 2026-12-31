@@ -156,11 +156,19 @@ let svg = view.export_svg(&SvgExportOptions::default());
 |---|---|
 | `overlays()` | 按绘制顺序返回全部 Overlay。 |
 | `overlay(id)` | 按 id 查找 Overlay。 |
-| `selected_overlay()` | 当前选中的 Overlay id，或 `None`。 |
+| `selected_overlay()` | primary 选中的 Overlay id，或 `None`。 |
+| `selected_overlays()` | 按绘制顺序返回全部选中 id；隐藏对象不包含在内。 |
+| `select_overlay(id, cx)` | 选中指定可见 Overlay。 |
+| `select_overlays(ids, primary, cx)` | 原子替换选择：去重并过滤为可见 id，primary 不在结果中时回退到最后一个选中对象或 `None`。 |
+| `toggle_overlay_selection(id, cx)` | 切换一个可见对象的选中状态；添加时成为 primary。 |
+| `clear_overlay_selection(cx)` | 清空全部选择。 |
+| `select_all_overlays(cx)` | 按绘制顺序选中全部可见 Overlay。 |
 | `active_overlay_tool()` | 当前活动的一次性画线工具；选择模式下为 `None`。 |
 | `set_overlay_tool(tool, cx)` | 激活画线工具或回到选择模式；重置交互暂态并清除十字光标。 |
-| `select_overlay(id, cx)` | 选中指定可见 Overlay。 |
-| `delete_selected_overlay(cx)` | 删除当前选中的 Overlay；已锁定时不删除。 |
+| `delete_selected_overlay(cx)` | 删除当前 primary 选中的 Overlay；已锁定时不删除（兼容旧单目标 API）。 |
+| `delete_selected_overlays(cx)` | 以一条历史删除全部选中未锁定 Overlay；锁定选择保留。 |
+| `set_selected_overlays_locked(locked, cx)` / `set_selected_overlays_visible(visible, cx)` | 对选择批量锁定或设置可见性；有实际变化时返回 `true`。 |
+| `apply_overlay_style_patch_to_selected(patch, cx)` | 对全部选中未锁定对象应用 `OverlayStylePatch`；只修改提供的字段。 |
 | `remove_overlay(id, cx)` | 删除指定 id 的未锁定 Overlay；未知 id 或锁定对象返回 `false` 且无副作用。删除选中项会清空选择；活动画线工具保留，但会丢弃绘制中的草稿并重置指针暂态与十字光标。与 `clear_overlays` 不同，本方法不能删除锁定对象，而 `clear_overlays` 仍会删除锁定对象并清空活动工具。 |
 | `overlay_ids(&OverlayFilter) -> Vec<OverlayId>` / `remove_overlays(&[OverlayId], cx) -> OverlayRemoval` | 查询匹配 id 或按去重后的输入删除，锁定对象记入 `skipped_locked`（绝不强删）、未知 id 记入 `skipped_unknown`。仅当删除非空时统一发出一次 `OverlaysChanged` 和至多一次 `SelectionChanged`，否则零副作用。 |
 | `remove_overlays_matching(&OverlayFilter, cx) -> OverlayRemoval` | 先查询再删除；不想删锁定对象请传 `locked: Some(false)`。与 `clear_overlays` 不同，绝不强删锁定对象。 |
@@ -172,7 +180,15 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `replace_overlays(overlays, cx)` | 原子替换整个列表；校验失败时当前状态不变。 |
 | `create_overlay(kind, anchors, cx)` | 用数据锚点创建已完成的 Overlay 并返回新 id。 |
 | `set_overlay_style(id, style, cx)` | 替换 Overlay 样式；非法样式、未知 id 或锁定对象返回 `false`。 |
-| `set_overlay_text(id, text, cx)` | 更新未锁定文本类 Overlay 的文本（非空单行，最多 160 个字符）。 |
+| `set_overlay_text(id, text, cx)` | 更新未锁定文本类 Overlay 的文本（非空单行，最多 160 个 Unicode 标量）。 |
+| `editing_overlay_text()` | 当前等待宿主模态回写的文本类 Overlay id，或 `None`。 |
+| `begin_overlay_text_edit(id, cx)` | 对存在、可见、未锁定的文本类对象进入宿主模态编辑状态，阻止撤销/重做与手势，并派发 `OverlayTextEditRequested`。 |
+| `commit_overlay_text_edit(id, text, cx)` | 校验并通过 `ChartState::set_overlay_text` 写入宿主文本（一条历史），清编辑态并依次派发 `OverlaysChanged` 与 `OverlayTextEditClosed { committed: true }`；非法/未变/隐藏/锁定情况见画线指南。 |
+| `cancel_overlay_text_edit(cx)` | 清编辑态、不写回，并派发 `OverlayTextEditClosed { committed: false }`。 |
+| `copy_selected_overlays()` | 返回当前选择的 `Option<OverlayClipboard>`（含锁定/隐藏对象），不修改历史。 |
+| `cut_selected_overlays(cx)` | 仅当全部选中对象未锁定时复制并原子删除选择；否则返回 `None` 且零副作用。 |
+| `paste_overlays(clipboard, offset, cx)` | 整批校验后分配新 id，保留相对几何/样式/文本/可见性，解锁并选中副本，记录一条历史；返回新 id 或 `OverlayClipboardError`。 |
+| `duplicate_selected_overlays(cx)` | 以固定十 bar 等效时间偏移再制选择，不依赖十字光标。 |
 | `overlay_hit_at(position)` | 用场景局部逻辑坐标点对锚点手柄与 Overlay 本体做命中测试。 |
 | `overlay_handle_rects()` | 当前选中且可见 Overlay 的手柄矩形（场景局部逻辑 px）。 |
 | `overlay_toolbar_layout()` | 平铺 Overlay 工具栏的只读布局（窗口局部逻辑 px）；未启用或尚未绘制时为 `None`。 |
@@ -185,6 +201,32 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `overlay_style_editor_control_rect(action)` | 样式面板中某个控件的矩形。 |
 | `apply_overlay_style_editor_action(action, cx)` | 通过 `set_overlay_style` 执行一个样式面板动作。 |
 | `apply_overlay_toolbar_action(action, cx)` | 通过公开 Overlay API 执行工具栏动作（选择、工具、删除、锁定切换、主题切换）。 |
+
+## 历史与事务
+
+| 方法 | 行为 |
+|---|---|
+| `history_depth()` | 返回 `(undo_depth, redo_depth)`。 |
+| `can_undo()` / `can_redo()` | 是否有一条可撤销/重做历史。 |
+| `undo(cx)` / `redo(cx)` | 恢复上一条/下一条 Overlay 与选择快照；参数弹窗、宿主模态文本编辑、活动指针会话、手势事务或分隔条拖动期间返回 `false` 且不改变状态。 |
+| `clear_edit_history(cx)` | 清空两个历史栈；没有历史时返回 `false`。 |
+| `begin_edit_transaction()` | 开启宿主多步编辑事务；已有活动事务或历史被禁用时返回 `false`。 |
+| `commit_edit_transaction(cx)` | 将事务开始后的全部编辑合并为一条撤销记录提交。 |
+| `cancel_edit_transaction(cx)` | 恢复事务前快照且不记录历史。 |
+
+`ChartConfig::history_capacity` 默认 `DEFAULT_HISTORY_CAPACITY`（100）；`0` 禁用历史记录。指针拖动、画线与框选手势使用同一事务机制；选择与历史变化按文档顺序派发 `SelectionChanged`/`OverlaysChanged`/`HistoryChanged`。
+
+## 工作区快照
+
+工作区持久化由 crate 根重导出的自由函数提供（`klinegp::workspace_store`），不是 View 方法：
+
+| 函数 | 行为 |
+|---|---|
+| `capture_workspace(&view) -> WorkspaceEnvelope` | 捕获 Overlay（内嵌格式 v2）、指标、窗格布局与 Y 轴、`chart_style`、`display` 与 `theme_overrides`；不包含数据、视口、选择、活动工具、标记交互、语言、快捷键或窗口结构。 |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | 严格 JSON 往返，错误为 `WorkspaceError`；`WORKSPACE_FORMAT_VERSION = 1`。 |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | 原子恢复并返回 `RestoreReport`；`RestoreStrategy::Strict` 拒绝任何不一致，`SkipUnknown` 仅跳过未注册自定义指标并在 `skipped_indicators` 中报告。失败时 View 保持不变。 |
+
+成功恢复会清空选择、活动工具、参数弹窗、样式输入、标记悬停/固定、十字光标、交互暂态与编辑历史；若有待处理文本编辑则以 `OverlayTextEditClosed { committed: false }` 取消，同时保留序列数据、视口、自动跟随、主题基色、语言、快捷键与宿主 markers。
 
 ## 事件标记
 

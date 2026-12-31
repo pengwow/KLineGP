@@ -34,6 +34,7 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 | `hotkeys` | `HotkeyBindings` | default | 組み込みナビゲーションキーが有効で、`with_binding` の上書きも `with_custom_binding` のアプリ独自ショートカットもありません。 |
 | `zoom_enabled` | `bool` | `true` | ユーザーのジェスチャーとショートカットによるズーム（ホイール、キーボードズーム、`ZoomIn`/`ZoomOut`）を許可します。プログラムによる `zoom_at_*` は常に利用できます。 |
 | `scroll_enabled` | `bool` | `true` | ユーザーのジェスチャーとショートカットによるパン（左ボタンドラッグ、キーボードナビゲーション、`Scroll*`）を許可します。プログラムによる `scroll_*` と `set_viewport` は常に利用できます。 |
+| `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY`（100） | Overlay 編集履歴の容量。`0` で履歴記録を無効にします。[描画とオーバーレイ](overlays.md)を参照してください。 |
 
 `display` は `price_precision` と `volume_precision` を含むグローバルのフォールバックです。`SymbolMeta` は `ChartConfig` の一部ではないため、実行時に `set_symbol_meta(meta, cx)` で設定します。銘柄の精度は対応するグローバル精度を上書きし、未設定の銘柄フィールドは `display` にフォールバックします。
 

@@ -15,9 +15,10 @@ description: KLineGP 的能力地图，覆盖数据、图表、指标、画线�
 | 图表与窗格 | 使用四窗格分析布局或单窗格，通过 `ChartStyle` 切换 6 种主图形态，在运行时创建/删除指标窗格、设置窗格高度比例并最大化或恢复窗格，显示最新价虚线，悬停查看十字光标 tooltip，用 `zoom_enabled` / `scroll_enabled` 控制用户缩放与平移，并借助 `LOD` 与 `64-bar` 块摘要保持流畅。 | [配置与布局](api-config.md)、[View API 速查](api-view.md)、[性能](performance.md) |
 | 终端 TUI | 通过公开的 `klinegp-tui` crate 在终端渲染同一套 core 场景，支持 truecolor、256 色、16 色与单色调色板、盲文子格几何和 CJK 文本；或运行 `klinegp` CLI，用 CSV/合成数据并通过键盘平移、缩放、跟随与重置。键盘十字光标、tooltip 与图例数值、宿主提供的只读 Overlay 与 Marker（鼠标悬停/点击或键盘选择）、播放/速度/主题/周期/重置控制，以及宿主驱动的 `apply_tick`/`apply_bar` 更新见 [终端 TUI](terminal.md)；CLI 提供 `--play`、`--speed`、`--theme`，`--once`/`--ansi` 快照保持稳定。TUI 是只读分析渲染端：Overlay 与 Marker 由宿主拥有，不支持编辑、参数弹窗、固定 Marker 详情卡或实时数据流。 | [终端 TUI](terminal.md)、[快速开始](getting-started.md)、[Web 演示](web-demo.md) |
 | 指标 | 使用 27 种内置指标或用 Rust 编写编译期自定义指标（可通过共享只读 `IndicatorCatalog` 跨 View 共享定义），支持 Step/Band 输出、逐输出样式覆盖、快照捕获、图例开关、参数弹窗与 Y 轴绑定。 | [指标](indicators.md)、[自定义指标](custom-indicators.md) |
-| 画线与覆盖物 | 使用 18 种内置工具绘图、磁吸调整锚点、锁定或隐藏对象、按 id 删除未锁定 Overlay（`remove_overlay`）或用 `remove_overlays` 批量删除（跳过锁定对象），通过 8 色板或自定义 RGBA、点线与 hex 输入设置样式，折叠分组工具栏，并保存为 `overlay_store` v2 JSON（可读取 v1）。 | [画线与覆盖物](overlays.md)、[View API 速查](api-view.md) |
+| 画线与覆盖物 | 使用 18 种内置工具绘图、磁吸调整锚点，用平台修饰键点击多选、Shift 框选与成组拖动，批量锁定/显隐/样式/删除，支持带事务的撤销/重做（`history_capacity`）、版本化剪贴板复制/剪切/粘贴与 `PasteOffset::{Auto, None, Data}` 偏移、再制，以及宿主模态文本编辑（`begin_overlay_text_edit` / `commit_overlay_text_edit` / `cancel_overlay_text_edit`；0.7.0 的 IME 门禁未通过，因此不交付画布内联编辑器）；支持折叠分组工具栏并保存为 `overlay_store` v2 JSON。 | [画线与覆盖物](overlays.md)、[View API 速查](api-view.md) |
+| 工作区快照 | 用带版本号的 `workspace_store` JSON 捕获并原子恢复 Overlay、指标、窗格布局/Y 轴、主图形态、显示选项与主题覆盖；可选择 `RestoreStrategy::Strict` 或 `SkipUnknown`，校验失败时不修改 View。 | [画线与覆盖物](overlays.md)、[View API 速查](api-view.md) |
 | 坐标轴与显示 | 在单个窗格内放置多条 Linear、Log 或 Percent 模式的 Y 轴，调整 `AxisLayoutOptions` 与 `DisplayOptions`，用 `AxisTickFormatters` 和 `TooltipFormatter` 格式化标签，并用 `format_big_number`（`BigNumberStyle`）格式化大数。 | [坐标轴与显示](axes-and-formatting.md) |
-| 事件与标记 | 通过 `ChartEventListener` 订阅 13 个 `ChartEvent` 变体（含应用热键 `CustomHotkey` 事件），并显示宿主拥有、只读的 `ChartMarker` 气泡、悬停摘要与固定详情卡片。 | [事件](events.md)、[事件标记](markers.md) |
+| 事件与标记 | 通过 `ChartEventListener` 订阅 16 个 `ChartEvent` 变体（状态批次、`HistoryChanged`、手势/动作事件、`CustomHotkey` 与两个宿主模态文本编辑事件），并显示宿主拥有、只读的 `ChartMarker` 气泡、悬停摘要与固定详情卡片。 | [事件](events.md)、[事件标记](markers.md) |
 | 主题与语言 | 在深/浅 `Theme` 预设间切换，用 `ThemeOverrides` 覆盖单个 token，选择 `Locale`，并把 `ChartStyle` 与字体族搭配使用。 | [主题与外观](theming.md) |
 | 导出与无障碍 | 用 `export_svg` 导出已求解场景，读取 `accessibility_summary`，并通过快捷键用键盘操作图表。 | [View API 速查](api-view.md) |
 | 性能与规模 | 凭借四档 `LOD`、`64-bar` 块摘要、指标增量同步，以及带 `P95` 预算的 P7/P8/P10 回归门禁，支持 10 万至 100 万 bar。 | [性能](performance.md) |
@@ -33,10 +34,11 @@ description: KLineGP 的能力地图，覆盖数据、图表、指标、画线�
 
 - **时区**：时间标签仅支持固定 UTC 偏移，不支持 IANA 时区或夏令时；见[坐标轴与显示](axes-and-formatting.md)。
 - **数据**：不内置真实行情源或网络客户端；宿主自行接入行情源，并通过实现 `DataLoader::subscribe` 提供实时更新，视图可自动管理订阅生命周期；见[数据接入](data-integration.md)。
-- **扩展性**：自定义指标仅支持编译期实现。不支持 script/DSL/Python、动态库、热加载或任意自定义图元，也不支持自定义 Overlay/图元注册。`indicator_snapshots()` 仅捕获指标状态快照（尚不提供批量恢复接口），持久化存储与恢复仍需宿主代码实现；见[自定义指标](custom-indicators.md)。
+- **扩展性**：自定义指标仅支持编译期实现。不支持 script/DSL/Python、动态库、热加载或任意自定义图元，也不支持自定义 Overlay/图元注册。`indicator_snapshots()` 捕获指标状态，`workspace_store` 负责批量工作区恢复（含指标、Overlay 与窗格）；文件 I/O 与存储仍由宿主实现；见[自定义指标](custom-indicators.md)与[画线与覆盖物](overlays.md)。
 - **导出**：`export_svg` 仅返回场景级 SVG 字符串，不提供 PNG/JPEG/BMP 位图导出；见[View API 速查](api-view.md)。
-- **事件**：`ChartEvent` 共 13 个变体：`ChartEventListener` 覆盖十二类状态事件（固定顺序状态批次）以及单独派发的 `CustomHotkey` 动作事件，不提供更细的事件域、优先级、条件过滤或异步队列，所有监听器按注册顺序同步广播；见[事件](events.md)。
-- **事件标记**：标记层只读，只在主价格窗格绘制；不提供标记级键盘导航或 Tab 聚焦，高密度标记在主图边缘可能被跳过，标记也不会写入 `overlay_store`；见[事件标记](markers.md)。
+- **事件**：`ChartEvent` 共 16 个变体：10 个状态批次事件、3 个手势/动作事件（`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`）、单独派发的 `CustomHotkey` 与两个宿主模态文本编辑事件（`OverlayTextEditRequested`/`OverlayTextEditClosed`）；不提供优先级、条件过滤或异步队列，所有监听器按注册顺序同步广播；见[事件](events.md)。
+- **事件标记**：标记层只读，只在主价格窗格绘制；不提供标记级键盘导航或 Tab 聚焦，高密度标记在主图边缘可能被跳过，标记也不会写入 `overlay_store` 或工作区快照；见[事件标记](markers.md)。
+- **文本编辑**：0.7.0 因 IME 门禁未通过，仅交付宿主模态回写路径；不提供画布内联编辑器、输入法组合、多行或富文本。文本上限为 160 个 Unicode 标量；见[画线与覆盖物](overlays.md)。
 - **平台**：发布检查与发布在 Linux x86_64（`ubuntu-latest`）上运行；CI 在 Linux x86_64 与 Windows x86_64 上执行工作区构建以及 `klinegp-core` 与 GPUI headless 测试；真实窗口验证与性能预算基线仍仅在 macOS arm64 上度量。
 
 ## 下一步
