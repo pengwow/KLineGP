@@ -115,16 +115,15 @@ fn revision(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> u64 {
     snapshot(cx, view, |view| view.state().revision())
 }
 
-fn state_snapshot(
-    cx: &mut VisualTestContext,
-    view: &Entity<KLineChartView>,
-) -> (
+type StateSnapshot = (
     Vec<Overlay>,
     Vec<OverlayId>,
     Option<OverlayId>,
     (usize, usize),
     u64,
-) {
+);
+
+fn state_snapshot(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> StateSnapshot {
     (
         overlays(cx, view),
         selected(cx, view),

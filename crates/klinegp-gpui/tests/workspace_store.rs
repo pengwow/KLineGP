@@ -219,9 +219,7 @@ fn read<T>(
     cx.update(|_, cx| view.read_with(cx, |view, _| f(view)))
 }
 
-fn rich_view<'a>(
-    cx: &'a mut TestAppContext,
-) -> (Entity<KLineChartView>, &'a mut VisualTestContext) {
+fn rich_view(cx: &mut TestAppContext) -> (Entity<KLineChartView>, &mut VisualTestContext) {
     let (view, cx) = cx.add_window_view(|_window, cx| {
         KLineChartView::new(make_series(120), rich_config(), Theme::dark(), cx)
     });
