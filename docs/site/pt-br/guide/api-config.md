@@ -31,7 +31,7 @@ description: Cada campo de ChartConfig e seu padrão, além do layout de anális
 | `tick_formatters` | `AxisTickFormatters` | vazio | Callbacks opcionais de rótulos de ticks dos eixos de preço e temporal. |
 | `tooltip_formatter` | `TooltipFormatter` | vazio | Callback opcional de linhas do tooltip OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vazio | Sobrescritas parciais de tokens aplicadas sobre o tema base. |
-| `hotkeys` | `HotkeyBindings` | default | Teclas de navegação integradas ativas, sem substituições `with_binding` nem atalhos de aplicação `with_custom_binding`. |
+| `hotkeys` | `HotkeyBindings` | default | Teclas de navegação integradas ativas, sem substituições `with_binding` nem atalhos de aplicação `with_custom_binding`. A camada padrão implícita inclui as teclas não modificadas `[` (PreviousMarker) e `]` (NextMarker) de navegação de marcadores; `with_builtin_enabled(false)` as desativa junto com os outros padrões integrados, enquanto um `with_binding` explícito para essas teclas ainda vence. |
 | `zoom_enabled` | `bool` | `true` | Permite que gestos e atalhos do usuário apliquem zoom (roda, zoom de teclado e `ZoomIn`/`ZoomOut`); o `zoom_at_*` programático permanece disponível. |
 | `scroll_enabled` | `bool` | `true` | Permite que gestos e atalhos do usuário rolem (arraste esquerdo, navegação por teclado e `Scroll*`); o `scroll_*` programático e `set_viewport` permanecem disponíveis. |
 | `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY` (100) | Capacidade do histórico de edição de Overlays; `0` desativa o registro do histórico. Veja [Desenho e Overlays](overlays.md). |
@@ -93,6 +93,14 @@ Alguns campos só entram em vigor na construção ou devem ser alterados por um 
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` e `hotkeys` têm setters em tempo de execução; veja as tabelas de métodos agrupadas na [Referência da API View](api-view.md).
 - `zoom_enabled` e `scroll_enabled` podem ser alternados em tempo de execução pelos getters e setters da View (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`); uma alteração não repinta e apenas controla gestos e atalhos do usuário, mantendo intactos as APIs programáticas, o cursor em cruz, a seleção e o cache de cena.
 
+## Marcadores e vinculação de visualizações
+
+`ChartConfig` não carrega lista de marcadores nem grupo de vinculação; ambos são estado em tempo de execução de propriedade do host compartilhado entre visualizações:
+
+- Os marcadores são fornecidos com `view.replace_markers(list, cx)` e limpos com `clear_markers(cx)`; `ChartMarker::pane` tem padrão `PaneId(0)`, então hosts de painel único mantêm o comportamento da 0.7 sem campos extras. Listas de marcadores não fazem parte de `workspace_store` nem de `ChartConfig`; use `klinegp::marker_store` se for necessária persistência do host.
+- `ChartLinkGroup` é criado pelo host (`ChartLinkGroup::new()`) e compartilhado clonando o handle para cada visualização por `view.set_link_group(Some(group), cx)`; não é um campo de `ChartConfig`, não é serializado e não entra nos instantâneos do workspace. Apenas visualizações GPUI o suportam.
+- A navegação de marcadores por teclado usa a configuração `hotkeys` acima: as vinculações padrão `[`/`]` podem ser substituídas com `with_binding`, desativadas com `with_builtin_enabled(false)`, ou alteradas em tempo de execução com `set_hotkeys`.
+
 ## Limites
 
 - Os tipos de campo e os padrões seguem o código-fonte; esta página não lista assinaturas de métodos de `KLineChartView`.
@@ -100,6 +108,7 @@ Alguns campos só entram em vigor na construção ou devem ser alterados por um 
 - `load_page_size` afeta o controlador de carregamento da própria visualização; um host que aplica resultados manualmente decide seu próprio tamanho de página.
 - `single_pane()` altera apenas `layout` e `indicators`; todos os outros campos são iguais a `ChartConfig::default()`.
 - `theme_overrides` são sobrepostas ao tema passado a `KLineChartView::new` e permanecem em vigor através de `set_theme`.
+- Listas de marcadores, estado de interação de marcadores e membresia de grupo de vinculação não são configuração e não são restaurados por `workspace_store`; veja [Marcadores de eventos](markers.md) e [Interação e atalhos](interaction.md).
 
 ## Relacionado
 

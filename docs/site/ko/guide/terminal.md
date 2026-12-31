@@ -14,7 +14,9 @@ description: "klinegp-tui와 klinegp CLI로 읽기 전용 터미널 분석: 설�
 | 씬 렌더링 | 동일한 core 씬: 메인 + 거래량 2개 페인, MA(20)/MA(60)/VOL, 캔들, 축, 범례, LOD, truecolor/256/16/mono 팔레트, CJK 인식 텍스트 | 읽기 전용 렌더러; 터미널 전용 차트 의미 없음 |
 | 십자 커서와 툴팁 | 키보드 `H`/`L`/`K`/`J`와 `c`, 포인터 호버; 범례 값과 툴팁은 공유 씬에서 | 읽기 전용; 고정 툴팁 없음 |
 | Overlay | `replace_overlays`로 호스트 제공 목록 설정; 클릭 또는 `set_selected_overlay`로 하나 선택 | 터미널 내 생성, 드래그, 앵커/텍스트 편집, 영속화 없음 |
-| 이벤트 Marker | `replace_markers`로 호스트 제공 목록 설정; `detail`이 있는 Marker는 호버 미리보기 | 고정 상세 카드 없음, 편집 없음, Marker 단위 키보드 이동 없음 |
+| 이벤트 Marker | `replace_markers`로 호스트 제공 목록 설정; 0.8.0은 `layout_marker_frame_panes`로 모든 유효 패널에 Marker를 배치하고 히트 테스트하며, 공유 core 씬을 통해 `Bubble`/`Dot`/`Flag` 모양과 팔레트 또는 사용자 지정 RGBA 색상을 렌더링하고 `detail`이 있는 Marker는 호버 미리보기 | 고정 상세 카드, 고정하기, 편집, Marker 단위 키보드 탐색 없음 |
+| Marker 키보드 탐색과 뷰 연결 | 지원 안 함 | `PreviousMarker`/`NextMarker`와 `ChartLinkGroup`은 GPUI 전용; TUI에는 `HotkeyAction` Marker 탐색도 그룹 연결도 없음 |
+| Marker 영속화 | 호스트 측 전용: `klinegp::marker_store` v1 JSON을 호스트가 사용 가능 | CLI/TUI에 연결되지 않음; 호스트가 검증, 저장, `replace_markers`로 재제출 |
 | 마우스 | 이동으로 십자 커서 또는 Marker 버블 호버; 왼쪽 클릭으로 Overlay 선택 | 드래그 편집, 휠 확대/축소, 전체 마우스 상호작용 없음 |
 | 제어 | 재생/일시정지, 1×/4×/16× 속도, 어두운/밝은 테마, 9개 기간 순환, 재설정, 팬, 확대/축소, 따라가기 | CLI에서 합성 데이터 재생만; 실제 데이터는 호스트 소유 |
 | 호스트 업데이트 | `apply_tick`과 `apply_bar`는 `Series`로 전달되고 지표를 다시 동기화 | 호스트가 tick을 bar 버킷에 정렬하고 데이터 소스를 소유 |
@@ -42,12 +44,12 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 
 ## 호스트 제공 Overlay와 Marker
 
-두 목록 모두 호스트가 소유합니다. 터미널 앱은 검증, 저장, 렌더링만 합니다. `replace_overlays`는 `ChartState`로 위임하고 `replace_markers`는 `validate_markers`로 검증합니다. 거부된 입력은 이전 목록과 호버 상태를 변경하지 않습니다. Marker 목록을 교체할 때 더 이상 존재하지 않거나 `detail`이 없는 id의 호버는 해제됩니다.
+두 목록 모두 호스트가 소유합니다. 터미널 앱은 검증, 저장, 렌더링만 합니다. `replace_overlays`는 `ChartState`로 위임하고 `replace_markers`는 `validate_markers`로 검증합니다. 거부된 입력은 이전 목록과 호버 상태를 변경하지 않습니다. Marker 목록을 교체할 때 더 이상 존재하지 않거나 `detail`이 없는 id의 호버는 해제됩니다. Marker는 유효 레이아웃의 모든 패널(기본값 `PaneId(0)`)을 대상으로 할 수 있으며, TUI는 다중 패널 core 진입점으로 배치하고 최종 레이아웃을 히트 테스트하므로 다른 패널을 최대화하여 숨겨진 패널은 해당 프레임에서 Marker 호버가 없습니다. 세 가지 모양과 사용자 지정 RGBA 색상은 모두 같은 core 씬을 통해 렌더링되며, 저색상 터미널은 기존 색상 모드 규칙에 따라 사용자 지정 RGB를 양자화합니다. 고정 상세 카드, 키보드 Marker 탐색, 뷰 연결은 TUI에 구현되어 있지 않습니다.
 
 ```rust
 use klinegp_core::{
-    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
-    Overlay, OverlayId, OverlayKind, Period,
+    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape, MarkerSide,
+    MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, PaneId, Period,
 };
 use klinegp_tui::{ColorMode, Input, PointerInput, TuiApp};
 
@@ -63,9 +65,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_selected_overlay(Some(OverlayId(1)));
     app.replace_markers(vec![ChartMarker {
         id: MarkerId(7),
+        pane: PaneId(0),
         anchor: MarkerAnchor::Bar { time_ms: bar.ts as f64, side: MarkerSide::Above },
         label: "CPI".to_owned(),
-        style: MarkerStyle { color_index: 0 },
+        style: MarkerStyle { color: OverlayColor::Palette(0), shape: MarkerShape::Flag },
         detail: Some(MarkerDetail { title: None, summary: None, lines: vec!["Consumer Price Index".to_owned()] }),
     }])?;
     app.handle_input(Input::CursorLeft);
@@ -99,13 +102,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## 크기, 팔레트, 호환성
 
 - 최소 터미널 크기는 `30x12`이며 더 작은 영역은 차트를 그리지 않고 `terminal too small (need at least 30x12)`를 표시합니다. CJK 전각 레이블은 클립 경계에서 잘리고, 전각 글리프의 연속 셀은 일반/ANSI 스냅샷에서 생략됩니다.
+- Marker 색상: `OverlayColor::Custom`은 truecolor에서 직접 렌더링됩니다. 256색, 16색, 단색 모드에서는 기존 터미널 팔레트 규칙으로 양자화됩니다. Marker 모양, 패널 선택, 패널별 회피는 공유 core 레이아웃에서 옵니다.
 - `TuiApp`은 터미널을 생성하거나 이벤트를 읽거나 파일을 건드리지 않으며 GPUI나 crossterm에 의존하지 않습니다. 터미널 수명 주기, 마우스 캡처, crossterm 이벤트 루프는 `klinegp-cli`만 담당합니다.
-- 호환성: `Input`은 이제 `#[non_exhaustive]`이며 `CursorLeft`, `CursorRight`, `CursorUp`, `CursorDown`, `ClearCursor`, `TogglePlayback`, `CycleSpeed`, `ToggleTheme`, `CyclePeriod`가 추가되었습니다. `PointerInput`은 새로운 공개 enum입니다. 하위 코드의 `Input` `match`에는 와일드카드 분기가 필요합니다. `--once`/`--ansi` 기본 출력 바이트는 0.5.0과 동일합니다.
+- 호환성: `Input`은 이제 `#[non_exhaustive]`이며 `CursorLeft`, `CursorRight`, `CursorUp`, `CursorDown`, `ClearCursor`, `TogglePlayback`, `CycleSpeed`, `ToggleTheme`, `CyclePeriod`가 추가되었습니다. `PointerInput`은 새로운 공개 enum입니다. 하위 코드의 `Input` `match`에는 와일드카드 분기가 필요합니다. 0.8.0부터 `ChartMarker` 리터럴에는 `pane`이 필요하고 `MarkerStyle`은 `{ color: OverlayColor, shape: MarkerShape }`를 사용합니다. [버전과 호환성](migration.md)을 참조하세요. `--once`/`--ansi` 기본 출력 바이트는 0.5.0과 동일합니다.
 
 ## 지원하지 않음(비목표)
 
 - 터미널 내 Overlay 생성, 드래그, 핸들, 앵커 편집, 텍스트 편집, 영속화는 없습니다. Overlay는 호스트가 소유하고 호스트가 영속화합니다.
-- 파라미터 대화상자, 고정 Marker 상세 카드, Marker 단위 키보드 탐색, 전체 마우스 드래그/휠 상호작용, GPUI와 픽셀 단위 동등성은 대상이 아닙니다.
+- 파라미터 대화상자, 고정 Marker 상세 카드, 키보드 Marker 탐색(`[`/`]`은 GPUI 전용), `ChartLinkGroup` 뷰 연결, 전체 마우스 드래그/휠 상호작용, GPUI와 픽셀 단위 동등성은 대상이 아닙니다. `marker_store`는 CLI/TUI에 연결되지 않았으며 호스트가 `replace_markers`를 호출하기 전에 직접 사용할 수 있습니다.
 - 내장 시세 데이터, 실시간 피드, 거래 프로토콜은 없으며 CLI는 실행 중 심볼 전환을 제공하지 않습니다. 브라우저 TUI 데모는 자체 호스트 브리지를 통해 동일한 읽기 전용 앱 상태를 노출합니다.
 
 관련: [역량](capabilities.md), [시작하기](getting-started.md), [드로잉과 오버레이](overlays.md), [이벤트 마커](markers.md), [상호작용과 단축키](interaction.md), [버전과 호환성](migration.md), [웹 데모](web-demo.md).

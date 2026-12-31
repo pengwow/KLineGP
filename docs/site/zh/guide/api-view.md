@@ -42,6 +42,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `interaction()` | 当前核心交互状态（待定拖动、拖动中、十字光标、画线中等）。 |
 | `resizing_divider()` | 正在拖动的分隔条索引；0 表示窗格 0 与窗格 1 之间。 |
 | `frame_stats()` | 最近一次完成绘制的统计快照（帧耗时、脏标记消费与实时更新次数）。 |
+| `marker_layout_stats()` | 最近一次构建场景的 `MarkerLayoutStats`；尚无场景缓存时为默认值。标记/视口变化会在下一次成功 prepaint 后更新它，清空场景缓存后会返回默认值，直到场景重建。 |
 | `text_cache_stats()` | 文本缓存累计统计。 |
 | `accessibility_summary()` | 随界面语言变化的无障碍摘要：标的、周期、bar 数、画线数、选中项、活动工具与主题。 |
 
@@ -112,6 +113,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_scroll_enabled(enabled)` | 启用或禁用用户拖动/键盘平移与 `Scroll*` 动作；等值返回 `false`，且不重绘、不清十字光标或选择。程序化 `scroll_*` 与 `set_viewport` 始终可用。 |
 
 每个 `scroll_*` / `zoom_at_*` 方法在返回 `true` 且视口实际变化时，在 `VisibleRangeChanged` 之后派发一个 `ViewportAction`：`zoom_at_*` 的 kind 为 `Zoom`，`scroll_*` 与 `scroll_to_real_time` 为 `Scroll`；窗格为显式传入的窗格，`scroll_to_real_time` 使用生效布局的第一个可见窗格。`set_viewport` 只派发 `VisibleRangeChanged`，从不派发 `ViewportAction`。全部事件与固定派发顺序见[事件](events.md)。
+
+当视图属于某个 `ChartLinkGroup` 时（见[视图联动](#view-linking-gpui)），对主窗格可见时间窗口或十字光标的任何本地变化——包括手势、这些视口方法、数据/实时更新、尺寸变化、最大化/恢复、紧凑价格轴切换与自动跟随重定位——都会在本地状态更新与本地事件之后广播。同伴视图通过内部路径静默应用联动状态，并各自发出既有的 `VisibleRangeChanged`/`CrosshairChanged` 事件；联动应用从不派发 `ViewportAction`，也不会再广播。
 
 ## 指标
 
@@ -235,11 +238,21 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `markers()` | 当前事件标记（保持宿主传入顺序）。 |
 | `replace_markers(markers, cx)` | 事务式校验并全量替换标记列表；列表相同为 no-op，失败时旧列表与交互状态不变。 |
 | `clear_markers(cx)` | 清空全部标记以及悬停与固定详情状态。 |
+| `marker_layout_stats()` | 最近一次成功场景构建的每帧 `MarkerLayoutStats`（尚无场景时为默认值）。字段语义与不变量见[事件标记](markers.md)。 |
 | `hovered_marker()` | 当前正在显示悬停摘要的标记 id。 |
 | `active_marker()` | 当前点击固定详情卡片的标记 id。 |
 | `dismiss_marker_detail(cx)` | 只关闭固定的详情卡片，不改动标记列表。 |
 
-标记是纯展示数据，与 Overlay 分离；语义与限制见[能力](capabilities.md)。
+标记是纯展示数据，与 Overlay 和工作区快照分离。自 0.8.0 起，`ChartMarker.pane` 可指向有效布局中的任意窗格（默认 `PaneId(0)`），形状为 `Bubble`/`Dot`/`Flag`，颜色使用 `OverlayColor`，键盘动作 `PreviousMarker`/`NextMarker`（默认 `[`/`]`）可跨窗格导航带 detail 的已放置标记；固定卡片与键盘导航仅 GPUI 支持。持久化由宿主通过 `klinegp::marker_store` 完成。语义与限制见[事件标记](markers.md)。
+
+## 视图联动（GPUI） {#view-linking-gpui}
+
+| 方法 | 行为 |
+|---|---|
+| `link_group()` | 返回当前 `Option<&ChartLinkGroup>`；视图不在任何组中时为 `None`。 |
+| `set_link_group(group, cx) -> bool` | 加入、切换或退出链接组：`Some(group)` 先从旧组注销（若有），再把视图的弱实体注册到新组，并把当前时间窗口存为基线；`None` 退出当前组。视图已在该共享组中，或在传入 `None` 时本就未入组，返回 `false`。挂接/切换/退出不会立即同步视口或十字光标，不发通知，也不改变 `ChartState`、场景缓存或事件。 |
+
+`ChartLinkGroup::new()` 创建一个空组；克隆句柄共享同一份成员表（仅主线程可使用）。`member_count()` 报告存活成员并清理已释放视图。成员以弱实体引用保存，因此组绝不会延长视图生命周期；已释放的视图会惰性从组中移除。组由宿主创建并持有（没有全局注册表），不参与序列化、不进入 `workspace_store`，也从不是 `ChartEvent` 负载的一部分。同步契约见[交互与快捷键](interaction.md)。
 
 ## 主题、语言与显示
 
@@ -295,6 +308,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 本页不展开参数签名；当参数类型不明确时，请以 docs.rs 上当前发布版本的签名为准。
 - 配置通常在构造时通过 `ChartConfig` 完成；运行时 setter（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys` 等）在值未实际变化时返回 `false`。
 - `push_tick`、`push_bar` 与 `set_hotkeys` 自身不请求重绘：实时 tick 或完整 bar 的下一帧由宿主调度，快捷键只影响后续按键匹配。
+- `link_group()` / `set_link_group()` 只存在于 GPUI 的 `KLineChartView`；TUI 没有联动。`marker_store` 提供的是自由函数，不是视图方法。
 
 ## 相关链接
 
@@ -302,3 +316,5 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - [指标](indicators.md) — 内置指标目录、图例与参数弹窗。
 - [画线与覆盖物](overlays.md) — Overlay 工具、样式与 `overlay_store` 持久化。
 - [能力](capabilities.md) — 完整功能面与已知边界。
+- [交互与快捷键](interaction.md) — `ChartLinkGroup` 的同步规则与默认 `[`/`]` 标记绑定。
+- [事件标记](markers.md) — 标记窗格、形状、统计与 `marker_store`。

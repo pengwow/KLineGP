@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Welche Version sollte ich verwenden?
 
-Verwenden Sie die neueste auf crates.io veröffentlichte Version; die Version im Installationsblock oben ist das aktuelle Release und die Basis dieser Dokumentation. Sie enthält 0.4-Funktionen wie den gemeinsamen Indikator-Katalog mit `Step`/`Band`-Ausgaben, Stil-Overrides je Ausgabe, `IndicatorSnapshot`-Erfassung, eigene RGBA- und punktierte Overlay-Stile mit Hex-Eingabe, mengenweises Entfernen von Overlays, eigene Tastenkürzel und `format_big_number` sowie frühere 0.3-Funktionen wie Echtzeit-Abonnements (`DataLoader::subscribe` und `push_bar`), Sekunden- und benutzerdefinierte Perioden mit `SymbolMeta`, Laufzeit-Indikatorbereiche und das Löschen eines Overlays per ID. Versionsänderungen stehen unter [Versionen & Kompatibilität](migration.md) und im CHANGELOG des Repositorys.
+Verwenden Sie die neueste auf crates.io veröffentlichte Version; die Version im Installationsblock oben ist das aktuelle Release und die Basis dieser Dokumentation. Sie enthält das Ereignismarker-Modell von 0.8 (mehrbereichiges `ChartMarker`, `MarkerShape::{Bubble, Dot, Flag}`, `MarkerStyle { color, shape }`, `MarkerLayoutStats`, `[`/`]`-Tastaturnavigation und `marker_store`-v1-JSON) und die GPUI-`ChartLinkGroup`-Ansichtsverknüpfung, die Workspace-Persistenz- und Kreativ-APIs von 0.7, die 0.4-Funktionen wie den gemeinsamen Indikator-Katalog mit `Step`/`Band`-Ausgaben, Stil-Overrides je Ausgabe, `IndicatorSnapshot`-Erfassung, eigene RGBA- und punktierte Overlay-Stile mit Hex-Eingabe, mengenweises Entfernen von Overlays, eigene Tastenkürzel und `format_big_number` sowie frühere Funktionen wie Echtzeit-Abonnements (`DataLoader::subscribe` und `push_bar`), Sekunden- und benutzerdefinierte Perioden mit `SymbolMeta`, Laufzeit-Indikatorbereiche und das Löschen eines Overlays per ID. Versionsänderungen stehen unter [Versionen & Kompatibilität](migration.md) und im CHANGELOG des Repositorys.
 
 **Verwandte Themen:** [Versionen & Kompatibilität](migration.md), [Erste Schritte](getting-started.md).
 
@@ -85,9 +85,27 @@ Die Deserialisierung akzeptiert die Formatversionen `1` und `2` (`1..=2`, aktuel
 
 ### Warum fehlen Marker oder sind Karten nicht interaktiv?
 
-Rufen Sie zuerst `replace_markers` auf. Ein `Bar`-Ankerzeitstempel muss exakt zu einem Balken in der aktuellen Serie passen; ein `Point` außerhalb der Zeichenfläche, eine breitere Blase als die Zeichenfläche oder ein dichter Cluster ohne freien Platz wird nur für den aktuellen Frame übersprungen. Marker werden nur im Haupt-Preisbereich gezeichnet, und nur Marker mit einem `MarkerDetail` sind interaktiv. Hover und Klick weichen, solange ein Zeichenwerkzeug, ein Overlay, eine Ziehsitzung, ein Dialog oder ein aufgeklapptes Menü aktiv ist, und Marker werden nicht in `overlay_store` geschrieben.
+Rufen Sie zuerst `replace_markers` auf. Ein `Bar`-Ankerzeitstempel muss exakt zu einem Balken in der aktuellen Serie passen; ein Marker, dessen `pane` nicht im wirksamen Layout liegt (einschließlich eines durch Maximieren eines anderen Bereichs verborgenen Bereichs), ein `Point` außerhalb der Zeichenfläche, eine Beschriftung, die breiter als die Zeichenfläche ist, oder ein dichter Cluster ohne freien Platz wird nur für den aktuellen Frame übersprungen. `MarkerLayoutStats` aus `marker_layout_stats()` schlüsselt die Überspringungen nach Grund auf. Marker können auf jeden wirksamen Bereich zielen (Standard `PaneId(0)`), die Formen sind `Bubble`/`Dot`/`Flag` mit Paletten- oder eigenen RGBA-Farben, und nur Marker mit einem `MarkerDetail` sind interaktiv. Hover und Klick weichen, solange ein Zeichenwerkzeug, ein Overlay, eine Ziehsitzung, ein Dialog oder ein aufgeklapptes Menü aktiv ist, und Marker werden nicht in `overlay_store` oder `workspace_store` geschrieben.
 
 **Verwandte Themen:** [Ereignismarkierungen](markers.md), [Ereignisse](events.md).
+
+### Warum bewirkt die `[`/`]`-Markernavigation nichts?
+
+Die Navigation hat nur Ziele, wenn die jüngste Szene platzierte Marker enthält, die ein `MarkerDetail` tragen; vom Layout übersprungene Marker, Marker ohne Detail oder verborgene Bereiche sind ausgeschlossen. Sie gibt es nur in GPUI und ist nur über die Standard-Hotkey-Schicht aktiviert: `with_builtin_enabled(false)` schaltet die standardmäßigen `[`/`]`-Bindungen ab (ein explizites `with_binding` funktioniert weiterhin), und Dialoge oder Menüs mit höherer Priorität laufen zuerst. Ohne Ziel wird die Taste nicht verbraucht und kein Ereignis gesendet. Siehe [Interaktion & Tastenkürzel](interaction.md).
+
+**Verwandte Themen:** [Ereignismarkierungen](markers.md), [Interaktion & Tastenkürzel](interaction.md).
+
+### Warum schlägt das Laden oder Speichern von marker_store-JSON fehl?
+
+`klinegp::marker_store` akzeptiert nur Formatversion `1` (andere Versionen liefern `UnsupportedVersion`), lehnt unbekannte Felder auf jeder Ebene ab (einschließlich innerhalb von Anker-Nutzlasten), ebenso unbekannte Enum-Labels und fehlende Felder, validiert jeden Marker nach Index, bevor doppelte IDs geprüft werden, und liefert bei jedem Fehler keine Teilliste. `serialize_markers` validiert zuerst. Der Codec führt keine Datei-I/O durch und ruft nie `replace_markers` auf; `overlay_store` und `workspace_store` sind getrennte Formate und enthalten nie Marker.
+
+**Verwandte Themen:** [Ereignismarkierungen](markers.md), [Kern-Datentypen](api-types.md).
+
+### Warum folgt ein verknüpftes Chart nicht meinem?
+
+Ansichten müssen einen gemeinsamen `ChartLinkGroup`-Handle über `set_link_group` teilen; der Beitritt ist passiv, sodass die erste Synchronisierung bei der nächsten lokalen Änderung am sichtbaren Zeitfenster oder Fadenkreuz des Hauptbereichs erfolgt und nicht beim Beitritt. Nur das Zeitfenster und Fadenkreuz des Hauptbereichs (`PaneId(0)`) werden verknüpft — andere Bereiche, Overlays, Marker, Auswahl, Werkzeuge, Themes und Indikatoren synchronisieren nie. Ein Mitglied wird für eine Runde übersprungen, wenn es keine wirksame Hauptbereich-Zeichenfläche, eine leere `Series` oder eine Ziel-`bar_width` außerhalb von `[MIN_BAR_WIDTH, MAX_BAR_WIDTH]` hat; ein Fadenkreuz vor dem ersten Balken des Ziels oder außerhalb seiner sichtbaren Zeichenfläche wird gelöscht, statt veraltet stehen zu bleiben. `ChartLinkGroup` gibt es nur in GPUI und ohne TUI-Unterstützung.
+
+**Verwandte Themen:** [Interaktion & Tastenkürzel](interaction.md), [View-API-Referenz](api-view.md).
 
 ### Warum erhält mein Ereignis-Callback nichts?
 

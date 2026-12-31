@@ -89,7 +89,7 @@ GPUI アダプターはコア色を 1 か所で GPUI 色へ変換します：`rg
 
 - 存在するのは 12 個の `Theme` / `ThemeOverrides` トークンだけで、任意の追加テーマトークンはありません。
 - テーマはグローバルではなく、各ビューが所有し、ホストが注入します。
-- `OverlayStyle.color` は `OverlayColor::Palette`（8 色 `series_palette`）または `OverlayColor::Custom`（任意の RGBA）を使えますが、`MarkerStyle.color_index` は引き続き 8 色パレット `series_palette`（`0..8`）に制限されます。
+- `OverlayStyle.color` と `MarkerStyle.color` の両方が `OverlayColor` を使用します：8 色 `series_palette` の `Palette(index)`（`0..8`）または任意の RGBA の `Custom(Color)`。`MarkerStyle` は `shape: MarkerShape` も保持します。
 - `set_theme` と `toggle_theme` は現在の上書きレイヤーを保持します。プリセットへ完全に戻すには、`clear_theme_overrides` で別途上書きをクリアします。
 - `is_light_theme()` は基本テーマを `Theme::light()` と比較します。カスタム基本テーマは `toggle_theme` でダークとして扱われます。
 

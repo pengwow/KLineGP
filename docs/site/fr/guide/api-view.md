@@ -42,6 +42,7 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `interaction()` | État courant d’interaction du noyau (déplacement en attente, déplacement en cours, réticule, dessin, ...). |
 | `resizing_divider()` | Indice du séparateur de panneau en cours de glissement ; 0 se situe entre les panneaux 0 et 1. |
 | `frame_stats()` | Statistiques du dernier rendu terminé (durées de trame, consommation de l’indicateur de saleté, mises à jour temps réel). |
+| `marker_layout_stats()` | `MarkerLayoutStats` de la scène la plus récemment construite ; valeurs par défaut avant qu’un cache de scène existe. Les changements de marqueurs/de fenêtre d’affichage le mettent à jour après le prochain préaffichage réussi, et vider le cache de scène renvoie les valeurs par défaut jusqu’à ce que la scène soit reconstruite. |
 | `text_cache_stats()` | Statistiques cumulées du cache de texte. |
 | `accessibility_summary()` | Résumé d’accessibilité localisé : symbole, période, nombre de barres, nombre d’Overlays, sélection, outil actif et thème. |
 
@@ -112,6 +113,8 @@ Les méthodes qui renvoient `bool` indiquent si l’état a réellement changé 
 | `set_scroll_enabled(enabled)` | Active ou désactive le défilement par glissement/clavier de l’utilisateur et les actions `Scroll*` ; une valeur égale renvoie `false`, et il ne redessine pas et ne vide ni le réticule ni la sélection. Le `scroll_*` programmatique et `set_viewport` restent disponibles. |
 
 Chaque méthode `scroll_*` / `zoom_at_*` émet une `ViewportAction` après `VisibleRangeChanged` lorsqu’elle renvoie `true` et que le viewport a réellement changé : `zoom_at_*` a le kind `Zoom`, tandis que `scroll_*` et `scroll_to_real_time` ont le kind `Scroll` ; le panneau est celui passé explicitement, ou le premier panneau visible de la disposition effective pour `scroll_to_real_time`. `set_viewport` émet uniquement `VisibleRangeChanged`, jamais `ViewportAction`. Voir [Événements](events.md) pour tous les événements et l’ordre de diffusion fixe.
+
+Quand la vue appartient à un `ChartLinkGroup` (voir [Chaînage de vues](#chainage-de-vues-gpui)), tout changement local de la fenêtre temporelle visible ou du réticule du panneau principal — y compris les gestes, ces méthodes de fenêtre d’affichage, les mises à jour de données/temps réel, le redimensionnement, la maximisation/restauration, le basculement d’axe de prix compact et les relocalisations de suivi automatique — est diffusé après la mise à jour d’état locale et les événements locaux. Les pairs appliquent silencieusement l’état lié via un chemin interne et émettent leurs propres événements existants `VisibleRangeChanged`/`CrosshairChanged` ; une application liée n’émet jamais `ViewportAction` et ne rediffuse jamais.
 
 ## Indicateurs
 
@@ -235,11 +238,21 @@ Une restauration réussie efface la sélection, l’outil actif, la boîte de di
 | `markers()` | Marqueurs d’événements courants dans l’ordre de l’hôte. |
 | `replace_markers(markers, cx)` | Valide et remplace transactionnellement la liste complète des marqueurs ; une liste identique est sans effet, et un échec laisse l’ancienne liste et l’état d’interaction intacts. |
 | `clear_markers(cx)` | Efface les marqueurs ainsi que l’état de survol et de détail épinglé. |
+| `marker_layout_stats()` | `MarkerLayoutStats` par image de la dernière construction de scène réussie (valeurs par défaut avant toute scène). Voir [Marqueurs d’événements](markers.md) pour la sémantique des champs et les invariants. |
 | `hovered_marker()` | Identifiant du marqueur affichant actuellement un résumé au survol, s’il y en a un. |
 | `active_marker()` | Identifiant du marqueur dont la carte de détail est épinglée, s’il y en a un. |
 | `dismiss_marker_detail(cx)` | Ferme seulement la carte de détail épinglée en conservant la liste des marqueurs. |
 
-Les marqueurs sont de pures données d’affichage, distinctes des Overlays ; voir [Fonctionnalités](capabilities.md) pour leur sémantique et leurs limites.
+Les marqueurs sont de pures données d’affichage, distinctes des Overlays et des instantanés d’espace de travail. Depuis 0.8.0, `ChartMarker.pane` cible tout panneau de la disposition effective (par défaut `PaneId(0)`), les formes sont `Bubble`/`Dot`/`Flag`, les couleurs utilisent `OverlayColor`, et les actions clavier `PreviousMarker`/`NextMarker` (par défaut `[`/`]`) naviguent parmi les marqueurs placés dotés d’un détail sur tous les panneaux ; les cartes épinglées et la navigation clavier sont réservées à GPUI. La persistance est côté hôte via `klinegp::marker_store`. Voir [Marqueurs d’événements](markers.md) pour la sémantique et les limites.
+
+## Chaînage de vues (GPUI)
+
+| Méthode | Comportement |
+|---|---|
+| `link_group()` | Renvoie l’`Option<&ChartLinkGroup>` courante, ou `None` quand la vue n’appartient à aucun groupe. |
+| `set_link_group(group, cx) -> bool` | Rejoint, change ou quitte un groupe : `Some(group)` désenregistre l’ancien groupe (s’il y en a un), enregistre l’entité faible de la vue dans le nouveau et mémorise la fenêtre temporelle courante comme référence ; `None` quitte le groupe courant. Renvoie `false` quand la vue est déjà dans ce même groupe partagé ou déjà à l’extérieur quand `None` est passé. L’attache/le changement/le départ ne synchronise pas immédiatement la fenêtre d’affichage ni le réticule, ne notifie pas et ne change ni `ChartState`, ni le cache de scène, ni les événements. |
+
+`ChartLinkGroup::new()` crée un groupe vide ; les clones partagent une seule table d’appartenance (seul le thread principal peut l’utiliser). `member_count()` rapporte les membres vivants et élague les vues libérées. Les membres sont détenus comme des références d’entité faibles, donc un groupe ne prolonge jamais la durée de vie d’une vue ; une vue libérée est retirée du groupe paresseusement. Le groupe est créé et détenu par l’hôte (aucun registre global), n’est pas sérialisé, n’entre pas dans `workspace_store` et ne fait jamais partie d’une charge utile `ChartEvent`. Voir [Interaction et raccourcis](interaction.md) pour le contrat de synchronisation.
 
 ## Thème, langue et affichage
 
@@ -295,6 +308,7 @@ Les marqueurs sont de pures données d’affichage, distinctes des Overlays ; vo
 - Les signatures ne sont pas développées en ligne ; lorsqu’un type de paramètre est flou, consultez docs.rs pour la signature exacte dans la version actuelle.
 - La configuration se fait normalement au moment de la construction via `ChartConfig` ; les setters d’exécution (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) renvoient `false` quand la valeur ne change pas réellement.
 - `push_tick`, `push_bar` et `set_hotkeys` ne demandent pas eux-mêmes de redessin ; l’hôte planifie la trame suivante pour les ticks en temps réel ou les barres complètes et configure la correspondance des touches pour les raccourcis.
+- `link_group()` / `set_link_group()` n’existent que dans la `KLineChartView` GPUI ; la TUI n’a pas de chaînage. Les fonctions `marker_store` sont des fonctions libres, pas des méthodes de la vue.
 
 ## Voir aussi
 
@@ -302,3 +316,5 @@ Les marqueurs sont de pures données d’affichage, distinctes des Overlays ; vo
 - [Indicateurs](indicators.md) — catalogue intégré, légendes et boîtes de dialogue de paramètres.
 - [Dessin et Overlays](overlays.md) — outils Overlay, style et persistance d’`overlay_store`.
 - [Fonctionnalités](capabilities.md) — la surface fonctionnelle complète et les limites connues.
+- [Interaction et raccourcis](interaction.md) — règles de synchronisation de `ChartLinkGroup` et liaisons de marqueur par défaut `[`/`]`.
+- [Marqueurs d’événements](markers.md) — panneaux, formes, statistiques et `marker_store` des marqueurs.

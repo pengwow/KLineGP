@@ -14,7 +14,9 @@ description: "终端只读分析指南：klinegp-tui 与 klinegp CLI 的安装�
 | 场景渲染 | 同一套 core 场景：主图 + 成交量两窗格、MA(20)/MA(60)/VOL、蜡烛、坐标轴、图例、LOD、truecolor/256/16/mono 调色板与 CJK 宽度文本 | 只读渲染端；不新增终端专属图表语义 |
 | 十字光标与 tooltip | 键盘 `H`/`L`/`K`/`J` 与 `c`、指针悬停；图例数值与 tooltip 来自共享场景 | 只读；不固定 tooltip |
 | Overlay | 宿主通过 `replace_overlays` 提供列表；点击或 `set_selected_overlay` 选择单个 | 终端内不创建、不拖动、不编辑锚点或文本、不持久化 |
-| 事件 Marker | 宿主通过 `replace_markers` 提供列表；带 `detail` 的 Marker 支持悬停预览 | 不显示固定详情卡、不编辑、不支持标记级键盘导航 |
+| 事件 Marker | 宿主通过 `replace_markers` 提供列表；0.8.0 通过 `layout_marker_frame_panes` 在每个有效窗格上布局并命中测试标记，通过共享 core 场景渲染 `Bubble`/`Dot`/`Flag` 形状与调色板或自定义 RGBA 颜色，并为带 `detail` 的 Marker 显示悬停预览 | 不显示固定详情卡片、不支持固定、编辑或标记键盘导航 |
+| Marker 键盘导航与视图联动 | 不支持 | `PreviousMarker`/`NextMarker` 与 `ChartLinkGroup` 仅 GPUI 支持；TUI 没有 `HotkeyAction` 标记导航，也没有组联动 |
+| Marker 持久化 | 仅宿主侧：宿主可用 `klinegp::marker_store` v1 JSON | 未接入 CLI/TUI；宿主自行校验、存储并通过 `replace_markers` 重新提交标记 |
 | 鼠标 | 移动悬停十字光标或 Marker 气泡；左键选择 Overlay | 无拖拽编辑、滚轮缩放或完整鼠标交互 |
 | 控制 | 播放/暂停、1×/4×/16× 速度、明/暗主题、九周期循环、重置、平移、缩放、跟随 | CLI 中仅合成数据回放；真实数据由宿主负责 |
 | 宿主更新 | `apply_tick` 与 `apply_bar` 转发到 `Series` 并刷新指标 | 宿主负责把 tick 对齐到 bar 桶并提供数据源 |
@@ -42,12 +44,12 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 
 ## 宿主提供的 Overlay 与 Marker
 
-两个列表均由宿主拥有；终端应用只做校验、保存与渲染。`replace_overlays` 委托给 `ChartState`，`replace_markers` 通过 `validate_markers` 校验；被拒绝的输入不会改动之前的列表与悬停状态。替换 Marker 列表时，若悬停 id 不再存在或没有 `detail`，悬停会被清除。
+两个列表均由宿主拥有；终端应用只做校验、保存与渲染。`replace_overlays` 委托给 `ChartState`，`replace_markers` 通过 `validate_markers` 校验；被拒绝的输入不会改动之前的列表与悬停状态。替换 Marker 列表时，若悬停 id 不再存在或没有 `detail`，悬停会被清除。标记可以指向有效布局中的任意窗格（默认 `PaneId(0)`）；TUI 使用多窗格 core 入口布局它们并对最终布局做命中测试，因此因最大化其他窗格而被隐藏的窗格在该帧没有标记悬停。三种形状与自定义 RGBA 颜色都通过同一套 core 场景渲染；低色数终端按既有颜色模式规则量化自定义 RGB。TUI 不实现固定详情卡片、标记键盘导航或视图联动。
 
 ```rust
 use klinegp_core::{
-    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
-    Overlay, OverlayId, OverlayKind, Period,
+    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape, MarkerSide,
+    MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, PaneId, Period,
 };
 use klinegp_tui::{ColorMode, Input, PointerInput, TuiApp};
 
@@ -63,9 +65,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_selected_overlay(Some(OverlayId(1)));
     app.replace_markers(vec![ChartMarker {
         id: MarkerId(7),
+        pane: PaneId(0),
         anchor: MarkerAnchor::Bar { time_ms: bar.ts as f64, side: MarkerSide::Above },
         label: "CPI".to_owned(),
-        style: MarkerStyle { color_index: 0 },
+        style: MarkerStyle { color: OverlayColor::Palette(0), shape: MarkerShape::Flag },
         detail: Some(MarkerDetail { title: None, summary: None, lines: vec!["Consumer Price Index".to_owned()] }),
     }])?;
     app.handle_input(Input::CursorLeft);
@@ -99,13 +102,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## 尺寸、调色板与兼容性
 
 - 最小终端尺寸为 `30x12`；更小区域显示 `terminal too small (need at least 30x12)` 而不绘制。CJK 宽字符标签在裁剪边缘截断，纯文本与 ANSI 快照会跳过宽字形的延续单元格。
+- 标记颜色：`OverlayColor::Custom` 在 truecolor 下直接渲染；在 256 色、16 色与单色模式下按既有终端调色板规则量化。标记形状、窗格选择与逐窗格避让来自共享 core 布局。
 - `TuiApp` 从不创建终端、读取事件或访问文件，也不依赖 GPUI 或 crossterm。只有 `klinegp-cli` 负责终端生命周期、鼠标捕获与 crossterm 事件循环。
-- 兼容性：`Input` 现为 `#[non_exhaustive]`，并新增 `CursorLeft`、`CursorRight`、`CursorUp`、`CursorDown`、`ClearCursor`、`TogglePlayback`、`CycleSpeed`、`ToggleTheme`、`CyclePeriod`；`PointerInput` 是新的公开枚举。下游对 `Input` 的 `match` 需要通配分支。`--once`/`--ansi` 默认输出字节与 0.5.0 保持一致。
+- 兼容性：`Input` 现为 `#[non_exhaustive]`，并新增 `CursorLeft`、`CursorRight`、`CursorUp`、`CursorDown`、`ClearCursor`、`TogglePlayback`、`CycleSpeed`、`ToggleTheme`、`CyclePeriod`；`PointerInput` 是新的公开枚举。下游对 `Input` 的 `match` 需要通配分支。自 0.8.0 起，`ChartMarker` 字面量需要 `pane`，`MarkerStyle` 使用 `{ color: OverlayColor, shape: MarkerShape }`；见[版本与兼容](migration.md)。`--once`/`--ansi` 默认输出字节与 0.5.0 保持一致。
 
 ## 不支持（非目标）
 
 - 终端内不创建、不拖动、不提供手柄、不编辑锚点或文本、不持久化 Overlay；Overlay 仍由宿主拥有并由宿主持久化。
-- 无参数弹窗、无固定 Marker 详情卡、无标记级键盘导航、无完整鼠标拖拽或滚轮交互，也不承诺与 GPUI 像素级一致。
+- 无参数弹窗、无固定 Marker 详情卡片、无标记键盘导航（`[`/`]` 仅 GPUI 支持）、无 `ChartLinkGroup` 视图联动、无完整鼠标拖拽或滚轮交互，也不承诺与 GPUI 像素级一致。`marker_store` 未接入 CLI/TUI；宿主可在调用 `replace_markers` 前直接使用它。
 - 不内置行情数据、无实时数据流或交易协议，CLI 不支持运行时切换标的。浏览器 TUI 演示通过自己的宿主桥接暴露同一套只读应用状态。
 
 相关：[能力](capabilities.md)、[快速开始](getting-started.md)、[画线与覆盖物](overlays.md)、[事件标记](markers.md)、[交互与快捷键](interaction.md)、[版本与兼容](migration.md)、[Web 演示](web-demo.md)。

@@ -70,9 +70,9 @@ impl Render for ChartHost {
 
 ## チャートイベントとマーカー
 
-`ChartEvent` には 13 個のバリアントがあります。`ChartEvent` と `ChartEventListener` は 12 種類の状態バッチイベントに加えて単独でディスパッチされる `CustomHotkey` を扱い、登録順の同期ブロードキャスト、購読 ID による解除、新しいリスナーの基準を現在の状態に設定する動作に対応します。バリアント一覧、ペイロード、ディスパッチ順序は[イベント](events.md)にあります。
+`ChartEvent` には 16 個のバリアントがあります：`ChartEventListener` は 10 個の状態バッチイベント（`HistoryChanged` を含む）とジェスチャー/アクションイベントに加え、単独の `CustomHotkey` と 2 つのホストモーダルテキスト編集イベントを配信し、登録順の同期ブロードキャスト、購読 ID による解除、新しいリスナーの基準を現在の状態に設定する動作に対応します。バリアント一覧、ペイロード、ディスパッチ順序は[イベント](events.md)にあります。
 
-0.2.0 以降、ビューはメインの価格ペイン上に読み取り専用のイベントマーカー層も受け付けます。`KLineChartView::replace_markers` で `ChartMarker` の完全な一覧を渡し、`clear_markers` で撤回し、`markers()` で読み戻します。マーカーは表示専用で、`Overlay`、描画ツールバー、`overlay_store` とは分離されています。データモデル、レイアウト、インタラクションの規則は[イベントマーカー](markers.md)にあります。
+0.2.0 以降、ビューは読み取り専用のイベントマーカー層も受け付けます。0.8.0 からは `ChartMarker.pane` が実効レイアウト内の任意のペイン（既定はメインの価格ペイン `PaneId(0)`）を対象とし、`Bubble`/`Dot`/`Flag` 形状と `OverlayColor` の色を使用します。`KLineChartView::replace_markers` で `ChartMarker` の完全な一覧を渡し、`clear_markers` でクリアし、`markers()` で読み戻します。`marker_layout_stats()` はフレームごとのスキップ数を報告します。マーカーは表示専用で、`Overlay`、描画ツールバー、`overlay_store` とは分離されています。データモデル、レイアウト、`marker_store` 永続化、インタラクションの規則は[イベントマーカー](markers.md)にあります。
 
 ## オーバーレイの永続化
 

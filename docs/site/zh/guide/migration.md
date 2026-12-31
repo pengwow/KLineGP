@@ -1,6 +1,6 @@
 ---
 title: 版本与兼容
-description: 版本策略与宿主升级指南，涵盖 0.7.0、0.4.0、0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
+description: 版本策略与宿主升级指南，涵盖 0.8.0、0.7.0、0.4.0、0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
 ---
 
 # 版本与兼容
@@ -22,6 +22,20 @@ KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.7.1`；首个公�
 下文每个版本小节都是按引入该变更的版本归档的永久记录。新版本发布时不会改写已发布版本的升级说明。
 
 升级时如果跨过一个或多个 minor 版本，请按顺序阅读中间每个版本的小节，以免遗漏依赖、枚举或结构体的迁移步骤。
+
+## 0.8.0 的兼容性变更与新增
+
+0.8.0 是多窗格事件标记与图表联动版本。作为 1.0 之前的 minor 版本，它包含源码级变更；从 `0.7.1` 升级需要以下更新：
+
+1. **`ChartMarker` 新增 pane：** `ChartMarker` 现在在 `id` 之后有 `pub pane: PaneId`。`ChartMarker::new` 会设为 `PaneId(0)`（主价格窗格），`with_pane(pane)` 可修改。请为完整结构体字面量补上 `pane: PaneId(0)`（或用 `ChartMarker::new(...).with_pane(...)` 构造），并在穷尽解构中包含该字段或使用 `..`。`pane` 不由 `MarkerError` 校验；布局会跳过不在有效布局中的窗格。
+2. **`MarkerStyle` 修改字段：** `{ color: OverlayColor, shape: MarkerShape }` 替换 `{ color_index: u8 }`。`MarkerStyle::default()` 为 `OverlayColor::Palette(0)` 加 `MarkerShape::Bubble`，因此旧的 `MarkerStyle { color_index: n }` 变为 `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`（若本意就是调色板 0 与 Bubble，也可直接用 `MarkerStyle::default()`）。越界调色板下标仍返回 `MarkerError::InvalidColorIndex { color_index }`，且现在接受 `OverlayColor::Custom(Color)`。`MarkerShape::{Bubble, Dot, Flag}` 序列化为 snake_case 的 `bubble`/`dot`/`flag`。
+3. **布局结构体变更：** `MarkerBubbleLayout` 用 `color: OverlayColor` 替换 `color_index`，并新增 `pane: PaneId` 与 `shape: MarkerShape`；`MarkerCardLayout.color_index` 变为 `color: OverlayColor`；`MarkerFrameLayout` 新增 `stats: MarkerLayoutStats`（从 `klinegp-core` 与 `klinegp` 导出的新公开类型）。请更新外部结构体字面量与解构（包括布局 mock）。新增多窗格入口 `layout_marker_frame_panes(series, viewport, solved, axis_scales, markers, hovered, active)`；`layout_marker_frame`/`layout_marker_bubbles` 仍是 `PaneId(0)` 的单窗格包装，`layout_marker_card` 保持签名不变。
+4. **`HotkeyAction` 追加标记动作：** `PreviousMarker` 与 `NextMarker` 是新变体。该枚举是 `#[non_exhaustive]`，因此外部 match 需要新分支或通配分支。默认的未修改 `[`/`]` 绑定属于 `HotkeyBindings::default_bindings()` 与 `default_action_for`，与其他默认一样受 `builtin_enabled` 门控；显式 `with_binding` 可覆盖它们。导航只发出既有的 `MarkerInteractionChanged`，没有目标时不消费按键。
+5. **新增 `marker_store` 门面：** `klinegp::marker_store`（函数与类型在 crate 根重导出）新增 `MARKER_FORMAT_VERSION = 1`、`MarkerEnvelope`、`MarkerEnvelopeError`、`serialize_markers` 与 `deserialize_markers`。格式 v1 是全新的，没有更早版本可读；`overlay_store` v1/v2 与 `workspace_store` v1 不变，标记也不加入工作区快照。
+6. **新增 `ChartLinkGroup` GPUI API：** `ChartLinkGroup`（定义于 `klinegp-gpui`，由 `klinegp` 重导出）、`KLineChartView::link_group()` 与 `set_link_group(Option<ChartLinkGroup>, cx) -> bool`。它按视图选择启用、由宿主创建并通过克隆句柄持有，只保存弱成员，且只同步主窗格时间窗口与十字光标。TUI 不支持。
+7. **事件与格式稳定性：** `ChartEvent` 仍为 16 个变体——没有为标记导航或联动新增变体。`MarkersChanged` 携带新的 `ChartMarker` 字段；`ChartConfig` 不变；不新增运行时依赖。
+
+迁移示例：`let style = MarkerStyle { color: OverlayColor::Palette(3), shape: MarkerShape::Bubble };` 替换 `let style = MarkerStyle { color_index: 3 };`；标记字面量变为 `ChartMarker { id, pane: PaneId(0), anchor, label, style, detail }`，或更推荐 `ChartMarker::new(id, anchor, label)?.with_pane(PaneId(0)).with_style(style)`；`view.replace_markers(markers, cx)` 不变。访问 `bubble.color_index` 改为 `bubble.color`，`bubble.shape` / `bubble.pane` 为新增的可检查字段。
 
 ## 0.7.0 的兼容性变更与新增
 
@@ -141,12 +155,13 @@ let config = ChartConfig {
 ## 升级步骤
 
 1. 更新依赖版本：使用 `klinegp = "0.7.1"` 并固定 `gpui = "=0.3.0"`；只需要计算内核的宿主可以只依赖 `klinegp-core = "0.7.1"`。
-2. 为 `#[non_exhaustive]` 枚举 `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 的下游穷尽 match 增加通配分支（`_`）。
-3. 把 `Period` 的整数转换（如 `period as u8`）改为显式 `match`、`label()` 或 serde。自定义周期使用 `PeriodSpec`（`unit: PeriodUnit, span`）与外部标签 JSON 形式 `{"Custom": ...}`，`"Min1"` 等既有值仍可读取。
-4. 更新完整结构体字面量与穷尽解构：为 `DisplayOptions` 补 `volume_precision`，为 `ChartConfig` 补 `zoom_enabled`、`scroll_enabled` 与 `history_capacity`，为 `ChartSceneInput` 补 `selected_overlays`/`marquee`，或在适用处使用 `..Default::default()`（或 `ChartConfig::single_pane()` 等基值）及模式中的 `..`。从 0.7.0 升级时还需更新 `SelectionChanged` 解构以及 `HotkeyAction`/`ChartEvent` 的穷尽 match。`SymbolMeta` 与新视图方法可按需接入。
-5. 注意 0.7.0 对 Delete/Backspace 的行为变化：默认批量删除取代仅删除 primary。若宿主需要旧的单目标行为，可显式绑定 `HotkeyAction::DeleteSelectedOverlay` 或调用 `delete_selected_overlay`；旧动作没有默认键位。
-6. 如果从早于 `0.2.0` 的版本（如 `0.1.0`）升级，还需执行上文 `0.2.0` 小节的步骤：在显式匹配 `Layer` 时处理 `Layer::Marker`，并覆盖 `ChartEvent` 的 `MarkersChanged` 与 `MarkerInteractionChanged`（显式分支或通配分支）。`replace_markers` 与只读标记模型见[事件标记](markers.md)。
-7. 不调用新 API 的宿主无需改变行为；`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
+2. 为 0.8.0 升级：为 `ChartMarker` 结构体字面量补上 `pane`，将 `MarkerStyle` 值改写为 `{ color, shape }`（示例代码中 `MarkerStyle { color_index: n }` 变为 `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`），更新 `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` 字面量与解构，并在穷尽的 `HotkeyAction` match 中覆盖 `PreviousMarker`/`NextMarker`（该枚举是 `#[non_exhaustive]`）。`marker_store` 与 `ChartLinkGroup` 可按需接入。
+3. 为 `#[non_exhaustive]` 枚举 `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 的下游穷尽 match 增加通配分支（`_`）。
+4. 把 `Period` 的整数转换（如 `period as u8`）改为显式 `match`、`label()` 或 serde。自定义周期使用 `PeriodSpec`（`unit: PeriodUnit, span`）与外部标签 JSON 形式 `{"Custom": ...}`，`"Min1"` 等既有值仍可读取。
+5. 更新完整结构体字面量与穷尽解构：为 `DisplayOptions` 补 `volume_precision`，为 `ChartConfig` 补 `zoom_enabled`、`scroll_enabled` 与 `history_capacity`，为 `ChartSceneInput` 补 `selected_overlays`/`marquee`，或在适用处使用 `..Default::default()`（或 `ChartConfig::single_pane()` 等基值）及模式中的 `..`。从 0.7.0 升级时还需更新 `SelectionChanged` 解构以及 `HotkeyAction`/`ChartEvent` 的穷尽 match。`SymbolMeta` 与新视图方法可按需接入。
+6. 注意 0.7.0 对 Delete/Backspace 的行为变化：默认批量删除取代仅删除 primary。若宿主需要旧的单目标行为，可显式绑定 `HotkeyAction::DeleteSelectedOverlay` 或调用 `delete_selected_overlay`；旧动作没有默认键位。
+7. 如果从早于 `0.2.0` 的版本（如 `0.1.0`）升级，还需执行上文 `0.2.0` 小节的步骤：在显式匹配 `Layer` 时处理 `Layer::Marker`，并覆盖 `ChartEvent` 的 `MarkersChanged` 与 `MarkerInteractionChanged`（显式分支或通配分支）。`replace_markers` 与只读标记模型见[事件标记](markers.md)。
+8. 不调用新 API 的宿主无需改变行为；`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
 
 如果需要显式处理 0.2.0 的标记事件、同时兼容后续新增的 `ChartEvent` 变体，可以保留如下通配分支：
 
@@ -163,7 +178,7 @@ match event {
 - 工具链：Rust 1.101.0 与 edition 2024；GPUI 固定为 `gpui = "=0.3.0"`。
 - 发布环境验证：发布检查与发布在 Linux x86_64（`ubuntu-latest`）上运行；CI 在 Linux x86_64 与 Windows x86_64 上执行工作区构建以及 `klinegp-core` 与 GPUI headless 测试；真实窗口验证与性能预算基线仍仅在 macOS arm64 上度量。
 - 许可证：Apache-2.0。
-- 持久化：`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2；0.4 写出格式版本 `2`。
+- 持久化：`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2；0.4 写出格式版本 `2`。`workspace_store` 保持 v1。`marker_store` 是事件标记的新独立 v1 格式，不属于工作区快照。
 
 ## 0.1.0 之前
 

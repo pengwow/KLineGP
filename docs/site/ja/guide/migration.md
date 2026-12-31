@@ -1,6 +1,6 @@
 ---
 title: バージョンと互換性
-description: バージョン方針とホストのアップグレードガイド。0.7.0、0.4.0、0.3.0、0.2.0 の変更、互換性メモ、移行手順を説明します。
+description: バージョン方針とホストのアップグレードガイド。0.8.0、0.7.0、0.4.0、0.3.0、0.2.0 の変更、互換性メモ、移行手順を説明します。
 ---
 
 # バージョンと互換性
@@ -22,6 +22,20 @@ KLineGP はセマンティックバージョニングに従います。現在の
 以下の各リリース節は、変更を導入したバージョンごとにまとめた永続的な記録です。新しいバージョンが公開されても、公開済みのアップグレード注記は書き換えられません。
 
 アップグレードで 1 つ以上のマイナーリリースを飛ばす場合は、依存関係、enum、構造体の移行手順を漏らさないよう、間にあるすべての節を順番に確認してください。
+
+## 0.8.0 の破壊的変更と追加
+
+0.8.0 はマルチペインのイベントマーカーとチャートリンクのリリースです。1.0 前のマイナーリリースとして、ソースコードレベルの変更を含みます。`0.7.1` からのアップグレードには次の更新が必要です：
+
+1. **`ChartMarker` にペインが追加：** `ChartMarker` は `id` の後に `pub pane: PaneId` を持ちます。`ChartMarker::new` は `PaneId(0)`（メイン価格ペイン）を設定し、`with_pane(pane)` で変更します。完全な構造体リテラルに `pane: PaneId(0)` を追加するか、`ChartMarker::new(...).with_pane(...)` で構築してください。また、網羅的な分解にこのフィールドを含めるか `..` を使用してください。`pane` は `MarkerError` で検証されません。レイアウトは実効レイアウトにないペインをスキップします。
+2. **`MarkerStyle` のフィールド変更：** `{ color: OverlayColor, shape: MarkerShape }` が `{ color_index: u8 }` を置き換えます。`MarkerStyle::default()` は `OverlayColor::Palette(0)` と `MarkerShape::Bubble` なので、旧 `MarkerStyle { color_index: n }` は `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }` になります（パレット 0 と Bubble を意図している場合は `MarkerStyle::default()`）。範囲外のパレットインデックスは引き続き `MarkerError::InvalidColorIndex { color_index }` を返し、`OverlayColor::Custom(Color)` が受理されるようになりました。`MarkerShape::{Bubble, Dot, Flag}` は snake_case の `bubble`/`dot`/`flag` としてシリアライズされます。
+3. **レイアウト構造体の変更：** `MarkerBubbleLayout` は `color_index` を `color: OverlayColor` に置き換え、`pane: PaneId` と `shape: MarkerShape` を追加します。`MarkerCardLayout.color_index` は `color: OverlayColor` になります。`MarkerFrameLayout` は `stats: MarkerLayoutStats`（`klinegp-core` と `klinegp` からエクスポートされる新しい公開型）を追加します。外部の構造体リテラルと分解（レイアウトのモックを含む）を更新してください。新しいマルチペイン入口 `layout_marker_frame_panes(series, viewport, solved, axis_scales, markers, hovered, active)` が追加され、`layout_marker_frame`/`layout_marker_bubbles` は `PaneId(0)` 用の単一ペインラッパーのままで、`layout_marker_card` はシグネチャを維持します。
+4. **`HotkeyAction` にマーカーアクションが追加：** `PreviousMarker` と `NextMarker` が新しいバリアントです。列挙型は `#[non_exhaustive]` なので、外部の match には新しいアームまたはワイルドカードアームが必要です。既定の未修飾 `[`/`]` バインディングは `HotkeyBindings::default_bindings()` と `default_action_for` の一部で、他の既定と同様に `builtin_enabled` でゲートされます。明示的な `with_binding` が上書きします。ナビゲーションは既存の `MarkerInteractionChanged` のみを発行し、ターゲットがない場合はキーを消費しません。
+5. **新しい `marker_store` ファサード：** `klinegp::marker_store`（関数と型はクレートルートで再エクスポート）は `MARKER_FORMAT_VERSION = 1`、`MarkerEnvelope`、`MarkerEnvelopeError`、`serialize_markers`、`deserialize_markers` を追加します。形式 v1 は新規で、読み込むべき旧バージョンはありません。`overlay_store` v1/v2 と `workspace_store` v1 は変わらず、マーカーはワークスペーススナップショットに追加されません。
+6. **新しい `ChartLinkGroup` GPUI API：** `ChartLinkGroup`（`klinegp-gpui` で定義、`klinegp` が再エクスポート）、`KLineChartView::link_group()`、`set_link_group(Option<ChartLinkGroup>, cx) -> bool`。ビューごとにオプトインで、ホストが作成しクローンしたハンドルで保持し、弱参照メンバーのみを保存し、メインペインの時間ウィンドウとクロスヘアのみを同期します。TUI はサポートしません。
+7. **イベントと形式の安定性：** `ChartEvent` は 16 バリアントのままです（マーカーナビゲーションやリンクのためのバリアントは追加されません）。`MarkersChanged` は新しい `ChartMarker` フィールドを運び、`ChartConfig` は変わらず、新しい実行時依存関係も追加されません。
+
+移行例：`let style = MarkerStyle { color: OverlayColor::Palette(3), shape: MarkerShape::Bubble };` が `let style = MarkerStyle { color_index: 3 };` を置き換えます。マーカーリテラルは `ChartMarker { id, pane: PaneId(0), anchor, label, style, detail }` または望ましくは `ChartMarker::new(id, anchor, label)?.with_pane(PaneId(0)).with_style(style)` になります。`view.replace_markers(markers, cx)` は変わりません。`bubble.color_index` の参照は `bubble.color` になり、`bubble.shape` / `bubble.pane` が新たに検査に使えます。
 
 ## 0.7.0 の破壊的変更と追加
 
@@ -141,12 +155,13 @@ let config = ChartConfig {
 ## アップグレード手順
 
 1. 依存バージョンを更新します。`klinegp = "0.7.1"` を使用して `gpui = "=0.3.0"` を固定します。計算カーネルだけが必要なホストは `klinegp-core = "0.7.1"` にのみ依存できます。
-2. `#[non_exhaustive]` になった enum（`ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw`、`Period`）の下流の網羅的 match にワイルドカードアーム（`_`）を追加します。
-3. `period as u8` のような `Period` の整数キャストを、明示的な `match`、`label()`、serde に置き換えます。カスタム期間は `PeriodSpec`（`unit: PeriodUnit, span`）と外部タグ形式 JSON `{"Custom": ...}` を使い、`"Min1"` などの既存値は引き続き読み込めます。
-4. 完全な構造体リテラルと網羅的な分解を更新します。`DisplayOptions` に `volume_precision`、`ChartConfig` に `zoom_enabled`、`scroll_enabled`、`history_capacity`、`ChartSceneInput` に `selected_overlays`/`marquee` を追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの基点）とパターンの `..` を使用してください。0.7.0 へのアップグレードでは、`SelectionChanged` の分解と、網羅的な `HotkeyAction`/`ChartEvent` の match も更新してください。新しい `SymbolMeta` とビューメソッドの採用は任意です。
-5. Delete/Backspace の 0.7.0 の動作変更を確認してください：既定の一括削除がプライマリのみの削除に代わります。ホストが従来の単一対象の動作を必要とする場合は、`HotkeyAction::DeleteSelectedOverlay` を明示的にバインドするか `delete_selected_overlay` を呼び出してください。従来のアクションに既定のバインディングはありません。
-6. `0.2.0` より前（`0.1.0` など）からアップグレードする場合は、上の `0.2.0` の節も適用してください：明示的な `Layer` の match で `Layer::Marker` を処理し、`ChartEvent` の `MarkersChanged` と `MarkerInteractionChanged` をカバーします（明示的な分岐またはワイルドカードアーム）。`replace_markers` と読み取り専用マーカーのモデルは[イベントマーカー](markers.md)を参照してください。
-7. 新しい API を呼び出さないホストに動作変更は必要ありません。`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。追加の完全なリスト（新しい `ChartEvent` バリアント、ペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
+2. 0.8.0 へのアップグレードでは、`ChartMarker` の構造体リテラルに `pane` を追加し、`MarkerStyle` の値を `{ color, shape }` に書き換え（例示コードでは `MarkerStyle { color_index: n }` は `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }` になります）、`MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` のリテラルと分解を更新し、網羅的な `HotkeyAction` の match で `PreviousMarker`/`NextMarker` をカバーします（列挙型は `#[non_exhaustive]`）。`marker_store` と `ChartLinkGroup` の採用は任意です。
+3. `#[non_exhaustive]` になった enum（`ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw`、`Period`）の下流の網羅的 match にワイルドカードアーム（`_`）を追加します。
+4. `period as u8` のような `Period` の整数キャストを、明示的な `match`、`label()`、serde に置き換えます。カスタム期間は `PeriodSpec`（`unit: PeriodUnit, span`）と外部タグ形式 JSON `{"Custom": ...}` を使い、`"Min1"` などの既存値は引き続き読み込めます。
+5. 完全な構造体リテラルと網羅的な分解を更新します。`DisplayOptions` に `volume_precision`、`ChartConfig` に `zoom_enabled`、`scroll_enabled`、`history_capacity`、`ChartSceneInput` に `selected_overlays`/`marquee` を追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの基点）とパターンの `..` を使用してください。0.7.0 へのアップグレードでは、`SelectionChanged` の分解と、網羅的な `HotkeyAction`/`ChartEvent` の match も更新してください。新しい `SymbolMeta` とビューメソッドの採用は任意です。
+6. Delete/Backspace の 0.7.0 の動作変更を確認してください：既定の一括削除がプライマリのみの削除に代わります。ホストが従来の単一対象の動作を必要とする場合は、`HotkeyAction::DeleteSelectedOverlay` を明示的にバインドするか `delete_selected_overlay` を呼び出してください。従来のアクションに既定のバインディングはありません。
+7. `0.2.0` より前（`0.1.0` など）からアップグレードする場合は、上の `0.2.0` の節も適用してください：明示的な `Layer` の match で `Layer::Marker` を処理し、`ChartEvent` の `MarkersChanged` と `MarkerInteractionChanged` をカバーします（明示的な分岐またはワイルドカードアーム）。`replace_markers` と読み取り専用マーカーのモデルは[イベントマーカー](markers.md)を参照してください。
+8. 新しい API を呼び出さないホストに動作変更は必要ありません。`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。追加の完全なリスト（新しい `ChartEvent` バリアント、ペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
 
 0.2.0 のマーカーイベントを明示的に扱いつつ、追加される `ChartEvent` バリアントにも対応させるには、次のようにワイルドカードアームを残します：
 
@@ -163,7 +178,7 @@ match event {
 - ツールチェーン：Rust 1.101.0（edition 2024）。GPUI は `gpui = "=0.3.0"` に固定されています。
 - リリース環境の検証：リリースチェックと公開は Linux x86_64（`ubuntu-latest`）で実行されます。CI は Linux x86_64 と Windows x86_64 でワークスペースのビルドと `klinegp-core`・GPUI のヘッドレステストを実行します。実ウィンドウ検証とパフォーマンス予算のベースラインは引き続き `macOS arm64` のみです。
 - ライセンス：Apache-2.0。
-- 永続化：`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。0.4 はフォーマットバージョン `2` を書き出します。
+- 永続化：`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。0.4 はフォーマットバージョン `2` を書き出します。`workspace_store` は v1 のままです。`marker_store` はイベントマーカー用の新しい独立した v1 形式で、ワークスペーススナップショットの一部ではありません。
 
 ## 0.1.0 より前
 

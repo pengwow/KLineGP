@@ -89,7 +89,7 @@ GPUI 어댑터는 핵심 색상을 한 곳에서 GPUI 색상으로 변환합니�
 
 - 12개 `Theme` / `ThemeOverrides` 토큰만 존재하며 임의의 추가 테마 토큰은 없습니다.
 - 테마는 전역이 아니며 각 뷰가 소유하고 호스트가 주입합니다.
-- `OverlayStyle.color`는 `OverlayColor::Palette`(8색 `series_palette`) 또는 `OverlayColor::Custom`(임의 RGBA)을 사용할 수 있지만, `MarkerStyle.color_index`는 여전히 8색 팔레트 `series_palette`(`0..8`)로 제한됩니다.
+- `OverlayStyle.color`와 `MarkerStyle.color` 모두 `OverlayColor`를 사용합니다: 8색 `series_palette`(`0..8`)에는 `Palette(index)`, 임의 RGBA에는 `Custom(Color)`입니다. `MarkerStyle`은 `shape: MarkerShape`도 가집니다.
 - `set_theme`과 `toggle_theme`은 현재 오버라이드 레이어를 유지합니다. 프리셋으로 완전히 돌아가려면 `clear_theme_overrides`로 별도로 오버라이드를 지우세요.
 - `is_light_theme()`는 기본 테마를 `Theme::light()`와 비교합니다. 사용자 정의 기본 테마는 `toggle_theme`에서 다크로 간주됩니다.
 

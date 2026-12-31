@@ -57,7 +57,8 @@ Band の検証は登録時（`IndicatorRegistry` / `IndicatorCatalogBuilder`）�
 ### マーカー
 
 - `MarkerError::{DuplicateId { id }, InvalidLabel, InvalidDetail, TextTooLong { field, max_chars }, InvalidColorIndex { color_index }, NonFiniteAnchor { field }}`；`validate_markers` はリスト全体にわたる id の一意性も確認します。
-- マーカーテキストの制限：`label` は最大 32 文字、詳細の `title` は最大 64、`summary` は最大 120、詳細行は最大 8 行で各行最大 160 文字、`color_index` は 8 未満。テキストはトリムされず、空白のみのテキストや制御文字は拒否されます。
+- マーカーテキストの制限：`label` は最大 32 文字、詳細の `title` は最大 64、`summary` は最大 120、詳細行は最大 8 行で各行最大 160 文字、`MarkerStyle.color` のパレットインデックスは 8 未満（カスタム RGBA 色は制限なし）。テキストはトリムされず、空白のみのテキストや制御文字は拒否されます。`ChartMarker.pane` は `MarkerError` で検証されません。
+- `MarkerEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidMarker { index, source }, DuplicateId { index, id }}` で、`MARKER_FORMAT_VERSION = 1` です。受理されるのはバージョン 1 のみです。未知のフィールドはすべての階層（エンベロープ、マーカー、スタイル、詳細、`MarkerAnchor` ペイロードの内部）で拒否され、未知の列挙ラベルと欠落フィールドも同様に拒否されます。検証はバージョン確認後の単一パスです：各マーカーをそのインデックスで検証し、続いてすでに出現した id との重複を確認します。失敗時は部分的なリストも JSON も返しません。
 
 ### 読み込み、スケール、SVG
 
@@ -68,10 +69,10 @@ Band の検証は登録時（`IndicatorRegistry` / `IndicatorCatalogBuilder`）�
 ## 縮退とフォールバック規則
 
 - **フォーマッター：** 空、空白のみ、または制御文字を含むテキストを返す軸ラベルコールバックは組み込みラベルへフォールバックします。空リストを返す `TooltipFormatter` は tooltip を非表示にします。保持された行に空白のみまたは制御文字を含むものがある場合、結果全体が組み込みの 7 行にフォールバックします。先頭の `MAX_TOOLTIP_LINES = 32` 行までが保持されます。
-- **マーカー：** 正確にヒットしていない Bar アンカー、プロット外の Point アンカー、プロットより広いバブル、避ける空間がない側は、そのマーカーを現在のフレームだけスキップさせます。ホストのリストは変わりません。古いホバーや固定 id は自動的にクリアされます。
+- **マーカー：** 実効レイアウトに存在しない、または主価格スケールを持たないペイン（`skipped_unknown_pane`）、正確にヒットしていない Bar アンカー（`skipped_missing_bar`）、非有限の投影（`skipped_non_finite_anchor`）、プロット外の Point アンカー（`skipped_outside_plot`）、プロットより広いラベル形状（`skipped_too_wide`）、避ける空間がない側（`skipped_no_slot`）は、そのマーカーを現在のフレームだけスキップさせます。ホストのリストは変わりません。`MarkerLayoutStats` がすべてのカテゴリを数えます。古いホバーや固定 id は自動的にクリアされます。
 - **読み込み：** generation の不一致はレスポンス全体を `LoadApply::Stale` として破棄します。一致する進行中のリクエストがない重複または偽造レスポンスは副作用なしで `LoadApply::Ignored` になります。`Failed { retryable }` が `retry_load` で再試行できるかを決めます。
 - **軸：** 不正な `AxisRange::Fixed` は `Auto` にフォールバックします。正でない Log の下限、または正の基準を持たない Percent スケールは `ScaleWarning` を伴って Linear に縮退します。`add_y_axis` は重複 id や未知のペインに対して `false` を返します。`create_indicator_on_axis` は未知の軸 id を主軸へ正規化します。`convert_*_on_axis` は未知の軸に対してフォールバックせず `None` を返します。
-- **永続化：** `overlay_store` は `1..=2` のバージョンを受理し、`1..=2` 外のバージョン、不正な Overlay、重複 id、壊れた JSON を拒否します。`replace_overlays` と `replace_markers` はリスト全体を先に検証するため、失敗しても旧状態は維持されます。
+- **永続化：** `overlay_store` は `1..=2` のバージョンを受理し、`1..=2` 外のバージョン、不正な Overlay、重複 id、壊れた JSON を拒否します。`marker_store` はバージョン `1` のみを受理し、未知のフィールド、不正なマーカー、重複 id、壊れた JSON を拒否します。`replace_overlays` と `replace_markers` はリスト全体を先に検証するため、失敗しても旧状態は維持されます。
 - **`Result` 以外のエントリーポイント：** `set_overlay_style`、`set_overlay_text` などの setter は `bool` を返し、失敗時に状態を変更しません。`create_indicator` は不正なキーや未知のペインに対して `None` を返します。
 
 ## ホスト側の処理指針

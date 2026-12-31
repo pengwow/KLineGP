@@ -57,7 +57,8 @@ Band 검증은 등록 시(`IndicatorRegistry` / `IndicatorCatalogBuilder`)와 �
 ### 마커
 
 - `MarkerError::{DuplicateId { id }, InvalidLabel, InvalidDetail, TextTooLong { field, max_chars }, InvalidColorIndex { color_index }, NonFiniteAnchor { field }}`; `validate_markers`는 목록 전체에 걸친 id 유일성도 확인합니다.
-- 마커 텍스트 제한: `label` 최대 32자, 상세 `title` 최대 64, `summary` 최대 120, 상세 줄 최대 8줄이며 각 줄 최대 160자, `color_index`는 8 미만. 텍스트는 트림되지 않으며 공백만 있는 텍스트와 제어 문자는 거부됩니다.
+- 마커 텍스트 제한: `label` 최대 32자, 상세 `title` 최대 64, `summary` 최대 120, 상세 줄 최대 8줄이며 각 줄 최대 160자, `MarkerStyle.color`의 팔레트 인덱스는 8 미만(사용자 지정 RGBA 색상은 제한 없음). 텍스트는 트림되지 않으며 공백만 있는 텍스트와 제어 문자는 거부됩니다. `ChartMarker.pane`은 `MarkerError`로 검증되지 않습니다.
+- `MarkerEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidMarker { index, source }, DuplicateId { index, id }}`이며 `MARKER_FORMAT_VERSION = 1`입니다. 버전 1만 허용됩니다. 알 수 없는 필드는 모든 수준(봉투, 마커, 스타일, 세부, `MarkerAnchor` 페이로드 내부)에서 거부되고, 알 수 없는 enum 레이블과 누락된 필드도 거부됩니다. 검증은 버전 확인 후 한 번의 통과로 이루어집니다. 각 마커를 자신의 인덱스에서 검증한 다음 이미 앞에서 본 id인지 확인하며, 실패하면 부분 목록이나 JSON을 반환하지 않습니다.
 
 ### 로딩, 스케일, SVG
 
@@ -68,10 +69,10 @@ Band 검증은 등록 시(`IndicatorRegistry` / `IndicatorCatalogBuilder`)와 �
 ## 저하와 폴백 규칙
 
 - **포매터:** 빈 텍스트, 공백만 있는 텍스트, 제어 문자를 반환하는 축 레이블 콜백은 내장 레이블로 폴백합니다. 빈 목록을 반환하는 `TooltipFormatter`는 툴팁을 숨깁니다. 유지된 줄에 공백만 있거나 제어 문자가 포함되면 결과 전체가 내장 7줄로 폴백합니다. 최대 앞 `MAX_TOOLTIP_LINES = 32`줄까지 유지됩니다.
-- **마커:** 정확히 히트하지 않은 Bar 앵커, 플롯 밖의 Point 앵커, 플롯보다 넓은 버블, 피할 공간이 없는 쪽은 해당 마커를 현재 프레임에서만 건너뛰게 합니다. 호스트 목록은 바뀌지 않습니다. 오래된 호버나 고정 id는 자동으로 정리됩니다.
+- **마커:** 유효 레이아웃에 없거나 기본 가격 스케일이 없는 패널(`skipped_unknown_pane`), 정확히 히트하지 않은 Bar 앵커(`skipped_missing_bar`), 유한하지 않은 투영(`skipped_non_finite_anchor`), 플롯 밖의 Point 앵커(`skipped_outside_plot`), 플롯보다 넓은 레이블 모양(`skipped_too_wide`), 피할 공간이 없는 쪽(`skipped_no_slot`)은 해당 마커를 현재 프레임에서만 건너뛰게 합니다. 호스트 목록은 바뀌지 않으며 `MarkerLayoutStats`가 모든 범주를 집계합니다. 오래된 호버나 고정 id는 자동으로 정리됩니다.
 - **로딩:** generation 불일치는 응답 전체를 `LoadApply::Stale`로 버립니다. 일치하는 진행 중 요청이 없는 중복 또는 위조 응답은 부작용 없이 `LoadApply::Ignored`가 됩니다. `Failed { retryable }`이 `retry_load`로 재시도할 수 있는지 결정합니다.
 - **축:** 잘못된 `AxisRange::Fixed`는 `Auto`로 폴백합니다. 양수가 아닌 Log 하한이나 양수 기준이 없는 Percent 스케일은 `ScaleWarning`과 함께 Linear로 저하됩니다. `add_y_axis`는 중복 id나 알 수 없는 패널에 `false`를 반환합니다. `create_indicator_on_axis`는 알 수 없는 축 id를 기본 축으로 정규화합니다. `convert_*_on_axis`는 알 수 없는 축에 폴백 없이 `None`을 반환합니다.
-- **영속성:** `overlay_store`는 `1..=2` 버전을 허용하고 `1..=2` 밖의 버전, 잘못된 Overlay, 중복 id, 망가진 JSON을 거부합니다. `replace_overlays`와 `replace_markers`는 전체 목록을 먼저 검증하므로 실패하면 기존 상태가 유지됩니다.
+- **영속성:** `overlay_store`는 `1..=2` 버전을 허용하고 `1..=2` 밖의 버전, 잘못된 Overlay, 중복 id, 망가진 JSON을 거부합니다. `marker_store`는 버전 `1`만 허용하고 알 수 없는 필드, 잘못된 마커, 중복 id, 망가진 JSON을 거부합니다. `replace_overlays`와 `replace_markers`는 전체 목록을 먼저 검증하므로 실패하면 기존 상태가 유지됩니다.
 - **`Result`가 아닌 진입점:** `set_overlay_style`, `set_overlay_text` 등의 setter는 `bool`을 반환하고 실패 시 상태를 바꾸지 않습니다. `create_indicator`는 잘못된 키나 알 수 없는 패널에 `None`을 반환합니다.
 
 ## 호스트 처리 지침

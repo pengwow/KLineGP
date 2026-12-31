@@ -1,6 +1,6 @@
 ---
 title: Versões e compatibilidade
-description: Política de versões e guia de atualização do host cobrindo as mudanças de 0.7.0, 0.4.0, 0.3.0 e 0.2.0, notas de compatibilidade e etapas de migração.
+description: Política de versões e guia de atualização do host cobrindo as mudanças de 0.8.0, 0.7.0, 0.4.0, 0.3.0 e 0.2.0, notas de compatibilidade e etapas de migração.
 ---
 
 # Versões e compatibilidade
@@ -22,6 +22,20 @@ Os pins de instalação da versão atual estão em [Primeiros passos](getting-st
 Cada seção de versão abaixo é um registro permanente agrupado pela versão que introduziu uma mudança. As notas de atualização publicadas não são reescritas quando novas versões são lançadas.
 
 Quando você pular uma ou mais versões menores durante uma atualização, leia todas as seções intermediárias em ordem para não perder nenhuma etapa de migração de dependência, enum ou struct.
+
+## Mudanças incompatíveis e adições em 0.8.0
+
+A 0.8.0 é a versão de marcadores de eventos multi-painel e vinculação de gráficos. Como versão menor pré-1.0, ela contém mudanças em nível de código-fonte; atualizar de `0.7.1` exige estas atualizações:
+
+1. **`ChartMarker` ganha um painel:** `ChartMarker` agora tem `pub pane: PaneId` depois de `id`. `ChartMarker::new` define `PaneId(0)` (o painel de preços principal) e `with_pane(pane)` altera isso. Adicione `pane: PaneId(0)` aos literais completos de struct (ou construa com `ChartMarker::new(...).with_pane(...)`), e inclua o campo na desestruturação exaustiva ou use `..`. `pane` não é validado por `MarkerError`; o layout ignora painéis que não estão no layout efetivo.
+2. **`MarkerStyle` muda seus campos:** `{ color: OverlayColor, shape: MarkerShape }` substitui `{ color_index: u8 }`. `MarkerStyle::default()` é `OverlayColor::Palette(0)` mais `MarkerShape::Bubble`, então o antigo `MarkerStyle { color_index: n }` se torna `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }` (ou `MarkerStyle::default()` onde paleta 0 e Bubble são desejados). Índices de paleta fora do intervalo ainda retornam `MarkerError::InvalidColorIndex { color_index }`, e `OverlayColor::Custom(Color)` agora é aceito. `MarkerShape::{Bubble, Dot, Flag}` é serializado como snake_case `bubble`/`dot`/`flag`.
+3. **Structs de layout mudam:** `MarkerBubbleLayout` substitui `color_index` por `color: OverlayColor` e acrescenta `pane: PaneId` e `shape: MarkerShape`; `MarkerCardLayout.color_index` se torna `color: OverlayColor`; `MarkerFrameLayout` acrescenta `stats: MarkerLayoutStats` (um novo tipo público exportado de `klinegp-core` e `klinegp`). Atualize literais e desestruturações externas de struct (incluindo mocks de layout). Nova entrada multi-painel `layout_marker_frame_panes(series, viewport, solved, axis_scales, markers, hovered, active)`; `layout_marker_frame`/`layout_marker_bubbles` continuam sendo invólucros de painel único para `PaneId(0)`, e `layout_marker_card` mantém sua assinatura.
+4. **`HotkeyAction` acrescenta ações de marcador:** `PreviousMarker` e `NextMarker` são novas variantes. O enum é `#[non_exhaustive]`, então correspondências externas precisam de novos braços ou do braço curinga. As vinculações padrão não modificadas de `[`/`]` fazem parte de `HotkeyBindings::default_bindings()` e `default_action_for`, condicionadas por `builtin_enabled` como os outros padrões; um `with_binding` explícito as substitui. A navegação emite apenas o `MarkerInteractionChanged` existente e não consome a tecla quando não existe alvo.
+5. **Nova fachada `marker_store`:** `klinegp::marker_store` (funções e tipos reexportados na raiz do crate) acrescenta `MARKER_FORMAT_VERSION = 1`, `MarkerEnvelope`, `MarkerEnvelopeError`, `serialize_markers` e `deserialize_markers`. O formato v1 é novo e não tem versão anterior para ler; `overlay_store` v1/v2 e `workspace_store` v1 permanecem inalterados e marcadores não são acrescentados aos instantâneos do workspace.
+6. **Nova API GPUI `ChartLinkGroup`:** `ChartLinkGroup` (definido em `klinegp-gpui`, reexportado por `klinegp`), `KLineChartView::link_group()` e `set_link_group(Option<ChartLinkGroup>, cx) -> bool`. É opt-in por visualização, criado pelo host e mantido por handles clonados, armazena apenas membros fracos e sincroniza apenas a janela de tempo e o cursor em cruz do painel principal. A TUI não o suporta.
+7. **Estabilidade de eventos e formatos:** `ChartEvent` permanece com 16 variantes — nenhuma variante é acrescentada para navegação de marcadores ou vinculação. `MarkersChanged` carrega os novos campos de `ChartMarker`; `ChartConfig` não muda; nenhuma nova dependência de tempo de execução é acrescentada.
+
+Exemplos de migração: `let style = MarkerStyle { color: OverlayColor::Palette(3), shape: MarkerShape::Bubble };` substitui `let style = MarkerStyle { color_index: 3 };`; um literal de marcador se torna `ChartMarker { id, pane: PaneId(0), anchor, label, style, detail }` ou, de preferência, `ChartMarker::new(id, anchor, label)?.with_pane(PaneId(0)).with_style(style)`; `view.replace_markers(markers, cx)` não muda. Acessar `bubble.color_index` se torna `bubble.color`, e `bubble.shape` / `bubble.pane` estão recém-disponíveis para inspeção.
 
 ## Mudanças incompatíveis e adições em 0.7.0
 
@@ -141,12 +155,13 @@ A versão `0.2.0` acrescenta a camada de marcadores de eventos somente leitura, 
 ## Etapas de atualização
 
 1. Atualize as versões das dependências. Use `klinegp = "0.7.1"` e fixe `gpui = "=0.3.0"`; um host que só precisa do núcleo de cálculo pode depender apenas de `klinegp-core = "0.7.1"`.
-2. Adicione braços curingas (`_`) às correspondências exaustivas no código downstream sobre os enums `#[non_exhaustive]`: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period`.
-3. Substitua conversões inteiras em `Period` como `period as u8` por um `match` explícito, `label()` ou serde. Períodos personalizados usam `PeriodSpec` (`unit: PeriodUnit, span`) e a forma JSON com tag externa `{"Custom": ...}`, enquanto valores existentes como `"Min1"` continuam legíveis.
-4. Atualize literais de estrutura completos e desestruturação exaustiva: adicione `volume_precision` em `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` em `ChartConfig` e `selected_overlays`/`marquee` em `ChartSceneInput`, ou use `..Default::default()` (ou uma base como `ChartConfig::single_pane()`) e `..` nos padrões quando aplicável. Para a atualização 0.7.0, atualize também a desestruturação de `SelectionChanged` e correspondências exaustivas de `HotkeyAction`/`ChartEvent`. O novo `SymbolMeta` e os métodos da visualização são opcionais de adotar.
-5. Verifique a mudança de comportamento de Delete/Backspace da 0.7.0: a exclusão em lote padrão substitui a exclusão apenas do primário. Se um host precisar do comportamento antigo de alvo único, vincule `HotkeyAction::DeleteSelectedOverlay` explicitamente ou chame `delete_selected_overlay`; a ação legada não tem vinculação padrão.
-6. Se estiver atualizando de uma versão anterior a `0.2.0` (como `0.1.0`), aplique também a seção `0.2.0` acima: trate `Layer::Marker` em correspondências explícitas de `Layer` e cubra `MarkersChanged` e `MarkerInteractionChanged` em `ChartEvent` (ramos explícitos ou braço curinga). Veja [Marcadores de eventos](markers.md) para `replace_markers` e o modelo de marcadores somente leitura.
-7. Hosts que não chamam as novas APIs não precisam de mudanças de comportamento; o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação. Verifique o CHANGELOG e o docs.rs para a lista completa de adições, incluindo as novas variantes de `ChartEvent` e as APIs de painéis, Overlays e viewport.
+2. Para a atualização 0.8.0, adicione `pane` aos literais de struct `ChartMarker`, reescreva os valores de `MarkerStyle` para `{ color, shape }` (no código de exemplo `MarkerStyle { color_index: n }` se torna `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), atualize literais e desestruturações de `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout`, e cubra `PreviousMarker`/`NextMarker` em correspondências exaustivas de `HotkeyAction` (o enum é `#[non_exhaustive]`). `marker_store` e `ChartLinkGroup` são opcionais de adotar.
+3. Adicione braços curingas (`_`) às correspondências exaustivas no código downstream sobre os enums `#[non_exhaustive]`: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period`.
+4. Substitua conversões inteiras em `Period` como `period as u8` por um `match` explícito, `label()` ou serde. Períodos personalizados usam `PeriodSpec` (`unit: PeriodUnit, span`) e a forma JSON com tag externa `{"Custom": ...}`, enquanto valores existentes como `"Min1"` continuam legíveis.
+5. Atualize literais de estrutura completos e desestruturação exaustiva: adicione `volume_precision` em `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` em `ChartConfig` e `selected_overlays`/`marquee` em `ChartSceneInput`, ou use `..Default::default()` (ou uma base como `ChartConfig::single_pane()`) e `..` nos padrões quando aplicável. Para a atualização 0.7.0, atualize também a desestruturação de `SelectionChanged` e correspondências exaustivas de `HotkeyAction`/`ChartEvent`. O novo `SymbolMeta` e os métodos da visualização são opcionais de adotar.
+6. Verifique a mudança de comportamento de Delete/Backspace da 0.7.0: a exclusão em lote padrão substitui a exclusão apenas do primário. Se um host precisar do comportamento antigo de alvo único, vincule `HotkeyAction::DeleteSelectedOverlay` explicitamente ou chame `delete_selected_overlay`; a ação legada não tem vinculação padrão.
+7. Se estiver atualizando de uma versão anterior a `0.2.0` (como `0.1.0`), aplique também a seção `0.2.0` acima: trate `Layer::Marker` em correspondências explícitas de `Layer` e cubra `MarkersChanged` e `MarkerInteractionChanged` em `ChartEvent` (ramos explícitos ou braço curinga). Veja [Marcadores de eventos](markers.md) para `replace_markers` e o modelo de marcadores somente leitura.
+8. Hosts que não chamam as novas APIs não precisam de mudanças de comportamento; o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação. Verifique o CHANGELOG e o docs.rs para a lista completa de adições, incluindo as novas variantes de `ChartEvent` e as APIs de painéis, Overlays e viewport.
 
 Para tratar explicitamente os eventos de marcadores do 0.2.0 e ao mesmo tempo tolerar variantes adicionais de `ChartEvent`, mantenha um braço curinga assim:
 
@@ -163,7 +178,7 @@ match event {
 - Conjunto de ferramentas: Rust 1.101.0 com edition 2024. O GPUI está fixado em `gpui = "=0.3.0"`.
 - Verificação do ambiente de lançamento: as verificações de lançamento e a publicação são executadas em Linux x86_64 (`ubuntu-latest`); a CI executa builds do workspace e testes headless de `klinegp-core` e GPUI em Linux x86_64 e Windows x86_64; a verificação de janelas reais e as linhas de base de orçamento de desempenho continuam limitadas ao macOS arm64.
 - Licença: Apache-2.0.
-- Persistência: o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação; a versão 0.4 grava o formato `2`.
+- Persistência: o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação; a versão 0.4 grava o formato `2`. O `workspace_store` permanece na v1. O `marker_store` é um novo formato v1 separado para marcadores de eventos e não faz parte dos instantâneos do workspace.
 
 ## Antes de 0.1.0
 

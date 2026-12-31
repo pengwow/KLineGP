@@ -70,9 +70,9 @@ impl Render for ChartHost {
 
 ## 차트 이벤트와 마커
 
-`ChartEvent`에는 13개의 변형이 있습니다. `ChartEvent`와 `ChartEventListener`는 12종류의 상태 배치 이벤트와 별도로 디스패치되는 `CustomHotkey`를 다루며, 등록 순서대로 동기 브로드캐스트, 구독 ID별 제거, 새 리스너의 기준 상태를 현재 상태로 설정하는 동작을 지원합니다. 변형 목록, 페이로드, 디스패치 순서는 [이벤트](events.md)에 있습니다.
+`ChartEvent`에는 16개의 변형이 있습니다. `ChartEventListener`는 열 가지 상태 배치 이벤트(`HistoryChanged` 포함)와 제스처/액션 이벤트, 별도의 `CustomHotkey`, 두 호스트 모달 텍스트 편집 이벤트를 전달하며, 등록 순서대로 동기 브로드캐스트, 구독 ID별 제거, 새 리스너의 기준 상태를 현재 상태로 설정하는 동작을 지원합니다. 변형 목록, 페이로드, 디스패치 순서는 [이벤트](events.md)에 있습니다.
 
-0.2.0부터 뷰는 메인 가격 패널에 읽기 전용 이벤트 마커 계층도 받습니다. `KLineChartView::replace_markers`로 `ChartMarker` 값의 전체 목록을 전달하고, `clear_markers`로 철회하며, `markers()`로 다시 읽습니다. 마커는 표시 전용이며 `Overlay`, 그리기 도구 모음, `overlay_store`와 분리되어 있습니다. 데이터 모델, 레이아웃, 상호작용 규칙은 [이벤트 마커](markers.md)에 있습니다.
+0.2.0부터 뷰는 읽기 전용 이벤트 마커 계층도 받으며, 0.8.0부터 `ChartMarker.pane`은 `Bubble`/`Dot`/`Flag` 모양과 `OverlayColor` 색상으로 유효 레이아웃의 모든 패널(기본값 `PaneId(0)`, 메인 가격 패널)을 대상으로 합니다. `KLineChartView::replace_markers`로 `ChartMarker` 값의 전체 목록을 전달하고, `clear_markers`로 지우며, `markers()`로 다시 읽습니다. `marker_layout_stats()`는 프레임별 건너뛰기 수를 보고합니다. 마커는 표시 전용이며 `Overlay`, 그리기 도구 모음, `overlay_store`와 분리되어 있습니다. 데이터 모델, 레이아웃, `marker_store` 영속성, 상호작용 규칙은 [이벤트 마커](markers.md)에 있습니다.
 
 ## Overlay 영속성
 

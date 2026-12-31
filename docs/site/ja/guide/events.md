@@ -24,7 +24,7 @@ KLineGP は 16 種類の `ChartEvent` バリアントでホストコードへ通
 | `SelectionChanged` | `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }` | プライマリ選択または複数選択が変わったとき。選択解除も含みます。`selected_overlays` は描画順、`selected_overlay` はプライマリ id です。 |
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | アクティブな描画ツールが変わったとき。選択モード（`None`）に戻った場合も含みます。 |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | `replace_markers` または `clear_markers` でマーカーリストが実際に変わったとき。ペイロードはホスト順の全マーカーのコピーです。 |
-| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | ホバープレビューまたは固定詳細の状態が変わったとき。クリアされた場合も含みます。 |
+| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | ホバープレビューまたは固定詳細の状態が変わったとき。クリアされた場合と、`PreviousMarker`/`NextMarker` キーボードナビゲーションがアクティブなマーカーを選択した場合も含みます。 |
 | `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | リアルタイム購読の状態が実際に変わったとき：開始・停止、購読の成功・失敗、更新チャネルの閉鎖、またはロード・切り替え・データ置換による自動クリーンアップ。実際の状態変化ごとに 1 回だけ発火します。 |
 | `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | 構成されたペインレイアウトが実際に変わったとき。ペインの数と順序、各ペインの `id`、`kind`、`height_ratio`、および最大化ペインを比較し、`y_axes` または `indicators` だけの変更では発火しません。`panes` は最大化中でも完全な構成レイアウトで、`maximized` は一時的な最大化ペインを別途報告します。 |
 | `HistoryChanged` | `{ can_undo: bool, can_redo: bool, undo_depth: usize, redo_depth: usize }` | 編集、undo、redo、クリア、ワークスペース復元の後に、Overlay 編集履歴の利用可否またはスタックの深さが変わったとき。機能ビットはスタックが非空であることだけを報告し、パラメーターダイアログ、テキスト編集、ポインタージェスチャーなどの一時的なゲートは含みません。 |
@@ -44,6 +44,14 @@ KLineGP は 16 種類の `ChartEvent` バリアントでホストコードへ通
 - ディスパッチは同期的で、`subscribe_chart_events` の購読と `ChartEventListener` ハンドラーの双方へ、`CustomHotkey` も含めてリスナー登録順にブロードキャストされます。
 - コールバックはすばやく戻るべきで、現在のビューを同期的に変更したり、同じエンティティの再入更新を引き起こしたりしてはいけません。
 - イベントスナップショットはマーカーのリビジョンとホバー/アクティブのマーカー id だけを保存するため、`replace_markers` を一度も呼ばないホストはマーカーイベントを受け取りません。
+
+## マーカー、キーボードナビゲーション、リンクされたビュー
+
+- 0.8.0 は同じ 16 個の `ChartEvent` バリアントを維持します。`MarkersChanged` は `ChartMarker` の完全な値を運ぶため、ペイロードには新しい `pane` フィールドと `style` の `{ color, shape }` が含まれます。新しいマーカーイベント種別はありません。
+- キーボードによるマーカーナビゲーション（`HotkeyAction::PreviousMarker` / `NextMarker`、既定 `[`/`]`）はアクティブなマーカーを選択し、ホバーをクリアし、通常の状態バッチパスを通じて `MarkerInteractionChanged` を正確に 1 回発行します。`MarkersChanged`、`SelectionChanged`、`ViewportAction`、`HistoryChanged` は決して発行しません。ナビゲート可能なターゲットがない場合、キーは消費されず何も発行されません。`MarkerDetail` を持たないマーカーはナビゲーションの対象になりません。
+- `ChartLinkGroup` はイベントバリアントを追加しません。ローカルのビューポートまたはクロスヘアの変更後、ソースビューは自身の状態更新を完了し、自身のイベントを先に発行します。グループ内のピアはその後、通常の内部パスを通じてリンクされた状態を適用し、ローカル変更とまったく同様に、既存の `VisibleRangeChanged` / `CrosshairChanged` イベントをそれぞれ自身から発行します（1 回のリンクラウンドでビューポートとクロスヘアの両方が変わった場合は 1 つの状態バッチにまとめられ、`VisibleRangeChanged` が `CrosshairChanged` より先です）。リンクされた適用は `ViewportAction` を発行せず、ソースへ再ブロードキャストせず、フィードバックループも引き起こしません。
+- リンクされた状態はイベントペイロードに含まれません：`ChartLinkGroup` はホスト側のハンドルです（シリアライズされず、`workspace_store` にも入らず、`ChartEvent` の一部でもありません）。ピアのイベントはソースの操作中に同期的にディスパッチされるため、既存のルールが適用されます：コールバックはビューを同期的に変更したり、同じエンティティの再入更新を引き起こしたりしてはいけません。
+- TUI には `HotkeyAction` のマーカーナビゲーションも `ChartLinkGroup` もありません。どちらの仕組みもターミナルレンダラーのイベント集合を変えません。
 
 ## リスナーとサブスクリプション
 
@@ -102,7 +110,7 @@ view.unsubscribe_chart_events(subscription);
 
 ## 制限
 
-- `ChartEvent` は 16 バリアントです：10 種類の状態バッチイベント、3 種類のジェスチャー/アクションイベント（`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`）、`CustomHotkey`、2 種類のホストモーダルテキスト編集イベント。より細かなインタラクション、テーマ変更、インジケーター更新のための別ドメインはありません。
+- `ChartEvent` は 0.8.0 でも変わらず 16 バリアントです：10 種類の状態バッチイベント、3 種類のジェスチャー/アクションイベント（`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`）、`CustomHotkey`、2 種類のホストモーダルテキスト編集イベント。より細かなインタラクション、テーマ変更、インジケーター更新、マーカーナビゲーション、リンクされたビューの状態、リンクグループのメンバーシップのための別ドメインはありません。
 - 優先度、条件フィルター、デバウンス、非同期キューはサポートされません。コールバックは発行元の呼び出し内で同期的に実行されます。
 - ワイルドカードサブスクリプションはありません。コールバックはすべてのイベントを受け取り、関心のあるバリアントを自分で照合する必要があります。
 - イベントのペイロードは公開状態の値のみを含み、ビュー、シーン、可変ハンドルを公開しません。
@@ -111,6 +119,6 @@ view.unsubscribe_chart_events(subscription);
 ## 関連リンク
 
 - [組み込み](embedding.md) — ビューをマウントし、イベントリスナーを接続し、ホスト状態を配線する。
-- [イベントマーカー](markers.md) — マーカーのデータ、インタラクション、2 つのマーカーイベントバリアント。
+- [イベントマーカー](markers.md) — マーカーのデータ、ペイン、形状、キーボードナビゲーション、2 つのマーカーイベントバリアント。
 - [描画とオーバーレイ](overlays.md) — `OverlaysChanged`、`SelectionChanged`、`HistoryChanged`、`OverlayTextEditRequested`、`OverlayTextEditClosed` を駆動する Overlay 操作。
 - [View API リファレンス](api-view.md) — グループ別ビューリファレンスのイベントサブスクリプションメソッド。

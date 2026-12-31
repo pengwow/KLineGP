@@ -14,7 +14,9 @@ description: "Análisis de terminal en solo lectura con klinegp-tui y la CLI kli
 | Renderizado de escena | Misma escena core: dos paneles (principal + volumen), MA(20)/MA(60)/VOL, velas, ejes, leyendas, LOD, paletas truecolor/256/16/mono y texto compatible con CJK | Renderizador en solo lectura; sin semántica de gráficos específica de terminal |
 | Cruz e infotip | Teclado `H`/`L`/`K`/`J` y `c`, hover del puntero; valores de leyenda e infotip vienen de la escena compartida | Solo lectura; sin infotip fijado |
 | Overlays | Lista aportada por el host mediante `replace_overlays`; selección con clic o `set_selected_overlay` | Sin crear, arrastrar, editar anclas o texto ni persistir en la terminal |
-| Marker de evento | Lista aportada por el host mediante `replace_markers`; vista previa al pasar el ratón para Marker con `detail` | Sin tarjeta de detalle fija, sin edición, sin navegación de Marker por teclado |
+| Marker de evento | Lista aportada por el host mediante `replace_markers`; 0.8.0 dispone y prueba para acierto los marcadores en todos los paneles efectivos mediante `layout_marker_frame_panes`, renderiza formas `Bubble`/`Dot`/`Flag` y colores de paleta o RGBA personalizados a través de la escena core compartida, y muestra una vista previa al pasar el ratón para Marker con `detail` | Sin tarjeta de detalle fija, fijado, edición ni navegación de Marker por teclado |
+| Navegación de marcadores por teclado y vinculación de vistas | No compatible | `PreviousMarker`/`NextMarker` y `ChartLinkGroup` son exclusivos de GPUI; la TUI no tiene navegación de marcadores por `HotkeyAction` ni vinculación de grupos |
+| Persistencia de marcadores | Solo del lado del host: el JSON v1 de `klinegp::marker_store` está disponible para el host | No está conectado a la CLI/TUI; el host valida, guarda y vuelve a enviar los marcadores con `replace_markers` |
 | Ratón | Mover pasa sobre la cruz o una burbuja Marker; clic izquierdo selecciona un Overlay | Sin edición por arrastre, zoom con rueda ni interacción completa de ratón |
 | Controles | Reproducir/pausar, velocidad 1×/4×/16×, tema oscuro/claro, ciclo de nueve periodos, restablecer, desplazar, ampliar, seguir | Reproducción sintética solo en la CLI; el host posee los datos reales |
 | Actualizaciones del host | `apply_tick` y `apply_bar` delegan en `Series` y resincronizan indicadores | El host alinea los ticks con los cubos de barra y posee el flujo |
@@ -42,12 +44,12 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 
 ## Overlays y Marker aportados por el host
 
-El host posee ambas listas; la app de terminal solo las valida, guarda y renderiza. `replace_overlays` delega en `ChartState` y `replace_markers` valida con `validate_markers`; una entrada rechazada deja intactas la lista anterior y el estado de hover. Al reemplazar una lista de Marker se descarta el hover de un id que ya no existe o no tiene `detail`.
+El host posee ambas listas; la app de terminal solo las valida, guarda y renderiza. `replace_overlays` delega en `ChartState` y `replace_markers` valida con `validate_markers`; una entrada rechazada deja intactas la lista anterior y el estado de hover. Al reemplazar una lista de Marker se descarta el hover de un id que ya no existe o no tiene `detail`. Los marcadores pueden apuntar a cualquier panel del diseño efectivo (predeterminado `PaneId(0)`); la TUI los dispone con la entrada core multipanel y prueba para acierto el diseño final, de modo que un panel oculto al maximizar otro no tiene hover de marcador en ese fotograma. Las tres formas y los colores RGBA personalizados se renderizan a través de la misma escena core; las terminales de pocos colores cuantizan el RGB personalizado según las reglas existentes del modo de color. Las tarjetas de detalle fijadas, la navegación de marcadores por teclado y la vinculación de vistas no están implementadas en la TUI.
 
 ```rust
 use klinegp_core::{
-    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
-    Overlay, OverlayId, OverlayKind, Period,
+    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape, MarkerSide,
+    MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, PaneId, Period,
 };
 use klinegp_tui::{ColorMode, Input, PointerInput, TuiApp};
 
@@ -63,9 +65,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_selected_overlay(Some(OverlayId(1)));
     app.replace_markers(vec![ChartMarker {
         id: MarkerId(7),
+        pane: PaneId(0),
         anchor: MarkerAnchor::Bar { time_ms: bar.ts as f64, side: MarkerSide::Above },
         label: "CPI".to_owned(),
-        style: MarkerStyle { color_index: 0 },
+        style: MarkerStyle { color: OverlayColor::Palette(0), shape: MarkerShape::Flag },
         detail: Some(MarkerDetail { title: None, summary: None, lines: vec!["Consumer Price Index".to_owned()] }),
     }])?;
     app.handle_input(Input::CursorLeft);
@@ -99,13 +102,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Tamaño, paletas y compatibilidad
 
 - El tamaño mínimo de terminal es `30x12`; las áreas menores muestran `terminal too small (need at least 30x12)` en lugar de dibujar. Las etiquetas CJK anchas se truncan en el borde de recorte y las celdas de continuación de glifos anchos se omiten en las instantáneas de texto y ANSI.
+- Colores de marcadores: `OverlayColor::Custom` se renderiza directamente con truecolor; en los modos de 256 colores, 16 colores y monocromo se cuantiza según las reglas existentes de la paleta de terminal. Las formas de marcador, la selección de panel y la evitación por panel proceden del diseño core compartido.
 - `TuiApp` nunca crea una terminal, lee eventos ni toca archivos, y nunca depende de GPUI ni de crossterm. Solo `klinegp-cli` posee el ciclo de vida de la terminal, la captura del ratón y el bucle de eventos de crossterm.
-- Compatibilidad: `Input` ahora es `#[non_exhaustive]` y añade `CursorLeft`, `CursorRight`, `CursorUp`, `CursorDown`, `ClearCursor`, `TogglePlayback`, `CycleSpeed`, `ToggleTheme` y `CyclePeriod`; `PointerInput` es una nueva enumeración pública. Un `match` posterior sobre `Input` necesita una rama comodín. Los bytes de salida predeterminados de `--once`/`--ansi` siguen siendo idénticos a 0.5.0.
+- Compatibilidad: `Input` ahora es `#[non_exhaustive]` y añade `CursorLeft`, `CursorRight`, `CursorUp`, `CursorDown`, `ClearCursor`, `TogglePlayback`, `CycleSpeed`, `ToggleTheme` y `CyclePeriod`; `PointerInput` es una nueva enumeración pública. Un `match` posterior sobre `Input` necesita una rama comodín. Desde 0.8.0, los literales `ChartMarker` necesitan `pane` y `MarkerStyle` usa `{ color: OverlayColor, shape: MarkerShape }`; consulte [Versiones y compatibilidad](migration.md). Los bytes de salida predeterminados de `--once`/`--ansi` siguen siendo idénticos a 0.5.0.
 
 ## No compatible (fuera de objetivo)
 
 - Sin creación, arrastre, tiradores, edición de anclas o texto ni persistencia de Overlays en la terminal; los Overlays siguen siendo propiedad del host y los persiste el host.
-- Sin diálogo de parámetros, sin tarjeta de detalle de Marker fijada, sin navegación de Marker por teclado, sin interacción completa de arrastre/rueda y sin paridad de píxeles con GPUI.
+- Sin diálogo de parámetros, sin tarjeta de detalle de Marker fijada, sin navegación de marcadores por teclado (`[`/`]` son exclusivos de GPUI), sin vinculación de vistas `ChartLinkGroup`, sin interacción completa de arrastre/rueda y sin paridad de píxeles con GPUI. `marker_store` no está conectado a la CLI/TUI; los hosts pueden usarlo directamente antes de llamar a `replace_markers`.
 - Sin datos de mercado integrados, sin flujo en tiempo real ni protocolo de trading y sin cambio de símbolo en tiempo de ejecución en la CLI. La demo TUI de navegador expone el mismo estado de aplicación en solo lectura mediante su propio puente de host.
 
 Relacionado: [Capacidades](capabilities.md), [Primeros pasos](getting-started.md), [Dibujo y Overlays](overlays.md), [Marcadores de evento](markers.md), [Interacción y atajos](interaction.md), [Versiones y compatibilidad](migration.md), [Demo web](web-demo.md).

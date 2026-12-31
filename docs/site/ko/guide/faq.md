@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### 어떤 버전을 사용해야 하나요?
 
-crates.io에 게시된 최신 릴리스를 사용하세요. 위 설치 조각의 버전이 현재 릴리스이며 이 문서의 기준선입니다. 공유 지표 카탈로그와 `Step`/`Band` 출력, 출력별 스타일 재정의, `IndicatorSnapshot` 캡처, 사용자 RGBA·점선 오버레이 스타일과 hex 입력, 오버레이 일괄 삭제, 사용자 지정 핫키, `format_big_number` 같은 0.4 기능에 더해 `DataLoader::subscribe`와 `push_bar`를 통한 실시간 구독, 초·사용자 정의 주기와 `SymbolMeta`, 런타임 지표 패널, id로 Overlay 삭제 같은 0.3 기능도 포함됩니다. 버전 변경은 [버전과 호환성](migration.md)과 저장소 CHANGELOG에 나열되어 있습니다.
+crates.io에 게시된 최신 릴리스를 사용하세요. 위 설치 조각의 버전이 현재 릴리스이며 이 문서의 기준선입니다. 여기에는 0.8 이벤트 마커 모델(다중 패널 `ChartMarker`, `MarkerShape::{Bubble, Dot, Flag}`, `MarkerStyle { color, shape }`, `MarkerLayoutStats`, `[`/`]` 키보드 탐색, `marker_store` v1 JSON)과 GPUI `ChartLinkGroup` 뷰 연결, 0.7 워크스페이스 영속화와 창작 API, 공유 지표 카탈로그와 `Step`/`Band` 출력, 출력별 스타일 재정의, `IndicatorSnapshot` 캡처, 사용자 RGBA·점선 오버레이 스타일과 hex 입력, 오버레이 일괄 삭제, 사용자 지정 핫키, `format_big_number` 같은 0.4 기능, 그리고 `DataLoader::subscribe`와 `push_bar`를 통한 실시간 구독, 초·사용자 정의 주기와 `SymbolMeta`, 런타임 지표 패널, id로 Overlay 삭제 같은 이전 기능도 포함됩니다. 버전 변경은 [버전과 호환성](migration.md)과 저장소 CHANGELOG에 나열되어 있습니다.
 
 **관련 링크:** [버전과 호환성](migration.md), [시작하기](getting-started.md).
 
@@ -85,9 +85,27 @@ crates.io에 게시된 최신 릴리스를 사용하세요. 위 설치 조각의
 
 ### 마커가 없거나 카드가 인터랙티브하지 않은 이유는 무엇인가요?
 
-먼저 `replace_markers`를 호출하세요. `Bar` 앵커 타임스탬프는 현재 시리즈의 바와 정확히 일치해야 합니다. 그리기 영역 밖의 `Point`, 그리기 영역보다 넓은 버블, 사용 가능한 슬롯이 없는 밀집 클러스터는 해당 프레임에서만 건너뛰어집니다. 마커는 메인 가격 패널에만 그려지며 `MarkerDetail`이 있는 마커만 인터랙티브합니다. 그리기 도구, Overlay, 드래그 세션, 대화상자, 펼쳐진 메뉴가 활성인 동안 호버와 클릭이 양보하며 마커는 `overlay_store`에 기록되지 않습니다.
+먼저 `replace_markers`를 호출하세요. `Bar` 앵커 타임스탬프는 현재 시리즈의 바와 정확히 일치해야 합니다. `pane`이 유효 레이아웃에 없는 마커(다른 패널을 최대화해 숨겨진 패널 포함), 그리기 영역 밖의 `Point`, 그리기 영역보다 넓은 레이블, 사용 가능한 슬롯이 없는 밀집 클러스터는 해당 프레임에서만 건너뛰어집니다. `marker_layout_stats()`의 `MarkerLayoutStats`가 건너뛰기를 사유별로 세분화합니다. 마커는 모든 유효 패널(기본값 `PaneId(0)`)을 대상으로 할 수 있고, 모양은 `Bubble`/`Dot`/`Flag`이며 팔레트 또는 사용자 지정 RGBA 색상을 사용하고, `MarkerDetail`이 있는 마커만 인터랙티브합니다. 그리기 도구, Overlay, 드래그 세션, 대화상자, 펼쳐진 메뉴가 활성인 동안 호버와 클릭이 양보하며 마커는 `overlay_store`나 `workspace_store`에 기록되지 않습니다.
 
 **관련 링크:** [이벤트 마커](markers.md), [이벤트](events.md).
+
+### `[`/`]` 마커 탐색이 아무 일도 하지 않는 이유는 무엇인가요?
+
+탐색은 가장 최근 씬에 `MarkerDetail`을 가진 배치 마커가 있을 때만 대상이 있습니다. 레이아웃에서 건너뛰어진 마커, 세부가 없는 마커, 숨겨진 패널의 마커는 제외됩니다. GPUI 전용이며 기본 단축키 레이어를 통해서만 활성화됩니다: `with_builtin_enabled(false)`는 기본 `[`/`]` 바인딩을 끄고(명시적 `with_binding`은 여전히 동작함), 우선순위가 더 높은 대화상자나 메뉴가 먼저 실행됩니다. 대상이 없으면 키는 소비되지 않고 이벤트도 전송되지 않습니다. [인터랙션과 단축키](interaction.md)를 참조하세요.
+
+**관련 링크:** [이벤트 마커](markers.md), [인터랙션과 단축키](interaction.md).
+
+### marker_store JSON을 로드하거나 저장하지 못하는 이유는 무엇인가요?
+
+`klinegp::marker_store`는 형식 버전 `1`만 허용하고(다른 버전은 `UnsupportedVersion`을 반환) 모든 수준에서 알 수 없는 필드(앵커 페이로드 내부 포함), 알 수 없는 enum 레이블, 누락된 필드를 거부하며, 중복 id를 확인하기 전에 각 마커를 인덱스별로 검증하고 실패하면 부분 목록을 반환하지 않습니다. `serialize_markers`는 먼저 검증합니다. 코덱은 파일 I/O를 하지 않고 `replace_markers`를 결코 호출하지 않습니다. `overlay_store`와 `workspace_store`는 별도 형식이며 마커를 절대 담지 않습니다.
+
+**관련 링크:** [이벤트 마커](markers.md), [핵심 데이터 타입](api-types.md).
+
+### 연결된 차트가 내 차트를 따라오지 않는 이유는 무엇인가요?
+
+뷰들은 `set_link_group`을 통해 하나의 `ChartLinkGroup` 핸들을 공유해야 합니다. 연결은 수동적이므로 첫 동기화는 연결 시점이 아니라 메인 패널의 표시 시간 창이나 십자선의 다음 로컬 변경에서 일어납니다. 메인 패널(`PaneId(0)`)의 시간 창과 십자선만 연결됩니다. 다른 패널, Overlay, 마커, 선택, 도구, 테마, 지표는 결코 동기화되지 않습니다. 멤버는 유효한 메인 패널 그리기 영역이 없거나, `Series`가 비어 있거나, 대상 `bar_width`가 `[MIN_BAR_WIDTH, MAX_BAR_WIDTH]` 밖이면 해당 라운드에서 건너뛰어집니다. 대상의 첫 바보다 앞에 있거나 표시 그리기 영역 밖에 있는 십자선은 오래된 상태로 남지 않고 지워집니다. `ChartLinkGroup`은 GPUI 전용이며 TUI는 지원하지 않습니다.
+
+**관련 링크:** [인터랙션과 단축키](interaction.md), [View API 빠른 참조](api-view.md).
 
 ### 이벤트 콜백이 아무것도 받지 못하는 이유는 무엇인가요?
 

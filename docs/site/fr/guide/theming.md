@@ -89,7 +89,7 @@ Le thème fournit les couleurs : `up` et `down` colorent les bougies (`close >= 
 
 - Seuls les douze jetons de `Theme` / `ThemeOverrides` existent ; il n’y a pas de jetons de thème supplémentaires arbitraires.
 - Le thème n’est pas global ; il appartient à chaque vue et est injecté par l’hôte.
-- `OverlayStyle.color` peut utiliser `OverlayColor::Palette` (la `series_palette` de 8 couleurs) ou `OverlayColor::Custom` (tout RVBA), tandis que `MarkerStyle.color_index` reste limité à la palette de 8 couleurs `series_palette` (`0..8`).
+- `OverlayStyle.color` et `MarkerStyle.color` utilisent tous deux `OverlayColor` : `Palette(index)` pour la `series_palette` de 8 couleurs (`0..8`) ou `Custom(Color)` pour tout RGBA ; `MarkerStyle` porte aussi `shape: MarkerShape`.
 - `set_theme` et `toggle_theme` conservent la couche de surcharges courante. Pour revenir complètement à un préréglage, effacez les surcharges séparément avec `clear_theme_overrides`.
 - `is_light_theme()` compare le thème de base avec `Theme::light()` ; les thèmes de base personnalisés sont traités comme sombres par `toggle_theme`.
 

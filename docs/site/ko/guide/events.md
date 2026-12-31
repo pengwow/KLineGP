@@ -24,7 +24,7 @@ KLineGP는 16개의 `ChartEvent` 변형으로 호스트 코드에 알립니다. 
 | `SelectionChanged` | `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }` | 기본 또는 다중 선택이 바뀌었을 때. 선택 해제도 포함합니다. `selected_overlays`는 그리기 순서대로 정렬되고 `selected_overlay`는 기본 id입니다. |
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | 활성 그리기 도구가 바뀌었을 때. 선택 모드(`None`)로 돌아갈 때도 포함합니다. |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | `replace_markers` 또는 `clear_markers`를 통해 마커 목록이 실제로 바뀌었을 때. 페이로드는 호스트 순서의 모든 마커 복사본입니다. |
-| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | 호버 미리보기 또는 고정 세부 상태가 바뀌었을 때. 지워졌을 때도 포함합니다. |
+| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | 호버 미리보기 또는 고정 세부 상태가 바뀌었을 때. 지워졌을 때와 `PreviousMarker`/`NextMarker` 키보드 탐색이 활성 마커를 선택할 때도 포함합니다. |
 | `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | 실시간 구독 상태가 실제로 바뀌었을 때: 시작 또는 중지, 구독 성공 또는 실패, 채널 종료, 또는 로드·전환·데이터 교체로 인한 자동 정리. 실제 상태 변화마다 한 번만 발생합니다. |
 | `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | 구성된 패널 레이아웃이 실제로 바뀌었을 때. 패널 개수와 순서, 각 패널의 `id`, `kind`, `height_ratio`, 그리고 최대화된 패널을 비교하며 `y_axes` 또는 `indicators`만 바뀌면 발생하지 않습니다. `panes`는 최대화 중에도 전체 구성 레이아웃이고 `maximized`는 임시 최대화 패널을 별도로 보고합니다. |
 | `HistoryChanged` | `{ can_undo: bool, can_redo: bool, undo_depth: usize, redo_depth: usize }` | 편집, 실행 취소, 다시 실행, 지우기 또는 워크스페이스 복원 후 Overlay 편집 기록 사용 가능 여부나 스택 깊이가 바뀌었을 때. 기능 비트는 비어 있지 않은 스택만 보고하며 파라미터 대화상자, 텍스트 편집, 포인터 제스처 같은 일시적 게이트를 포함하지 않습니다. |
@@ -44,6 +44,14 @@ KLineGP는 16개의 `ChartEvent` 변형으로 호스트 코드에 알립니다. 
 - 디스패치는 동기적이며 `CustomHotkey`를 포함해 `subscribe_chart_events` 구독과 `ChartEventListener` 핸들러 모두에 리스너 등록 순서대로 브로드캐스트합니다.
 - 콜백은 빨리 반환해야 하며 현재 뷰를 동기적으로 수정하거나 같은 엔티티의 재진입 업데이트를 유발해서는 안 됩니다.
 - 이벤트 스냅샷은 마커 리비전과 호버/활성 마커 id만 저장하므로 `replace_markers`를 한 번도 호출하지 않은 호스트는 마커 이벤트를 받지 않습니다.
+
+## 마커, 키보드 탐색, 연결된 뷰
+
+- 0.8.0은 같은 16개의 `ChartEvent` 변형을 유지합니다. `MarkersChanged`는 전체 `ChartMarker` 값을 담으므로 페이로드에 새 `pane` 필드와 `style` `{ color, shape }`가 포함됩니다. 새 마커 이벤트 종류는 없습니다.
+- 키보드 마커 탐색(`HotkeyAction::PreviousMarker` / `NextMarker`, 기본 `[`/`]`)은 활성 마커를 선택하고 호버를 지우며 일반 상태 배치 경로를 통해 정확히 한 번 `MarkerInteractionChanged`를 발생시킵니다. `MarkersChanged`, `SelectionChanged`, `ViewportAction`, `HistoryChanged`는 결코 발생시키지 않습니다. 탐색 대상이 없으면 키는 소비되지 않고 아무것도 발생하지 않습니다. `MarkerDetail`이 없는 마커는 결코 탐색 대상이 아닙니다.
+- `ChartLinkGroup`은 이벤트 변형을 추가하지 않습니다. 로컬 뷰포트 또는 십자선 변경 뒤 소스 뷰는 자체 상태 업데이트를 마치고 먼저 자신의 이벤트를 발생시킵니다. 그런 다음 그룹의 피어가 일반 내부 경로를 통해 연결된 상태를 적용하고 각자 로컬 변경과 똑같이 기존 `VisibleRangeChanged` / `CrosshairChanged` 이벤트를 발생시킵니다(한 연결 라운드의 뷰포트와 십자선 변경은 하나의 상태 배치로 병합되며 `VisibleRangeChanged`가 `CrosshairChanged`보다 먼저 옵니다). 연결 적용은 `ViewportAction`을 결코 발생시키지 않고 소스로 다시 브로드캐스트하지 않으며 피드백 루프를 일으키지 않습니다.
+- 연결된 상태는 이벤트 페이로드에 담기지 않습니다. `ChartLinkGroup`은 호스트 측 핸들입니다(직렬화되지 않고, `workspace_store`에 없으며, `ChartEvent`의 일부가 아님). 피어의 이벤트는 소스 작업 중에 동기적으로 디스패치되므로 기존 규칙이 적용됩니다. 콜백은 뷰를 동기적으로 수정하거나 같은 엔티티의 재진입 업데이트를 유발해서는 안 됩니다.
+- TUI에는 `HotkeyAction` 마커 탐색도 `ChartLinkGroup`도 없습니다. 어느 메커니즘도 터미널 렌더러의 이벤트 집합을 바꾸지 않습니다.
 
 ## 리스너와 구독
 
@@ -102,7 +110,7 @@ view.unsubscribe_chart_events(subscription);
 
 ## 제한
 
-- `ChartEvent`에는 16개 변형이 있습니다: 상태 배치 이벤트 10가지, 제스처/동작 이벤트 3가지(`ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`), `CustomHotkey`, 그리고 호스트 모달 텍스트 편집 이벤트 2가지입니다. 더 세밀한 상호작용, 테마 변경, 지표 업데이트를 위한 별도 도메인은 없습니다.
+- `ChartEvent`에는 16개 변형이 있으며 0.8.0에서 변경되지 않았습니다: 상태 배치 이벤트 10가지, 제스처/동작 이벤트 3가지(`ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`), `CustomHotkey`, 그리고 호스트 모달 텍스트 편집 이벤트 2가지입니다. 더 세밀한 상호작용, 테마 변경, 지표 업데이트, 마커 탐색, 연결된 뷰 상태, 연결 그룹 멤버십을 위한 별도 도메인은 없습니다.
 - 우선순위, 조건 필터, 디바운스, 비동기 큐는 지원되지 않습니다. 콜백은 발생 호출 안에서 동기적으로 실행됩니다.
 - 와일드카드 구독은 없습니다. 콜백은 모든 이벤트를 받으며 관심 있는 배리언트를 직접 일치시켜야 합니다.
 - 이벤트 페이로드는 공개 상태 값만 포함하며 뷰, 씬, 가변 핸들을 노출하지 않습니다.
@@ -111,6 +119,6 @@ view.unsubscribe_chart_events(subscription);
 ## 관련 링크
 
 - [임베딩](embedding.md) — 뷰를 마운트하고 이벤트 리스너를 연결하며 호스트 상태를 배선합니다.
-- [이벤트 마커](markers.md) — 마커 데이터, 상호작용, 두 마커 이벤트 배리언트.
+- [이벤트 마커](markers.md) — 마커 데이터, 패널, 모양, 키보드 탐색, 두 마커 이벤트 배리언트.
 - [드로잉과 오버레이](overlays.md) — `OverlaysChanged`, `SelectionChanged`, `HistoryChanged`, `OverlayTextEditRequested`, `OverlayTextEditClosed`를 구동하는 Overlay 작업.
 - [View API 빠른 참조](api-view.md) — 그룹별 뷰 참조의 이벤트 구독 메서드.

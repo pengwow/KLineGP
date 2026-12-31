@@ -14,7 +14,9 @@ description: "klinegp-tui と klinegp CLI による読み取り専用の端末�
 | シーン描画 | 同一の core シーン：メイン + 出来高の 2 ペイン、MA(20)/MA(60)/VOL、ローソク、軸、凡例、LOD、truecolor/256/16/mono パレット、CJK 対応テキスト | 読み取り専用レンダラー。端末専用のチャート意味論はなし |
 | 十字カーソルとツールチップ | キーボード `H`/`L`/`K`/`J` と `c`、ポインターホバー。凡例値とツールチップは共有シーンから | 読み取り専用。ツールチップの固定表示なし |
 | Overlay | `replace_overlays` でホスト提供リストを設定。クリックまたは `set_selected_overlay` で 1 件選択 | 端末内での作成、ドラッグ、アンカー/テキスト編集、永続化なし |
-| イベント Marker | `replace_markers` でホスト提供リストを設定。`detail` 付き Marker はホバーでプレビュー | 詳細カード固定表示なし、編集なし、Marker 単位のキーボード移動なし |
+| イベント Marker | `replace_markers` でホスト提供リストを設定。0.8.0 は `layout_marker_frame_panes` を通じてすべての実効ペインで Marker をレイアウトしヒットテストし、共有 core シーンを通じて `Bubble`/`Dot`/`Flag` 形状とパレットまたはカスタム RGBA 色を描画し、`detail` 付き Marker のホバープレビューを表示 | 詳細カード固定表示なし、ピン留めなし、編集なし、Marker 単位のキーボード移動なし |
+| Marker のキーボード移動とビューリンク | 非対応 | `PreviousMarker`/`NextMarker` と `ChartLinkGroup` は GPUI 専用。TUI には `HotkeyAction` の Marker 移動もグループリンクもありません |
+| Marker の永続化 | ホスト側のみ：`klinegp::marker_store` v1 JSON をホストが利用可能 | CLI/TUI には配線されていません。ホストが検証・保存し、`replace_markers` で再提出します |
 | マウス | 移動で十字カーソルまたは Marker バブルをホバー。左クリックで Overlay を選択 | ドラッグ編集、ホイールズーム、完全なマウス操作なし |
 | 操作 | 再生/一時停止、1×/4×/16×、ダーク/ライトテーマ、9 周期の循環、リセット、パン、ズーム、追従 | CLI では合成データ再生のみ。実データはホストが所有 |
 | ホスト更新 | `apply_tick` と `apply_bar` を `Series` に転送し指標を再同期 | tick のバケット整列とフィードはホストの責務 |
@@ -42,12 +44,12 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 
 ## ホスト提供の Overlay と Marker
 
-両リストはホストが所有し、端末アプリは検証、保持、描画のみを行います。`replace_overlays` は `ChartState` に委譲し、`replace_markers` は `validate_markers` で検証します。拒否された入力は以前のリストとホバー状態を変更しません。Marker リスト置換時、存在しない id または `detail` のない id のホバーは解除されます。
+両リストはホストが所有し、端末アプリは検証、保持、描画のみを行います。`replace_overlays` は `ChartState` に委譲し、`replace_markers` は `validate_markers` で検証します。拒否された入力は以前のリストとホバー状態を変更しません。Marker リスト置換時、存在しない id または `detail` のない id のホバーは解除されます。Marker は実効レイアウト内の任意のペインを対象とできます（既定 `PaneId(0)`）。TUI はマルチペインの core 入口でレイアウトし、最終レイアウトに対してヒットテストするため、別のペインを最大化して隠れているペインにはそのフレームで Marker ホバーがありません。3 つの形状すべてとカスタム RGBA 色は同じ core シーンを通じて描画され、低色数の端末は既存のカラーモード規則に従ってカスタム RGB を量子化します。固定詳細カード、キーボードによる Marker 移動、ビューリンクは TUI に実装されていません。
 
 ```rust
 use klinegp_core::{
-    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
-    Overlay, OverlayId, OverlayKind, Period,
+    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape, MarkerSide,
+    MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, PaneId, Period,
 };
 use klinegp_tui::{ColorMode, Input, PointerInput, TuiApp};
 
@@ -63,9 +65,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_selected_overlay(Some(OverlayId(1)));
     app.replace_markers(vec![ChartMarker {
         id: MarkerId(7),
+        pane: PaneId(0),
         anchor: MarkerAnchor::Bar { time_ms: bar.ts as f64, side: MarkerSide::Above },
         label: "CPI".to_owned(),
-        style: MarkerStyle { color_index: 0 },
+        style: MarkerStyle { color: OverlayColor::Palette(0), shape: MarkerShape::Flag },
         detail: Some(MarkerDetail { title: None, summary: None, lines: vec!["Consumer Price Index".to_owned()] }),
     }])?;
     app.handle_input(Input::CursorLeft);
@@ -99,13 +102,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## サイズ、パレット、互換性
 
 - 最小端末サイズは `30x12` で、それより小さい領域では描画せず `terminal too small (need at least 30x12)` を表示します。CJK の全角ラベルはクリップ端で切り詰められ、全角字形の継続セルはプレーン/ANSI スナップショットで省略されます。
+- Marker の色：`OverlayColor::Custom` は truecolor で直接描画されます。256 色、16 色、単色モードでは既存の端末パレット規則で量子化されます。Marker の形状、ペイン選択、ペインごとの回避は共有 core レイアウトから決まります。
 - `TuiApp` は端末の作成、イベント読み取り、ファイル操作を行わず、GPUI や crossterm に依存しません。端末ライフサイクル、マウスキャプチャ、crossterm イベントループは `klinegp-cli` のみが担当します。
-- 互換性：`Input` は `#[non_exhaustive]` になり、`CursorLeft`、`CursorRight`、`CursorUp`、`CursorDown`、`ClearCursor`、`TogglePlayback`、`CycleSpeed`、`ToggleTheme`、`CyclePeriod` が追加されました。`PointerInput` は新しい公開 enum です。下流の `Input` への `match` にはワイルドカード分岐が必要です。`--once`/`--ansi` の既定出力バイトは 0.5.0 と同一です。
+- 互換性：`Input` は `#[non_exhaustive]` になり、`CursorLeft`、`CursorRight`、`CursorUp`、`CursorDown`、`ClearCursor`、`TogglePlayback`、`CycleSpeed`、`ToggleTheme`、`CyclePeriod` が追加されました。`PointerInput` は新しい公開 enum です。下流の `Input` への `match` にはワイルドカード分岐が必要です。0.8.0 から `ChartMarker` リテラルには `pane` が必要で、`MarkerStyle` は `{ color: OverlayColor, shape: MarkerShape }` を使用します。[バージョンと互換性](migration.md)を参照してください。`--once`/`--ansi` の既定出力バイトは 0.5.0 と同一です。
 
 ## 非対応（非目標）
 
 - 端末内での Overlay 作成、ドラッグ、ハンドル、アンカー編集、テキスト編集、永続化はありません。Overlay はホストが所有し、ホストが永続化します。
-- パラメーターダイアログ、固定の Marker 詳細カード、Marker 単位のキーボード移動、完全なマウスドラッグ/ホイール操作、GPUI とのピクセル一致は対象外です。
+- パラメーターダイアログ、固定の Marker 詳細カード、キーボードによる Marker 移動（`[`/`]` は GPUI 専用）、`ChartLinkGroup` ビューリンク、完全なマウスドラッグ/ホイール操作、GPUI とのピクセル一致は対象外です。`marker_store` は CLI/TUI に配線されていません。ホストは `replace_markers` を呼ぶ前に直接利用できます。
 - 組み込み市況データ、リアルタイムフィード、取引プロトコルはなく、CLI は実行中の銘柄切替を提供しません。ブラウザ TUI デモは独自のホストブリッジ経由で同じ読み取り専用アプリ状態を公開します。
 
 関連：[機能一覧](capabilities.md)、[はじめに](getting-started.md)、[描画とオーバーレイ](overlays.md)、[イベントマーカー](markers.md)、[操作とショートカット](interaction.md)、[バージョンと互換性](migration.md)、[Web デモ](web-demo.md)。

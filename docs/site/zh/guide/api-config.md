@@ -31,7 +31,7 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 | `tick_formatters` | `AxisTickFormatters` | 空 | 可选的价格轴与时间轴刻度标签回调。 |
 | `tooltip_formatter` | `TooltipFormatter` | 空 | 可选的 OHLC tooltip 行回调。 |
 | `theme_overrides` | `ThemeOverrides` | 空 | 叠加在基主题之上的局部 token 覆盖。 |
-| `hotkeys` | `HotkeyBindings` | default | 启用内置导航键，无 `with_binding` 覆盖绑定，也无 `with_custom_binding` 应用自定义快捷键。 |
+| `hotkeys` | `HotkeyBindings` | default | 启用内置导航键，无 `with_binding` 覆盖绑定，也无 `with_custom_binding` 应用自定义快捷键。隐式默认层包含未修改的 `[`（PreviousMarker）与 `]`（NextMarker）标记导航键；`with_builtin_enabled(false)` 会把它们与其他内置默认键一并禁用，而针对这些键的显式 `with_binding` 仍然优先。 |
 | `zoom_enabled` | `bool` | `true` | 允许用户手势与快捷键缩放（滚轮、键盘缩放与 `ZoomIn`/`ZoomOut`）；程序化 `zoom_at_*` 始终可用。 |
 | `scroll_enabled` | `bool` | `true` | 允许用户手势与快捷键平移（左键拖动、键盘导航与 `Scroll*`）；程序化 `scroll_*` 与 `set_viewport` 始终可用。 |
 | `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY`（100） | Overlay 编辑历史容量；`0` 禁用历史记录。见[画线与覆盖物](overlays.md)。 |
@@ -93,6 +93,14 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 - `chart_style`、`display`、`locale`、`tick_formatters`、`tooltip_formatter`、`theme_overrides` 与 `hotkeys` 都有运行时 setter，见 [View API 速查](api-view.md) 中的分组方法表。
 - `zoom_enabled` 与 `scroll_enabled` 可在运行时通过 View 的 getter/setter（`zoom_enabled()`、`set_zoom_enabled(enabled)`、`scroll_enabled()`、`set_scroll_enabled(enabled)`）切换；修改不重绘，只门控用户手势与快捷键，程序化 API、十字光标、选择与场景缓存保持不变。
 
+## 标记与视图联动
+
+`ChartConfig` 不携带标记列表，也不携带链接组；两者都是运行时由宿主拥有、跨视图共享的状态：
+
+- 标记通过 `view.replace_markers(list, cx)` 提供，通过 `clear_markers(cx)` 清除；`ChartMarker::pane` 默认为 `PaneId(0)`，因此单窗格宿主无需额外字段即可保持 0.7 的行为。标记列表不属于 `workspace_store` 或 `ChartConfig`；如果需要宿主侧持久化，请使用 `klinegp::marker_store`。
+- `ChartLinkGroup` 由宿主创建（`ChartLinkGroup::new()`），并通过 `view.set_link_group(Some(group), cx)` 将句柄克隆给各视图共享；它不是 `ChartConfig` 字段，不参与序列化，也不进入工作区快照。仅 GPUI 视图支持它。
+- 标记键盘导航使用上文的 `hotkeys` 配置：默认的 `[`/`]` 绑定可以用 `with_binding` 替换，用 `with_builtin_enabled(false)` 禁用，或在运行时通过 `set_hotkeys` 修改。
+
 ## 限制
 
 - 字段类型与默认值以源码为准；本页不列出 `KLineChartView` 的方法签名。
@@ -100,6 +108,7 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 - `load_page_size` 只影响视图自带的加载控制器；自行应用加载结果的宿主可以决定自己的分页大小。
 - `single_pane()` 只改变 `layout` 与 `indicators`，其余字段均与 `ChartConfig::default()` 相同。
 - `theme_overrides` 叠加在传给 `KLineChartView::new` 的主题之上，并且在 `set_theme` 后继续生效。
+- 标记列表、标记交互状态与链接组成员关系都不属于配置，`workspace_store` 也不会恢复它们；见[事件标记](markers.md)与[交互与快捷键](interaction.md)。
 
 ## 相关链接
 

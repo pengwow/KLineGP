@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### 应该使用哪个版本？
 
-使用 crates.io 上当前最新发布的版本；上方安装片段中的版本即当前发布版本，也是本文档的基线。它包含共享指标目录与 `Step`/`Band` 输出、逐输出样式覆盖、`IndicatorSnapshot` 捕获、自定义 RGBA 与点线覆盖物样式及 hex 输入、批量删除覆盖物、自定义热键与 `format_big_number` 等 0.4 能力，以及实时订阅（`DataLoader::subscribe` 与 `push_bar`）、秒级与自定义周期及 `SymbolMeta`、运行时指标窗格、按 id 删除 Overlay 等 0.3 能力。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
+使用 crates.io 上当前最新发布的版本；上方安装片段中的版本即当前发布版本，也是本文档的基线。它包含 0.8 的事件标记模型（多窗格 `ChartMarker`、`MarkerShape::{Bubble, Dot, Flag}`、`MarkerStyle { color, shape }`、`MarkerLayoutStats`、`[`/`]` 键盘导航与 `marker_store` v1 JSON）和 GPUI 的 `ChartLinkGroup` 视图联动，0.7 的工作区持久化与创作 API，共享指标目录与 `Step`/`Band` 输出、逐输出样式覆盖、`IndicatorSnapshot` 捕获、自定义 RGBA 与点线覆盖物样式及 hex 输入、批量删除覆盖物、自定义热键与 `format_big_number` 等 0.4 能力，以及实时订阅（`DataLoader::subscribe` 与 `push_bar`）、秒级与自定义周期及 `SymbolMeta`、运行时指标窗格、按 id 删除 Overlay 等更早的能力。版本变化记录在[版本与兼容](migration.md)与仓库 CHANGELOG 中。
 
 **相关链接：** [版本与兼容](migration.md)、[快速开始](getting-started.md)。
 
@@ -85,9 +85,27 @@ gpui = "=0.3.0"
 
 ### 为什么标记不显示或卡片不可交互？
 
-先调用 `replace_markers`。`Bar` 锚点时间必须精确命中当前序列中的一根 bar；`Point` 落在绘图区外、气泡宽于绘图区或高密度标记没有可用位置时，只会在该帧跳过。标记只在主价格窗格绘制，且只有带 `MarkerDetail` 的标记可交互。活动画线工具、Overlay、拖动会话、弹窗或展开菜单处于活动状态时交互会让位；标记不会写入 `overlay_store`。
+先调用 `replace_markers`。`Bar` 锚点时间必须精确命中当前序列中的一根 bar；`pane` 不在有效布局中的标记（包括因最大化其他窗格而被隐藏的窗格）、`Point` 落在绘图区外、标签宽于绘图区或高密度标记没有可用位置的，只会在该帧跳过。`marker_layout_stats()` 返回的 `MarkerLayoutStats` 会按原因细分跳过计数。标记可以指向任意有效窗格（默认 `PaneId(0)`），形状为 `Bubble`/`Dot`/`Flag`，颜色为调色板或自定义 RGBA，且只有带 `MarkerDetail` 的标记可交互。活动画线工具、Overlay、拖动会话、弹窗或展开菜单处于活动状态时交互会让位；标记不会写入 `overlay_store` 或 `workspace_store`。
 
 **相关链接：** [事件标记](markers.md)、[事件](events.md)。
+
+### 为什么 `[`/`]` 标记导航没反应？
+
+只有当最近一次场景中已放置的标记带有 `MarkerDetail` 时，导航才有目标；被布局跳过的标记、没有 detail 的标记或隐藏窗格中的标记都不计入。它仅 GPUI 支持，且只通过默认热键层启用：`with_builtin_enabled(false)` 会关闭默认的 `[`/`]` 绑定（显式的 `with_binding` 仍然有效），更高优先级的弹窗或菜单会先执行。没有目标时按键不被消费，也不发送任何事件。见[交互与快捷键](interaction.md)。
+
+**相关链接：** [事件标记](markers.md)、[交互与快捷键](interaction.md)。
+
+### 为什么 marker_store JSON 加载或保存失败？
+
+`klinegp::marker_store` 只接受格式版本 `1`（其他版本返回 `UnsupportedVersion`），在所有层级（包括锚点负载内部）拒绝未知字段、未知枚举标签与缺失字段，先按索引校验每个标记再检查重复 id，任何失败都不返回部分列表。`serialize_markers` 会先校验。该编解码器不做任何文件 I/O，也从不调用 `replace_markers`；`overlay_store` 与 `workspace_store` 是独立的格式，永不包含标记。
+
+**相关链接：** [事件标记](markers.md)、[核心数据类型](api-types.md)。
+
+### 为什么联动的图表不跟随我的操作？
+
+视图必须通过 `set_link_group` 共享同一个 `ChartLinkGroup` 句柄；加入是被动的，因此首次同步发生在主窗格可见时间窗口或十字光标的下一次本地变化时，而不是挂接时。只有主窗格（`PaneId(0)`）的时间窗口与十字光标被联动——其他窗格、Overlay、标记、选择、工具、主题与指标从不同步。成员在某轮中若没有有效的主窗格绘图区、`Series` 为空，或目标 `bar_width` 超出 `[MIN_BAR_WIDTH, MAX_BAR_WIDTH]` 会被跳过；位于目标首根 bar 之前或可见绘图区之外的十字光标会被清除，而不是保留旧值。`ChartLinkGroup` 仅 GPUI 支持，TUI 不支持。
+
+**相关链接：** [交互与快捷键](interaction.md)、[View API 速查](api-view.md)。
 
 ### 为什么事件回调没收到事件？
 

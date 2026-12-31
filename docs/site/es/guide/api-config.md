@@ -31,7 +31,7 @@ description: Cada campo de ChartConfig y su valor predeterminado, además del di
 | `tick_formatters` | `AxisTickFormatters` | vacío | Callbacks opcionales para las etiquetas de ticks de los ejes de precio y temporales. |
 | `tooltip_formatter` | `TooltipFormatter` | vacío | Callback opcional de líneas del tooltip OHLC. |
 | `theme_overrides` | `ThemeOverrides` | vacío | Sobrescrituras parciales de tokens aplicadas sobre el tema base. |
-| `hotkeys` | `HotkeyBindings` | default | Teclas de navegación integradas activas, sin reemplazos `with_binding` ni atajos de aplicación `with_custom_binding`. |
+| `hotkeys` | `HotkeyBindings` | default | Teclas de navegación integradas activas, sin reemplazos `with_binding` ni atajos de aplicación `with_custom_binding`. La capa predeterminada implícita incluye las teclas de navegación de marcadores `[` (PreviousMarker) y `]` (NextMarker) sin modificar; `with_builtin_enabled(false)` las desactiva junto con los demás valores predeterminados integrados, mientras que un `with_binding` explícito para esas teclas sigue prevaleciendo. |
 | `zoom_enabled` | `bool` | `true` | Permite que los gestos y atajos del usuario hagan zoom (rueda, zoom de teclado y `ZoomIn`/`ZoomOut`); el `zoom_at_*` programático sigue disponible. |
 | `scroll_enabled` | `bool` | `true` | Permite que los gestos y atajos del usuario desplacen (arrastre izquierdo, navegación por teclado y `Scroll*`); el `scroll_*` programático y `set_viewport` siguen disponibles. |
 | `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY` (100) | Capacidad del historial de edición de Overlays; `0` desactiva el registro del historial. Consulta [Dibujo y Overlays](overlays.md). |
@@ -93,6 +93,14 @@ Algunos campos solo surten efecto en la construcción o deben cambiarse mediante
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` y `hotkeys` tienen setters en tiempo de ejecución; consulte las tablas de métodos agrupadas en la [Referencia de la API de View](api-view.md).
 - `zoom_enabled` y `scroll_enabled` pueden alternarse en tiempo de ejecución mediante los getters y setters de la vista (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`); un cambio no repinta y solo condiciona gestos y atajos del usuario, dejando intactos las API programáticas, la retícula, la selección y la caché de escena.
 
+## Marcadores y vinculación de vistas
+
+`ChartConfig` no contiene ninguna lista de marcadores ni ningún grupo de vinculación; ambos son estado en tiempo de ejecución, propiedad del anfitrión y compartido entre vistas:
+
+- Los marcadores se suministran con `view.replace_markers(list, cx)` y se borran con `clear_markers(cx)`; `ChartMarker::pane` tiene como valor predeterminado `PaneId(0)`, así que los anfitriones de un solo panel conservan el comportamiento de 0.7 sin campos adicionales. Las listas de marcadores no forman parte de `workspace_store` ni de `ChartConfig`; use `klinegp::marker_store` si se requiere la persistencia del anfitrión.
+- `ChartLinkGroup` lo crea el anfitrión (`ChartLinkGroup::new()`) y se comparte clonando el handle para cada vista mediante `view.set_link_group(Some(group), cx)`; no es un campo de `ChartConfig`, no se serializa y no entra en las instantáneas del espacio de trabajo. Solo las vistas GPUI lo admiten.
+- La navegación por teclado de marcadores usa la configuración de `hotkeys` anterior: las vinculaciones predeterminadas `[`/`]` pueden reemplazarse con `with_binding`, desactivarse con `with_builtin_enabled(false)` o cambiarse en tiempo de ejecución con `set_hotkeys`.
+
 ## Límites
 
 - Los tipos de campo y los valores predeterminados siguen el código fuente; esta página no enumera las firmas de métodos de `KLineChartView`.
@@ -100,6 +108,7 @@ Algunos campos solo surten efecto en la construcción o deben cambiarse mediante
 - `load_page_size` afecta al controlador de carga propio de la vista; un anfitrión que aplica los resultados manualmente decide su propio tamaño de página.
 - `single_pane()` solo cambia `layout` e `indicators`; todos los demás campos igualan a `ChartConfig::default()`.
 - `theme_overrides` se superponen al tema pasado a `KLineChartView::new` y permanecen efectivos a través de `set_theme`.
+- Las listas de marcadores, el estado de interacción de marcadores y la pertenencia al grupo de vinculación no son configuración y `workspace_store` no los restaura; consulte [Marcadores de eventos](markers.md) e [Interacción y atajos](interaction.md).
 
 ## Relacionado
 

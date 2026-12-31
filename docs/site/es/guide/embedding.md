@@ -70,9 +70,9 @@ Los indicadores tienen sus propias guías: [Indicadores](indicators.md) cubre lo
 
 ## Eventos y marcadores
 
-`ChartEvent` tiene 13 variantes: `ChartEvent` y `ChartEventListener` cubren doce tipos de cambios de estado del lote de estado más `CustomHotkey`, que se emite por separado, con difusión síncrona en orden de registro, eliminación por ID de suscripción y una línea base del nuevo oyente fijada en el estado actual. La lista de variantes, las cargas y el orden de difusión están en [Eventos](events.md).
+`ChartEvent` tiene 16 variantes: `ChartEventListener` entrega los diez eventos del lote de estado (incluido `HistoryChanged`) y los eventos de gesto/acción, además de `CustomHotkey`, que se emite por separado, y los dos eventos de edición de texto con modal del anfitrión, con difusión síncrona en orden de registro, eliminación por ID de suscripción y una línea base del nuevo oyente fijada en el estado actual. La lista de variantes, las cargas y el orden de difusión están en [Eventos](events.md).
 
-Desde 0.2.0, la vista también acepta una capa de marcadores de eventos de solo lectura en el panel principal de precios. Llama a `KLineChartView::replace_markers` con una lista completa de valores `ChartMarker`, retírala con `clear_markers` y vuelve a leerla con `markers()`. Los marcadores son solo de visualización y están separados de `Overlay`, la barra de herramientas de dibujo y `overlay_store`; el modelo de datos, el diseño y las reglas de interacción están en [Marcadores de eventos](markers.md).
+Desde 0.2.0, la vista también acepta una capa de marcadores de eventos de solo lectura, y desde 0.8.0 `ChartMarker.pane` apunta a cualquier panel del diseño efectivo (predeterminado `PaneId(0)`, el panel principal de precios) con formas `Bubble`/`Dot`/`Flag` y colores `OverlayColor`. Llama a `KLineChartView::replace_markers` con una lista completa de valores `ChartMarker`, retírala con `clear_markers` y vuelve a leerla con `markers()`; `marker_layout_stats()` informa de los recuentos de omisiones por fotograma. Los marcadores son solo de visualización y están separados de `Overlay`, la barra de herramientas de dibujo y `overlay_store`; el modelo de datos, el diseño, la persistencia con `marker_store` y las reglas de interacción están en [Marcadores de eventos](markers.md).
 
 ## Persistencia de Overlays
 

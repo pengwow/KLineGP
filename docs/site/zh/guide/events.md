@@ -24,7 +24,7 @@ KLineGP 通过 16 个 `ChartEvent` 变体通知宿主代码。其中 10 个变�
 | `SelectionChanged` | `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }` | primary 或多选变化（含取消选择）。`selected_overlays` 按绘制顺序排列，`selected_overlay` 是 primary id。 |
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | 活动画线工具变化，包括回到选择模式（`None`）。 |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | 经 `replace_markers` 或 `clear_markers` 实际改变标记列表。负载按宿主顺序复制全部标记。 |
-| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | 标记悬停预览或固定详情状态变化，包括清理。 |
+| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | 标记悬停预览或固定详情状态变化，包括清理，以及 `PreviousMarker`/`NextMarker` 键盘导航选中 active 标记。 |
 | `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | 实时订阅状态实际变化：启动/停止、订阅成功/失败、通道关闭，或由加载、切换、数据替换触发的自动清理。每次实际状态变化只发一次。 |
 | `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | 配置的窗格布局实际变化。比较窗格数量与顺序、各窗格的 `id`、`kind`、`height_ratio` 以及最大化窗格；仅 `y_axes` 或 `indicators` 变化不触发。`panes` 始终是完整配置布局（即使有窗格最大化），`maximized` 单独报告临时最大化窗格。 |
 | `HistoryChanged` | `{ can_undo: bool, can_redo: bool, undo_depth: usize, redo_depth: usize }` | 编辑、撤销、重做、清空历史或工作区恢复后，Overlay 编辑历史的可用性或栈深度变化。能力位只报告栈是否非空，不包含参数弹窗、文本编辑或指针手势等临时门禁。 |
@@ -44,6 +44,14 @@ KLineGP 通过 16 个 `ChartEvent` 变体通知宿主代码。其中 10 个变�
 - 派发是同步的，按监听器注册顺序广播到 `subscribe_chart_events` 订阅和 `ChartEventListener` 回调，包括 `CustomHotkey`。
 - 回调应快速返回，且不得在回调内同步修改当前 View 或触发同一 Entity 的重入更新。
 - 事件快照只保存标记修订号与悬停/固定标记 id，因此宿主从未调用 `replace_markers` 时不会收到标记事件。
+
+## 标记、键盘导航与联动视图
+
+- 0.8.0 保留同样的 16 个 `ChartEvent` 变体。`MarkersChanged` 携带完整的 `ChartMarker` 值，因此其负载包含新的 `pane` 字段与 `style` `{ color, shape }`；不存在新的标记事件类型。
+- 键盘标记导航（`HotkeyAction::PreviousMarker` / `NextMarker`，默认 `[`/`]`）选中 active 标记、清除悬停，并通过正常状态批次路径恰好派发一次 `MarkerInteractionChanged`。它从不派发 `MarkersChanged`、`SelectionChanged`、`ViewportAction` 或 `HistoryChanged`；没有可导航目标时按键不被消费，也不派发任何事件。没有 `MarkerDetail` 的标记永远不会成为导航目标。
+- `ChartLinkGroup` 不新增事件变体。本地视口或十字光标变化后，源视图先完成自身状态更新并派发自身事件；组内同伴随后通过正常内部路径应用联动状态，并各自像本地变化一样派发既有的 `VisibleRangeChanged` / `CrosshairChanged` 事件（一轮联动中的视口与十字光标变化合并为一个状态批次，`VisibleRangeChanged` 在 `CrosshairChanged` 之前）。联动应用从不派发 `ViewportAction`，从不向源视图回播，也绝不触发反馈循环。
+- 联动状态不携带在事件负载中：`ChartLinkGroup` 是宿主侧句柄（不序列化、不在 `workspace_store` 中、不是 `ChartEvent` 的一部分）。同伴的事件在源视图操作期间同步派发，因此既有规则适用：回调不得同步修改视图或触发同一实体的重入更新。
+- TUI 没有 `HotkeyAction` 标记导航，也没有 `ChartLinkGroup`；两者都不改变终端渲染器中的事件集合。
 
 ## 监听器与订阅
 
@@ -80,20 +88,20 @@ View 在这些原语之上封装了同时维护事件基线的订阅 API：
 let subscription = view.subscribe_chart_events(|event| {
     match event {
         ChartEvent::CrosshairChanged { .. } => {
-            // 读取公开图表状态；不要在回调内修改 View。
+            // Read public chart state; do not mutate the view inside the callback.
         }
         ChartEvent::HistoryChanged { can_undo, .. } => {
             println!("can undo: {can_undo}");
         }
         ChartEvent::OverlayTextEditRequested { overlay, current_text } => {
-            // 用 current_text 打开宿主模态，随后调用 commit/cancel。
+            // Open the host modal with current_text and later call commit/cancel.
             println!("edit {overlay:?}: {current_text}");
         }
         ChartEvent::CustomHotkey { id } => {
-            // 独立的应用热键事件；id 是 SmolStr。
+            // Standalone application hotkey event; id is a SmolStr.
             println!("custom hotkey: {id}");
         }
-        _ => {} // ChartEvent 是 #[non_exhaustive]；crate 外需保留通配分支。
+        _ => {} // ChartEvent is #[non_exhaustive]; keep a wildcard arm outside its crate.
     }
 });
 
@@ -102,7 +110,7 @@ view.unsubscribe_chart_events(subscription);
 
 ## 限制
 
-- `ChartEvent` 共 16 个变体：10 个状态批次事件、3 个手势/动作事件（`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`）、`CustomHotkey` 以及两个宿主模态文本编辑事件。没有更细交互、主题变化或指标更新的独立事件域。
+- `ChartEvent` 共 16 个变体，0.8.0 保持不变：10 个状态批次事件、3 个手势/动作事件（`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`）、`CustomHotkey` 以及两个宿主模态文本编辑事件。没有更细交互、主题变化、指标更新、标记导航、联动状态或链接组成员关系的独立事件域。
 - 不支持优先级、条件过滤、防抖或异步队列；回调在派发调用期间同步执行。
 - 不支持通配订阅：回调会收到全部事件，需自行匹配关心的变体。
 - 事件负载只包含公开状态值，不暴露 View、场景或可变句柄。
@@ -111,6 +119,6 @@ view.unsubscribe_chart_events(subscription);
 ## 相关链接
 
 - [嵌入](embedding.md) — 挂载 View、接入事件监听器并连接宿主状态。
-- [事件标记](markers.md) — 标记数据、交互与两个标记事件变体。
+- [事件标记](markers.md) — 标记数据、窗格、形状、键盘导航与两个标记事件变体。
 - [画线与覆盖物](overlays.md) — 驱动 `OverlaysChanged`、`SelectionChanged`、`HistoryChanged`、`OverlayTextEditRequested` 与 `OverlayTextEditClosed` 的 Overlay 操作。
 - [View API 速查](api-view.md) — 分组视图参考中的事件订阅方法。
