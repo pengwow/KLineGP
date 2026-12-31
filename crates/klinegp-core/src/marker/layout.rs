@@ -5,6 +5,7 @@
 
 use crate::data::Series;
 use crate::geometry::{Point, Rect};
+use crate::overlay::OverlayColor;
 use crate::overlay::text::text_width;
 use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, x_to_index};
 use crate::scene::{
@@ -27,8 +28,8 @@ pub struct MarkerBubbleLayout {
     pub bubble_rect: Rect,
     /// 引线从锚点连到气泡矩形的最近点。
     pub leader_end: Point,
-    /// 主题 series_palette 的颜色下标。
-    pub color_index: u8,
+    /// 标记颜色（主题调色板下标或自定义 RGBA）。
+    pub color: OverlayColor,
 }
 
 fn anchor_time(anchor: &MarkerAnchor) -> f64 {
@@ -295,7 +296,7 @@ pub fn layout_marker_bubbles(
             anchor,
             bubble_rect: rect,
             leader_end: nearest_point_on_rect(rect, anchor),
-            color_index: marker.style.color_index,
+            color: marker.style.color,
         });
     }
     output
@@ -321,8 +322,8 @@ pub struct MarkerCardLayout {
     pub rect: Rect,
     /// 从上到下展示的逐行最终文本。
     pub lines: Vec<String>,
-    /// 标记调色板色，用于强调条与固定态边框。
-    pub color_index: u8,
+    /// 标记颜色（主题调色板下标或自定义 RGBA），用于强调条与固定态边框。
+    pub color: OverlayColor,
 }
 
 /// 一帧标记布局结果：气泡、可选的唯一一张详情卡。
@@ -555,7 +556,7 @@ pub fn layout_marker_card(
         kind,
         rect: Rect::new(x, top, card_width, card_height),
         lines,
-        color_index: marker.style.color_index,
+        color: marker.style.color,
     })
 }
 
@@ -907,7 +908,7 @@ mod tests {
                 x: rect.left() + rect.width / 2.0,
                 y: rect.top(),
             },
-            color_index: 0,
+            color: OverlayColor::Palette(0),
         }
     }
 

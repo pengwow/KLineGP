@@ -1612,8 +1612,9 @@ mod tests {
     }
 
     use klinegp_core::{
-        Bar, BarOutcome, ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide,
-        MarkerStyle, Overlay, OverlayId, OverlayKind, Point, Tick, y_to_price,
+        Bar, BarOutcome, ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape,
+        MarkerSide, MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, Point, Tick,
+        y_to_price,
     };
 
     fn horizontal_overlay(id: u32, time_ms: f64, price: f64) -> Overlay {
@@ -1628,12 +1629,16 @@ mod tests {
     fn cpi_marker(id: u64, time_ms: f64) -> ChartMarker {
         ChartMarker {
             id: MarkerId(id),
+            pane: PaneId(0),
             anchor: MarkerAnchor::Bar {
                 time_ms,
                 side: MarkerSide::Above,
             },
             label: "CPI".to_owned(),
-            style: MarkerStyle { color_index: 0 },
+            style: MarkerStyle {
+                color: OverlayColor::Palette(0),
+                shape: MarkerShape::Bubble,
+            },
             detail: Some(MarkerDetail {
                 title: None,
                 summary: None,

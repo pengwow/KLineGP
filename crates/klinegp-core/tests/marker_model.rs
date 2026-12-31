@@ -1,9 +1,10 @@
-//! 事件标记公共模型与校验：字符边界、空文本、控制字符、锚点有限性、颜色与重复 id。
+//! 事件标记公共模型与校验：字符边界、空文本、控制字符、锚点有限性、颜色/形状/pane 与重复 id。
 
 use klinegp_core::{
-    ChartMarker, MarkerAnchor, MarkerAnchorField, MarkerDetail, MarkerError, MarkerId, MarkerSide,
-    MarkerStyle, MarkerTextField, validate_markers,
+    ChartMarker, Color, MarkerAnchor, MarkerAnchorField, MarkerDetail, MarkerError, MarkerId,
+    MarkerShape, MarkerSide, MarkerStyle, MarkerTextField, OverlayColor, PaneId, validate_markers,
 };
+use serde_json::json;
 
 fn anchor() -> MarkerAnchor {
     MarkerAnchor::Bar {
@@ -22,6 +23,10 @@ fn detail(title: Option<&str>, summary: Option<&str>, lines: &[&str]) -> MarkerD
         summary: summary.map(str::to_owned),
         lines: lines.iter().map(|line| (*line).to_owned()).collect(),
     }
+}
+
+fn style(color: OverlayColor, shape: MarkerShape) -> MarkerStyle {
+    MarkerStyle { color, shape }
 }
 
 #[test]
@@ -151,10 +156,73 @@ fn detail_text_boundaries_and_non_empty_rule() {
 }
 
 #[test]
+fn style_color_shape_and_pane_defaults_are_validated() {
+    // 默认样式 = Palette(0) + Bubble；ChartMarker::new 默认 pane = PaneId(0)。
+    assert_eq!(
+        MarkerStyle::default(),
+        style(OverlayColor::Palette(0), MarkerShape::Bubble)
+    );
+    assert_eq!(MarkerShape::default(), MarkerShape::Bubble);
+    let base = marker(1, "A");
+    assert_eq!(base.pane, PaneId(0));
+    assert_eq!(base.style, MarkerStyle::default());
+    assert_eq!(base.clone().with_pane(PaneId(2)).pane, PaneId(2));
+    assert_eq!(
+        base.with_pane(PaneId(2)).with_pane(PaneId(0)).pane,
+        PaneId(0),
+        "with_pane replaces the pane"
+    );
+
+    // 调色板 0..8 合法；8 与 255 返回 InvalidColorIndex。
+    for index in 0..8u8 {
+        let valid = style(OverlayColor::Palette(index), MarkerShape::Bubble);
+        assert_eq!(valid.validate(), Ok(()), "palette {index}");
+        assert_eq!(
+            marker(1, "A").with_style(valid).validate(),
+            valid.validate(),
+            "ChartMarker::validate must report the same result as MarkerStyle::validate"
+        );
+    }
+    for index in [8u8, 255] {
+        let invalid = style(OverlayColor::Palette(index), MarkerShape::Bubble);
+        assert_eq!(
+            invalid.validate(),
+            Err(MarkerError::InvalidColorIndex { color_index: index })
+        );
+        assert_eq!(
+            marker(1, "A").with_style(invalid).validate(),
+            invalid.validate(),
+            "ChartMarker::validate maps the style error unchanged"
+        );
+    }
+
+    // 自定义 RGBA 直接合法，形状不影响颜色校验。
+    let custom = OverlayColor::Custom(Color {
+        r: 1,
+        g: 2,
+        b: 3,
+        a: 4,
+    });
+    for shape in [MarkerShape::Bubble, MarkerShape::Dot, MarkerShape::Flag] {
+        let valid = style(custom, shape);
+        assert_eq!(valid.validate(), Ok(()), "shape {shape:?}");
+        assert_eq!(
+            marker(1, "A").with_style(valid).validate(),
+            valid.validate()
+        );
+    }
+    let custom_with_bad_shape = style(OverlayColor::Palette(8), MarkerShape::Flag);
+    assert_eq!(
+        custom_with_bad_shape.validate(),
+        Err(MarkerError::InvalidColorIndex { color_index: 8 })
+    );
+}
+
+#[test]
 fn color_index_and_anchor_finiteness_are_validated() {
-    let valid = marker(1, "A").with_style(MarkerStyle { color_index: 7 });
+    let valid = marker(1, "A").with_style(style(OverlayColor::Palette(7), MarkerShape::Bubble));
     assert!(valid.validate().is_ok());
-    let invalid = marker(2, "A").with_style(MarkerStyle { color_index: 8 });
+    let invalid = marker(2, "A").with_style(style(OverlayColor::Palette(8), MarkerShape::Bubble));
     assert_eq!(
         invalid.validate(),
         Err(MarkerError::InvalidColorIndex { color_index: 8 })
@@ -202,7 +270,7 @@ fn list_validation_rejects_duplicate_ids_after_per_field_validation() {
         Err(MarkerError::DuplicateId { id: MarkerId(1) })
     );
     // 逐项字段错误优先于后面的重复检查。
-    let invalid = marker(3, "A").with_style(MarkerStyle { color_index: 8 });
+    let invalid = marker(3, "A").with_style(style(OverlayColor::Palette(8), MarkerShape::Bubble));
     assert_eq!(
         validate_markers(&[invalid, marker(3, "B")]),
         Err(MarkerError::InvalidColorIndex { color_index: 8 })
@@ -211,8 +279,152 @@ fn list_validation_rejects_duplicate_ids_after_per_field_validation() {
 
 #[test]
 fn builder_does_not_swallow_invalid_style_or_detail() {
-    let with_bad_style = marker(1, "A").with_style(MarkerStyle { color_index: 8 });
+    let with_bad_style =
+        marker(1, "A").with_style(style(OverlayColor::Palette(8), MarkerShape::Bubble));
     assert!(with_bad_style.validate().is_err());
     let with_bad_detail = marker(2, "A").with_detail(detail(None, None, &[]));
     assert_eq!(with_bad_detail.validate(), Err(MarkerError::InvalidDetail));
+}
+
+#[test]
+fn marker_serde_roundtrip_and_unknown_fields_rejected() {
+    let custom = OverlayColor::Custom(Color {
+        r: 1,
+        g: 2,
+        b: 3,
+        a: 4,
+    });
+    let point_marker = ChartMarker::new(
+        MarkerId(7),
+        MarkerAnchor::Point {
+            time_ms: 1_704_067_200_000.0,
+            price: 123.5,
+            side: MarkerSide::Below,
+        },
+        "Point",
+    )
+    .expect("valid point marker")
+    .with_pane(PaneId(2))
+    .with_style(style(custom, MarkerShape::Flag))
+    .with_detail(detail(Some("标题"), Some("摘要"), &["第一行", "第二行"]));
+    let bar_marker = ChartMarker::new(
+        MarkerId(5),
+        MarkerAnchor::Bar {
+            time_ms: 1_704_067_260_000.0,
+            side: MarkerSide::Above,
+        },
+        "Bar",
+    )
+    .expect("valid bar marker")
+    .with_style(style(OverlayColor::Palette(2), MarkerShape::Dot));
+    let markers = vec![point_marker, bar_marker];
+
+    let value = serde_json::to_value(&markers).expect("serialize markers");
+    // id 与 pane 是数字；style 只有 color 与 shape，不输出旧 color_index。
+    assert!(value[0]["id"].is_u64(), "id must be a number");
+    assert_eq!(value[0]["id"], 7);
+    assert!(value[0]["pane"].is_u64(), "pane must be a number");
+    assert_eq!(value[0]["pane"], 2);
+    assert_eq!(value[1]["pane"], 0);
+    let first_style = value[0]["style"].as_object().expect("style object");
+    assert_eq!(
+        first_style.len(),
+        2,
+        "style must contain only color and shape"
+    );
+    assert!(first_style.contains_key("color"));
+    assert!(first_style.contains_key("shape"));
+    assert!(!first_style.contains_key("color_index"));
+    assert_eq!(value[0]["style"]["shape"], "flag");
+    assert_eq!(value[1]["style"]["shape"], "dot");
+    assert_eq!(
+        value[0]["style"]["color"],
+        json!({"custom": {"r": 1, "g": 2, "b": 3, "a": 4}})
+    );
+    assert_eq!(value[1]["style"]["color"], json!({"palette": 2}));
+    assert_eq!(value[0]["anchor"]["point"]["side"], "below");
+    assert_eq!(value[1]["anchor"]["bar"]["side"], "above");
+    assert_eq!(value[0]["detail"]["lines"][1], "第二行");
+
+    // 反序列化与原列表逐字段相等。
+    let restored: Vec<ChartMarker> =
+        serde_json::from_value(value.clone()).expect("deserialize markers");
+    assert_eq!(restored, markers);
+
+    // 顶层未知字段拒绝：ChartMarker / MarkerStyle / MarkerDetail。
+    let mut chart_unknown = value.clone();
+    chart_unknown[0]["extra"] = json!(1);
+    assert!(
+        serde_json::from_value::<Vec<ChartMarker>>(chart_unknown).is_err(),
+        "ChartMarker must deny unknown fields"
+    );
+    let mut style_unknown = value.clone();
+    style_unknown[0]["style"]["extra"] = json!(1);
+    assert!(
+        serde_json::from_value::<Vec<ChartMarker>>(style_unknown).is_err(),
+        "MarkerStyle must deny unknown fields"
+    );
+    let mut detail_unknown = value.clone();
+    detail_unknown[0]["detail"]["extra"] = json!(1);
+    assert!(
+        serde_json::from_value::<Vec<ChartMarker>>(detail_unknown).is_err(),
+        "MarkerDetail must deny unknown fields"
+    );
+    let mut standalone_style = value[0]["style"].as_object().expect("style object").clone();
+    standalone_style.insert("extra".to_owned(), json!(1));
+    assert!(
+        serde_json::from_value::<MarkerStyle>(serde_json::Value::Object(standalone_style)).is_err()
+    );
+    let mut standalone_detail = value[0]["detail"]
+        .as_object()
+        .expect("detail object")
+        .clone();
+    standalone_detail.insert("extra".to_owned(), json!(1));
+    assert!(
+        serde_json::from_value::<MarkerDetail>(serde_json::Value::Object(standalone_detail))
+            .is_err()
+    );
+
+    // 未知枚举标签拒绝：shape / side / anchor 变体。
+    let mut bad_shape = value.clone();
+    bad_shape[0]["style"]["shape"] = json!("triangle");
+    assert!(serde_json::from_value::<Vec<ChartMarker>>(bad_shape).is_err());
+    let mut bad_side = value.clone();
+    bad_side[0]["anchor"]["point"]["side"] = json!("sideways");
+    assert!(serde_json::from_value::<Vec<ChartMarker>>(bad_side).is_err());
+    let mut bad_anchor = value.clone();
+    bad_anchor[0]["anchor"] = json!({"line": {"time_ms": 1.0, "side": "above"}});
+    assert!(serde_json::from_value::<Vec<ChartMarker>>(bad_anchor).is_err());
+
+    // 缺字段拒绝：ChartMarker 的 label/pane、MarkerStyle 的 color/shape、MarkerDetail 的 lines。
+    let mut missing_label = value.clone();
+    missing_label[0]
+        .as_object_mut()
+        .expect("marker object")
+        .remove("label");
+    assert!(serde_json::from_value::<Vec<ChartMarker>>(missing_label).is_err());
+    let mut missing_pane = value.clone();
+    missing_pane[0]
+        .as_object_mut()
+        .expect("marker object")
+        .remove("pane");
+    assert!(serde_json::from_value::<Vec<ChartMarker>>(missing_pane).is_err());
+    let mut missing_color = value.clone();
+    missing_color[0]["style"]
+        .as_object_mut()
+        .expect("style object")
+        .remove("color");
+    assert!(serde_json::from_value::<Vec<ChartMarker>>(missing_color).is_err());
+    let mut missing_shape = value.clone();
+    missing_shape[0]["style"]
+        .as_object_mut()
+        .expect("style object")
+        .remove("shape");
+    assert!(serde_json::from_value::<Vec<ChartMarker>>(missing_shape).is_err());
+    let mut missing_lines = value.clone();
+    missing_lines[0]["detail"]
+        .as_object_mut()
+        .expect("detail object")
+        .remove("lines");
+    assert!(serde_json::from_value::<Vec<ChartMarker>>(missing_lines).is_err());
 }

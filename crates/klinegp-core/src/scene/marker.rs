@@ -21,7 +21,7 @@ const MARKER_CARD_ACCENT_INSET: f64 = 1.0;
 ///
 /// 引线追加到 `Layer::Overlay`（裁剪到主图 plot），气泡与文字在 `Layer::Marker`
 /// （同一裁剪），详情卡在 `Layer::Tooltip`（由布局保证在 plot 内，不额外裁剪）。
-/// 空布局立即返回 0 且不新建 clip；未知标记或越界调色板下标的气泡/卡片跳过。
+/// 空布局立即返回 0 且不新建 clip；未知标记的气泡跳过，颜色按 `OverlayColor::resolve(theme)` 取色。
 /// active 卡带 1px 标记色边框与 3px 左侧强调条，hover 卡只有强调条。
 pub fn build_markers(
     builder: &mut SceneBuilder,
@@ -49,13 +49,7 @@ pub fn build_markers(
             let Some(marker) = markers_by_id.get(&bubble.id).copied() else {
                 continue;
             };
-            let Some(color) = theme
-                .series_palette
-                .get(usize::from(bubble.color_index))
-                .copied()
-            else {
-                continue;
-            };
+            let color = bubble.color.resolve(theme);
             builder.push(
                 Layer::Overlay,
                 Some(clip),
@@ -94,12 +88,8 @@ pub fn build_markers(
         }
     }
 
-    if let Some(card) = layout.card.as_ref()
-        && let Some(color) = theme
-            .series_palette
-            .get(usize::from(card.color_index))
-            .copied()
-    {
+    if let Some(card) = layout.card.as_ref() {
+        let color = card.color.resolve(theme);
         builder.push(
             Layer::Tooltip,
             None,

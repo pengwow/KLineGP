@@ -3,7 +3,11 @@
 //! 事件标记是宿主拥有的只读展示数据：不进入 Overlay 列表或 overlay_store，
 //! 也不由 View 自动分配 id。布局/命中的内部结果由本模块的子模块提供。
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use crate::layout::PaneId;
+use crate::overlay::{OverlayColor, OverlayError};
 
 pub mod hit;
 pub mod layout;
@@ -37,14 +41,14 @@ const MARKER_TITLE_MAX_CHARS: usize = 64;
 const MARKER_SUMMARY_MAX_CHARS: usize = 120;
 const MARKER_DETAIL_LINE_MAX_CHARS: usize = 160;
 const MARKER_DETAIL_MAX_LINES: usize = 8;
-const MARKER_PALETTE_LEN: u8 = 8;
 
 /// 宿主指定的标记稳定标识；只要求同一列表中唯一，库不自动分配。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MarkerId(pub u64);
 
 /// 气泡相对锚点的方向。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MarkerSide {
     /// 位于锚点上方（Bar 锚点使用 high）。
     Above,
@@ -53,7 +57,8 @@ pub enum MarkerSide {
 }
 
 /// 标记锚点：精确 bar 高/低点，或精确时间 + 价格点。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MarkerAnchor {
     /// 贴靠指定时间戳对应 bar 的 high/low；时间必须精确命中当前 Series 的一根 bar。
     Bar {
@@ -73,15 +78,54 @@ pub enum MarkerAnchor {
     },
 }
 
-/// 标记样式；第一版只支持主题 8 色 series_palette 的下标。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// 标记形状；默认 Bubble 保持 0.7 的视觉与避让规则。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerShape {
+    /// 标签气泡（默认）。
+    #[default]
+    Bubble,
+    /// 锚点圆点。
+    Dot,
+    /// 紧凑矩形标签。
+    Flag,
+}
+
+/// 标记样式：颜色（主题调色板下标或自定义 RGBA）与形状。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MarkerStyle {
-    /// 主题 `series_palette` 的下标，必须在 0..8。
-    pub color_index: u8,
+    /// 主题调色板下标或自定义 RGBA。
+    pub color: OverlayColor,
+    /// 标记形状。
+    pub shape: MarkerShape,
+}
+
+impl Default for MarkerStyle {
+    fn default() -> Self {
+        Self {
+            color: OverlayColor::Palette(0),
+            shape: MarkerShape::Bubble,
+        }
+    }
+}
+
+impl MarkerStyle {
+    /// 校验颜色：调色板下标必须小于 8；自定义 RGBA 的 u8 通道天然合法。
+    pub fn validate(&self) -> Result<(), MarkerError> {
+        self.color.validate().map_err(|error| match error {
+            OverlayError::InvalidColorIndex { color_index } => {
+                MarkerError::InvalidColorIndex { color_index }
+            }
+            // OverlayColor::validate 目前只返回 InvalidColorIndex；保留兜底避免误吞新错误。
+            other => unreachable!("OverlayColor::validate returned unexpected error: {other:?}"),
+        })
+    }
 }
 
 /// 悬停摘要与点击固定后展开的结构化纯文本。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MarkerDetail {
     /// 卡片标题；缺省时使用标记 label。
     pub title: Option<String>,
@@ -92,10 +136,13 @@ pub struct MarkerDetail {
 }
 
 /// 宿主拥有的只读图表事件标记。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ChartMarker {
     /// 宿主指定的唯一 id。
     pub id: MarkerId,
+    /// 所属 pane；默认 `PaneId(0)`（主价格窗格）。
+    pub pane: PaneId,
     /// 锚点。
     pub anchor: MarkerAnchor,
     /// 气泡内短文本。
@@ -202,7 +249,7 @@ fn validate_text_field(
 }
 
 impl ChartMarker {
-    /// 构造并立即校验一个标记；默认样式为调色板下标 0、无详情。
+    /// 构造并立即校验一个标记；默认 pane 为 `PaneId(0)`、样式为调色板 0 + Bubble、无详情。
     pub fn new(
         id: MarkerId,
         anchor: MarkerAnchor,
@@ -210,6 +257,7 @@ impl ChartMarker {
     ) -> Result<Self, MarkerError> {
         let marker = Self {
             id,
+            pane: PaneId(0),
             anchor,
             label: label.into(),
             style: MarkerStyle::default(),
@@ -217,6 +265,12 @@ impl ChartMarker {
         };
         marker.validate()?;
         Ok(marker)
+    }
+
+    /// 设置所属 pane（不校验 pane 是否存在；布局按生效布局跳过不可用 pane）。
+    pub fn with_pane(mut self, pane: PaneId) -> Self {
+        self.pane = pane;
+        self
     }
 
     /// 设置样式（不在 builder 中吞错；最终由 validate 返回）。
@@ -255,11 +309,7 @@ impl ChartMarker {
             }
         }
 
-        if self.style.color_index >= MARKER_PALETTE_LEN {
-            return Err(MarkerError::InvalidColorIndex {
-                color_index: self.style.color_index,
-            });
-        }
+        self.style.validate()?;
 
         validate_text_field(&self.label, MarkerTextField::Label, MARKER_LABEL_MAX_CHARS)?;
 

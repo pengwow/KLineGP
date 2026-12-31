@@ -16,10 +16,10 @@ use klinegp::{
     CustomHotkeyBinding, DataPoint, DisplayOptions, HotkeyBindings, HotkeyKey, IndicatorBinding,
     IndicatorCatalog, IndicatorId, IndicatorKey, IndicatorKind, IndicatorOutputStyle,
     IndicatorSnapshot, IndicatorSpec, KLineChartView, Locale, MarkerAnchor, MarkerDetail, MarkerId,
-    MarkerSide, MarkerStyle, Modifiers, OverlayColor, OverlayFilter, OverlayKind, OverlayLineStyle,
-    OverlayRemoval, OverlayStyle, Pane, PaneId, PaneInsert, PaneKind, Period, PriceScaleMode,
-    Series, SymbolMeta, Theme, TickOutcome, TimeZoneOffset, YAxis, deserialize_overlays,
-    format_big_number, serialize_overlays,
+    MarkerShape, MarkerSide, MarkerStyle, Modifiers, OverlayColor, OverlayFilter, OverlayKind,
+    OverlayLineStyle, OverlayRemoval, OverlayStyle, Pane, PaneId, PaneInsert, PaneKind, Period,
+    PriceScaleMode, Series, SymbolMeta, Theme, TickOutcome, TimeZoneOffset, YAxis,
+    deserialize_overlays, format_big_number, serialize_overlays,
 };
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -1079,7 +1079,10 @@ fn demo_markers(series: &Series, locale: Locale) -> Vec<ChartMarker> {
     };
     let first = ChartMarker::new(MarkerId(1), same_side_anchor, t("Example A", "示例 A"))
         .expect("demo marker A must be valid")
-        .with_style(MarkerStyle { color_index: 0 })
+        .with_style(MarkerStyle {
+            color: OverlayColor::Palette(0),
+            shape: MarkerShape::Bubble,
+        })
         .with_detail(MarkerDetail {
             title: Some(t("Example A · synthetic event", "示例 A · 合成事件").to_owned()),
             summary: Some(
@@ -1114,7 +1117,10 @@ fn demo_markers(series: &Series, locale: Locale) -> Vec<ChartMarker> {
 
     let second = ChartMarker::new(MarkerId(2), same_side_anchor, t("Example B", "示例 B"))
         .expect("demo marker B must be valid")
-        .with_style(MarkerStyle { color_index: 1 })
+        .with_style(MarkerStyle {
+            color: OverlayColor::Palette(1),
+            shape: MarkerShape::Bubble,
+        })
         .with_detail(MarkerDetail {
             title: Some(t("Example B · same-side stacking", "示例 B · 同侧避让").to_owned()),
             summary: Some(
@@ -1147,7 +1153,10 @@ fn demo_markers(series: &Series, locale: Locale) -> Vec<ChartMarker> {
         t("Example C", "示例 C"),
     )
     .expect("demo marker C must be valid")
-    .with_style(MarkerStyle { color_index: 2 })
+    .with_style(MarkerStyle {
+        color: OverlayColor::Palette(2),
+        shape: MarkerShape::Bubble,
+    })
     .with_detail(MarkerDetail {
         title: Some(t("Example C · Bar anchor below", "示例 C · Bar 锚点下方").to_owned()),
         summary: Some(
@@ -1185,7 +1194,10 @@ fn demo_markers(series: &Series, locale: Locale) -> Vec<ChartMarker> {
         t("Example D", "示例 D"),
     )
     .expect("demo marker D must be valid")
-    .with_style(MarkerStyle { color_index: 3 })
+    .with_style(MarkerStyle {
+        color: OverlayColor::Palette(3),
+        shape: MarkerShape::Bubble,
+    })
     .with_detail(MarkerDetail {
         title: Some(t("Example D · Point anchor", "示例 D · Point 锚点").to_owned()),
         summary: Some(

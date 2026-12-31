@@ -43,6 +43,7 @@ mod tests {
     use crate::marker::layout::{
         MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout, MarkerFrameLayout,
     };
+    use crate::overlay::OverlayColor;
 
     fn bubble(id: u64, rect: Rect) -> MarkerBubbleLayout {
         MarkerBubbleLayout {
@@ -56,7 +57,7 @@ mod tests {
                 x: rect.left() + rect.width / 2.0,
                 y: rect.top(),
             },
-            color_index: 0,
+            color: OverlayColor::Palette(0),
         }
     }
 
@@ -94,7 +95,7 @@ mod tests {
                 kind: MarkerCardKind::Active,
                 rect: Rect::new(80.0, 40.0, 100.0, 50.0),
                 lines: vec!["title".to_owned()],
-                color_index: 0,
+                color: OverlayColor::Palette(0),
             }),
         };
         assert_eq!(

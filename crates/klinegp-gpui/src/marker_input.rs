@@ -71,6 +71,7 @@ pub(crate) fn resolve_left_click(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use klinegp_core::OverlayColor;
     use klinegp_core::geometry::Rect;
     use klinegp_core::marker::{MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout};
 
@@ -86,7 +87,7 @@ mod tests {
                 x: rect.x + rect.width / 2.0,
                 y: rect.top(),
             },
-            color_index: 0,
+            color: OverlayColor::Palette(0),
         }
     }
 
@@ -100,7 +101,7 @@ mod tests {
                 kind: MarkerCardKind::Active,
                 rect: Rect::new(55.0, 10.0, 40.0, 50.0),
                 lines: vec!["detail".to_owned()],
-                color_index: 0,
+                color: OverlayColor::Palette(0),
             }),
         }
     }

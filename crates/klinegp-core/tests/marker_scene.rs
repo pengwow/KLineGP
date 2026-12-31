@@ -132,7 +132,7 @@ fn markers_render_leaders_bubbles_and_hover_card_from_layout_only() {
             .iter()
             .find(|marker| marker.id == bubble.id)
             .expect("marker present");
-        let color = theme.series_palette[usize::from(bubble.color_index)];
+        let color = bubble.color.resolve(&theme);
         let leader = scene
             .prims
             .iter()
@@ -218,7 +218,7 @@ fn markers_render_leaders_bubbles_and_hover_card_from_layout_only() {
         frame.bubbles.len() * 2
     );
 
-    let card_color = theme.series_palette[usize::from(card.color_index)];
+    let card_color = card.color.resolve(&theme);
     let background = scene
         .prims
         .iter()
@@ -362,7 +362,7 @@ fn active_card_adds_border_emphasis_and_full_detail_over_hover() {
     build_markers(&mut active_builder, &active_frame, &markers, PLOT, &theme);
     let active_scene = active_builder.finish();
 
-    let border_color = theme.series_palette[usize::from(active_card.color_index)];
+    let border_color = active_card.color.resolve(&theme);
     let borders: Vec<_> = active_scene
         .prims
         .iter()
@@ -412,7 +412,7 @@ fn active_card_adds_border_emphasis_and_full_detail_over_hover() {
 }
 
 #[test]
-fn unknown_marker_id_or_invalid_palette_index_is_skipped_without_panic() {
+fn unknown_marker_id_is_skipped_without_panic() {
     let markers = markers();
     let theme = Theme::dark();
     let frame = layout_marker_frame(
