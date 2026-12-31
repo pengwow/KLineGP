@@ -357,7 +357,6 @@ fn commit_validates_and_creates_one_history_entry(cx: &mut TestAppContext) {
 
 #[derive(Clone, Copy, Debug)]
 enum CancelCause {
-    FocusLost,
     Escape,
     OutsideClick,
     Hide,
@@ -396,11 +395,6 @@ fn run_cancel_case(cause: CancelCause, cx: &mut TestAppContext) {
     let revision_before = revision(&mut cx, &view);
 
     match cause {
-        CancelCause::FocusLost => {
-            view.update(&mut cx, |view, cx| {
-                let _ = view.handle_input_event(InputEvent::FocusLost, cx);
-            });
-        }
         CancelCause::Escape => {
             cx.simulate_keystrokes("escape");
             draw(&mut cx);
@@ -492,15 +486,6 @@ fn run_cancel_case(cause: CancelCause, cx: &mut TestAppContext) {
             );
             assert_eq!(history_depth(&mut cx, &view), (0, 0));
         }
-        CancelCause::FocusLost => {
-            // FocusLost 继续走原有清理路径（清除十字光标等），状态 revision 可变；
-            // 但文本与历史必须保持原样，编辑会话已取消。
-            assert_eq!(
-                overlay_text(&mut cx, &view, id).as_deref(),
-                Some("不会提交的半成品")
-            );
-            assert_eq!(history_depth(&mut cx, &view), history_before);
-        }
         CancelCause::Escape | CancelCause::OutsideClick => {
             assert_eq!(
                 overlay_text(&mut cx, &view, id).as_deref(),
@@ -520,9 +505,8 @@ fn run_cancel_case(cause: CancelCause, cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn focus_loss_outside_click_escape_and_object_removal_cancel(cx: &mut TestAppContext) {
+fn outside_click_escape_and_object_removal_cancel(cx: &mut TestAppContext) {
     for cause in [
-        CancelCause::FocusLost,
         CancelCause::Escape,
         CancelCause::OutsideClick,
         CancelCause::Hide,
@@ -532,6 +516,64 @@ fn focus_loss_outside_click_escape_and_object_removal_cancel(cx: &mut TestAppCon
     ] {
         run_cancel_case(cause, cx);
     }
+}
+
+#[gpui::test]
+fn focus_loss_keeps_edit_state_for_host_modal_writeback(cx: &mut TestAppContext) {
+    let (view, mut cx) = open_view(cx);
+    draw(&mut cx);
+    let id = create_text(&mut cx, &view, OverlayKind::SimpleAnnotation, "主机旧值");
+    draw(&mut cx);
+    let events = capture_events(&mut cx, &view);
+    let _ = take_events(&events);
+    assert!(view.update(&mut cx, |view, cx| view.begin_overlay_text_edit(id, cx)));
+    assert_eq!(editing(&mut cx, &view), Some(id));
+    let history_before = history_depth(&mut cx, &view);
+
+    // 宿主模态窗口通常位于独立窗口；打开它会让图表失焦，但编辑会话必须保留，
+    // 以便宿主稍后调用 commit_overlay_text_edit / cancel_overlay_text_edit。
+    view.update(&mut cx, |view, cx| {
+        let _ = view.handle_input_event(InputEvent::FocusLost, cx);
+    });
+    draw(&mut cx);
+    assert_eq!(editing(&mut cx, &view), Some(id));
+    let focus_lost_events = take_events(&events);
+    assert!(
+        !focus_lost_events
+            .iter()
+            .any(|event| matches!(event, ChartEvent::OverlayTextEditClosed { .. })),
+        "focus loss must not close the pending host-modal edit session: {focus_lost_events:?}"
+    );
+    assert!(
+        !focus_lost_events.iter().any(|event| matches!(
+            event,
+            ChartEvent::OverlaysChanged { .. } | ChartEvent::HistoryChanged { .. }
+        )),
+        "focus loss must not change overlays or history: {focus_lost_events:?}"
+    );
+    assert_eq!(
+        overlay_text(&mut cx, &view, id).as_deref(),
+        Some("主机旧值")
+    );
+    assert_eq!(history_depth(&mut cx, &view), history_before);
+
+    let committed = view.update(&mut cx, |view, cx| {
+        view.commit_overlay_text_edit(id, "宿主模态回写", cx)
+    });
+    assert!(committed);
+    assert_eq!(editing(&mut cx, &view), None);
+    assert_eq!(
+        overlay_text(&mut cx, &view, id).as_deref(),
+        Some("宿主模态回写")
+    );
+    assert_eq!(history_depth(&mut cx, &view).0, history_before.0 + 1);
+    let committed_events = take_events(&events);
+    assert_eq!(close_events(&committed_events, id), vec![true]);
+    assert!(
+        committed_events
+            .iter()
+            .any(|event| matches!(event, ChartEvent::OverlaysChanged { .. }))
+    );
 }
 
 #[gpui::test]

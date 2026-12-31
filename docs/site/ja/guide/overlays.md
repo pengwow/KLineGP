@@ -241,7 +241,7 @@ JSON テキストの永続化（ファイル、データベース列、ホスト
 
 - `begin_overlay_text_edit(id, cx)` は既存の、表示中で未ロックの `SimpleAnnotation` または `SimpleTag` のみを受け付けます。それ以外は副作用なく false を返します。成功時はホスト待ちの編集状態を設定し、undo/redo とキャンバスのジェスチャーをブロックし、`OverlayTextEditRequested { overlay, current_text }` を発行します。テキスト系 Overlay のダブルクリックも同じ入口を使用します。
 - ホストは任意のモーダル入力コントロール（独自の IME 処理を含む）で編集し、`commit_overlay_text_edit(id, text, cx)` または `cancel_overlay_text_edit(cx)` を呼び出します。コミットは `validate_overlay_text` と `Overlay::validate` で検証し（非空、制御文字なしの単一行、最大 160 の Unicode スカラー。改行は拒否されます）、`ChartState::set_overlay_text` を通じて書き込み、1 つの履歴エントリーを記録します。成功すると編集状態をクリアし、`OverlaysChanged` を `OverlayTextEditClosed { overlay, committed: true }` より先に発行します。無効なテキスト、非表示/ロックされたオブジェクト、id の不一致は false を返し、編集状態を保持します。現在のテキストをコミットすると `committed: false` で閉じ、履歴は記録されません。キャンセルは決して書き込まず、`OverlayTextEditClosed { overlay, committed: false }` を発行します。
-- Escape、フォーカス喪失、外側のクリック（任意のキャンバス mousedown）、オブジェクトの削除/非表示/ロック、成功したワークスペース復元は、編集を自動的にキャンセルし、正確に 1 回の `OverlayTextEditClosed { committed: false }` を発行します。失敗したワークスペース復元は編集状態を保持します。待機中はその他のキーボード、ホイール、ポインターのジェスチャーがブロックされ、`editing_overlay_text()` は対象の id を返します。
+- Escape、外側のクリック（任意のキャンバス mousedown）、オブジェクトの削除/非表示/ロック、成功したワークスペース復元は、編集を自動的にキャンセルし、正確に 1 回の `OverlayTextEditClosed { committed: false }` を発行します。フォーカス喪失では編集をキャンセルしません。ホストモーダルは通常別ウィンドウで開いてフォーカスを取得するため、ホストがコミットまたはキャンセルでセッションを終了します。失敗したワークスペース復元は編集状態を保持します。待機中はその他のキーボード、ホイール、ポインターのジェスチャーがブロックされ、`editing_overlay_text()` は対象の id を返します。
 - テキストは固定 12 px の単一行プレーンテキストのままで、リッチテキスト、複数行、フォント/サイズの制御はありません。`Overlay::validate` のルールは変更されていません。
 
 ## ワークスペーススナップショット

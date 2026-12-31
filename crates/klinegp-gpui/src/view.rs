@@ -4772,13 +4772,13 @@ impl KLineChartView {
     /// 用户手势/快捷键先经过 `zoom_enabled` / `scroll_enabled` 集中门控：禁用时
     /// 返回 false 且不进入状态机、不改视口或自动跟随；程序化 API 不经过此门控。
     /// Overlay 绘制/拖动、弹窗、工具栏、图例、标记与分隔条在调用方保留既有优先级。
+    ///
+    /// 文本编辑等待宿主回写期间，`FocusLost` 不取消编辑：宿主模态通常位于独立窗口，
+    /// 打开或聚焦它会令图表失焦，编辑会话必须保留到宿主 commit/cancel。取消仍可由
+    /// Escape、画布点击外部、对象删除/隐藏/锁定与成功的工作区恢复触发。
     pub fn handle_input_event(&mut self, event: InputEvent, cx: &mut Context<Self>) -> bool {
         if self.overlay_text_edit.is_some() {
             match event {
-                InputEvent::FocusLost => {
-                    // 失焦取消编辑，随后继续原有 FocusLost 清理路径。
-                    let _ = self.cancel_overlay_text_edit(cx);
-                }
                 InputEvent::Key {
                     key: Key::Escape, ..
                 } => {

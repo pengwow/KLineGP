@@ -33,14 +33,14 @@ KLineGP は 16 種類の `ChartEvent` バリアントでホストコードへ通
 | `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | ユーザーがペイン区切り線のドラッグを終えたとき（マウス解放、ドラッグを終えるマウス退出、フォーカス喪失）。1 回のドラッグにつき正確に 1 回発行されます。`divider_index` は `resizing_divider()` と一致し、`left` / `right` はドラッグ開始時の隣接ペイン id です。ドラッグ中に `PanesChanged` は発行されません。終了時は比率が実際に変わった場合にのみ先に `PanesChanged` が発行され、その後に `PaneDividerDragged` が続きます。 |
 | `CustomHotkey` | `{ id: SmolStr }` | `CustomHotkeyBinding`（`with_custom_binding`）の組み合わせが一致（モーダル UI や `with_binding` に未消費）。単独ディスパッチで状態スナップショットのバッチ外です。 |
 | `OverlayTextEditRequested` | `{ overlay: OverlayId, current_text: String }` | ホストモーダルのテキスト編集リカバリーパスが、既存の表示中で未ロックのテキスト系 Overlay の編集に入ったとき（`begin_overlay_text_edit` またはダブルクリック）。ビューはホストが `commit_overlay_text_edit` または `cancel_overlay_text_edit` を呼ぶのを待ち、インラインエディターは作成しません。 |
-| `OverlayTextEditClosed` | `{ overlay: OverlayId, committed: bool }` | テキスト編集セッションが終了したとき。`committed: true` はテキストを変更した成功コミットの後にのみです。キャンセル、未変更のコミット、Escape、フォーカス喪失、外側のクリック、オブジェクトの削除/非表示/ロック、ワークスペース復元は `committed: false` を発行します。同じ操作からの状態イベントの後に、セッションごとに正確に 1 回常に発行されます。 |
+| `OverlayTextEditClosed` | `{ overlay: OverlayId, committed: bool }` | テキスト編集セッションが終了したとき。`committed: true` はテキストを変更した成功コミットの後にのみです。キャンセル、未変更のコミット、Escape、外側のクリック、オブジェクトの削除/非表示/ロック、ワークスペース復元は `committed: false` を発行します。同じ操作からの状態イベントの後に、セッションごとに正確に 1 回常に発行されます。 |
 
 ## ディスパッチ順とルール
 
 - 状態バッチの固定順序は `VisibleRangeChanged` → `CrosshairChanged` → `OverlaysChanged` → `SelectionChanged` → `OverlayToolChanged` → `MarkersChanged` → `MarkerInteractionChanged` → `RealtimeStatusChanged` → `PanesChanged` → `HistoryChanged` です。
 - `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`、`OverlayTextEditRequested`、`OverlayTextEditClosed` は、同じ操作の状態イベントの後に追加されるアクションイベントです（コミットの場合：`HistoryChanged` と `OverlaysChanged`、その後 `OverlayTextEditClosed { committed: true }`）。`CustomHotkey` は `with_custom_binding` のホットキーが一致したときに単独で発行されます。
 - 区切り線のドラッグ中は `PanesChanged` を発行しません。ユーザーの解放、ドラッグを終えるマウス退出、フォーカス喪失時に、比率が実際に変わった場合は先に `PanesChanged`、続いて正確に 1 回の `PaneDividerDragged` を発行します。移動のない解放は `PaneDividerDragged` のみを発行します。プログラムによる終了やキャンセルはドラッグを終了しますが `PaneDividerDragged` は発行しません。
-- テキスト編集がホストを待っている間、Escape/外側のクリック/フォーカス喪失はキャンセルし、1 回の `OverlayTextEditClosed { committed: false }` を発行します。その他のジェスチャーはブロックされます。オブジェクトの削除、非表示、ロックは、結果として生じる `OverlaysChanged`/`SelectionChanged` と同じバッチで編集をキャンセルします。成功したワークスペース復元は編集履歴をクリアし、該当する場合は `HistoryChanged`、`OverlaysChanged`/`SelectionChanged` を発行し、保留中の編集があった場合は `OverlayTextEditClosed { committed: false }` を発行します。失敗した復元は何も変更せず、何も発行しません。
+- テキスト編集がホストを待っている間、Escape/外側のクリックはキャンセルし、1 回の `OverlayTextEditClosed { committed: false }` を発行します。フォーカス喪失では、ホストモーダルがコミットまたはキャンセルできるよう編集状態を保持し、その他のジェスチャーはブロックされます。オブジェクトの削除、非表示、ロックは、結果として生じる `OverlaysChanged`/`SelectionChanged` と同じバッチで編集をキャンセルします。成功したワークスペース復元は編集履歴をクリアし、該当する場合は `HistoryChanged`、`OverlaysChanged`/`SelectionChanged` を発行し、保留中の編集があった場合は `OverlayTextEditClosed { committed: false }` を発行します。失敗した復元は何も変更せず、何も発行しません。
 - ディスパッチは同期的で、`subscribe_chart_events` の購読と `ChartEventListener` ハンドラーの双方へ、`CustomHotkey` も含めてリスナー登録順にブロードキャストされます。
 - コールバックはすばやく戻るべきで、現在のビューを同期的に変更したり、同じエンティティの再入更新を引き起こしたりしてはいけません。
 - イベントスナップショットはマーカーのリビジョンとホバー/アクティブのマーカー id だけを保存するため、`replace_markers` を一度も呼ばないホストはマーカーイベントを受け取りません。

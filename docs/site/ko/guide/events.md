@@ -33,14 +33,14 @@ KLineGP는 16개의 `ChartEvent` 변형으로 호스트 코드에 알립니다. 
 | `PaneDividerDragged` | `{ divider_index: usize, left: PaneId, right: PaneId }` | 사용자가 패널 구분선 드래그를 마쳤을 때(마우스 놓음, 드래그를 끝내는 마우스 이탈, 포커스 상실). 드래그당 정확히 한 번 발생합니다. `divider_index`는 `resizing_divider()`와 일치하고 `left` / `right`는 드래그 시작 시 인접한 패널 id입니다. 드래그 중에는 `PanesChanged`가 발생하지 않습니다. 종료 시 비율이 실제로 바뀐 경우에만 먼저 `PanesChanged`가 발생하고 이어서 `PaneDividerDragged`가 발생합니다. |
 | `CustomHotkey` | `{ id: SmolStr }` | `CustomHotkeyBinding`(`with_custom_binding`) 조합 일치(모달/`with_binding` 소비 밖). 단독으로 디스패치되며 상태 스냅샷 배치의 일부가 아닙니다. |
 | `OverlayTextEditRequested` | `{ overlay: OverlayId, current_text: String }` | 호스트 모달 텍스트 편집 복구 경로가 기존의 표시 중이고 잠금 해제된 텍스트 Overlay의 편집에 들어갔을 때(`begin_overlay_text_edit` 또는 더블클릭). 뷰는 호스트가 `commit_overlay_text_edit` 또는 `cancel_overlay_text_edit`를 호출할 때까지 기다리며 인라인 편집기를 만들지 않습니다. |
-| `OverlayTextEditClosed` | `{ overlay: OverlayId, committed: bool }` | 텍스트 편집 세션이 끝났을 때. `committed: true`는 텍스트를 바꾼 성공적인 커밋 뒤에만 해당합니다. 취소, 변경 없는 커밋, Escape, 포커스 상실, 바깥쪽 클릭, 객체 삭제/숨김/잠금, 워크스페이스 복원은 `committed: false`를 발생시킵니다. 같은 작업의 상태 이벤트 뒤에 세션당 정확히 한 번 발생합니다. |
+| `OverlayTextEditClosed` | `{ overlay: OverlayId, committed: bool }` | 텍스트 편집 세션이 끝났을 때. `committed: true`는 텍스트를 바꾼 성공적인 커밋 뒤에만 해당합니다. 취소, 변경 없는 커밋, Escape, 바깥쪽 클릭, 객체 삭제/숨김/잠금, 워크스페이스 복원은 `committed: false`를 발생시킵니다. 같은 작업의 상태 이벤트 뒤에 세션당 정확히 한 번 발생합니다. |
 
 ## 디스패치 순서와 규칙
 
 - 상태 배치의 고정 순서는 `VisibleRangeChanged` → `CrosshairChanged` → `OverlaysChanged` → `SelectionChanged` → `OverlayToolChanged` → `MarkersChanged` → `MarkerInteractionChanged` → `RealtimeStatusChanged` → `PanesChanged` → `HistoryChanged`입니다.
 - `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, `OverlayTextEditRequested`, `OverlayTextEditClosed`는 같은 작업의 상태 이벤트 뒤에 추가되는 동작 이벤트입니다(커밋의 경우 `HistoryChanged`와 `OverlaysChanged`, 그 다음 `OverlayTextEditClosed { committed: true }`). `CustomHotkey`는 `with_custom_binding` 단축키가 일치할 때 단독으로 발생합니다.
 - 구분선 드래그 중에는 `PanesChanged`를 발생시키지 않습니다. 사용자의 놓음, 드래그를 끝내는 마우스 이탈, 포커스 상실 시 비율이 실제로 바뀐 경우 먼저 `PanesChanged`를 발생시키고 이어서 정확히 한 번의 `PaneDividerDragged`를 발생시킵니다. 이동 없는 놓음은 `PaneDividerDragged`만 발생시킵니다. 프로그램 방식 종료나 취소는 `PaneDividerDragged` 없이 드래그를 끝냅니다.
-- 텍스트 편집이 호스트를 기다리는 동안 Escape/바깥쪽 클릭/포커스 상실은 취소하고 `OverlayTextEditClosed { committed: false }`를 한 번 발생시킵니다. 다른 제스처는 차단됩니다. 객체 삭제, 숨김, 잠금은 해당 `OverlaysChanged`/`SelectionChanged`와 같은 배치에서 편집을 취소합니다. 성공한 워크스페이스 복원은 편집 기록을 지우고 해당하는 경우 `HistoryChanged`, `OverlaysChanged`/`SelectionChanged`를 발생시킨 뒤 대기 중인 편집이 있으면 `OverlayTextEditClosed { committed: false }`를 발생시킵니다. 실패한 복원은 아무것도 바꾸지 않고 아무것도 발생시키지 않습니다.
+- 텍스트 편집이 호스트를 기다리는 동안 Escape/바깥쪽 클릭은 취소하고 `OverlayTextEditClosed { committed: false }`를 한 번 발생시킵니다. 포커스 상실은 호스트 모달이 커밋하거나 취소할 수 있도록 편집 상태를 유지하며, 다른 제스처는 차단됩니다. 객체 삭제, 숨김, 잠금은 해당 `OverlaysChanged`/`SelectionChanged`와 같은 배치에서 편집을 취소합니다. 성공한 워크스페이스 복원은 편집 기록을 지우고 해당하는 경우 `HistoryChanged`, `OverlaysChanged`/`SelectionChanged`를 발생시킨 뒤 대기 중인 편집이 있으면 `OverlayTextEditClosed { committed: false }`를 발생시킵니다. 실패한 복원은 아무것도 바꾸지 않고 아무것도 발생시키지 않습니다.
 - 디스패치는 동기적이며 `CustomHotkey`를 포함해 `subscribe_chart_events` 구독과 `ChartEventListener` 핸들러 모두에 리스너 등록 순서대로 브로드캐스트합니다.
 - 콜백은 빨리 반환해야 하며 현재 뷰를 동기적으로 수정하거나 같은 엔티티의 재진입 업데이트를 유발해서는 안 됩니다.
 - 이벤트 스냅샷은 마커 리비전과 호버/활성 마커 id만 저장하므로 `replace_markers`를 한 번도 호출하지 않은 호스트는 마커 이벤트를 받지 않습니다.

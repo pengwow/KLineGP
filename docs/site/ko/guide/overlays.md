@@ -241,7 +241,7 @@ JSON 텍스트를 영속화하는 일(파일, 데이터베이스 열, 호스트 
 
 - `begin_overlay_text_edit(id, cx)`는 기존의 표시 중이고 잠금 해제된 `SimpleAnnotation` 또는 `SimpleTag`만 받아들이며, 그렇지 않으면 부작용 없이 false를 반환합니다. 성공하면 호스트 대기 편집 상태를 설정하고 실행 취소/다시 실행과 캔버스 제스처를 차단하며 `OverlayTextEditRequested { overlay, current_text }`를 발생시킵니다. 텍스트 Overlay를 더블클릭해도 같은 진입점을 사용합니다.
 - 호스트는 자체 IME 처리를 포함한 어떤 모달 입력 컨트롤로든 편집한 뒤 `commit_overlay_text_edit(id, text, cx)` 또는 `cancel_overlay_text_edit(cx)`를 호출합니다. 커밋은 `validate_overlay_text`와 `Overlay::validate`로 검증하고(비어 있지 않고, 제어 문자 없는 단일 줄, 최대 160 유니코드 스칼라 값, 줄바꿈 거부) `ChartState::set_overlay_text`를 통해 기록하며 하나의 기록 항목을 남깁니다. 성공하면 편집 상태를 지우고 `OverlaysChanged`를 `OverlayTextEditClosed { overlay, committed: true }`보다 먼저 발생시킵니다. 잘못된 텍스트, 숨겨지거나 잠긴 객체, id 불일치는 false를 반환하고 편집 상태를 유지합니다. 현재 텍스트를 커밋하면 기록 없이 `committed: false`로 닫힙니다. 취소는 절대 쓰지 않고 `OverlayTextEditClosed { overlay, committed: false }`를 발생시킵니다.
-- Escape, 포커스 상실, 바깥쪽 클릭(캔버스 마우스 다운 모두), 객체 삭제/숨김/잠금, 성공한 워크스페이스 복원은 편집을 자동으로 취소하고 정확히 한 번의 `OverlayTextEditClosed { committed: false }`를 발생시킵니다. 실패한 워크스페이스 복원은 편집 상태를 유지합니다. 대기 중에는 다른 키보드, 휠, 포인터 제스처가 차단되며 `editing_overlay_text()`가 대상 id를 반환합니다.
+- Escape, 바깥쪽 클릭(캔버스 마우스 다운 모두), 객체 삭제/숨김/잠금, 성공한 워크스페이스 복원은 편집을 자동으로 취소하고 정확히 한 번의 `OverlayTextEditClosed { committed: false }`를 발생시킵니다. 포커스 상실은 편집을 취소하지 않습니다. 호스트 모달은 보통 별도 창으로 열려 포커스를 가져가므로, 호스트가 커밋 또는 취소로 세션을 종료합니다. 실패한 워크스페이스 복원은 편집 상태를 유지합니다. 대기 중에는 다른 키보드, 휠, 포인터 제스처가 차단되며 `editing_overlay_text()`가 대상 id를 반환합니다.
 - 텍스트는 12 px 고정의 단일 줄 일반 텍스트로 유지됩니다. 서식 있는 텍스트, 여러 줄, 글꼴/크기 제어는 없습니다. `Overlay::validate` 규칙은 그대로입니다.
 
 ## 워크스페이스 스냅샷
