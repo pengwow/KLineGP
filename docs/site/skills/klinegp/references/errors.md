@@ -52,7 +52,8 @@ Band validation runs both at registration (`IndicatorRegistry` / `IndicatorCatal
 ### Markers
 
 - `MarkerError::{DuplicateId { id }, InvalidLabel, InvalidDetail, TextTooLong { field, max_chars }, InvalidColorIndex { color_index }, NonFiniteAnchor { field }}`; `validate_markers` also checks id uniqueness across the whole list.
-- Marker text limits: `label` at most 32 characters, detail `title` at most 64, `summary` at most 120, at most 8 detail lines with each line at most 160 characters, and `color_index` below 8. Text is not trimmed; blank-only text and control characters are rejected.
+- Marker text limits: `label` at most 32 characters, detail `title` at most 64, `summary` at most 120, at most 8 detail lines with each line at most 160 characters, and a palette index below 8 in `MarkerStyle.color` (custom RGBA colours are unrestricted). Text is not trimmed; blank-only text and control characters are rejected. `ChartMarker.pane` is not validated by `MarkerError`.
+- `MarkerEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidMarker { index, source }, DuplicateId { index, id }}`, with `MARKER_FORMAT_VERSION = 1`. Only version 1 is accepted; unknown fields are rejected at every level (envelope, marker, style, detail and inside `MarkerAnchor` payloads), as are unknown enum labels and missing fields. Validation is a single pass after the version check: each marker is validated at its index and then checked for an id already seen earlier; failures return no partial list or JSON.
 
 ### Loading, scales and SVG
 
@@ -63,10 +64,10 @@ Band validation runs both at registration (`IndicatorRegistry` / `IndicatorCatal
 ## Degradation and fallback rules
 
 - **Formatters:** an axis label callback that returns empty, whitespace-only or control-character text falls back to the built-in label. A `TooltipFormatter` returning an empty list hides the tooltip; any kept line that is blank or contains control characters falls back to the built-in seven rows as a whole; at most the first `MAX_TOOLTIP_LINES = 32` lines are kept.
-- **Markers:** a Bar anchor that is not exactly hit, a Point anchor outside the plot, a bubble wider than the plot, or a side with no avoidance space causes that marker to be skipped for the current frame only; the host list is unchanged. Stale hover or pinned ids are cleared automatically.
+- **Markers:** a pane missing from the effective layout or lacking a primary price scale (`skipped_unknown_pane`), a Bar anchor that is not exactly hit (`skipped_missing_bar`), a non-finite projection (`skipped_non_finite_anchor`), a Point anchor outside the plot (`skipped_outside_plot`), a label shape wider than the plot (`skipped_too_wide`) or a side with no avoidance space (`skipped_no_slot`) causes that marker to be skipped for the current frame only; the host list is unchanged and `MarkerLayoutStats` counts every category. Stale hover or pinned ids are cleared automatically.
 - **Loading:** a generation mismatch discards the entire response as `LoadApply::Stale`; a duplicate or forged response with no matching in-flight request is `LoadApply::Ignored` with no side effects; `Failed { retryable }` determines whether `retry_load` may retry.
 - **Axes:** an invalid `AxisRange::Fixed` falls back to `Auto`; a Log lower bound that is not positive or a Percent scale without a positive reference degrades to Linear with a `ScaleWarning`. `add_y_axis` returns `false` for a duplicate id or unknown pane; `create_indicator_on_axis` normalizes an unknown axis id to the primary axis; `convert_*_on_axis` returns `None` for an unknown axis without falling back.
-- **Persistence:** `overlay_store` accepts versions `1..=2` and rejects versions outside `1..=2`, invalid Overlays, duplicate ids and malformed JSON. `replace_overlays` and `replace_markers` validate the full list first, so a failure leaves the old state untouched.
+- **Persistence:** `overlay_store` accepts versions `1..=2` and rejects versions outside `1..=2`, invalid Overlays, duplicate ids and malformed JSON. `marker_store` accepts only version `1` and rejects unknown fields, invalid markers, duplicate ids and malformed JSON. `replace_overlays` and `replace_markers` validate the full list first, so a failure leaves the old state untouched.
 - **Non-`Result` entry points:** `set_overlay_style`, `set_overlay_text` and similar setters return `bool` and leave state unchanged on failure; `create_indicator` returns `None` for an invalid key or an unknown pane.
 
 ## Host handling guidance

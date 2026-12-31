@@ -65,9 +65,9 @@ Indicators keep their own guides: [Indicators](https://pengwow.github.io/KLineGP
 
 ## Chart events and markers
 
-`ChartEvent` has 13 variants: `ChartEventListener` delivers twelve kinds of state-batch events plus the standalone `CustomHotkey` event, with synchronous broadcast in registration order, subscription-ID removal and a new listener's baseline set to the current state. The variant list, payloads and dispatch order are in [Events](https://pengwow.github.io/KLineGP/guide/events.html).
+`ChartEvent` has 16 variants: `ChartEventListener` delivers the ten state-batch events (including `HistoryChanged`) and the gesture/action events, plus the standalone `CustomHotkey` and the two host-modal text-edit events, with synchronous broadcast in registration order, subscription-ID removal and a new listener's baseline set to the current state. The variant list, payloads and dispatch order are in [Events](https://pengwow.github.io/KLineGP/guide/events.html).
 
-Since 0.2.0 the view also accepts a read-only event-marker layer on the main price pane. Call `KLineChartView::replace_markers` with a complete list of `ChartMarker` values, clear it with `clear_markers`, and read it back with `markers()`. Markers are display-only and separate from `Overlay`, the drawing toolbar and `overlay_store`; the data model, layout and interaction rules are in [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html).
+Since 0.2.0 the view also accepts a read-only event-marker layer, and since 0.8.0 `ChartMarker.pane` targets any pane in the effective layout (default `PaneId(0)`, the main price pane) with `Bubble`/`Dot`/`Flag` shapes and `OverlayColor` colours. Call `KLineChartView::replace_markers` with a complete list of `ChartMarker` values, clear it with `clear_markers`, and read it back with `markers()`; `marker_layout_stats()` reports per-frame skip counts. Markers are display-only and separate from `Overlay`, the drawing toolbar and `overlay_store`; the data model, layout, `marker_store` persistence and interaction rules are in [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html).
 
 ## Overlay persistence
 

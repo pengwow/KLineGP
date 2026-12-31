@@ -36,7 +36,7 @@ Read the listed files before editing. Every path is `references/<slug>.md`.
 | Drawing tools, overlay styling and `overlay_store` persistence | `references/overlays.md` |
 | Y axes, price scale modes, tick and tooltip formatting | `references/axes-and-formatting.md` |
 | Subscribe to `ChartEvent` state changes | `references/events.md` |
-| Read-only event markers on the main pane | `references/markers.md` |
+| Read-only event markers on any pane, shapes, statistics and `marker_store` | `references/markers.md` |
 | Themes, overrides, locales and font settings | `references/theming.md` |
 | Mouse, keyboard and hotkey interaction | `references/interaction.md` |
 | Terminal TUI renderer, read-only pointer hover and host-driven updates | `references/terminal.md` |
