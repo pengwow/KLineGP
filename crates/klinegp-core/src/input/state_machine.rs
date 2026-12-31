@@ -391,6 +391,14 @@ impl InteractionMachine {
         self.layout_gesture_plot = None;
     }
 
+    /// 清除 `reset()` 留下的待删除草稿标记。
+    ///
+    /// 调用方已自行恢复或删除草稿（例如取消 Overlay 编辑事务、工作区恢复替换全部对象）
+    /// 时使用，避免后续 Overlay 事件误删同 id 的新对象。
+    pub fn clear_stale_draft(&mut self) {
+        self.stale_draft = None;
+    }
+
     /// 比较 `next` 与当前状态，产出 `SetViewport` / `SetAutoFollow` 差异。
     ///
     /// `next` 先经 `clamp_viewport` 约束，保证不会发出非有限 viewport。

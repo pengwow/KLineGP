@@ -33,7 +33,8 @@ pub enum ViewportActionKind {
 /// View 按 `VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、
 /// `SelectionChanged`、`OverlayToolChanged`、`MarkersChanged`、
 /// `MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、
-/// `ViewportAction`、`CandleBarClicked`、`PaneDividerDragged` 的固定顺序派发状态批次。
+/// `HistoryChanged`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`
+/// 的固定顺序派发状态批次。
 /// `CustomHotkey`（枚举顺序位于 `PaneDividerDragged` 之后）在自定义热键命中时单独派发，
 /// 不参与状态快照批次。
 /// 同一次状态操作同时产生状态事件与动作事件时，状态事件在前、动作事件在后。
@@ -101,6 +102,19 @@ pub enum ChartEvent {
         panes: Vec<Pane>,
         /// 变化后的最大化窗格；`None` 表示未最大化。
         maximized: Option<PaneId>,
+    },
+    /// Overlay 编辑历史的可撤销/可重做能力与栈深度变化（编辑、撤销、重做、清空或恢复）。
+    ///
+    /// 能力位只报告历史栈是否非空，不包含参数弹窗、文本编辑或指针手势等临时门禁。
+    HistoryChanged {
+        /// 是否存在可撤销历史条目。
+        can_undo: bool,
+        /// 是否存在可重做历史条目。
+        can_redo: bool,
+        /// 可撤销条目数。
+        undo_depth: usize,
+        /// 可重做条目数。
+        redo_depth: usize,
     },
     /// 一次缩放/平移动作实际改变视口后（在 `VisibleRangeChanged` 之后），`kind` 区分动作。
     ViewportAction {

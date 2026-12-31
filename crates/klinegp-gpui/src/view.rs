@@ -36,19 +36,19 @@ use klinegp_core::overlay::{
 use klinegp_core::{
     Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome, BuiltScene,
     COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartSceneInput,
-    ChartState, ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_LOAD_LIMIT,
-    DEFAULT_RIGHT_PADDING_RATIO, DRAG_START_THRESHOLD_PX, DataLoader, DataLoaderController,
-    DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions, DividerMachine, HexColorError,
-    IndicatorBinding, IndicatorSet, InputEvent, Interaction, InteractionContext,
-    InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError, LoadKind,
-    LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION, Modifiers,
-    MouseButton as CoreMouseButton, Pane, PaneAxisScales, PaneId, PaneInteractionContext, PaneKind,
-    PaneYAxisLayout, ParamDialog, Period, Point as CorePoint, PriceAxisStyle, PriceScale,
-    PriceScaleMode, PriceTick, Prim, RealtimeSink, RealtimeSinkClosed, RealtimeSubscription,
-    RealtimeUpdate, Rect, RequestTicket, Scene, SceneMetrics, Series, SeriesError, SolvedLayout,
-    SubscribeRequest, SvgExportError, SvgExportOptions, SymbolId, SymbolMeta, Theme,
-    ThemeOverrides, Tick, TickOutcome, TimeTick, TooltipFormatter, Viewport, YAxis, YAxisId,
-    auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
+    ChartState, ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_HISTORY_CAPACITY,
+    DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DRAG_START_THRESHOLD_PX, DataLoader,
+    DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
+    DividerMachine, HexColorError, IndicatorBinding, IndicatorSet, InputEvent, Interaction,
+    InteractionContext, InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError,
+    LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION,
+    Modifiers, MouseButton as CoreMouseButton, Pane, PaneAxisScales, PaneId,
+    PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
+    PriceAxisStyle, PriceScale, PriceScaleMode, PriceTick, Prim, RealtimeSink, RealtimeSinkClosed,
+    RealtimeSubscription, RealtimeUpdate, Rect, RequestTicket, Scene, SceneMetrics, Series,
+    SeriesError, SolvedLayout, SubscribeRequest, SvgExportError, SvgExportOptions, SymbolId,
+    SymbolMeta, Theme, ThemeOverrides, Tick, TickOutcome, TimeTick, TooltipFormatter, Viewport,
+    YAxis, YAxisId, auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
     default_analysis_indicators, divider_at, export_scene_svg, format_hex_color, index_to_x,
     is_auto_follow, legend_hit, parse_hex_color, price_to_y, solve_layout, solve_y_axes,
     visible_range, x_to_index, y_to_price, zoom_at,
@@ -149,6 +149,8 @@ pub struct ChartConfig {
     /// ScrollToRealTime）；默认 true。程序化 `scroll_*` / `set_viewport` 始终可用；
     /// 禁用不重绘、不清选择/十字光标，Overlay 绘制/拖动优先级不变。
     pub scroll_enabled: bool,
+    /// Overlay 编辑历史容量；默认 [`DEFAULT_HISTORY_CAPACITY`]，`0` 禁用历史记录。
+    pub history_capacity: usize,
 }
 
 impl Default for ChartConfig {
@@ -177,6 +179,7 @@ impl Default for ChartConfig {
             hotkeys: HotkeyBindings::default(),
             zoom_enabled: true,
             scroll_enabled: true,
+            history_capacity: DEFAULT_HISTORY_CAPACITY,
         }
     }
 }
@@ -588,6 +591,9 @@ pub struct KLineChartView {
     /// 画笔激活时鼠标左键按下前的 Overlay 数量；松开时若草稿被删（单击未拖动画出笔迹），
     /// 用于恢复画笔激活态，避免一次性工具被单击消耗。
     armed_brush_click: Option<usize>,
+    /// 当前 Overlay 指针手势是否拥有 ChartState 编辑事务（拖动/多锚点或画笔绘制）。
+    /// 宿主显式事务不置位；手势结束时据此提交或取消。
+    gesture_transaction_active: bool,
 }
 
 /// 样式面板 hex 输入框的目标对象、临时文本缓冲与校验失败标记。
@@ -614,6 +620,8 @@ struct EventSnapshot {
     realtime_status: RealtimeStatus,
     panes: Vec<Pane>,
     maximized: Option<PaneId>,
+    /// `(can_undo, can_redo, undo_depth, redo_depth)`；仅比较历史栈能力。
+    history: (bool, bool, usize, usize),
 }
 
 impl KLineChartView {
@@ -639,12 +647,14 @@ impl KLineChartView {
             bar_width: config.bar_width,
             right_padding_ratio: config.right_padding_ratio,
         };
+        let mut state = ChartState::new(initial_viewport, true);
+        let _ = state.set_history_capacity(config.history_capacity);
         let theme_base = theme;
         let theme = config.theme_overrides.apply_to(&theme_base);
         Self {
             series,
             symbol_meta: None,
-            state: ChartState::new(initial_viewport, true),
+            state,
             machine: InteractionMachine::new(),
             theme,
             theme_base,
@@ -703,6 +713,7 @@ impl KLineChartView {
             candle_click: None,
             touch_overlay_gesture: None,
             armed_brush_click: None,
+            gesture_transaction_active: false,
         }
     }
 
@@ -725,7 +736,11 @@ impl KLineChartView {
         self.indicators.rebuild_all(&self.series);
         self.auto_load_older_armed = true;
         self.scene_cache = None;
+        let cancelled_gesture = self.cancel_gesture_transaction();
         self.machine.reset();
+        if cancelled_gesture {
+            self.machine.clear_stale_draft();
+        }
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.viewport_gesture_pane = None;
         self.candle_click = None;
@@ -911,7 +926,11 @@ impl KLineChartView {
         let _ = self.state.apply(Action::SetAutoFollow(true));
         let _ = self.state.apply(Action::SetCrosshair(None));
         let _ = self.divider.end();
+        let cancelled_gesture = self.cancel_gesture_transaction();
         self.machine.reset();
+        if cancelled_gesture {
+            self.machine.clear_stale_draft();
+        }
         self.viewport_gesture_pane = None;
         self.candle_click = None;
         self.touch_overlay_gesture = None;
@@ -980,7 +999,11 @@ impl KLineChartView {
             LoadApply::Stale | LoadApply::Ignored => {}
             LoadApply::Replaced { .. } => {
                 self.indicators.rebuild_all(&self.series);
+                let cancelled_gesture = self.cancel_gesture_transaction();
                 self.machine.reset();
+                if cancelled_gesture {
+                    self.machine.clear_stale_draft();
+                }
                 let _ = self.state.apply(Action::SetCrosshair(None));
                 self.viewport_gesture_pane = None;
                 self.candle_click = None;
@@ -1759,6 +1782,7 @@ impl KLineChartView {
     }
 
     fn event_snapshot(&self) -> EventSnapshot {
+        let (undo_depth, redo_depth) = self.state.history_depth();
         EventSnapshot {
             viewport: self.state.viewport(),
             auto_follow: self.state.auto_follow(),
@@ -1774,6 +1798,7 @@ impl KLineChartView {
             realtime_status: self.realtime_status.clone(),
             panes: self.layout.panes.clone(),
             maximized: self.maximized_pane,
+            history: (undo_depth > 0, redo_depth > 0, undo_depth, redo_depth),
         }
     }
 
@@ -1874,6 +1899,17 @@ impl KLineChartView {
                 previous.panes = panes;
             }
             previous.maximized = self.maximized_pane;
+        }
+        let (undo_depth, redo_depth) = self.state.history_depth();
+        let history = (undo_depth > 0, redo_depth > 0, undo_depth, redo_depth);
+        if previous.history != history {
+            events.push(ChartEvent::HistoryChanged {
+                can_undo: history.0,
+                can_redo: history.1,
+                undo_depth,
+                redo_depth,
+            });
+            previous.history = history;
         }
         events.extend(trailing);
         previous.viewport = viewport;
@@ -2384,8 +2420,140 @@ impl KLineChartView {
         self.state.active_overlay_tool()
     }
 
+    /// 当前 Overlay 编辑历史深度：`(可撤销条目数, 可重做条目数)`。
+    pub fn history_depth(&self) -> (usize, usize) {
+        self.state.history_depth()
+    }
+
+    /// 是否存在可撤销的 Overlay 历史条目（只报告历史栈能力，不包含弹窗/手势门禁）。
+    pub fn can_undo(&self) -> bool {
+        self.state.history_depth().0 > 0
+    }
+
+    /// 是否存在可重做的 Overlay 历史条目（只报告历史栈能力，不包含弹窗/手势门禁）。
+    pub fn can_redo(&self) -> bool {
+        self.state.history_depth().1 > 0
+    }
+
+    fn history_operation_blocked(&self) -> bool {
+        self.param_dialog.is_some()
+            || self.machine.has_active_pointer_session()
+            || self.gesture_transaction_active
+            || self.divider.is_dragging()
+    }
+
+    /// 撤销一步 Overlay 编辑。
+    ///
+    /// 参数弹窗打开、文本编辑中、活跃指针会话（拖动/画线/框选）或未结束的事务中
+    /// 返回 false 且不修改状态。成功时恢复 Overlay 与选择、清空活动工具，保留视口、
+    /// 十字光标与自动跟随，并派发 OverlaysChanged/SelectionChanged/HistoryChanged 等事件。
+    pub fn undo(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.history_operation_blocked() || !self.state.undo() {
+            return false;
+        }
+        self.after_history_action(cx);
+        true
+    }
+
+    /// 重做一步 Overlay 编辑；门禁与事件语义同 [`Self::undo`]。
+    pub fn redo(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.history_operation_blocked() || !self.state.redo() {
+            return false;
+        }
+        self.after_history_action(cx);
+        true
+    }
+
+    /// 清空 Overlay 撤销/重做历史；没有历史或处于事务中时返回 false。
+    pub fn clear_edit_history(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.clear_edit_history() {
+            return false;
+        }
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        true
+    }
+
+    /// 开启一个宿主 Overlay 编辑事务；事务内多个公开编辑 API 合并为一条历史。
+    pub fn begin_edit_transaction(&mut self) -> bool {
+        self.state.begin_edit_transaction()
+    }
+
+    /// 提交当前事务；返回是否确有事务被提交。仅当 Overlay 实际变化时压入一条历史并清空重做。
+    pub fn commit_edit_transaction(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.commit_edit_transaction() {
+            return false;
+        }
+        self.gesture_transaction_active = false;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        true
+    }
+
+    /// 取消当前事务并恢复事务基线；返回是否确有事务被取消。
+    pub fn cancel_edit_transaction(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.state.cancel_edit_transaction() {
+            return false;
+        }
+        self.gesture_transaction_active = false;
+        self.overlay_style_input = None;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+        true
+    }
+
+    fn after_history_action(&mut self, cx: &mut Context<Self>) {
+        self.overlay_style_input = None;
+        self.open_overlay_toolbar_group = None;
+        self.open_overlay_toolbar_group_from_hover = false;
+        self.open_overlay_toolbar_menu_index = None;
+        self.touch_overlay_gesture = None;
+        self.armed_brush_click = None;
+        self.scene_cache = None;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        cx.notify();
+        self.emit_chart_events();
+    }
+
+    fn begin_gesture_transaction(&mut self) {
+        if !self.gesture_transaction_active && self.state.begin_edit_transaction() {
+            self.gesture_transaction_active = true;
+        }
+    }
+
+    fn commit_gesture_transaction(&mut self) -> bool {
+        if !self.gesture_transaction_active {
+            return false;
+        }
+        self.gesture_transaction_active = false;
+        self.state.commit_edit_transaction()
+    }
+
+    fn cancel_gesture_transaction(&mut self) -> bool {
+        if !self.gesture_transaction_active {
+            return false;
+        }
+        self.gesture_transaction_active = false;
+        self.state.cancel_edit_transaction()
+    }
+
     /// 设置或取消活动画线工具；实际变化时重置交互暂态、清十字光标并请求重绘。
     pub fn set_overlay_tool(&mut self, tool: Option<OverlayKind>, cx: &mut Context<Self>) -> bool {
+        // 工具切换会丢弃正在进行的绘制/拖动：先取消手势事务并恢复基线，
+        // 再应用新的工具选择。
+        let cancelled_gesture = if self.gesture_transaction_active {
+            let restored = self.cancel_gesture_transaction();
+            self.machine.reset();
+            self.machine.clear_stale_draft();
+            self.scene_cache = None;
+            restored
+        } else {
+            false
+        };
         let cancels_session = tool.is_none()
             && matches!(
                 self.machine.interaction(),
@@ -2399,7 +2567,7 @@ impl KLineChartView {
             self.scene_cache = None;
         }
         let changed = self.state.apply(Action::SetOverlayTool(tool));
-        if changed || cancels_session {
+        if changed || cancels_session || cancelled_gesture {
             self.after_overlay_change(cx);
             return true;
         }
@@ -3121,6 +3289,9 @@ impl KLineChartView {
     }
 
     fn after_overlay_change(&mut self, cx: &mut Context<Self>) {
+        // 公开编辑 API 在手势进行中调用时，把手势已产生的编辑与会话一并提交，
+        // 随后重置指针暂态，避免事务悬挂。工具切换已在入口取消事务。
+        let _ = self.commit_gesture_transaction();
         // 仅在选中对象切换/消失/转为锁定时退出 hex 输入；删除其它对象或改样式不打断输入。
         let stale_hex_input = self.overlay_style_input.as_ref().is_some_and(|input| {
             self.state.selected_overlay() != Some(input.overlay_id)
@@ -3147,6 +3318,7 @@ impl KLineChartView {
         if let Some(id) = draft_id {
             let _ = self.state.apply(Action::DeleteOverlay(id));
         }
+        self.machine.clear_stale_draft();
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
@@ -3414,7 +3586,9 @@ impl KLineChartView {
         self.theme = envelope.theme_overrides.apply_to(&self.theme_base);
         self.theme_revision = self.theme_revision.wrapping_add(1);
         self.text_cache.clear();
+        self.gesture_transaction_active = false;
         self.machine.reset();
+        self.machine.clear_stale_draft();
         self.param_dialog = None;
         self.overlay_style_input = None;
         self.divider = DividerMachine::new();
@@ -3552,6 +3726,7 @@ impl KLineChartView {
         self.touch_overlay_gesture = None;
         self.armed_brush_click = None;
         let _ = self.divider.end();
+        let _ = self.cancel_gesture_transaction();
         // reset() 无法访问 ChartState；在 View 层同步删除正在绘制的草稿，避免工具切换/
         // 布局操作后留下一个未完成的 anchor 占位对象。
         let draft_id = match self.machine.interaction() {
@@ -3562,6 +3737,7 @@ impl KLineChartView {
         if let Some(id) = draft_id {
             let _ = self.state.apply(Action::DeleteOverlay(id));
         }
+        self.machine.clear_stale_draft();
         let _ = self.state.apply(Action::SetCrosshair(None));
     }
 
@@ -3955,7 +4131,11 @@ impl KLineChartView {
         self.param_dialog = Some(dialog);
         // 参数弹窗会隐藏样式面板，打开时同步退出 hex 输入态，避免关弹窗后旧缓冲复活。
         self.overlay_style_input = None;
+        let cancelled_gesture = self.cancel_gesture_transaction();
         self.machine.reset();
+        if cancelled_gesture {
+            self.machine.clear_stale_draft();
+        }
         let _ = self.state.apply(Action::SetCrosshair(None));
         self.ui_revision = self.ui_revision.wrapping_add(1);
         cx.notify();
@@ -4067,6 +4247,8 @@ impl KLineChartView {
             self.ui_revision = self.ui_revision.wrapping_add(1);
             cx.notify();
         }
+        let interaction_before = self.machine.interaction();
+        let history_before = self.state.history_depth();
         let outcome = match overlay_price_scale {
             Some(price_scale) => {
                 let overlay_context = OverlayInteractionContext {
@@ -4084,8 +4266,37 @@ impl KLineChartView {
                 .machine
                 .handle_layout_with_overlays(&self.state, &context, None, event),
         };
+        let overlay_gesture = |interaction: Interaction| {
+            matches!(
+                interaction,
+                Interaction::DrawingOverlay { .. } | Interaction::DraggingOverlay { .. }
+            )
+        };
+        if !overlay_gesture(interaction_before) && overlay_gesture(self.machine.interaction()) {
+            self.begin_gesture_transaction();
+        }
         let changed = self.state.apply_actions(outcome.actions);
-        if changed {
+        if self.gesture_transaction_active && !overlay_gesture(self.machine.interaction()) {
+            let cancel = matches!(
+                event,
+                InputEvent::Key {
+                    key: Key::Escape,
+                    ..
+                } | InputEvent::Leave
+                    | InputEvent::FocusLost
+                    | InputEvent::MouseDown {
+                        button: CoreMouseButton::Right,
+                        ..
+                    }
+            );
+            if cancel {
+                let _ = self.cancel_gesture_transaction();
+            } else {
+                let _ = self.commit_gesture_transaction();
+            }
+        }
+        let history_changed = history_before != self.state.history_depth();
+        if changed || history_changed {
             cx.notify();
         }
         let _ = self.note_viewport_transition(was_near_left_edge, cx);
@@ -4922,7 +5133,11 @@ impl KLineChartView {
             let solved = self.input_solved_layout();
             if let Some(index) = divider_at(&solved, position) {
                 if self.divider.begin(index, position.y, &solved) {
+                    let cancelled_gesture = self.cancel_gesture_transaction();
                     self.machine.reset();
+                    if cancelled_gesture {
+                        self.machine.clear_stale_draft();
+                    }
                     let _ = self.state.apply(Action::SetCrosshair(None));
                     let had_hovered = self.hovered_marker.take().is_some();
                     if had_hovered {

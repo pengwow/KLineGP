@@ -1,8 +1,8 @@
 #![cfg(feature = "gpui-test-support")]
 //! 0.7.0 Task 1：workspace v1 捕获、严格 JSON 编解码与校验。
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 use klinegp_core::indicator::{
@@ -17,8 +17,8 @@ use klinegp_core::{
     PriceScaleMode, Prim, Series, Theme, ThemeOverrides, TimeZoneOffset, YAxis, YAxisId, YAxisSide,
 };
 use klinegp_gpui::{
-    ChartConfig, KLineChartView, PaneInsert, RestoreOptions, RestoreReport, RestoreStrategy,
-    WORKSPACE_FORMAT_VERSION, WorkspaceEnvelope, WorkspaceError, apply_workspace,
+    ChartConfig, ChartEvent, KLineChartView, PaneInsert, RestoreOptions, RestoreReport,
+    RestoreStrategy, WORKSPACE_FORMAT_VERSION, WorkspaceEnvelope, WorkspaceError, apply_workspace,
     capture_workspace, deserialize_workspace, serialize_workspace,
 };
 use serde_json::{Value, json};
@@ -1215,4 +1215,44 @@ fn restore_clears_edit_state_and_does_not_touch_data_or_viewport(cx: &mut TestAp
         read(cx, &view, |view| view.hotkeys().clone()),
         hotkeys_before
     );
+}
+
+#[gpui::test]
+fn workspace_restore_clears_history_and_emits_history_changed(cx: &mut TestAppContext) {
+    let (view, cx) = rich_view(cx);
+    let envelope = read(cx, &view, capture_workspace);
+    view.update(cx, |view, cx| {
+        assert!(view.set_overlay_locked(OverlayId(1), true, cx));
+    });
+    assert_eq!(read(cx, &view, |view| view.history_depth()), (1, 0));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&events);
+    view.update(cx, |view, _| {
+        view.subscribe_chart_events(move |event| {
+            sink.lock().expect("events lock").push(event.clone());
+        });
+    });
+    let report = apply_strict(&view, cx, &envelope).expect("restore applies");
+    assert!(report.skipped_indicators.is_empty());
+    assert_eq!(read(cx, &view, |view| view.history_depth()), (0, 0));
+    assert!(!read(cx, &view, |view| view.can_undo()));
+    assert!(!read(cx, &view, |view| view.can_redo()));
+    let recorded = events.lock().expect("events lock").clone();
+    let history: Vec<_> = recorded
+        .iter()
+        .filter_map(|event| match event {
+            ChartEvent::HistoryChanged {
+                can_undo,
+                can_redo,
+                undo_depth,
+                redo_depth,
+            } => Some((*can_undo, *can_redo, *undo_depth, *redo_depth)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(history, vec![(false, false, 0, 0)]);
+    assert!(matches!(
+        recorded.last(),
+        Some(ChartEvent::HistoryChanged { .. })
+    ));
 }

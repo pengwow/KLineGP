@@ -372,13 +372,21 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
         .expect("create valid overlay");
     let changed = take_events(&events);
     match changed.as_slice() {
-        [ChartEvent::OverlaysChanged { overlays }] => {
+        [
+            ChartEvent::OverlaysChanged { overlays },
+            ChartEvent::HistoryChanged {
+                can_undo: true,
+                can_redo: false,
+                undo_depth: 1,
+                redo_depth: 0,
+            },
+        ] => {
             assert_eq!(overlays.len(), 1);
             assert_eq!(overlays[0].id, id);
             assert_eq!(overlays[0].kind, OverlayKind::HorizontalLine);
             assert_eq!(overlays[0].anchors.as_slice(), &[anchor]);
         }
-        other => panic!("create emits only OverlaysChanged, got {other:?}"),
+        other => panic!("create emits overlay list then first history entry, got {other:?}"),
     }
 
     let style = OverlayStyle {
@@ -391,8 +399,8 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     );
     let changed = take_events(&events);
     assert!(
-        matches!(changed.as_slice(), [ChartEvent::OverlaysChanged { overlays }] if overlays.len() == 1 && overlays[0].style == style),
-        "style update emits the changed overlay list: {changed:?}"
+        matches!(changed.as_slice(), [ChartEvent::OverlaysChanged { overlays }, ChartEvent::HistoryChanged { can_undo: true, can_redo: false, undo_depth: 2, redo_depth: 0 }] if overlays.len() == 1 && overlays[0].style == style),
+        "style update emits the changed overlay list then history: {changed:?}"
     );
 
     assert!(cx.update(|_, cx| { view.update(cx, |view, cx| view.select_overlay(id, cx)) }));
@@ -408,8 +416,8 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     );
     let changed = take_events(&events);
     assert!(
-        matches!(changed.as_slice(), [ChartEvent::OverlaysChanged { overlays }] if overlays.len() == 1 && overlays[0].locked),
-        "locking emits only the overlay list: {changed:?}"
+        matches!(changed.as_slice(), [ChartEvent::OverlaysChanged { overlays }, ChartEvent::HistoryChanged { can_undo: true, can_redo: false, undo_depth: 3, redo_depth: 0 }] if overlays.len() == 1 && overlays[0].locked),
+        "locking emits the overlay list then history: {changed:?}"
     );
     assert!(
         cx.update(|_, cx| { view.update(cx, |view, cx| view.set_overlay_locked(id, false, cx)) })
@@ -422,8 +430,8 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     let changed = take_events(&events);
     assert_eq!(
         changed.len(),
-        2,
-        "hide emits list then selection: {changed:?}"
+        3,
+        "hide emits list, selection then history: {changed:?}"
     );
     assert!(
         matches!(&changed[0], ChartEvent::OverlaysChanged { overlays } if overlays.len() == 1 && !overlays[0].visible),
@@ -436,13 +444,23 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
         },
         "second event clears the hidden selection"
     );
+    assert_eq!(
+        changed[2],
+        ChartEvent::HistoryChanged {
+            can_undo: true,
+            can_redo: false,
+            undo_depth: 5,
+            redo_depth: 0,
+        },
+        "third event reports the new history depth"
+    );
     assert!(
         cx.update(|_, cx| { view.update(cx, |view, cx| view.set_overlay_visible(id, true, cx)) })
     );
     let changed = take_events(&events);
     assert!(
-        matches!(changed.as_slice(), [ChartEvent::OverlaysChanged { overlays }] if overlays.len() == 1 && overlays[0].visible),
-        "showing again emits only the overlay list"
+        matches!(changed.as_slice(), [ChartEvent::OverlaysChanged { overlays }, ChartEvent::HistoryChanged { can_undo: true, can_redo: false, undo_depth: 6, redo_depth: 0 }] if overlays.len() == 1 && overlays[0].visible),
+        "showing again emits the overlay list then history"
     );
     assert!(cx.update(|_, cx| { view.update(cx, |view, cx| view.select_overlay(id, cx)) }));
     let _ = take_events(&events);
@@ -491,8 +509,8 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     let changed = take_events(&events);
     assert_eq!(
         changed.len(),
-        2,
-        "delete emits empty list then cleared selection: {changed:?}"
+        3,
+        "delete emits empty list, cleared selection then history: {changed:?}"
     );
     assert!(
         matches!(&changed[0], ChartEvent::OverlaysChanged { overlays } if overlays.is_empty()),
@@ -502,6 +520,15 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
         changed[1],
         ChartEvent::SelectionChanged {
             selected_overlay: None
+        }
+    );
+    assert_eq!(
+        changed[2],
+        ChartEvent::HistoryChanged {
+            can_undo: true,
+            can_redo: false,
+            undo_depth: 7,
+            redo_depth: 0,
         }
     );
 
@@ -515,10 +542,18 @@ fn overlay_list_style_selection_tool_lifecycle_emits_in_fixed_order(cx: &mut Tes
     .expect("replace overlays succeeds");
     let changed = take_events(&events);
     match changed.as_slice() {
-        [ChartEvent::OverlaysChanged { overlays }] => {
+        [
+            ChartEvent::OverlaysChanged { overlays },
+            ChartEvent::HistoryChanged {
+                can_undo: false,
+                can_redo: false,
+                undo_depth: 0,
+                redo_depth: 0,
+            },
+        ] => {
             assert_eq!(overlays.as_slice(), std::slice::from_ref(&replacement));
         }
-        other => panic!("replace emits only the new overlay list, got {other:?}"),
+        other => panic!("replace emits new overlay list then cleared history, got {other:?}"),
     }
 
     assert!(cx.update(|_, cx| { view.update(cx, |view, cx| view.clear_overlays(cx)) }));
