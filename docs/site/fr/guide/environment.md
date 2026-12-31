@@ -20,7 +20,7 @@ Pour un hôte qui dépend de la façade et ouvre une fenêtre native, le bloc de
 
 ```toml
 [dependencies]
-klinegp = "0.6.0"
+klinegp = "0.7.0"
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"] }
 ```

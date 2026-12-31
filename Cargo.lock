@@ -3049,7 +3049,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "klinegp"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "klinegp-core",
  "klinegp-gpui",
@@ -3059,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "klinegp-cli"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "klinegp-core",
  "klinegp-tui",
@@ -3068,7 +3068,7 @@ dependencies = [
 
 [[package]]
 name = "klinegp-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "proptest",
  "rustc-hash 2.1.5",
@@ -3081,7 +3081,7 @@ dependencies = [
 
 [[package]]
 name = "klinegp-gpui"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-channel",
  "gpui",
@@ -3096,7 +3096,7 @@ dependencies = [
 
 [[package]]
 name = "klinegp-tui"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "klinegp-core",
  "ratatui-core",

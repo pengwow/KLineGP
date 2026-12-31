@@ -15,7 +15,7 @@ description: インストール、データ、インジケーター、Overlay、
 
 ```toml
 [dependencies]
-klinegp = "0.6.0"
+klinegp = "0.7.0"
 gpui = "=0.3.0"
 ```
 

@@ -27,7 +27,7 @@ KLineGP est publié sur [crates.io](https://crates.io/crates/klinegp) sous licen
 
 ```toml
 [dependencies]
-klinegp = "0.6.0"
+klinegp = "0.7.0"
 gpui = "=0.3.0"
 ```
 
@@ -35,7 +35,7 @@ Pour utiliser uniquement les données, les indicateurs et la construction de sc�
 
 ```toml
 [dependencies]
-klinegp-core = "0.6.0"
+klinegp-core = "0.7.0"
 ```
 
 Référence de l’API : [docs.rs/klinegp](https://docs.rs/klinegp) et [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Historique des versions : [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

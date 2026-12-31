@@ -27,7 +27,7 @@ KLineGP는 Apache-2.0 라이선스로 [crates.io](https://crates.io/crates/kline
 
 ```toml
 [dependencies]
-klinegp = "0.6.0"
+klinegp = "0.7.0"
 gpui = "=0.3.0"
 ```
 
@@ -35,7 +35,7 @@ GPUI 없이 데이터, 지표, 씬 구성만 사용한다면 `klinegp-core`에�
 
 ```toml
 [dependencies]
-klinegp-core = "0.6.0"
+klinegp-core = "0.7.0"
 ```
 
 API 참조: [docs.rs/klinegp](https://docs.rs/klinegp) 및 [docs.rs/klinegp-core](https://docs.rs/klinegp-core). 버전 기록: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
