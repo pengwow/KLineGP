@@ -292,7 +292,9 @@ fn candidate_indices_for_pane(
 }
 
 fn label_rect_base(anchor: Point, side: MarkerSide, width: f64, height: f64, inner: Rect) -> Rect {
-    let max_left = inner.right() - width;
+    // 宽度恰好等于 inner.width 是允许的（只有 width > inner.width 才跳过）；此时
+    // 浮点减法可能让 inner.right() - width 比 inner.left() 小 1 ulp，直接 clamp 会 panic。
+    let max_left = (inner.right() - width).max(inner.left());
     let x = (anchor.x - width / 2.0).clamp(inner.left(), max_left);
     let top = match side {
         MarkerSide::Above => anchor.y - MARKER_ANCHOR_GAP - height,
@@ -1189,6 +1191,62 @@ mod tests {
             &[bar_marker(1, 2, MarkerSide::Above, "A")],
         );
         assert!(laid.is_empty());
+    }
+
+    #[test]
+    fn label_width_equal_to_inner_width_clamps_without_panicking() {
+        // 10 ASCII + 2 wide chars: text width 98.39999999999999 + 2*8 pad = 114.39999999999999.
+        // With plot.left = 10 (inner left = 14), plot.width = width + 8 makes the
+        // width > inner.width guard pass by exact equality, while
+        // inner.right() - width computes to 13.999999999999986 < 14.0.
+        let label = "ABCDEFGHIJ\u{6ce8}\u{5165}";
+        let width = text_width(label) + 2.0 * MARKER_BUBBLE_PAD_X;
+        let plot = Rect::new(10.0, 0.0, width + 2.0 * MARKER_EDGE_MARGIN, 300.0);
+        let inner = inner_plot(plot);
+        assert_eq!(inner.width, width, "label width must equal inner width");
+        assert!(
+            inner.right() - width < inner.left(),
+            "precondition: floating subtraction must fall below inner.left"
+        );
+
+        let pane = PaneLayout {
+            pane_id: PaneId(0),
+            outer: plot,
+            plot,
+            price_axis: Rect::new(plot.right(), plot.top(), 80.0, plot.height),
+            left_axis: Rect::new(plot.left(), plot.top(), 0.0, plot.height),
+        };
+        let solved = SolvedLayout {
+            panes: vec![pane],
+            x_axis: Rect::new(0.0, 300.0, 122.0, 20.0),
+            available: Rect::new(0.0, 0.0, 600.0, 1020.0),
+        };
+        let scales = vec![PaneAxisScales {
+            pane_id: PaneId(0),
+            axes: vec![AxisScale {
+                pane_id: PaneId(0),
+                axis_id: YAxisId::PRIMARY,
+                is_primary: true,
+                scale: scale(),
+                warning: None,
+            }],
+        }];
+
+        let frame = layout_marker_frame_panes(
+            &series(),
+            &viewport(),
+            &solved,
+            &scales,
+            &[bar_marker(1, 8, MarkerSide::Above, label)],
+            None,
+            None,
+        );
+        assert_eq!(frame.stats.skipped, 0);
+        assert_eq!(frame.bubbles.len(), 1);
+        assert_eq!(frame.bubbles[0].id, MarkerId(1));
+        // Exact-equality widths are not TooWide; the label clamps to inner.left().
+        assert_eq!(frame.bubbles[0].bubble_rect.left(), inner.left());
+        assert_eq!(frame.bubbles[0].bubble_rect.width, width);
     }
 
     #[test]

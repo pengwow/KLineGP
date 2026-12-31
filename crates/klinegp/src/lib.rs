@@ -1,7 +1,8 @@
 //! KLineGP 门面 crate。
 //!
 //! 负责重导出 `klinegp-core` 的纯计算 API 与 `klinegp-gpui` 的生产渲染适配层，并提供
-//! 带格式版本号的 Overlay JSON 持久化门面（`overlay_store`）；宿主可只依赖本 crate 获得
+//! 带格式版本号的 Overlay、Marker、剪贴板与工作区 JSON 持久化门面（`overlay_store`、
+//! `marker_store`、`clipboard_store`、`workspace_store`）；宿主可只依赖本 crate 获得
 //! 同一套 core/gpui 类型。
 
 pub mod clipboard_store;

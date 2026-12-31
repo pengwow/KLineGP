@@ -479,35 +479,44 @@ impl TuiApp {
             x: (f64::from(column - inner.x) + 0.5) * CELL_WIDTH,
             y: (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT,
         };
-        let hit = hit_marker_bubble(layout, point).or_else(|| {
-            // Dots are only 8px wide, so a cell-centre hit can miss a dot that
-            // straddles the 16px cell grid. Fall back to a Dot-only cell
-            // overlap so every visibly drawn dot has a hoverable cell without
-            // widening Bubble/Flag hit areas.
-            let cell = SceneRect::new(
-                f64::from(column - inner.x) * CELL_WIDTH,
-                f64::from(row - inner.y) * CELL_HEIGHT,
-                CELL_WIDTH,
-                CELL_HEIGHT,
-            );
-            layout
-                .bubbles
-                .iter()
-                .rev()
-                .filter(|bubble| bubble.shape == MarkerShape::Dot)
-                .find(|bubble| {
-                    bubble.bubble_rect.left() < cell.right()
-                        && cell.left() < bubble.bubble_rect.right()
-                        && bubble.bubble_rect.top() < cell.bottom()
-                        && cell.top() < bubble.bubble_rect.bottom()
+        let hit = {
+            let has_detail = |id: &MarkerId| {
+                self.markers
+                    .iter()
+                    .any(|marker| marker.id == *id && marker.detail.is_some())
+            };
+            // Filter by detail BEFORE the Dot fallback: a cell-centre hit on a
+            // detail-less Bubble/Flag must not block a detail-bearing Dot whose
+            // 8px rect overlaps the hovered cell.
+            hit_marker_bubble(layout, point)
+                .filter(|id| has_detail(id))
+                .or_else(|| {
+                    // Dots are only 8px wide, so a cell-centre hit can miss a dot that
+                    // straddles the 16px cell grid. Fall back to a Dot-only cell
+                    // overlap so every visibly drawn dot has a hoverable cell without
+                    // widening Bubble/Flag hit areas.
+                    let cell = SceneRect::new(
+                        f64::from(column - inner.x) * CELL_WIDTH,
+                        f64::from(row - inner.y) * CELL_HEIGHT,
+                        CELL_WIDTH,
+                        CELL_HEIGHT,
+                    );
+                    layout
+                        .bubbles
+                        .iter()
+                        .rev()
+                        .filter(|bubble| bubble.shape == MarkerShape::Dot)
+                        .find(|bubble| {
+                            has_detail(&bubble.id)
+                                && bubble.bubble_rect.left() < cell.right()
+                                && cell.left() < bubble.bubble_rect.right()
+                                && bubble.bubble_rect.top() < cell.bottom()
+                                && cell.top() < bubble.bubble_rect.bottom()
+                        })
+                        .map(|bubble| bubble.id)
                 })
-                .map(|bubble| bubble.id)
-        });
-        if let Some(id) = hit.filter(|id| {
-            self.markers
-                .iter()
-                .any(|marker| marker.id == *id && marker.detail.is_some())
-        }) {
+        };
+        if let Some(id) = hit {
             let mut changed = false;
             if self.hovered_marker != Some(id) {
                 self.hovered_marker = Some(id);
@@ -1634,8 +1643,9 @@ mod tests {
     }
 
     use klinegp_core::{
-        Bar, BarOutcome, ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape,
-        MarkerSide, MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, Point, Tick,
+        Bar, BarOutcome, ChartMarker, DataPoint, MARKER_ANCHOR_GAP, MARKER_DOT_DIAMETER,
+        MARKER_FLAG_HEIGHT, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape, MarkerSide,
+        MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, Point, Tick, index_to_x,
         y_to_price,
     };
 
@@ -2011,6 +2021,120 @@ mod tests {
             column: dot_column,
             row: outside_row,
         });
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn detail_less_shape_does_not_block_dot_cell_overlap_hover() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let inner = app.last_inner.expect("rendered inner area");
+        let plot = app.last_plot.expect("rendered main plot");
+        let price_scale = app.last_price_scale.expect("main price scale");
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        let bar = app.series().get(range.end - 1).expect("visible bar");
+        let anchor_x = index_to_x(&app.viewport(), (range.end - 1) as f64, plot);
+        let column = inner.x + (anchor_x / CELL_WIDTH).floor() as u16;
+        let row = inner.y + ((plot.y + plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        let center = cell_center(&app, column, row);
+
+        // A detail-less Flag whose final rect contains the hovered cell centre.
+        let flag_anchor_y = center.y + MARKER_ANCHOR_GAP + MARKER_FLAG_HEIGHT / 2.0;
+        let mut flag = pane_marker(
+            81,
+            PaneId(0),
+            MarkerAnchor::Point {
+                time_ms: bar.ts as f64,
+                price: y_to_price(&price_scale, flag_anchor_y, plot),
+                side: MarkerSide::Above,
+            },
+            "F",
+            MarkerShape::Flag,
+        );
+        flag.detail = None;
+        // A detail-bearing Dot shifted below the centre: its 8px rect strictly
+        // overlaps the cell but the cell centre lies outside the dot rect.
+        let dot_anchor_y = center.y + MARKER_DOT_DIAMETER / 2.0 + 3.0;
+        let dot = pane_marker(
+            82,
+            PaneId(0),
+            MarkerAnchor::Point {
+                time_ms: bar.ts as f64,
+                price: y_to_price(&price_scale, dot_anchor_y, plot),
+                side: MarkerSide::Above,
+            },
+            "D",
+            MarkerShape::Dot,
+        );
+        app.replace_markers(vec![flag.clone(), dot.clone()])
+            .expect("valid markers");
+        let _ = render_text(&mut app, 120, 36);
+        let layout = app.last_marker_layout.clone().expect("layout cached");
+        let placed_flag = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(81))
+            .expect("flag placed");
+        let placed_dot = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(82))
+            .expect("dot placed");
+        assert_eq!(placed_flag.shape, MarkerShape::Flag);
+        assert_eq!(placed_dot.shape, MarkerShape::Dot);
+        assert!(
+            placed_flag.bubble_rect.left() <= center.x
+                && center.x <= placed_flag.bubble_rect.right()
+                && placed_flag.bubble_rect.top() <= center.y
+                && center.y <= placed_flag.bubble_rect.bottom(),
+            "flag rect {flag:?} must contain the cell centre {center:?}",
+            flag = placed_flag.bubble_rect
+        );
+        assert!(
+            placed_dot.bubble_rect.left() < center.x + CELL_WIDTH / 2.0
+                && center.x - CELL_WIDTH / 2.0 < placed_dot.bubble_rect.right()
+                && placed_dot.bubble_rect.top() < center.y + CELL_HEIGHT / 2.0
+                && center.y - CELL_HEIGHT / 2.0 < placed_dot.bubble_rect.bottom(),
+            "dot rect {:?} must strictly overlap the hovered cell around {center:?}",
+            placed_dot.bubble_rect
+        );
+        assert!(
+            !(center.x >= placed_dot.bubble_rect.left()
+                && center.x <= placed_dot.bubble_rect.right()
+                && center.y >= placed_dot.bubble_rect.top()
+                && center.y <= placed_dot.bubble_rect.bottom()),
+            "cell centre must lie outside the dot rect"
+        );
+        assert_eq!(hit_marker_bubble(&layout, center), Some(MarkerId(81)));
+
+        let _ = app.handle_pointer(PointerInput::Leave);
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        assert_eq!(
+            app.hovered_marker(),
+            Some(MarkerId(82)),
+            "a detail-less shape centre hit must not block the detail-bearing Dot fallback"
+        );
+
+        // A detail-bearing Flag on the same cell centre still wins over the Dot.
+        let mut detailed_flag = flag.clone();
+        detailed_flag.detail = Some(MarkerDetail {
+            title: None,
+            summary: None,
+            lines: vec!["flag detail".to_owned()],
+        });
+        app.replace_markers(vec![detailed_flag, dot.clone()])
+            .expect("valid markers");
+        let _ = render_text(&mut app, 120, 36);
+        let _ = app.handle_pointer(PointerInput::Leave);
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        assert_eq!(app.hovered_marker(), Some(MarkerId(81)));
+
+        // Without any overlapping Dot, the detail-less centre hit clears hover.
+        app.replace_markers(vec![flag])
+            .expect("valid detail-less flag");
+        let _ = render_text(&mut app, 120, 36);
+        app.hovered_marker = Some(MarkerId(81));
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
         assert_eq!(app.hovered_marker(), None);
     }
 

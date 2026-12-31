@@ -31,7 +31,7 @@ pub const MARKER_BUBBLE_RADIUS: f64 = 11.0;
 pub const MARKER_ANCHOR_GAP: f64 = 8.0;
 /// 同侧相邻气泡的最小间距，逻辑 px。
 pub const MARKER_STACK_GAP: f64 = 4.0;
-/// 标记与主图 plot 边缘的最小内缩，逻辑 px。
+/// 标记与每个 pane 的 plot 边缘的最小内缩，逻辑 px。
 pub const MARKER_EDGE_MARGIN: f64 = 4.0;
 /// 标记引线宽度，逻辑 px。
 pub const MARKER_LEADER_WIDTH: f64 = 1.0;
