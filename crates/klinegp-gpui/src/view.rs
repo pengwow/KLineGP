@@ -66,7 +66,9 @@ use crate::event::{
     mouse_up_core, scroll_core,
 };
 use crate::hotkeys::{HotkeyAction, HotkeyBindings, HotkeyKey};
-use crate::link_group::ChartLinkGroup;
+use crate::link_group::{
+    ChartLinkGroup, LinkViewState, time_window_from_viewport, viewport_for_time_window,
+};
 use crate::marker_input::{MarkerClickOutcome, adjacent_marker, resolve_hover, resolve_left_click};
 use crate::overlay_style::{
     OverlayStyleEditorAction, OverlayStyleEditorLayout, apply_style_action,
@@ -639,6 +641,10 @@ pub struct KLineChartView {
     overlay_text_edit: Option<OverlayId>,
     /// 当前所属联动组句柄；未加入时为 None。组内只保存本视图的弱引用。
     link_group: Option<ChartLinkGroup>,
+    /// 最近一次与联动组交换的主 pane 时间窗口快照（用于变化检测与防回灌）。
+    link_state: Option<LinkViewState>,
+    /// 是否已在联动组内记录过首个有效快照；未初始化时只记录不广播。
+    link_initialized: bool,
 }
 
 /// 样式面板 hex 输入框的目标对象、临时文本缓冲与校验失败标记。
@@ -763,6 +769,8 @@ impl KLineChartView {
             overlay_clipboard: None,
             overlay_text_edit: None,
             link_group: None,
+            link_state: None,
+            link_initialized: false,
         }
     }
 
@@ -816,6 +824,7 @@ impl KLineChartView {
         self.first_frame_started_at = Some(Instant::now());
         cx.notify();
         self.emit_chart_events();
+        self.sync_link_group(cx);
     }
 
     /// 设置或清除当前序列的成交额列，并同步重建依赖它的指标。
@@ -993,6 +1002,7 @@ impl KLineChartView {
         cx.notify();
         self.spawn_load_task(loader, ticket, cx);
         self.emit_chart_events();
+        self.sync_link_group(cx);
     }
 
     /// 请求更早一页并前插；仅在已加载、仍有更早历史且无 older 请求在途时返回 true。
@@ -1092,6 +1102,7 @@ impl KLineChartView {
             }
         }
         self.emit_chart_events();
+        self.sync_link_group(cx);
         applied
     }
 
@@ -1812,15 +1823,112 @@ impl KLineChartView {
                 }
                 group.register(cx.weak_entity());
                 self.link_group = Some(group);
+                // 记录当前时间窗口作为基线：加入/换组不追溯同步已有视口。
+                self.link_state = self.current_link_state();
+                self.link_initialized = self.link_state.is_some();
                 true
             }
             None => match self.link_group.take() {
                 Some(old) => {
                     old.unregister(cx.entity_id());
+                    self.link_state = None;
+                    self.link_initialized = false;
                     true
                 }
                 None => false,
             },
+        }
+    }
+
+    /// 当前主 pane 的可见时间窗口快照；缺少有效主 pane plot 或换算非法时为 None。
+    fn current_link_state(&self) -> Option<LinkViewState> {
+        let plot = self
+            .last_solved
+            .as_ref()?
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id == PaneId(0))?
+            .plot;
+        let time_window = time_window_from_viewport(&self.series, &self.state.viewport(), plot)?;
+        Some(LinkViewState { time_window })
+    }
+
+    /// 本地变化后向联动组广播主 pane 时间窗口。
+    ///
+    /// 无组、已在联动同步轮次或尚无有效主 pane 时直接返回；未初始化时只记录首个有效
+    /// 快照而不广播（attach 不追溯）。已初始化但主 pane 暂时无有效 plot 时只清空快照、
+    /// 不广播，使主 pane 恢复后可触发一次同步。快照未变化时不广播；否则先更新自身快照
+    /// 再调用组入口（组入口内部有防回灌守卫且不持借用地更新对端）。
+    fn sync_link_group(&mut self, cx: &mut Context<Self>) {
+        let Some(group) = self.link_group.clone() else {
+            return;
+        };
+        if group.is_syncing() {
+            return;
+        }
+        let snapshot = self.current_link_state();
+        if !self.link_initialized {
+            if snapshot.is_some() {
+                self.link_state = snapshot;
+                self.link_initialized = true;
+            }
+            return;
+        }
+        let Some(snapshot) = snapshot else {
+            self.link_state = None;
+            return;
+        };
+        if self.link_state.as_ref() == Some(&snapshot) {
+            return;
+        }
+        self.link_state = Some(snapshot.clone());
+        group.sync_from(cx.entity_id(), snapshot, cx);
+    }
+
+    /// 应用联动组源视图的主 pane 时间窗口（内部联动应用入口）。
+    ///
+    /// 使用与正常视口路径相同的 `clamp_viewport`/`is_auto_follow` 逻辑，但直接写入
+    /// `ChartState`：不调用公开 `set_viewport` 的广播分支、不产生 `ViewportAction`、
+    /// 不递归调用 `sync_link_group`。源或目标缺少有效主 pane plot、空序列或换算失败时
+    /// 本次跳过该成员且不改状态/快照/事件；否则更新自身快照并仅在状态变化时 notify 与
+    /// 派发一次既有状态事件（通常是一条 `VisibleRangeChanged`）。
+    pub(crate) fn apply_linked_state(&mut self, origin: &LinkViewState, cx: &mut Context<Self>) {
+        let Some(plot) = self
+            .last_solved
+            .as_ref()
+            .and_then(|solved| solved.panes.iter().find(|pane| pane.pane_id == PaneId(0)))
+            .map(|pane| pane.plot)
+            .filter(|plot| plot.is_valid())
+        else {
+            return;
+        };
+        if self.series.is_empty() {
+            return;
+        }
+        let current = self.state.viewport();
+        let Some(next) = viewport_for_time_window(
+            &self.series,
+            plot,
+            current.right_padding_ratio,
+            origin.time_window,
+        ) else {
+            // 无效时间跨度或换算后的 bar_width 越界：跳过该成员，保留其状态与快照。
+            return;
+        };
+        let width = plot.width;
+        let clamped = clamp_viewport(next, self.series.len(), width);
+        let auto_follow = is_auto_follow(&clamped, self.series.len(), width);
+        let mut changed = false;
+        if clamped != current {
+            changed |= self.state.apply(Action::SetViewport(clamped));
+        }
+        changed |= self.state.apply(Action::SetAutoFollow(auto_follow));
+        // 对端把应用后的窗口记为自身快照，避免下一次触发把同一状态回灌给源。
+        self.link_state = self.current_link_state();
+        self.link_initialized = true;
+        if changed {
+            cx.notify();
+            self.emit_chart_events();
         }
     }
 
@@ -5002,6 +5110,7 @@ impl KLineChartView {
                 Vec::new()
             };
         self.emit_chart_events_with(trailing);
+        self.sync_link_group(cx);
         outcome.consumed
     }
 
@@ -5062,6 +5171,7 @@ impl KLineChartView {
             }
         }
         self.emit_chart_events();
+        self.sync_link_group(cx);
     }
 
     fn valid_plot_width(&self) -> Option<f64> {
@@ -5158,6 +5268,7 @@ impl KLineChartView {
             Vec::new()
         };
         self.emit_chart_events_with(trailing);
+        self.sync_link_group(cx);
         changed
     }
 
@@ -6741,6 +6852,7 @@ impl KLineChartView {
         };
         self.last_solved = Some(cached_solved.clone());
         self.emit_chart_events();
+        self.sync_link_group(cx);
         let font_family = self.config.font_family.clone();
         let shape_started = Instant::now();
         let mut shaped_texts = ShapedTextMap::new();
