@@ -1,13 +1,13 @@
 # Versions & Compatibility
 
-KLineGP follows Semantic Versioning. The current release is `0.7.0`; the first public release was `0.1.0` (2026-12-22). Because the version is still below 1.0, a minor release may include breaking API changes. This page explains the version policy and the source-level changes introduced by recent minor releases.
+KLineGP follows Semantic Versioning. The current release is `0.7.1`; the first public release was `0.1.0` (2026-12-22). Because the version is still below 1.0, a minor release may include breaking API changes. This page explains the version policy and the source-level changes introduced by recent minor releases.
 
 Install pins for the current release live in [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html) and stay aligned with the workspace Cargo manifest. The sections below are kept as permanent release notes so hosts can upgrade from the previous minor release or from older versions.
 
 ## Version policy
 
 - Releases follow `SemVer`. Before `1.0.0`, minor releases may include breaking API changes, and patch releases are reserved for fixes.
-- The current version is `0.7.0`; the first public version is `0.1.0` (released 2026-12-22).
+- The current version is `0.7.1`; the first public version is `0.1.0` (released 2026-12-22).
 - Release `0.2.0` (2026-12-25) added the read-only event-marker layer; its changes are documented below for hosts upgrading from earlier versions.
 - Version history and per-release notes live in the repository [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 - API signatures for the released version are published on [docs.rs/klinegp](https://docs.rs/klinegp) and [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
@@ -135,7 +135,7 @@ The `0.2.0` release adds the read-only event-marker layer, which introduces two 
 
 ## Upgrade steps
 
-1. Update the dependency versions. Use `klinegp = "0.7.0"` and pin `gpui = "=0.3.0"`; a host that only needs the computation kernel can depend on `klinegp-core = "0.7.0"` alone.
+1. Update the dependency versions. Use `klinegp = "0.7.1"` and pin `gpui = "=0.3.0"`; a host that only needs the computation kernel can depend on `klinegp-core = "0.7.1"` alone.
 2. Add wildcard arms (`_`) to downstream exhaustive matches on the `#[non_exhaustive]` enums: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` and `Period`.
 3. Replace integer casts on `Period` such as `period as u8` with an explicit `match`, `label()` or serde. Custom periods use `PeriodSpec` (`unit: PeriodUnit, span`) and the externally tagged JSON form `{"Custom": ...}`, while existing values such as `"Min1"` stay readable.
 4. Update full struct literals and exhaustive destructuring: add `volume_precision` on `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` on `ChartConfig` and `selected_overlays`/`marquee` on `ChartSceneInput`, or use `..Default::default()` (or a base such as `ChartConfig::single_pane()`) and `..` in patterns where applicable. For the 0.7.0 upgrade, also update `SelectionChanged` destructuring and exhaustive `HotkeyAction`/`ChartEvent` matches. New `SymbolMeta` and view methods are optional to adopt.

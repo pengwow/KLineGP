@@ -15,7 +15,7 @@ Un hôte qui dépend de la bibliothèque de graphique doit utiliser la même ver
 
 ```toml
 [dependencies]
-klinegp = "0.7.0"
+klinegp = "0.7.1"
 gpui = "=0.3.0"
 ```
 

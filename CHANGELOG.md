@@ -2,6 +2,14 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.7.1] - 2026-12-31
+
+### Changes
+
+- fix(gpui): keep host-modal text edit across focus loss (`f8429a3`)
+- docs(releasing): note multi-line extra_notes input handling (`604d792`)
+- docs: restore 0.7.0 compatibility changelog formatting (`3e4af1d`)
+
 ## [0.7.0] - 2026-12-31
 
 ### Changes
@@ -286,3 +294,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 [0.5.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.5.0
 [0.6.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.6.0
 [0.7.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.7.0
+[0.7.1]: https://github.com/pengwow/KLineGP/releases/tag/v0.7.1

@@ -20,7 +20,7 @@ Para um host que depende da fachada e abre uma janela nativa, o bloco de dependÃ
 
 ```toml
 [dependencies]
-klinegp = "0.7.0"
+klinegp = "0.7.1"
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"] }
 ```

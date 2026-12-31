@@ -15,7 +15,7 @@ Un anfitrión que depende de la biblioteca de gráficos debe usar la misma versi
 
 ```toml
 [dependencies]
-klinegp = "0.7.0"
+klinegp = "0.7.1"
 gpui = "=0.3.0"
 ```
 
