@@ -1,7 +1,8 @@
 //! 图表焦点内的可配置快捷键绑定。
 //!
 //! 默认不添加显式自定义绑定、保留原有方向键/翻页/缩放/Escape 行为，并提供隐式的
-//! 平台主修饰键编辑绑定（复制/剪切/粘贴/再制/全选）与 Delete/Backspace 批量删除。两类显式绑定：
+//! 平台主修饰键编辑绑定（复制/剪切/粘贴/再制/全选）、Delete/Backspace 批量删除与
+//! `[`/`]` 标记导航（PreviousMarker/NextMarker）。两类显式绑定：
 //! `with_binding` 映射到内置 `HotkeyAction` 并直接执行图表动作（同键下优先）；
 //! `with_custom_binding` 映射到应用自定义动作 id，命中后发出 `ChartEvent::CustomHotkey`。
 //! 也可通过 `with_builtin_enabled(false)` 关闭兜底的内置键处理（不影响两类显式绑定）。
@@ -140,6 +141,10 @@ pub enum HotkeyAction {
     DeleteSelectedOverlays,
     /// 切换深色/浅色基主题（保留主题覆盖）。
     ToggleTheme,
+    /// 固定并显示时间上前一个可导航的事件标记（默认 `[`；无目标时不消费该键）。
+    PreviousMarker,
+    /// 固定并显示时间上后一个可导航的事件标记（默认 `]`；无目标时不消费该键）。
+    NextMarker,
     /// 吞掉该键但不执行动作。
     Suppress,
 }
@@ -249,7 +254,8 @@ impl HotkeyBindings {
         Self::default()
     }
 
-    /// 当前平台的默认编辑绑定表：主修饰键 + C/X/V/D/A，以及 Delete/Backspace。
+    /// 当前平台的默认绑定表：主修饰键 + C/X/V/D/A、Delete/Backspace，以及
+    /// 无修饰键的 `[`（PreviousMarker）与 `]`（NextMarker）。
     ///
     /// 这些绑定不属于显式 [`Self::bindings`] 列表；View 在显式动作绑定与自定义绑定
     /// 均未命中后才查询，因此不会覆盖用户自定义绑定。每个按键组合只出现一次。
@@ -291,10 +297,20 @@ impl HotkeyBindings {
                 Modifiers::default(),
                 HotkeyAction::DeleteSelectedOverlays,
             ),
+            HotkeyBinding::new(
+                HotkeyKey::Character('['),
+                Modifiers::default(),
+                HotkeyAction::PreviousMarker,
+            ),
+            HotkeyBinding::new(
+                HotkeyKey::Character(']'),
+                Modifiers::default(),
+                HotkeyAction::NextMarker,
+            ),
         ]
     }
 
-    /// 查询当前平台默认编辑动作；关闭内置键处理后返回 `None`。
+    /// 查询当前平台默认键位动作（编辑键与 `[`/`]` 标记导航）；关闭内置键处理后返回 `None`。
     pub fn default_action_for(&self, key: HotkeyKey, modifiers: Modifiers) -> Option<HotkeyAction> {
         if !self.builtin_enabled {
             return None;
@@ -565,11 +581,88 @@ mod tests {
             "builtin_enabled(false) also disables default edits"
         );
         let defaults = HotkeyBindings::default_bindings();
-        assert_eq!(defaults.len(), 7);
+        assert_eq!(defaults.len(), 9);
         for (index, first) in defaults.iter().enumerate() {
             for second in &defaults[index + 1..] {
                 assert_ne!((first.key, first.modifiers), (second.key, second.modifiers));
             }
         }
+    }
+
+    #[test]
+    fn default_brackets_navigate_markers_and_respect_builtin_gate() {
+        let bindings = HotkeyBindings::new();
+        assert_eq!(
+            bindings.default_action_for(HotkeyKey::Character('['), Modifiers::default()),
+            Some(HotkeyAction::PreviousMarker)
+        );
+        assert_eq!(
+            bindings.default_action_for(HotkeyKey::Character(']'), Modifiers::default()),
+            Some(HotkeyAction::NextMarker)
+        );
+        assert_eq!(
+            bindings.action_for(HotkeyKey::Character('['), Modifiers::default()),
+            None,
+            "default brackets are not explicit bindings"
+        );
+        assert_eq!(
+            bindings.default_action_for(
+                HotkeyKey::Character(']'),
+                Modifiers {
+                    shift: true,
+                    ..Modifiers::default()
+                }
+            ),
+            None,
+            "modifiers must match exactly"
+        );
+
+        let disabled = HotkeyBindings::new().with_builtin_enabled(false);
+        for key in [HotkeyKey::Character('['), HotkeyKey::Character(']')] {
+            assert_eq!(
+                disabled.default_action_for(key, Modifiers::default()),
+                None,
+                "builtin_enabled(false) also disables default marker navigation"
+            );
+        }
+
+        let explicit = disabled.with_binding(
+            HotkeyKey::Character(']'),
+            Modifiers::default(),
+            HotkeyAction::NextMarker,
+        );
+        assert_eq!(
+            explicit.default_action_for(HotkeyKey::Character(']'), Modifiers::default()),
+            None
+        );
+        assert_eq!(
+            explicit.action_for(HotkeyKey::Character(']'), Modifiers::default()),
+            Some(HotkeyAction::NextMarker),
+            "explicit bindings still resolve with builtin disabled"
+        );
+
+        let overridden = HotkeyBindings::new().with_binding(
+            HotkeyKey::Character(']'),
+            Modifiers::default(),
+            HotkeyAction::PreviousMarker,
+        );
+        assert_eq!(
+            overridden.action_for(HotkeyKey::Character(']'), Modifiers::default()),
+            Some(HotkeyAction::PreviousMarker),
+            "explicit binding wins over the default bracket action"
+        );
+        assert_eq!(
+            overridden.default_action_for(HotkeyKey::Character(']'), Modifiers::default()),
+            Some(HotkeyAction::NextMarker),
+            "the default remains as the fallback before explicit lookup"
+        );
+        assert_eq!(
+            HotkeyKey::from_keystroke(&Keystroke::parse("[").expect("valid keystroke")),
+            Some(HotkeyKey::Character('['))
+        );
+        assert_eq!(
+            HotkeyKey::from_keystroke(&Keystroke::parse("]").expect("valid keystroke")),
+            Some(HotkeyKey::Character(']'))
+        );
     }
 }

@@ -4,7 +4,9 @@
 //! `hovered_marker` / `active_marker` 状态。
 
 use klinegp_core::geometry::Point;
-use klinegp_core::marker::{MarkerFrameLayout, MarkerId, hit_marker_bubble, hit_marker_card};
+use klinegp_core::marker::{
+    ChartMarker, MarkerAnchor, MarkerFrameLayout, MarkerId, hit_marker_bubble, hit_marker_card,
+};
 
 /// `active` 存在时左键点击的解析结果。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +70,51 @@ pub(crate) fn resolve_left_click(
         .unwrap_or(MarkerClickOutcome::PassThrough)
 }
 
+/// 在最近一次已布局且带详情的事件标记之间按锚点时间前后导航。
+///
+/// 候选来自 `layout.bubbles`（Bubble/Flag/Dot 三种形状同等参与），只保留宿主
+/// `markers` 中存在且 `detail.is_some()` 的标记；按锚点 `time_ms` 升序
+/// （`total_cmp`）、同时间按宿主列表下标稳定排序，跨所有 pane 统一排序。
+/// `active` 在候选中时取前/后一个并首尾循环；`active` 缺失、失效或不在候选中时
+/// `forward` 取第一个、否则取最后一个；候选为空返回 `None`。
+pub(crate) fn adjacent_marker(
+    markers: &[ChartMarker],
+    layout: &MarkerFrameLayout,
+    active: Option<MarkerId>,
+    forward: bool,
+) -> Option<MarkerId> {
+    let mut candidates: Vec<(f64, usize, MarkerId)> = layout
+        .bubbles
+        .iter()
+        .filter_map(|bubble| {
+            let (index, marker) = markers
+                .iter()
+                .enumerate()
+                .find(|(_, marker)| marker.id == bubble.id)?;
+            if marker.detail.is_none() {
+                return None;
+            }
+            let time_ms = match marker.anchor {
+                MarkerAnchor::Bar { time_ms, .. } | MarkerAnchor::Point { time_ms, .. } => time_ms,
+            };
+            Some((time_ms, index, marker.id))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let len = candidates.len();
+    let current = active.and_then(|id| candidates.iter().position(|item| item.2 == id));
+    let index = match (current, forward) {
+        (Some(index), true) => (index + 1) % len,
+        (Some(index), false) => (index + len - 1) % len,
+        (None, true) => 0,
+        (None, false) => len - 1,
+    };
+    Some(candidates[index].2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,7 +122,8 @@ mod tests {
     use klinegp_core::PaneId;
     use klinegp_core::geometry::Rect;
     use klinegp_core::marker::{
-        MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout, MarkerLayoutStats, MarkerShape,
+        ChartMarker, MarkerAnchor, MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout,
+        MarkerDetail, MarkerLayoutStats, MarkerShape, MarkerSide,
     };
 
     fn bubble(id: u64, rect: Rect) -> MarkerBubbleLayout {
@@ -187,6 +235,199 @@ mod tests {
         assert_eq!(
             resolve_left_click(&layout, point(300.0, 300.0), Some(MarkerId(1)), detail),
             MarkerClickOutcome::Dismiss
+        );
+    }
+
+    fn detailed_marker(id: u64, time_ms: f64, has_detail: bool, pane: PaneId) -> ChartMarker {
+        let marker = ChartMarker::new(
+            MarkerId(id),
+            MarkerAnchor::Bar {
+                time_ms,
+                side: MarkerSide::Above,
+            },
+            format!("M{id}"),
+        )
+        .expect("valid marker")
+        .with_pane(pane);
+        if has_detail {
+            marker.with_detail(MarkerDetail {
+                title: None,
+                summary: None,
+                lines: vec![format!("detail {id}")],
+            })
+        } else {
+            marker
+        }
+    }
+
+    fn shaped_bubble(id: u64, shape: MarkerShape) -> MarkerBubbleLayout {
+        let mut bubble = bubble(id, Rect::new(10.0, 10.0, 40.0, 22.0));
+        bubble.shape = shape;
+        bubble
+    }
+
+    fn layout_with_bubbles(ids: &[u64], shape: MarkerShape) -> MarkerFrameLayout {
+        MarkerFrameLayout {
+            bubbles: ids.iter().map(|&id| shaped_bubble(id, shape)).collect(),
+            card: None,
+            stats: MarkerLayoutStats::default(),
+        }
+    }
+
+    #[test]
+    fn adjacent_marker_orders_by_time_then_host_index_and_wraps() {
+        let markers = vec![
+            detailed_marker(3, 300.0, true, PaneId(0)),
+            detailed_marker(5, 100.0, true, PaneId(0)),
+            detailed_marker(1, 100.0, true, PaneId(0)),
+            detailed_marker(2, 200.0, true, PaneId(0)),
+            detailed_marker(4, 150.0, false, PaneId(0)),
+        ];
+        // 布局顺序（pane 顺序 / 形状）不决定导航顺序。
+        let layout = MarkerFrameLayout {
+            bubbles: vec![
+                shaped_bubble(2, MarkerShape::Bubble),
+                shaped_bubble(1, MarkerShape::Dot),
+                shaped_bubble(4, MarkerShape::Flag),
+                shaped_bubble(3, MarkerShape::Bubble),
+                shaped_bubble(5, MarkerShape::Flag),
+            ],
+            card: None,
+            stats: MarkerLayoutStats::default(),
+        };
+        // 排序：id5(100, 宿主下标 1)、id1(100, 宿主下标 2)、id2(200)、id3(300)。
+        assert_eq!(
+            adjacent_marker(&markers, &layout, None, true),
+            Some(MarkerId(5))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, None, false),
+            Some(MarkerId(3))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(5)), true),
+            Some(MarkerId(1)),
+            "same-anchor-time tie follows host-list index"
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(1)), true),
+            Some(MarkerId(2))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(2)), true),
+            Some(MarkerId(3))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(3)), true),
+            Some(MarkerId(5)),
+            "forward wraps from last to first"
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(5)), false),
+            Some(MarkerId(3)),
+            "backward wraps from first to last"
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(1)), false),
+            Some(MarkerId(5))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(2)), false),
+            Some(MarkerId(1))
+        );
+        // detail-less active 或陈旧 active 不在候选中 -> forward 第一个 / backward 最后一个。
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(4)), true),
+            Some(MarkerId(5))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(4)), false),
+            Some(MarkerId(3))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(99)), true),
+            Some(MarkerId(5))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(99)), false),
+            Some(MarkerId(3))
+        );
+    }
+
+    #[test]
+    fn adjacent_marker_excludes_unplaced_detail_less_and_hostless_bubbles() {
+        let markers = vec![
+            detailed_marker(1, 100.0, true, PaneId(0)),
+            detailed_marker(2, 200.0, false, PaneId(0)),
+            detailed_marker(3, 300.0, true, PaneId(0)),
+            detailed_marker(4, 400.0, true, PaneId(1)),
+        ];
+        let layout = MarkerFrameLayout {
+            bubbles: vec![
+                shaped_bubble(4, MarkerShape::Dot),
+                shaped_bubble(2, MarkerShape::Bubble),
+                shaped_bubble(1, MarkerShape::Flag),
+                shaped_bubble(99, MarkerShape::Bubble),
+            ],
+            card: None,
+            stats: MarkerLayoutStats::default(),
+        };
+        // id3 未布局；id2 无 detail；id99 没有宿主标记；三种形状的已布局候选同等参与。
+        assert_eq!(
+            adjacent_marker(&markers, &layout, None, true),
+            Some(MarkerId(1))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(1)), true),
+            Some(MarkerId(4))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(4)), true),
+            Some(MarkerId(1))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, Some(MarkerId(1)), false),
+            Some(MarkerId(4))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &layout, None, false),
+            Some(MarkerId(4))
+        );
+
+        let empty = MarkerFrameLayout::default();
+        assert_eq!(adjacent_marker(&markers, &empty, None, true), None);
+        assert_eq!(
+            adjacent_marker(&markers, &empty, Some(MarkerId(1)), false),
+            None
+        );
+
+        let only_detail_less = layout_with_bubbles(&[2], MarkerShape::Bubble);
+        assert_eq!(
+            adjacent_marker(&markers, &only_detail_less, None, true),
+            None
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &only_detail_less, Some(MarkerId(1)), false),
+            None
+        );
+
+        // 仅一个候选时前后都返回它自身。
+        let single = layout_with_bubbles(&[1], MarkerShape::Flag);
+        assert_eq!(
+            adjacent_marker(&markers, &single, Some(MarkerId(1)), true),
+            Some(MarkerId(1))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &single, Some(MarkerId(1)), false),
+            Some(MarkerId(1))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &single, None, true),
+            Some(MarkerId(1))
+        );
+        assert_eq!(
+            adjacent_marker(&markers, &single, None, false),
+            Some(MarkerId(1))
         );
     }
 }

@@ -66,7 +66,7 @@ use crate::event::{
     mouse_up_core, scroll_core,
 };
 use crate::hotkeys::{HotkeyAction, HotkeyBindings, HotkeyKey};
-use crate::marker_input::{MarkerClickOutcome, resolve_hover, resolve_left_click};
+use crate::marker_input::{MarkerClickOutcome, adjacent_marker, resolve_hover, resolve_left_click};
 use crate::overlay_style::{
     OverlayStyleEditorAction, OverlayStyleEditorLayout, apply_style_action,
     overlay_style_editor_layout,
@@ -2371,6 +2371,34 @@ impl KLineChartView {
         if self.active_marker.take().is_none() {
             return false;
         }
+        self.after_marker_state_change(cx);
+        true
+    }
+
+    /// 在最近一次已布局且带详情的标记间前后导航（默认绑定 `[` / `]`）。
+    ///
+    /// 没有场景缓存或没有可导航候选时返回 false，不改变状态、不派发事件；否则把
+    /// `active_marker` 设为相邻候选、清空 `hovered_marker`，并走既有
+    /// `after_marker_state_change` 收尾（递增 ui_revision，缓存 key 使下一帧重建，
+    /// 仅在一次 `MarkerInteractionChanged` 中反映真实状态变化）。只改标记交互状态，
+    /// 不写历史、不改 Overlay/视口/选择/工具/标记列表。
+    fn navigate_marker(&mut self, forward: bool, cx: &mut Context<Self>) -> bool {
+        let target = {
+            let Some(cache) = self.scene_cache.as_ref() else {
+                return false;
+            };
+            adjacent_marker(
+                &self.markers,
+                &cache.marker_layout,
+                self.active_marker,
+                forward,
+            )
+        };
+        let Some(target) = target else {
+            return false;
+        };
+        self.active_marker = Some(target);
+        self.hovered_marker = None;
         self.after_marker_state_change(cx);
         true
     }
@@ -6370,6 +6398,7 @@ impl KLineChartView {
     /// 平移类动作需要 `scroll_enabled`，缩放类动作需要 `zoom_enabled`，禁用时
     /// 返回 false 且不改视口/自动跟随；Cancel / DeleteSelectedOverlay / 编辑类动作 /
     /// ToggleTheme / Suppress 通常消费该键（活动指针会话中的批量删除除外）。
+    /// PreviousMarker / NextMarker 仅在存在可导航目标时消费该键并选中目标，无目标返回 false。
     /// 启用的导航/缩放动作仍经 `handle_input_event`
     /// 走原路径，自定义绑定保持“命中即消费”。
     fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) -> bool {
@@ -6446,6 +6475,8 @@ impl KLineChartView {
                 let _ = self.toggle_theme(cx);
                 None
             }
+            HotkeyAction::PreviousMarker => return self.navigate_marker(false, cx),
+            HotkeyAction::NextMarker => return self.navigate_marker(true, cx),
             HotkeyAction::Suppress => None,
         };
         if let Some(key) = navigation {
