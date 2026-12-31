@@ -27,7 +27,7 @@ KLineGP ist unter Apache-2.0 auf [crates.io](https://crates.io/crates/klinegp) v
 
 ```toml
 [dependencies]
-klinegp = "0.5.0"
+klinegp = "0.6.0"
 gpui = "=0.3.0"
 ```
 
@@ -35,7 +35,7 @@ Wenn Sie Daten, Indikatoren und Szenenaufbau ohne GPUI benötigen, hängen Sie a
 
 ```toml
 [dependencies]
-klinegp-core = "0.5.0"
+klinegp-core = "0.6.0"
 ```
 
 API-Referenz: [docs.rs/klinegp](https://docs.rs/klinegp) und [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Versionshistorie: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).

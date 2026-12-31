@@ -2,6 +2,22 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.6.0] - 2026-12-31
+
+### Changes
+
+- refactor: migrate justified lint allows to expect (`403b355`)
+- chore: upgrade Rust toolchain to 1.101.0 (`189817e`)
+- refactor: adopt recent Rust idioms in core, CLI and GPUI (`6c436d2`)
+- fix(docs): quote terminal frontmatter and sync skill reference (`0cbc3d4`)
+- style(tui): apply rustfmt to 0.6 TUI changes (`3c1e619`)
+- docs(tui): document the read-only analysis contract (`2bf9ef5`)
+- feat(tui): accept host-driven tick and bar updates (`ec3acca`)
+- feat(cli): add playback controls and read-only mouse (`95098de`)
+- feat(tui): add read-only pointer hover and selection (`5126dba`)
+- feat(tui): add keyboard crosshair and legend values (`cafd1f2`)
+- feat(tui): render host-provided overlays and markers read-only (`1eb5207`)
+
 ## [0.5.0] - 2026-12-29
 
 ### Changes
@@ -237,3 +253,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 [0.3.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.3.0
 [0.4.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.4.0
 [0.5.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.5.0
+[0.6.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.6.0

@@ -27,7 +27,7 @@ KLineGP 以 Apache-2.0 许可证发布在 [crates.io](https://crates.io/crates/k
 
 ```toml
 [dependencies]
-klinegp = "0.5.0"
+klinegp = "0.6.0"
 gpui = "=0.3.0"
 ```
 
@@ -35,7 +35,7 @@ gpui = "=0.3.0"
 
 ```toml
 [dependencies]
-klinegp-core = "0.5.0"
+klinegp-core = "0.6.0"
 ```
 
 API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) 与 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。版本历史见 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
