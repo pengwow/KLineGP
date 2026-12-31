@@ -72,12 +72,17 @@ pub(crate) fn resolve_left_click(
 mod tests {
     use super::*;
     use klinegp_core::OverlayColor;
+    use klinegp_core::PaneId;
     use klinegp_core::geometry::Rect;
-    use klinegp_core::marker::{MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout};
+    use klinegp_core::marker::{
+        MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout, MarkerLayoutStats, MarkerShape,
+    };
 
     fn bubble(id: u64, rect: Rect) -> MarkerBubbleLayout {
         MarkerBubbleLayout {
             id: MarkerId(id),
+            pane: PaneId(0),
+            shape: MarkerShape::Bubble,
             anchor: Point {
                 x: rect.x + rect.width / 2.0,
                 y: rect.bottom(),
@@ -103,6 +108,7 @@ mod tests {
                 lines: vec!["detail".to_owned()],
                 color: OverlayColor::Palette(0),
             }),
+            stats: MarkerLayoutStats::default(),
         }
     }
 

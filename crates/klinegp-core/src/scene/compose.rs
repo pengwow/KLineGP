@@ -12,7 +12,7 @@ use crate::axis_scale::{PaneAxisScales, resolve_indicator_axis_id};
 use crate::geometry::Rect;
 use crate::indicator::{IndicatorEntry, OutputDraw, OutputSpec};
 use crate::layout::{PaneKind, SolvedLayout, solve_y_axes};
-use crate::marker::{MarkerFrameLayout, layout_marker_frame};
+use crate::marker::layout_marker_frame_panes;
 use crate::scale::{PriceScale, Viewport};
 use crate::scene::{
     Layer, OverlayRenderContext, Prim, Scene, SceneBuilder, build_candles_with_style,
@@ -470,7 +470,6 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
         crosshair.map(|state| state.index),
         display_options,
     );
-    let mut marker_layout = MarkerFrameLayout::default();
     if main_visible && let (Some(plot), Some(price_scale)) = (primary_plot, primary_price_scale) {
         let overlay_context = OverlayRenderContext {
             price_axis: primary_price_axis,
@@ -500,20 +499,21 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
                 &price_axis_style,
             );
         }
-        // 浮层打开时只暂不产出详情卡（hovered 数据也隐藏），气泡照常绘制；active 状态保留在 View。
-        let card_hovered = marker_cards_allowed.then_some(hovered_marker).flatten();
-        let card_active = marker_cards_allowed.then_some(active_marker).flatten();
-        marker_layout = layout_marker_frame(
-            series,
-            viewport,
-            plot,
-            price_scale,
-            markers,
-            card_hovered,
-            card_active,
-        );
-        let _ = build_markers(&mut builder, &marker_layout, markers, plot, theme);
     }
+    // 浮层打开时只暂不产出详情卡（hovered 数据也隐藏），气泡照常绘制；active 状态保留在 View。
+    // 标记布局/构建不受 main_visible 限制：始终对所有生效 pane 计算（markers 为空时等价 no-op）。
+    let card_hovered = marker_cards_allowed.then_some(hovered_marker).flatten();
+    let card_active = marker_cards_allowed.then_some(active_marker).flatten();
+    let marker_layout = layout_marker_frame_panes(
+        series,
+        viewport,
+        solved,
+        axis_scales,
+        markers,
+        card_hovered,
+        card_active,
+    );
+    let _ = build_markers(&mut builder, &marker_layout, markers, solved, theme);
     if main_visible
         && let (Some(rect), Some(plot)) = (marquee, primary_plot)
         && plot.is_valid()

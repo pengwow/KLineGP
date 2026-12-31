@@ -72,12 +72,13 @@ pub use loader::{
 };
 pub use marker::{
     ChartMarker, MARKER_ANCHOR_GAP, MARKER_BUBBLE_HEIGHT, MARKER_BUBBLE_PAD_X,
-    MARKER_BUBBLE_RADIUS, MARKER_CARD_ACCENT_WIDTH, MARKER_CARD_MAX_WIDTH, MARKER_EDGE_MARGIN,
+    MARKER_BUBBLE_RADIUS, MARKER_CARD_ACCENT_WIDTH, MARKER_CARD_MAX_WIDTH, MARKER_DOT_DIAMETER,
+    MARKER_EDGE_MARGIN, MARKER_FLAG_HEIGHT, MARKER_FLAG_PAD_X, MARKER_FLAG_RADIUS,
     MARKER_FONT_SIZE, MARKER_LEADER_WIDTH, MARKER_STACK_GAP, MarkerAnchor, MarkerAnchorField,
     MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout, MarkerDetail, MarkerError,
-    MarkerFrameLayout, MarkerId, MarkerShape, MarkerSide, MarkerStyle, MarkerTextField,
-    hit_marker_bubble, hit_marker_card, layout_marker_bubbles, layout_marker_card,
-    layout_marker_frame, validate_markers,
+    MarkerFrameLayout, MarkerId, MarkerLayoutStats, MarkerShape, MarkerSide, MarkerStyle,
+    MarkerTextField, hit_marker_bubble, hit_marker_card, layout_marker_bubbles, layout_marker_card,
+    layout_marker_frame, layout_marker_frame_panes, validate_markers,
 };
 pub use overlay::{
     DataPoint, FIB_RETRACEMENT_LEVELS, FIBONACCI_EXTENSION_LEVELS, HexColorError,

@@ -40,14 +40,18 @@ pub fn hit_marker_card(layout: &MarkerFrameLayout, point: Point) -> Option<Marke
 mod tests {
     use super::*;
     use crate::geometry::Rect;
+    use crate::layout::PaneId;
+    use crate::marker::MarkerShape;
     use crate::marker::layout::{
-        MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout, MarkerFrameLayout,
+        MarkerBubbleLayout, MarkerCardKind, MarkerCardLayout, MarkerFrameLayout, MarkerLayoutStats,
     };
     use crate::overlay::OverlayColor;
 
     fn bubble(id: u64, rect: Rect) -> MarkerBubbleLayout {
         MarkerBubbleLayout {
             id: MarkerId(id),
+            pane: PaneId(0),
+            shape: MarkerShape::Bubble,
             anchor: Point {
                 x: rect.left() + rect.width / 2.0,
                 y: rect.bottom(),
@@ -69,6 +73,7 @@ mod tests {
                 bubble(2, Rect::new(20.0, 12.0, 30.0, 22.0)),
             ],
             card: None,
+            stats: MarkerLayoutStats::default(),
         };
         assert_eq!(
             hit_marker_bubble(&frame, Point { x: 15.0, y: 15.0 }),
@@ -97,6 +102,7 @@ mod tests {
                 lines: vec!["title".to_owned()],
                 color: OverlayColor::Palette(0),
             }),
+            stats: MarkerLayoutStats::default(),
         };
         assert_eq!(
             hit_marker_card(&frame, Point { x: 90.0, y: 50.0 }),

@@ -15,8 +15,8 @@ pub mod layout;
 pub use hit::{hit_marker_bubble, hit_marker_card};
 pub use layout::{
     MARKER_CARD_ACCENT_WIDTH, MARKER_CARD_MAX_WIDTH, MarkerBubbleLayout, MarkerCardKind,
-    MarkerCardLayout, MarkerFrameLayout, layout_marker_bubbles, layout_marker_card,
-    layout_marker_frame,
+    MarkerCardLayout, MarkerFrameLayout, MarkerLayoutStats, layout_marker_bubbles,
+    layout_marker_card, layout_marker_frame, layout_marker_frame_panes,
 };
 
 /// 标记气泡字号，逻辑 px。
@@ -35,6 +35,14 @@ pub const MARKER_STACK_GAP: f64 = 4.0;
 pub const MARKER_EDGE_MARGIN: f64 = 4.0;
 /// 标记引线宽度，逻辑 px。
 pub const MARKER_LEADER_WIDTH: f64 = 1.0;
+/// 圆点标记直径（Dot），逻辑 px。
+pub const MARKER_DOT_DIAMETER: f64 = 8.0;
+/// 紧凑标签标记高度（Flag），逻辑 px。
+pub const MARKER_FLAG_HEIGHT: f64 = 18.0;
+/// 紧凑标签标记左右内边距（Flag），逻辑 px。
+pub const MARKER_FLAG_PAD_X: f64 = 6.0;
+/// 紧凑标签标记圆角半径（Flag），逻辑 px。
+pub const MARKER_FLAG_RADIUS: f64 = 2.0;
 
 pub(crate) const MARKER_LABEL_MAX_CHARS: usize = 32;
 const MARKER_TITLE_MAX_CHARS: usize = 64;
