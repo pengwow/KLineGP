@@ -5,14 +5,14 @@ description: 版本策略与宿主升级指南，涵盖 0.8.0、0.7.0、0.4.0、
 
 # 版本与兼容
 
-KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.7.1`；首个公开版本是 `0.1.0`（2026-12-22）。由于版本仍在 1.0 以下，minor 版本可能包含破坏性 API 变化。本页说明版本策略以及近期 minor 版本引入的源码级变更。
+KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.8.0`；首个公开版本是 `0.1.0`（2026-12-22）。由于版本仍在 1.0 以下，minor 版本可能包含破坏性 API 变化。本页说明版本策略以及近期 minor 版本引入的源码级变更。
 
 当前发布版本的安装 pin 见[快速开始](getting-started.md)，并与工作区 Cargo 清单保持一致。下文各段作为永久版本记录保留，方便宿主从上一 minor 或更早版本升级。
 
 ## 版本策略
 
 - 版本遵循 `SemVer`。在 `1.0.0` 之前，minor 版本可能包含破坏性 API 变化，patch 版本只用于修复。
-- 当前版本为 `0.7.1`；首个公开版本为 `0.1.0`（2026-12-22 发布）。
+- 当前版本为 `0.8.0`；首个公开版本为 `0.1.0`（2026-12-22 发布）。
 - `0.2.0`（2026-12-25 发布）新增了只读事件标记层；下文保留其变更说明，供从更早版本升级的宿主参考。
 - 版本历史与各版本说明见仓库 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
 - 已发布版本的 API 签名见 [docs.rs/klinegp](https://docs.rs/klinegp) 与 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。
@@ -154,7 +154,7 @@ let config = ChartConfig {
 
 ## 升级步骤
 
-1. 更新依赖版本：使用 `klinegp = "0.7.1"` 并固定 `gpui = "=0.3.0"`；只需要计算内核的宿主可以只依赖 `klinegp-core = "0.7.1"`。
+1. 更新依赖版本：使用 `klinegp = "0.8.0"` 并固定 `gpui = "=0.3.0"`；只需要计算内核的宿主可以只依赖 `klinegp-core = "0.8.0"`。
 2. 为 0.8.0 升级：为 `ChartMarker` 结构体字面量补上 `pane`，将 `MarkerStyle` 值改写为 `{ color, shape }`（示例代码中 `MarkerStyle { color_index: n }` 变为 `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`），更新 `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` 字面量与解构，并在穷尽的 `HotkeyAction` match 中覆盖 `PreviousMarker`/`NextMarker`（该枚举是 `#[non_exhaustive]`）。`marker_store` 与 `ChartLinkGroup` 可按需接入。
 3. 为 `#[non_exhaustive]` 枚举 `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 的下游穷尽 match 增加通配分支（`_`）。
 4. 把 `Period` 的整数转换（如 `period as u8`）改为显式 `match`、`label()` 或 serde。自定义周期使用 `PeriodSpec`（`unit: PeriodUnit, span`）与外部标签 JSON 形式 `{"Custom": ...}`，`"Min1"` 等既有值仍可读取。

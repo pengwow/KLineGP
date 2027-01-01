@@ -5,14 +5,14 @@ description: Política de versões e guia de atualização do host cobrindo as m
 
 # Versões e compatibilidade
 
-O KLineGP segue o versionamento semântico. A versão atual é `0.7.1`; a primeira versão pública foi `0.1.0` (2026-12-22). Como a versão ainda está abaixo de 1.0, uma versão menor pode incluir mudanças incompatíveis de API. Esta página explica a política de versões e as mudanças em nível de código-fonte introduzidas pelas versões menores recentes.
+O KLineGP segue o versionamento semântico. A versão atual é `0.8.0`; a primeira versão pública foi `0.1.0` (2026-12-22). Como a versão ainda está abaixo de 1.0, uma versão menor pode incluir mudanças incompatíveis de API. Esta página explica a política de versões e as mudanças em nível de código-fonte introduzidas pelas versões menores recentes.
 
 Os pins de instalação da versão atual estão em [Primeiros passos](getting-started.md) e permanecem alinhados com o manifesto Cargo do workspace. As seções abaixo são mantidas como notas de versão permanentes para que os hosts possam atualizar a partir da versão menor anterior ou de versões mais antigas.
 
 ## Política de versões
 
 - As versões seguem `SemVer`. Antes de `1.0.0`, versões menores podem incluir mudanças incompatíveis de API, e versões de correção são reservadas para fixes.
-- A versão atual é `0.7.1`; a primeira versão pública é `0.1.0` (lançada em 2026-12-22).
+- A versão atual é `0.8.0`; a primeira versão pública é `0.1.0` (lançada em 2026-12-22).
 - A versão `0.2.0` (2026-12-25) adicionou a camada de marcadores de eventos somente leitura; suas mudanças estão documentadas abaixo para hosts que atualizam de versões anteriores.
 - O histórico de versões e as notas por versão ficam no [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) do repositório.
 - As assinaturas de API da versão lançada são publicadas em [docs.rs/klinegp](https://docs.rs/klinegp) e [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
@@ -154,7 +154,7 @@ A versão `0.2.0` acrescenta a camada de marcadores de eventos somente leitura, 
 
 ## Etapas de atualização
 
-1. Atualize as versões das dependências. Use `klinegp = "0.7.1"` e fixe `gpui = "=0.3.0"`; um host que só precisa do núcleo de cálculo pode depender apenas de `klinegp-core = "0.7.1"`.
+1. Atualize as versões das dependências. Use `klinegp = "0.8.0"` e fixe `gpui = "=0.3.0"`; um host que só precisa do núcleo de cálculo pode depender apenas de `klinegp-core = "0.8.0"`.
 2. Para a atualização 0.8.0, adicione `pane` aos literais de struct `ChartMarker`, reescreva os valores de `MarkerStyle` para `{ color, shape }` (no código de exemplo `MarkerStyle { color_index: n }` se torna `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), atualize literais e desestruturações de `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout`, e cubra `PreviousMarker`/`NextMarker` em correspondências exaustivas de `HotkeyAction` (o enum é `#[non_exhaustive]`). `marker_store` e `ChartLinkGroup` são opcionais de adotar.
 3. Adicione braços curingas (`_`) às correspondências exaustivas no código downstream sobre os enums `#[non_exhaustive]`: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period`.
 4. Substitua conversões inteiras em `Period` como `period as u8` por um `match` explícito, `label()` ou serde. Períodos personalizados usam `PeriodSpec` (`unit: PeriodUnit, span`) e a forma JSON com tag externa `{"Custom": ...}`, enquanto valores existentes como `"Min1"` continuam legíveis.

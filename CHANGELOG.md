@@ -2,6 +2,49 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.8.0] - 2027-01-01
+
+### Changes
+
+- fix(markers): guard label clamp and TUI dot hover fallback (`953c08d`)
+- docs(i18n): mirror hotkey and TUI hover fixes (`e2582e4`)
+- docs: fix hotkey API references and TUI dot hit wording (`59b7d7c`)
+- fix(marker-store): satisfy clippy in test table type (`6d75db3`)
+- docs: clarify TUI marker hover is state-only (`7623ce9`)
+- docs(i18n): mirror 0.8 documentation in seven locales (`8d56b47`)
+- fix(tui): make dot markers hoverable across cells (`0d2669e`)
+- docs: document 0.8 markers and chart linking (`dc88b73`)
+- feat(gpui): sync linked crosshairs by bar time (`cfabee3`)
+- fix(gpui): satisfy clippy in marker navigation helper (`c26c19c`)
+- feat(gpui): sync linked viewports by time window (`8eacf76`)
+- feat(gpui): add ChartLinkGroup membership (`f110bbe`)
+- feat(marker-store): add versioned marker JSON facade (`c4709b4`)
+- feat(gpui): add keyboard navigation between markers (`356107d`)
+- feat(tui): render multi-pane marker shapes (`6db51ea`)
+- feat(gpui): expose multi-pane marker layout stats (`8e29568`)
+- feat(core): lay out marker shapes across panes with stats (`776876d`)
+- feat(core): add marker shapes, panes and overlay colours (`4399069`)
+
+### Compatibility
+
+0.8.0 is a pre-1.0 minor release with source-level changes. There are no new runtime dependencies, no IANA/DST support, and no migration for existing Overlay or workspace JSON.
+
+- `ChartMarker` gains `pane: PaneId` (default `PaneId(0)`; set it with `with_pane`). Update full struct literals or exhaustive destructuring, or construct markers with `ChartMarker::new`. `pane` is not a `MarkerError` case; layout skips panes outside the effective layout.
+- `MarkerStyle` changes from `{ color_index: u8 }` to `{ color: OverlayColor, shape: MarkerShape }`. `MarkerStyle::default()` remains `OverlayColor::Palette(0)` + `MarkerShape::Bubble`. Migrate `MarkerStyle { color_index: n }` to `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`; custom RGBA (`OverlayColor::Custom(Color)`) is now accepted.
+- Layout types: `MarkerBubbleLayout.color_index` becomes `color: OverlayColor` and the struct gains `pane` and `shape`; `MarkerCardLayout.color_index` becomes `color`; `MarkerFrameLayout` gains `stats: MarkerLayoutStats`. `MarkerShape`, `MarkerLayoutStats` and `layout_marker_frame_panes` are new public items; `layout_marker_frame`/`layout_marker_bubbles` remain single-pane `PaneId(0)` wrappers and `layout_marker_card` keeps its signature. Update external literals and destructuring.
+- `HotkeyAction` appends `PreviousMarker` and `NextMarker` (the enum is `#[non_exhaustive]`; external matches need new arms or `_`). Default unmodified `[`/`]` bindings are part of `HotkeyBindings::default_bindings()` and the implicit default layer, gated by `builtin_enabled`; explicit `with_binding` overrides still win. Navigation emits only the existing `MarkerInteractionChanged` and does not consume the key when there is no placed, detail-bearing target.
+- New `klinegp::marker_store` v1 facade: `MARKER_FORMAT_VERSION = 1`, `MarkerEnvelope`, `MarkerEnvelopeError`, `serialize_markers` and `deserialize_markers` (also re-exported at the crate root). Format v1 is new and has no earlier version.
+- New GPUI API: `ChartLinkGroup` (`klinegp-gpui`, re-exported by `klinegp`), `KLineChartView::link_group()` and `set_link_group(Option<ChartLinkGroup>, cx) -> bool`. It is opt-in, host-created and not supported by the TUI.
+- Unchanged: `ChartEvent` still has 16 variants (none added for marker navigation or linking; `MarkersChanged` carries the extended `ChartMarker`); `overlay_store` v1/v2 and `workspace_store` v1 formats and behavior are unchanged and markers are not added to workspace snapshots; `ChartConfig` is unchanged.
+
+### Added
+
+- Event markers 2.0: multi-pane `ChartMarker.pane`; `MarkerShape::{Bubble, Dot, Flag}`; `MarkerStyle { color: OverlayColor, shape: MarkerShape }`; per-pane, per-side avoidance in host list order for Bubble/Flag with Dot excluded; skip categories and invariants in `MarkerLayoutStats`; `KLineChartView::marker_layout_stats()`; `layout_marker_frame_panes` multi-pane layout entry with `solve_layout`/`PaneAxisScales`.
+- Keyboard marker navigation: `HotkeyAction::{PreviousMarker, NextMarker}` with default `[`/`]` bindings; time-ordered wrapping navigation across panes among placed markers with detail; sets the active marker, clears hover and emits one `MarkerInteractionChanged`.
+- Marker persistence: strict `marker_store` v1 JSON (`{"version":1,"markers":[...]}`) with a single validation pass (per-index marker validation then duplicate-id check), unknown-field/enum rejection and no partial output; `MarkerEnvelope` and `MarkerEnvelopeError`.
+- GPUI view linking: `ChartLinkGroup` cloneable shared handle with weak members and `member_count()`; `KLineChartView::link_group()` / `set_link_group()`; main-pane visible time window and crosshair sync by time across periods (containing-bar crosshair mapping, `[MIN_BAR_WIDTH, MAX_BAR_WIDTH]` guard, peers apply silently through their normal state path without `ViewportAction` or feedback loops).
+- TUI: multi-pane marker layout and hit-testing for Bubble/Dot/Flag and palette or custom RGBA colours via the shared core scene. Fixed detail cards, keyboard marker navigation and `ChartLinkGroup` remain GPUI-only; `marker_store` is host-side only and not wired into the CLI/TUI.
+
 ## [0.7.1] - 2026-12-31
 
 ### Changes
@@ -295,3 +338,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 [0.6.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.6.0
 [0.7.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.7.0
 [0.7.1]: https://github.com/pengwow/KLineGP/releases/tag/v0.7.1
+[0.8.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.8.0

@@ -24,6 +24,6 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-klinegp-core = { version = "0.7.1", path = "../klinegp-core" }
-klinegp-tui = { version = "0.7.1", path = "../klinegp-tui", features = ["app"] }
+klinegp-core = { version = "0.8.0", path = "../klinegp-core" }
+klinegp-tui = { version = "0.8.0", path = "../klinegp-tui", features = ["app"] }
 ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }

@@ -24,7 +24,7 @@ gpui-test-support = ["gpui/test-support"]
 p17-present-probe = ["gpui/profiler"]
 
 [dependencies]
-klinegp-core = { version = "0.7.1", path = "../klinegp-core" }
+klinegp-core = { version = "0.8.0", path = "../klinegp-core" }
 gpui = "=0.3.0"
 async-channel = "2"
 smol_str = "0.3"

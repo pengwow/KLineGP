@@ -5,14 +5,14 @@ description: 버전 정책과 호스트 업그레이드 가이드. 0.8.0, 0.7.0,
 
 # 버전과 호환성
 
-KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.7.1`이며 첫 공개 릴리스는 `0.1.0`(2026-12-22)이었습니다. 버전이 아직 1.0 미만이므로 마이너 릴리스에 파괴적 API 변경이 포함될 수 있습니다. 이 페이지에서는 버전 정책과 최근 마이너 릴리스에서 도입된 소스 수준 변경을 설명합니다.
+KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.8.0`이며 첫 공개 릴리스는 `0.1.0`(2026-12-22)이었습니다. 버전이 아직 1.0 미만이므로 마이너 릴리스에 파괴적 API 변경이 포함될 수 있습니다. 이 페이지에서는 버전 정책과 최근 마이너 릴리스에서 도입된 소스 수준 변경을 설명합니다.
 
 현재 릴리스의 설치 pin은 [시작하기](getting-started.md)에 있으며 워크스페이스 Cargo 매니페스트와 일치합니다. 아래 각 절은 영구적인 릴리스 노트로 유지되어 호스트가 이전 마이너 릴리스나 더 오래된 버전에서 업그레이드할 수 있게 합니다.
 
 ## 버전 정책
 
 - 릴리스는 `SemVer`를 따릅니다. `1.0.0` 이전에는 마이너 릴리스에 파괴적 API 변경이 포함될 수 있으며 패치 릴리스는 수정용으로 예약됩니다.
-- 현재 버전은 `0.7.1`이며 첫 공개 버전은 `0.1.0`(2026-12-22 릴리스)입니다.
+- 현재 버전은 `0.8.0`이며 첫 공개 버전은 `0.1.0`(2026-12-22 릴리스)입니다.
 - `0.2.0`(2026-12-25 릴리스)은 읽기 전용 이벤트 마커 레이어를 추가했습니다. 더 이전 버전에서 업그레이드하는 호스트를 위해 해당 변경 내용을 아래에 보관합니다.
 - 버전 기록과 릴리스별 노트는 저장소 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)에 있습니다.
 - 릴리스된 버전의 API 시그니처는 [docs.rs/klinegp](https://docs.rs/klinegp)와 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)에 게시되어 있습니다.
@@ -154,7 +154,7 @@ let config = ChartConfig {
 
 ## 업그레이드 단계
 
-1. 의존성 버전을 업데이트합니다. `klinegp = "0.7.1"`을 사용하고 `gpui = "=0.3.0"`을 고정하세요. 계산 커널만 필요한 호스트는 `klinegp-core = "0.7.1"`에만 의존해도 됩니다.
+1. 의존성 버전을 업데이트합니다. `klinegp = "0.8.0"`을 사용하고 `gpui = "=0.3.0"`을 고정하세요. 계산 커널만 필요한 호스트는 `klinegp-core = "0.8.0"`에만 의존해도 됩니다.
 2. 0.8.0 업그레이드의 경우 `ChartMarker` 구조체 리터럴에 `pane`을 추가하고, `MarkerStyle` 값을 `{ color, shape }`로 고치고(예제 코드에서 `MarkerStyle { color_index: n }`은 `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`이 됨), `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` 리터럴과 구조 분해를 업데이트하며, 완전한 `HotkeyAction` match에서 `PreviousMarker`/`NextMarker`를 처리하세요(열거형은 `#[non_exhaustive]`). `marker_store`와 `ChartLinkGroup`은 선택적으로 도입할 수 있습니다.
 3. `#[non_exhaustive]`가 된 enum(`ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw`, `Period`)에 대한 하류 코드의 완전한 match에 와일드카드 암(`_`)을 추가합니다.
 4. `period as u8` 같은 `Period`의 정수 캐스트를 명시적 `match`, `label()` 또는 serde로 바꿉니다. 사용자 정의 주기는 `PeriodSpec`(`unit: PeriodUnit, span`)과 외부 태그 형식 JSON `{"Custom": ...}`을 사용하며 `"Min1"` 같은 기존 값은 계속 읽을 수 있습니다.

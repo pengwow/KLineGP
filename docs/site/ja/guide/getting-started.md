@@ -27,7 +27,7 @@ KLineGP は Apache-2.0 ライセンスで [crates.io](https://crates.io/crates/k
 
 ```toml
 [dependencies]
-klinegp = "0.7.1"
+klinegp = "0.8.0"
 gpui = "=0.3.0"
 ```
 
@@ -35,7 +35,7 @@ GPUI を使わずにデータ、インジケーター、シーン構築のみを
 
 ```toml
 [dependencies]
-klinegp-core = "0.7.1"
+klinegp-core = "0.8.0"
 ```
 
 API リファレンス：[docs.rs/klinegp](https://docs.rs/klinegp) と [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。バージョン履歴：[CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。

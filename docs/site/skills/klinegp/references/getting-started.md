@@ -22,7 +22,7 @@ KLineGP is published on [crates.io](https://crates.io/crates/klinegp) under Apac
 
 ```toml
 [dependencies]
-klinegp = "0.7.1"
+klinegp = "0.8.0"
 gpui = "=0.3.0"
 ```
 
@@ -30,7 +30,7 @@ For data, indicators, and scene construction without GPUI, depend on `klinegp-co
 
 ```toml
 [dependencies]
-klinegp-core = "0.7.1"
+klinegp-core = "0.8.0"
 ```
 
 API reference: [docs.rs/klinegp](https://docs.rs/klinegp) and [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Version history: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
