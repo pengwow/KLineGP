@@ -28,7 +28,7 @@ Web 预览是基于 GPUI Web/WebAssembly 的静态构建，面向支持 WebGPU �
 - **视图联动（GPUI）：** `ChartLinkGroup` 按时间在成员 `KLineChartView` 之间同步主窗格可见时间窗口与十字光标，支持跨周期视图；成员只持弱引用，加入组不会追溯同步，对端静默应用且不产生回灌。TUI 不支持。
 - **宿主集成：** 多条独立 Y 轴、中英文界面、深/浅主题、可注入的刻度与 tooltip 格式化器、图表事件、快捷键，以及已求解场景的 SVG 导出。
 - **数据与规模：** 已收盘与正在形成的 bar、经 `DataLoader` 的异步历史加载、经 `push_tick` 的 tick 合并、四档 LOD 与 64-bar 块摘要，支撑大序列。
-- **终端图表：** `klinegp-tui` 把共享的 core 场景映射到 `ratatui-core` 缓冲，支持 truecolor/256/16/mono、CJK 宽度文本与 mono 形状冗余；`klinegp-cli` 提供两窗格图表、合成/CSV 输入、键盘平移/缩放/跟随/重置、带图例数值与 tooltip 的键盘十字光标、只读鼠标悬停/Overlay 选择、播放/速度/主题/周期/重置控制与 `--once`/`--ansi` 快照。宿主可通过 `replace_overlays`/`replace_markers` 提供只读 Overlay 与 Marker，并用 `apply_tick`/`apply_bar` 推送更新。自 0.8.0 起 TUI 经共享 core 场景布局并命中测试多窗格标记，支持 `Bubble`/`Dot`/`Flag` 形状与调色板/自定义 RGBA 颜色；固定 Marker 详情卡、键盘标记导航与 `ChartLinkGroup` 联动仅 GPUI 支持，`marker_store` 为宿主侧持久化门面。Overlay 与 Marker 仍归宿主所有：不支持编辑、参数弹窗或内置实时行情。
+- **终端图表：** `klinegp-tui` 把共享的 core 场景映射到 `ratatui-core` 缓冲，支持 truecolor/256/16/mono、CJK 宽度文本与 mono 形状冗余；`klinegp-cli` 提供两窗格图表、合成/CSV 输入、键盘平移/缩放/跟随/重置、带图例数值与 tooltip 的键盘十字光标、只读鼠标悬停/Overlay 选择、播放/速度/主题/周期/重置控制与 `--once`/`--ansi` 快照。宿主可通过 `replace_overlays`/`replace_markers` 提供只读 Overlay 与 Marker，并用 `apply_tick`/`apply_bar` 推送更新。TUI 经共享 core 场景布局并命中测试多窗格标记，支持 `Bubble`/`Dot`/`Flag` 形状与调色板/自定义 RGBA 颜色；固定 Marker 详情卡、键盘标记导航与 `ChartLinkGroup` 联动仅 GPUI 支持，`marker_store` 为宿主侧持久化门面。Overlay 与 Marker 仍归宿主所有：不支持编辑、参数弹窗或内置实时行情。
 - **持久化：** 带版本号的 Overlay `overlay_store` v2 JSON（可读取 v1）、事件标记 `marker_store` v1 JSON，以及工作区 `workspace_store` v1 快照，覆盖 Overlay、指标、窗格/Y 轴、主图形态、显示选项与主题覆盖，支持 `Strict`/`SkipUnknown` 原子恢复；三者都拒绝未知版本与重复 id。
 
 ## 安装
