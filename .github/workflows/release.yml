@@ -201,6 +201,11 @@ jobs:
         working-directory: docs/site
         run: npm run test:unit
 
+      # 递增后复跑发布脚本测试：README/文档中残留的旧版本引用必须在推送前发现。
+      - name: Release script tests after version bump
+        if: inputs.bump != 'keep'
+        run: python3 -m unittest scripts/test_bump_version.py
+
       - name: Commit and tag
         if: inputs.bump != 'keep'
         shell: bash
