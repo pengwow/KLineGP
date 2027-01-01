@@ -26,7 +26,7 @@ use klinegp_core::indicator::{
 };
 use klinegp_core::input::OverlayInteractionContext;
 use klinegp_core::marker::{
-    ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, validate_markers,
+    ChartMarker, MarkerError, MarkerFrameLayout, MarkerId, MarkerLayoutStats, validate_markers,
 };
 use klinegp_core::overlay::{
     DataPoint, OVERLAY_HANDLE_HIT_RADIUS, Overlay, OverlayClipboard,
@@ -66,7 +66,11 @@ use crate::event::{
     mouse_up_core, scroll_core,
 };
 use crate::hotkeys::{HotkeyAction, HotkeyBindings, HotkeyKey};
-use crate::marker_input::{MarkerClickOutcome, resolve_hover, resolve_left_click};
+use crate::link_group::{
+    ChartLinkGroup, CrosshairShare, LinkViewState, containing_bar_index, crosshair_y_ratio,
+    mapped_crosshair_y, time_window_from_viewport, viewport_for_time_window,
+};
+use crate::marker_input::{MarkerClickOutcome, adjacent_marker, resolve_hover, resolve_left_click};
 use crate::overlay_style::{
     OverlayStyleEditorAction, OverlayStyleEditorLayout, apply_style_action,
     overlay_style_editor_layout,
@@ -636,6 +640,12 @@ pub struct KLineChartView {
     overlay_clipboard: Option<OverlayClipboard>,
     /// 恢复路径（宿主模态回写）下正在等待宿主提交/取消的文本类 Overlay。
     overlay_text_edit: Option<OverlayId>,
+    /// 当前所属联动组句柄；未加入时为 None。组内只保存本视图的弱引用。
+    link_group: Option<ChartLinkGroup>,
+    /// 最近一次与联动组交换的主 pane 时间窗口快照（用于变化检测与防回灌）。
+    link_state: Option<LinkViewState>,
+    /// 是否已在联动组内记录过首个有效快照；未初始化时只记录不广播。
+    link_initialized: bool,
 }
 
 /// 样式面板 hex 输入框的目标对象、临时文本缓冲与校验失败标记。
@@ -759,6 +769,9 @@ impl KLineChartView {
             gesture_transaction_active: false,
             overlay_clipboard: None,
             overlay_text_edit: None,
+            link_group: None,
+            link_state: None,
+            link_initialized: false,
         }
     }
 
@@ -812,6 +825,7 @@ impl KLineChartView {
         self.first_frame_started_at = Some(Instant::now());
         cx.notify();
         self.emit_chart_events();
+        self.sync_link_group(cx);
     }
 
     /// 设置或清除当前序列的成交额列，并同步重建依赖它的指标。
@@ -989,6 +1003,7 @@ impl KLineChartView {
         cx.notify();
         self.spawn_load_task(loader, ticket, cx);
         self.emit_chart_events();
+        self.sync_link_group(cx);
     }
 
     /// 请求更早一页并前插；仅在已加载、仍有更早历史且无 older 请求在途时返回 true。
@@ -1088,6 +1103,7 @@ impl KLineChartView {
             }
         }
         self.emit_chart_events();
+        self.sync_link_group(cx);
         applied
     }
 
@@ -1757,6 +1773,18 @@ impl KLineChartView {
         self.frame_stats.clone()
     }
 
+    /// 最近一次成功构建的场景中标记布局的统计；尚无场景缓存时返回默认值。
+    ///
+    /// 直接读取 `SceneCache.marker_layout.stats`。`replace_markers`/`clear_markers`
+    /// 与视口变化本身不重置统计，下一次成功 prepaint 后更新；会清空场景缓存的布局
+    /// 变更（如最大化 pane）在该次 prepaint 完成前返回默认值。
+    pub fn marker_layout_stats(&self) -> MarkerLayoutStats {
+        self.scene_cache
+            .as_ref()
+            .map(|cache| cache.marker_layout.stats)
+            .unwrap_or_default()
+    }
+
     /// 当前视口快照（逻辑 px 单位），来源为 core `ChartState`。
     pub fn viewport(&self) -> Viewport {
         self.state.viewport()
@@ -1765,6 +1793,193 @@ impl KLineChartView {
     /// 当前 core 图表状态（视口、auto_follow、crosshair 与 revision）。
     pub fn state(&self) -> &ChartState {
         &self.state
+    }
+
+    /// 当前所属联动组；未加入时为 None。
+    pub fn link_group(&self) -> Option<&ChartLinkGroup> {
+        self.link_group.as_ref()
+    }
+
+    /// 加入/切换/离开联动组；同一共享组返回 false（无操作）。
+    ///
+    /// `Some(group)` 时先从旧组移除，再以 `cx.weak_entity()` 登记到新组；`None` 仅移除。
+    /// 本入口不立即同步视口/十字光标、不 notify、不改场景缓存或 `ChartState`。
+    pub fn set_link_group(
+        &mut self,
+        group: Option<ChartLinkGroup>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match group {
+            Some(group) => {
+                if self
+                    .link_group
+                    .as_ref()
+                    .is_some_and(|current| current.same_group(&group))
+                {
+                    return false;
+                }
+                let id = cx.entity_id();
+                if let Some(old) = self.link_group.take() {
+                    old.unregister(id);
+                }
+                group.register(cx.weak_entity());
+                self.link_group = Some(group);
+                // 记录当前时间窗口作为基线：加入/换组不追溯同步已有视口。
+                self.link_state = self.current_link_state();
+                self.link_initialized = self.link_state.is_some();
+                true
+            }
+            None => match self.link_group.take() {
+                Some(old) => {
+                    old.unregister(cx.entity_id());
+                    self.link_state = None;
+                    self.link_initialized = false;
+                    true
+                }
+                None => false,
+            },
+        }
+    }
+
+    /// 当前主 pane 的可见时间窗口与十字光标快照；缺少有效主 pane plot 或换算非法时为 None。
+    ///
+    /// 十字光标存在且主 plot 有效、吸附 bar 存在时，共享该 bar 的 `ts` 与源 plot 内
+    /// 归一化 y 比例（clamp 到 [0, 1]）；否则为 `None`（源无十字光标，对端应清除）。
+    fn current_link_state(&self) -> Option<LinkViewState> {
+        let plot = self
+            .last_solved
+            .as_ref()?
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id == PaneId(0))?
+            .plot;
+        let time_window = time_window_from_viewport(&self.series, &self.state.viewport(), plot)?;
+        let crosshair = self.state.crosshair().and_then(|crosshair| {
+            let bar = self.series.get(crosshair.index)?;
+            let y_ratio = crosshair_y_ratio(plot, crosshair.y)?;
+            Some(CrosshairShare {
+                time_ms: bar.ts as f64,
+                y_ratio,
+            })
+        });
+        Some(LinkViewState {
+            time_window,
+            crosshair,
+        })
+    }
+
+    /// 本地变化后向联动组广播主 pane 时间窗口。
+    ///
+    /// 无组、已在联动同步轮次或尚无有效主 pane 时直接返回；未初始化时只记录首个有效
+    /// 快照而不广播（attach 不追溯）。已初始化但主 pane 暂时无有效 plot 时只清空快照、
+    /// 不广播，使主 pane 恢复后可触发一次同步。快照未变化时不广播；否则先更新自身快照
+    /// 再调用组入口（组入口内部有防回灌守卫且不持借用地更新对端）。
+    fn sync_link_group(&mut self, cx: &mut Context<Self>) {
+        let Some(group) = self.link_group.clone() else {
+            return;
+        };
+        if group.is_syncing() {
+            return;
+        }
+        let snapshot = self.current_link_state();
+        if !self.link_initialized {
+            if snapshot.is_some() {
+                self.link_state = snapshot;
+                self.link_initialized = true;
+            }
+            return;
+        }
+        let Some(snapshot) = snapshot else {
+            self.link_state = None;
+            return;
+        };
+        if self.link_state.as_ref() == Some(&snapshot) {
+            return;
+        }
+        self.link_state = Some(snapshot.clone());
+        group.sync_from(cx.entity_id(), snapshot, cx);
+    }
+
+    /// 应用联动组源视图的主 pane 时间窗口与十字光标（内部联动应用入口）。
+    ///
+    /// 使用与正常视口路径相同的 `clamp_viewport`/`is_auto_follow` 逻辑，但直接写入
+    /// `ChartState`：不调用公开 `set_viewport` 的广播分支、不产生 `ViewportAction`、
+    /// 不递归调用 `sync_link_group`。源或目标缺少有效主 pane plot、空序列或换算失败时
+    /// 本次跳过该成员且不改状态/快照/事件；否则更新自身快照并仅在状态变化时 notify 与
+    /// 派发一次既有状态事件（视口与十字光标变化合并在同一批次，保持 `VisibleRangeChanged`
+    /// 在 `CrosshairChanged` 前）。
+    ///
+    /// 十字光标映射：源 `crosshair == None` → 清除目标十字光标；源 `Some(share)` → 在目标
+    /// 序列中定位包含 `share.time_ms` 的 bar，若不存在或该 bar 中心在应用后的目标视口下
+    /// 落在主 plot 外（或 y 非有限）→ 清除目标十字光标；否则按归一化 y 比例映射到目标 plot。
+    /// 仅当值变化才应用；不修改活动标记、Overlay、选择、工具或历史。
+    pub(crate) fn apply_linked_state(&mut self, origin: &LinkViewState, cx: &mut Context<Self>) {
+        let Some(plot) = self
+            .last_solved
+            .as_ref()
+            .and_then(|solved| solved.panes.iter().find(|pane| pane.pane_id == PaneId(0)))
+            .map(|pane| pane.plot)
+            .filter(|plot| plot.is_valid())
+        else {
+            return;
+        };
+        if self.series.is_empty() {
+            return;
+        }
+        let current = self.state.viewport();
+        let Some(next) = viewport_for_time_window(
+            &self.series,
+            plot,
+            current.right_padding_ratio,
+            origin.time_window,
+        ) else {
+            // 无效时间跨度或换算后的 bar_width 越界：跳过该成员，保留其状态与快照。
+            return;
+        };
+        let width = plot.width;
+        let clamped = clamp_viewport(next, self.series.len(), width);
+        let auto_follow = is_auto_follow(&clamped, self.series.len(), width);
+        let mut changed = false;
+        if clamped != current {
+            changed |= self.state.apply(Action::SetViewport(clamped));
+        }
+        changed |= self.state.apply(Action::SetAutoFollow(auto_follow));
+        let target_crosshair = self.linked_crosshair(origin.crosshair, &clamped, plot);
+        if target_crosshair != self.state.crosshair() {
+            changed |= self.state.apply(Action::SetCrosshair(target_crosshair));
+        }
+        // 对端把应用后的窗口记为自身快照，避免下一次触发把同一状态回灌给源。
+        self.link_state = self.current_link_state();
+        self.link_initialized = true;
+        if changed {
+            cx.notify();
+            self.emit_chart_events();
+        }
+    }
+
+    /// 把源 `crosshair` 映到本视图主 pane 的十字光标（不修改状态）。
+    ///
+    /// `target_viewport` 是本次应用后的目标视口（用于可见性判定：bar 中心必须在主 plot 的
+    /// `[left, right]` 内）。无源十字光标、时间早于目标首根、bar 中心不在 plot 内、或 y
+    /// 比例非有限/映射失败时返回 `None`（调用方据此清除目标十字光标）。
+    fn linked_crosshair(
+        &self,
+        share: Option<CrosshairShare>,
+        target_viewport: &Viewport,
+        target_plot: Rect,
+    ) -> Option<CrosshairState> {
+        let share = share?;
+        if !share.time_ms.is_finite() {
+            return None;
+        }
+        let index = containing_bar_index(&self.series, share.time_ms)?;
+        let center_x = index_to_x(target_viewport, index as f64, target_plot);
+        if !center_x.is_finite() || center_x < target_plot.left() || center_x > target_plot.right()
+        {
+            return None;
+        }
+        let y = mapped_crosshair_y(target_plot, share.y_ratio)?;
+        Some(CrosshairState { index, y })
     }
 
     /// 当前宿主事件监听器。
@@ -2359,6 +2574,34 @@ impl KLineChartView {
         if self.active_marker.take().is_none() {
             return false;
         }
+        self.after_marker_state_change(cx);
+        true
+    }
+
+    /// 在最近一次已布局且带详情的标记间前后导航（默认绑定 `[` / `]`）。
+    ///
+    /// 没有场景缓存或没有可导航候选时返回 false，不改变状态、不派发事件；否则把
+    /// `active_marker` 设为相邻候选、清空 `hovered_marker`，并走既有
+    /// `after_marker_state_change` 收尾（递增 ui_revision，缓存 key 使下一帧重建，
+    /// 仅在一次 `MarkerInteractionChanged` 中反映真实状态变化）。只改标记交互状态，
+    /// 不写历史、不改 Overlay/视口/选择/工具/标记列表。
+    fn navigate_marker(&mut self, forward: bool, cx: &mut Context<Self>) -> bool {
+        let target = {
+            let Some(cache) = self.scene_cache.as_ref() else {
+                return false;
+            };
+            adjacent_marker(
+                &self.markers,
+                &cache.marker_layout,
+                self.active_marker,
+                forward,
+            )
+        };
+        let Some(target) = target else {
+            return false;
+        };
+        self.active_marker = Some(target);
+        self.hovered_marker = None;
         self.after_marker_state_change(cx);
         true
     }
@@ -4917,6 +5160,7 @@ impl KLineChartView {
                 Vec::new()
             };
         self.emit_chart_events_with(trailing);
+        self.sync_link_group(cx);
         outcome.consumed
     }
 
@@ -4977,6 +5221,7 @@ impl KLineChartView {
             }
         }
         self.emit_chart_events();
+        self.sync_link_group(cx);
     }
 
     fn valid_plot_width(&self) -> Option<f64> {
@@ -5073,6 +5318,7 @@ impl KLineChartView {
             Vec::new()
         };
         self.emit_chart_events_with(trailing);
+        self.sync_link_group(cx);
         changed
     }
 
@@ -6358,6 +6604,7 @@ impl KLineChartView {
     /// 平移类动作需要 `scroll_enabled`，缩放类动作需要 `zoom_enabled`，禁用时
     /// 返回 false 且不改视口/自动跟随；Cancel / DeleteSelectedOverlay / 编辑类动作 /
     /// ToggleTheme / Suppress 通常消费该键（活动指针会话中的批量删除除外）。
+    /// PreviousMarker / NextMarker 仅在存在可导航目标时消费该键并选中目标，无目标返回 false。
     /// 启用的导航/缩放动作仍经 `handle_input_event`
     /// 走原路径，自定义绑定保持“命中即消费”。
     fn execute_hotkey_action(&mut self, action: HotkeyAction, cx: &mut Context<Self>) -> bool {
@@ -6434,6 +6681,8 @@ impl KLineChartView {
                 let _ = self.toggle_theme(cx);
                 None
             }
+            HotkeyAction::PreviousMarker => return self.navigate_marker(false, cx),
+            HotkeyAction::NextMarker => return self.navigate_marker(true, cx),
             HotkeyAction::Suppress => None,
         };
         if let Some(key) = navigation {
@@ -6653,6 +6902,7 @@ impl KLineChartView {
         };
         self.last_solved = Some(cached_solved.clone());
         self.emit_chart_events();
+        self.sync_link_group(cx);
         let font_family = self.config.font_family.clone();
         let shape_started = Instant::now();
         let mut shaped_texts = ShapedTextMap::new();

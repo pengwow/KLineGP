@@ -7,9 +7,9 @@ use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, po
 use klinegp_core::layout::divider_at;
 use klinegp_core::{
     Bar, ChartMarker, DataPoint, InputEvent, Layer, MARKER_BUBBLE_RADIUS, MarkerAnchor,
-    MarkerDetail, MarkerError, MarkerId, MarkerSide, MarkerStyle, Overlay, OverlayId, OverlayKind,
-    PaneId, Period, Prim, Scene, Series, SvgExportOptions, SymbolId, TOOLTIP_CORNER_RADIUS, Theme,
-    TooltipFormatter, y_to_price,
+    MarkerDetail, MarkerError, MarkerId, MarkerShape, MarkerSide, MarkerStyle, Overlay,
+    OverlayColor, OverlayId, OverlayKind, PaneId, Period, Prim, Scene, Series, SvgExportOptions,
+    SymbolId, TOOLTIP_CORNER_RADIUS, Theme, TooltipFormatter, y_to_price,
 };
 use klinegp_gpui::{ChartConfig, ChartEvent, KLineChartView};
 
@@ -133,9 +133,13 @@ fn markers_api_is_ordered_atomic_noop_and_clear_is_idempotent(cx: &mut TestAppCo
             // invalid label via raw struct -> whole replacement rejected
             let invalid = ChartMarker {
                 id: MarkerId(9),
+                pane: PaneId(0),
                 anchor: anchor(60, MarkerSide::Above),
                 label: "   ".to_owned(),
-                style: MarkerStyle { color_index: 0 },
+                style: MarkerStyle {
+                    color: OverlayColor::Palette(0),
+                    shape: MarkerShape::Bubble,
+                },
                 detail: None,
             };
             let err = view.replace_markers(vec![invalid], cx).unwrap_err();
@@ -228,9 +232,13 @@ fn replacing_markers_updates_scene_cache_bubbles_and_clear_removes_them(cx: &mut
         view.update(cx, |view, cx| {
             let invalid = ChartMarker {
                 id: MarkerId(7),
+                pane: PaneId(0),
                 anchor: anchor(65, MarkerSide::Above),
                 label: "bad\ntext".to_owned(),
-                style: MarkerStyle { color_index: 0 },
+                style: MarkerStyle {
+                    color: OverlayColor::Palette(0),
+                    shape: MarkerShape::Bubble,
+                },
                 detail: None,
             };
             assert!(view.replace_markers(vec![invalid], cx).is_err());
@@ -342,9 +350,13 @@ fn marker_list_events_are_emitted_only_on_actual_replacement(cx: &mut TestAppCon
             assert!(!view.clear_markers(cx));
             let invalid = ChartMarker {
                 id: MarkerId(9),
+                pane: PaneId(0),
                 anchor: anchor(60, MarkerSide::Above),
                 label: String::new(),
-                style: MarkerStyle { color_index: 0 },
+                style: MarkerStyle {
+                    color: OverlayColor::Palette(0),
+                    shape: MarkerShape::Bubble,
+                },
                 detail: None,
             };
             assert!(view.replace_markers(vec![invalid], cx).is_err());

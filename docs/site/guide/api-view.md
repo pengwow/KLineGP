@@ -42,6 +42,7 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `interaction()` | Current core interaction state (pending pan, panning, crosshair, drawing, ...). |
 | `resizing_divider()` | Index of the pane divider currently being dragged; 0 is between panes 0 and 1. |
 | `frame_stats()` | Statistics of the most recently completed paint (frame timings, dirty flag consumption, realtime updates). |
+| `marker_layout_stats()` | `MarkerLayoutStats` from the most recently built scene; default values before any scene cache exists. Marker/viewport changes update it after the next successful prepaint, and clearing the scene cache returns defaults until the scene is rebuilt. |
 | `text_cache_stats()` | Cumulative text cache statistics. |
 | `accessibility_summary()` | Localized accessible summary: symbol, period, bar count, overlay count, selection, active tool and theme. |
 
@@ -112,6 +113,8 @@ Methods that return `bool` report whether state actually changed (an equal value
 | `set_scroll_enabled(enabled)` | Enables or disables user drag/keyboard pan and `Scroll*` actions; an equal value returns `false`, and it does not repaint or clear the crosshair or selection. Programmatic `scroll_*` and `set_viewport` stay available. |
 
 Each `scroll_*` / `zoom_at_*` method emits one `ViewportAction` after `VisibleRangeChanged` when it returns `true` and the viewport actually changed: `zoom_at_*` uses kind `Zoom`, while `scroll_*` and `scroll_to_real_time` use `Scroll`; the pane is the explicitly passed pane, or the first visible pane of the effective layout for `scroll_to_real_time`. `set_viewport` emits only `VisibleRangeChanged`, never `ViewportAction`. See [Events](events.md) for every event and the fixed dispatch order.
+
+When the view belongs to a `ChartLinkGroup` (see [View linking](#view-linking-gpui)), any local change to the main pane's visible time window or crosshair — including gestures, these viewport methods, data/realtime updates, resize, maximize/restore, compact price-axis switching and auto-follow relocation — is broadcast after the local state update and local events. Peers apply the linked state silently through an internal path and emit their own existing `VisibleRangeChanged`/`CrosshairChanged` events; a linked application never emits `ViewportAction` or re-broadcasts.
 
 ## Indicators
 
@@ -235,11 +238,21 @@ Successful restore clears selection, active tool, parameter dialog, style input,
 | `markers()` | Current event markers in host order. |
 | `replace_markers(markers, cx)` | Transactionally validates and replaces the full marker list; an identical list is a no-op, and failures leave the old list and interaction state untouched. |
 | `clear_markers(cx)` | Clears markers plus hover and pinned-detail state. |
+| `marker_layout_stats()` | Per-frame `MarkerLayoutStats` from the last successful scene build (default before any scene). See [Event Markers](markers.md) for field semantics and invariants. |
 | `hovered_marker()` | Marker id currently showing a hover summary, if any. |
 | `active_marker()` | Marker id whose detail card is pinned, if any. |
 | `dismiss_marker_detail(cx)` | Closes only the pinned detail card, keeping the marker list. |
 
-Markers are display-only and separate from Overlays; see [Capabilities](capabilities.md) for marker semantics and limits.
+Markers are display-only and separate from Overlays and workspace snapshots. Since 0.8.0 `ChartMarker.pane` targets any pane in the effective layout (default `PaneId(0)`), shapes are `Bubble`/`Dot`/`Flag`, colours use `OverlayColor`, and the keyboard actions `PreviousMarker`/`NextMarker` (default `[`/`]`) navigate placed markers with detail across panes; pinned cards and keyboard navigation are GPUI-only. Persistence is host-side through `klinegp::marker_store`. See [Event Markers](markers.md) for semantics and limits.
+
+## View linking (GPUI)
+
+| Method | Behavior |
+|---|---|
+| `link_group()` | Returns the current `Option<&ChartLinkGroup>`, or `None` when the view is not in a group. |
+| `set_link_group(group, cx) -> bool` | Joins, switches or leaves a group: `Some(group)` unregisters from the old group (if any), registers the view's weak entity in the new one and stores the current time window as its baseline; `None` leaves the current group. Returns `false` when the view is already in that same shared group or is already outside when `None` is passed. Attach/switch/leave does not sync viewport or crosshair immediately, does not notify and does not change `ChartState`, the scene cache or events. |
+
+`ChartLinkGroup::new()` creates an empty group; clones share one membership table (only the main thread may use it). `member_count()` reports live members and prunes released views. Members are held as weak entity references, so a group never extends a view's lifetime; a view that has been released is dropped from the group lazily. The group is host-created and host-held (no global registry), is not serialized, does not enter `workspace_store` and is never part of a `ChartEvent` payload. See [Interaction & Hotkeys](interaction.md) for the sync contract.
 
 ## Theme, locale and display
 
@@ -295,6 +308,7 @@ Markers are display-only and separate from Overlays; see [Capabilities](capabili
 - Signatures are not expanded inline; when a parameter type is unclear, check docs.rs for the exact signature in the current release.
 - Configuration is normally done through `ChartConfig` at construction; runtime setters (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) return `false` when the value does not actually change.
 - `push_tick`, `push_bar` and `set_hotkeys` do not request a repaint by themselves; the host schedules the next frame for realtime ticks or complete bars and configures key matching for hotkeys.
+- `link_group()` / `set_link_group()` exist only in the GPUI `KLineChartView`; the TUI has no linking. `marker_store` functions are free functions, not view methods.
 
 ## Related
 
@@ -302,3 +316,5 @@ Markers are display-only and separate from Overlays; see [Capabilities](capabili
 - [Indicators](indicators.md) — built-in catalogue, legends and parameter dialogs.
 - [Overlays & Drawing](overlays.md) — Overlay tools, styling and `overlay_store` persistence.
 - [Capabilities](capabilities.md) — the complete feature surface and known boundaries.
+- [Interaction & Hotkeys](interaction.md) — `ChartLinkGroup` sync rules and the default `[`/`]` marker bindings.
+- [Event Markers](markers.md) — marker panes, shapes, statistics and `marker_store`.

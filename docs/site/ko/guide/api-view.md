@@ -42,6 +42,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `interaction()` | 현재 코어 상호작용 상태(대기 중인 팬, 팬 중, 십자선, 그리기 중, ...). |
 | `resizing_divider()` | 현재 드래그 중인 패널 구분선 인덱스. 0은 패널 0과 1 사이. |
 | `frame_stats()` | 마지막으로 완료된 페인트의 통계(프레임 타이밍, 더티 플래그 소비, 실시간 업데이트). |
+| `marker_layout_stats()` | 가장 최근에 빌드된 씬의 `MarkerLayoutStats`. 씬 캐시가 존재하기 전에는 기본값입니다. 마커/뷰포트 변경은 다음 성공한 prepaint 이후에 이를 갱신하며, 씬 캐시를 지우면 씬이 다시 빌드될 때까지 기본값을 반환합니다. |
 | `text_cache_stats()` | 누적 텍스트 캐시 통계. |
 | `accessibility_summary()` | 현지화된 접근성 요약: 심볼, 주기, 바 수, 오버레이 수, 선택, 활성 도구, 테마. |
 
@@ -112,6 +113,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_scroll_enabled(enabled)` | 사용자 드래그/키보드 팬과 `Scroll*` 동작을 활성/비활성화합니다. 같은 값이면 `false`를 반환하고, 다시 그리지 않으며 십자선이나 선택을 지우지 않습니다. 프로그래밍 방식 `scroll_*`와 `set_viewport`는 항상 사용 가능합니다. |
 
 각 `scroll_*` / `zoom_at_*` 메서드는 `true`를 반환하고 뷰포트가 실제로 바뀐 경우 `VisibleRangeChanged` 뒤에 `ViewportAction` 하나를 발생시킵니다. `zoom_at_*`의 kind는 `Zoom`, `scroll_*`와 `scroll_to_real_time`은 `Scroll`입니다. 패널은 명시적으로 전달된 패널이며, `scroll_to_real_time`은 유효 레이아웃의 첫 번째 가시 패널입니다. `set_viewport`는 `VisibleRangeChanged`만 발생시키고 `ViewportAction`은 발생시키지 않습니다. 모든 이벤트와 고정 디스패치 순서는 [이벤트](events.md)를 참고하세요.
+
+뷰가 `ChartLinkGroup`에 속해 있으면([뷰 연결](#view-linking-gpui) 참조), 메인 패널의 표시 시간 창이나 십자선에 대한 모든 로컬 변경(제스처, 이 뷰포트 메서드, 데이터/실시간 업데이트, 리사이즈, 최대화/복원, 컴팩트 가격축 전환, 자동 추적 재배치 포함)은 로컬 상태 업데이트와 로컬 이벤트 뒤에 브로드캐스트됩니다. 피어는 내부 경로를 통해 연결된 상태를 조용히 적용하고 기존의 `VisibleRangeChanged`/`CrosshairChanged` 이벤트를 각자 발생시킵니다. 연결 적용은 `ViewportAction`을 발생시키지 않으며 다시 브로드캐스트하지 않습니다.
 
 ## 지표
 
@@ -235,11 +238,21 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `markers()` | 현재 이벤트 마커를 호스트 순서로 반환합니다. |
 | `replace_markers(markers, cx)` | 마커 목록 전체를 트랜잭션 방식으로 검증하고 교체합니다. 동일한 목록은 아무것도 하지 않으며 실패 시 이전 목록과 상호작용 상태를 유지합니다. |
 | `clear_markers(cx)` | 마커와 호버 및 고정 상세 상태를 지웁니다. |
+| `marker_layout_stats()` | 마지막 성공한 씬 빌드의 프레임별 `MarkerLayoutStats`(씬이 없으면 기본값). 필드 의미와 불변식은 [이벤트 마커](markers.md)를 참조하세요. |
 | `hovered_marker()` | 현재 호버 요약을 표시하는 마커의 id(있으면). |
 | `active_marker()` | 상세 카드가 고정된 마커의 id(있으면). |
 | `dismiss_marker_detail(cx)` | 고정된 상세 카드만 닫고 마커 목록은 유지합니다. |
 
-마커는 순수 표시 데이터이며 Overlay와 분리되어 있습니다. 마커 의미론과 제한은 [기능](capabilities.md)을 참고하세요.
+마커는 표시 전용이며 Overlay와 작업 영역 스냅샷에서 분리되어 있습니다. 0.8.0부터 `ChartMarker.pane`은 유효 레이아웃의 모든 패널(기본값 `PaneId(0)`)을 대상으로 하며, 모양은 `Bubble`/`Dot`/`Flag`, 색상은 `OverlayColor`를 사용하고, 키보드 동작 `PreviousMarker`/`NextMarker`(기본 `[`/`]`)는 패널 전반에서 세부를 가진 배치 마커를 탐색합니다. 고정 카드와 키보드 탐색은 GPUI 전용입니다. 영속화는 `klinegp::marker_store`를 통한 호스트 측입니다. 의미와 제한은 [이벤트 마커](markers.md)를 참조하세요.
+
+## 뷰 연결(GPUI)
+
+| 메서드 | 동작 |
+|---|---|
+| `link_group()` | 현재 `Option<&ChartLinkGroup>`을 반환하며, 뷰가 그룹에 없으면 `None`입니다. |
+| `set_link_group(group, cx) -> bool` | 그룹에 참여, 전환 또는 탈퇴합니다. `Some(group)`은 이전 그룹(있는 경우)에서 등록 해제하고 새 그룹에 뷰의 약한 엔티티를 등록하며 현재 시간 창을 기준선으로 저장합니다. `None`은 현재 그룹에서 탈퇴합니다. 뷰가 이미 같은 공유 그룹에 있거나 `None`을 전달했을 때 이미 그룹 밖이면 `false`를 반환합니다. 연결/전환/탈퇴는 뷰포트나 십자선을 즉시 동기화하지 않고, 알리지 않으며, `ChartState`, 씬 캐시 또는 이벤트를 변경하지 않습니다. |
+
+`ChartLinkGroup::new()`는 빈 그룹을 만들고, 복제본은 하나의 멤버십 테이블을 공유합니다(메인 스레드에서만 사용 가능). `member_count()`는 살아 있는 멤버를 보고하고 해제된 뷰를 정리합니다. 멤버는 약한 엔티티 참조로 보관되므로 그룹이 뷰의 수명을 연장하지 않으며, 해제된 뷰는 그룹에서 지연 제거됩니다. 그룹은 호스트가 생성하고 호스트가 보관하며(전역 레지스트리 없음), 직렬화되지 않고 `workspace_store`에 들어가지 않으며 `ChartEvent` 페이로드의 일부가 아닙니다. 동기화 계약은 [인터랙션과 단축키](interaction.md)를 참조하세요.
 
 ## 테마, 로케일 및 표시
 
@@ -295,6 +308,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 시그니처는 인라인으로 펼치지 않습니다. 매개변수 타입이 불분명하면 docs.rs에서 현재 릴리스의 정확한 시그니처를 확인하세요.
 - 구성은 보통 생성 시 `ChartConfig`로 합니다. 런타임 setter(`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...)는 값이 실제로 바뀌지 않으면 `false`를 반환합니다.
 - `push_tick`, `push_bar`, `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 실시간 틱이나 완전한 바의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
+- `link_group()` / `set_link_group()`은 GPUI `KLineChartView`에만 있습니다. TUI에는 연결이 없습니다. `marker_store` 함수는 뷰 메서드가 아니라 자유 함수입니다.
 
 ## 관련 링크
 
@@ -302,3 +316,5 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - [지표](indicators.md) — 내장 카탈로그, 범례, 매개변수 대화상자.
 - [드로잉과 오버레이](overlays.md) — Overlay 도구, 스타일, `overlay_store` 영속화.
 - [기능](capabilities.md) — 완전한 기능 인터페이스와 알려진 경계.
+- [인터랙션과 단축키](interaction.md) — `ChartLinkGroup` 동기화 규칙과 기본 `[`/`]` 마커 바인딩.
+- [이벤트 마커](markers.md) — 마커 패널, 모양, 통계, `marker_store`.

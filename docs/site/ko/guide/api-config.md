@@ -31,7 +31,7 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 | `tick_formatters` | `AxisTickFormatters` | 비어 있음 | 선택적 가격 및 시간 축 눈금 레이블 콜백. |
 | `tooltip_formatter` | `TooltipFormatter` | 비어 있음 | 선택적 OHLC 툴팁 줄 콜백. |
 | `theme_overrides` | `ThemeOverrides` | 비어 있음 | 기본 테마 위에 적용되는 부분 토큰 오버라이드. |
-| `hotkeys` | `HotkeyBindings` | default | 내장 탐색 키가 켜져 있고 `with_binding` 재정의나 `with_custom_binding` 앱 사용자 지정 단축키가 없습니다. |
+| `hotkeys` | `HotkeyBindings` | default | 내장 탐색 키가 켜져 있고 `with_binding` 재정의나 `with_custom_binding` 앱 사용자 지정 단축키가 없습니다. 암시적 기본 레이어에는 수정자 없는 `[`(PreviousMarker)와 `]`(NextMarker) 마커 탐색 키가 포함됩니다. `with_builtin_enabled(false)`는 다른 내장 기본값과 함께 이 키들도 비활성화하지만, 해당 키에 대한 명시적 `with_binding`은 여전히 우선합니다. |
 | `zoom_enabled` | `bool` | `true` | 사용자 제스처와 단축키로 확대/축소(휠, 키보드 확대/축소, `ZoomIn`/`ZoomOut`)를 허용합니다. 프로그래밍 방식 `zoom_at_*`는 항상 사용 가능합니다. |
 | `scroll_enabled` | `bool` | `true` | 사용자 제스처와 단축키로 팬(왼쪽 드래그, 키보드 탐색, `Scroll*`)을 허용합니다. 프로그래밍 방식 `scroll_*`와 `set_viewport`는 항상 사용 가능합니다. |
 | `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY`(100) | Overlay 편집 기록 용량입니다. `0`이면 기록을 비활성화합니다. [드로잉과 오버레이](overlays.md)를 참조하세요. |
@@ -93,6 +93,14 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides`, `hotkeys`에는 런타임 setter가 있습니다. [View API 빠른 참조](api-view.md)의 그룹별 메서드 표를 참조하세요.
 - `zoom_enabled`와 `scroll_enabled`는 런타임에 View getter/setter(`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`)로 전환할 수 있습니다. 변경은 다시 그리지 않으며 사용자 제스처와 단축키만 제어하고 프로그래밍 API, 십자선, 선택 및 씬 캐시는 그대로 둡니다.
 
+## 마커와 뷰 연결
+
+`ChartConfig`에는 마커 목록이나 연결 그룹이 없습니다. 둘 다 뷰 간에 공유되는 런타임, 호스트 소유 상태입니다:
+
+- 마커는 `view.replace_markers(list, cx)`로 제공하고 `clear_markers(cx)`로 지웁니다. `ChartMarker::pane`은 기본적으로 `PaneId(0)`이므로 단일 패널 호스트는 추가 필드 없이 0.7 동작을 유지합니다. 마커 목록은 `workspace_store`나 `ChartConfig`의 일부가 아닙니다. 호스트 영속화가 필요하면 `klinegp::marker_store`를 사용하세요.
+- `ChartLinkGroup`은 호스트가 생성하고(`ChartLinkGroup::new()`) `view.set_link_group(Some(group), cx)`를 통해 각 뷰에 핸들을 복제하여 공유합니다. `ChartConfig` 필드가 아니며 직렬화되지 않고 작업 영역 스냅샷에 들어가지 않습니다. GPUI 뷰만 지원합니다.
+- 마커 키보드 탐색은 위의 `hotkeys` 설정을 사용합니다. 기본 `[`/`]` 바인딩은 `with_binding`으로 대체하거나 `with_builtin_enabled(false)`로 비활성화하거나 `set_hotkeys`로 런타임에 변경할 수 있습니다.
+
 ## 제한
 
 - 필드 타입과 기본값은 소스 코드를 따릅니다. 이 페이지는 `KLineChartView` 메서드 시그니처를 나열하지 않습니다.
@@ -100,6 +108,7 @@ description: 모든 ChartConfig 필드와 기본값, 기본 분석 레이아웃,
 - `load_page_size`는 뷰 자체의 로드 컨트롤러에 영향을 줍니다. 결과를 수동으로 적용하는 호스트는 자체 페이지 크기를 결정합니다.
 - `single_pane()`은 `layout`과 `indicators`만 변경하며 다른 모든 필드는 `ChartConfig::default()`와 동일합니다.
 - `theme_overrides`는 `KLineChartView::new`에 전달된 테마 위에 겹쳐지며 `set_theme`을 넘어서도 적용 상태를 유지합니다.
+- 마커 목록, 마커 인터랙션 상태, 연결 그룹 멤버십은 설정이 아니며 `workspace_store`로 복원되지 않습니다. [이벤트 마커](markers.md)와 [인터랙션과 단축키](interaction.md)를 참조하세요.
 
 ## 관련 링크
 

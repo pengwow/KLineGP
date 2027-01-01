@@ -17,12 +17,12 @@ use klinegp_core::{
     Action, AxisTickFormatters, Bar, BarOutcome, ChartLayout, ChartMarker, ChartSceneInput,
     ChartState, ChartStyle, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions,
     IndicatorBinding, IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError,
-    MarkerFrameLayout, MarkerId, Overlay, OverlayError, OverlayId, Pane, PaneId, PaneKind, Period,
-    Point, PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect as SceneRect, Scene,
-    SceneMetrics, Series, SeriesError, Theme, Tick, TickOutcome, TooltipFormatter, Viewport, YAxis,
-    auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
+    MarkerFrameLayout, MarkerId, MarkerShape, Overlay, OverlayError, OverlayId, Pane, PaneId,
+    PaneKind, Period, Point, PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect as SceneRect,
+    Scene, SceneMetrics, Series, SeriesError, Theme, Tick, TickOutcome, TooltipFormatter, Viewport,
+    YAxis, auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
     default_analysis_indicators, format_price_with_options, hit_marker_bubble, hit_test_overlay,
-    layout_marker_frame, solve_layout, validate_markers, visible_range, x_to_index, zoom_at,
+    layout_marker_frame_panes, solve_layout, validate_markers, visible_range, x_to_index, zoom_at,
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -479,11 +479,44 @@ impl TuiApp {
             x: (f64::from(column - inner.x) + 0.5) * CELL_WIDTH,
             y: (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT,
         };
-        if let Some(id) = hit_marker_bubble(layout, point).filter(|id| {
-            self.markers
-                .iter()
-                .any(|marker| marker.id == *id && marker.detail.is_some())
-        }) {
+        let hit = {
+            let has_detail = |id: &MarkerId| {
+                self.markers
+                    .iter()
+                    .any(|marker| marker.id == *id && marker.detail.is_some())
+            };
+            // Filter by detail BEFORE the Dot fallback: a cell-centre hit on a
+            // detail-less Bubble/Flag must not block a detail-bearing Dot whose
+            // 8px rect overlaps the hovered cell.
+            hit_marker_bubble(layout, point)
+                .filter(|id| has_detail(id))
+                .or_else(|| {
+                    // Dots are only 8px wide, so a cell-centre hit can miss a dot that
+                    // straddles the 16px cell grid. Fall back to a Dot-only cell
+                    // overlap so every visibly drawn dot has a hoverable cell without
+                    // widening Bubble/Flag hit areas.
+                    let cell = SceneRect::new(
+                        f64::from(column - inner.x) * CELL_WIDTH,
+                        f64::from(row - inner.y) * CELL_HEIGHT,
+                        CELL_WIDTH,
+                        CELL_HEIGHT,
+                    );
+                    layout
+                        .bubbles
+                        .iter()
+                        .rev()
+                        .filter(|bubble| bubble.shape == MarkerShape::Dot)
+                        .find(|bubble| {
+                            has_detail(&bubble.id)
+                                && bubble.bubble_rect.left() < cell.right()
+                                && cell.left() < bubble.bubble_rect.right()
+                                && bubble.bubble_rect.top() < cell.bottom()
+                                && cell.top() < bubble.bubble_rect.bottom()
+                        })
+                        .map(|bubble| bubble.id)
+                })
+        };
+        if let Some(id) = hit {
             let mut changed = false;
             if self.hovered_marker != Some(id) {
                 self.hovered_marker = Some(id);
@@ -1073,17 +1106,15 @@ impl TuiApp {
             .first()
             .and_then(|pane| pane.primary())
             .map(|axis| axis.scale);
-        let marker_layout = price_scale.map(|scale| {
-            layout_marker_frame(
-                &self.series,
-                &viewport,
-                plot,
-                &scale,
-                &self.markers,
-                None,
-                None,
-            )
-        });
+        let marker_layout = Some(layout_marker_frame_panes(
+            &self.series,
+            &viewport,
+            &solved,
+            &axis_scales,
+            &self.markers,
+            None,
+            None,
+        ));
         if let Some(layout) = &marker_layout {
             let hover_is_visible = self.hovered_marker.is_some_and(|id| {
                 layout.bubbles.iter().any(|bubble| bubble.id == id)
@@ -1612,8 +1643,10 @@ mod tests {
     }
 
     use klinegp_core::{
-        Bar, BarOutcome, ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide,
-        MarkerStyle, Overlay, OverlayId, OverlayKind, Point, Tick, y_to_price,
+        Bar, BarOutcome, ChartMarker, DataPoint, MARKER_ANCHOR_GAP, MARKER_DOT_DIAMETER,
+        MARKER_FLAG_HEIGHT, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape, MarkerSide,
+        MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, Point, Tick, index_to_x,
+        y_to_price,
     };
 
     fn horizontal_overlay(id: u32, time_ms: f64, price: f64) -> Overlay {
@@ -1628,16 +1661,44 @@ mod tests {
     fn cpi_marker(id: u64, time_ms: f64) -> ChartMarker {
         ChartMarker {
             id: MarkerId(id),
+            pane: PaneId(0),
             anchor: MarkerAnchor::Bar {
                 time_ms,
                 side: MarkerSide::Above,
             },
             label: "CPI".to_owned(),
-            style: MarkerStyle { color_index: 0 },
+            style: MarkerStyle {
+                color: OverlayColor::Palette(0),
+                shape: MarkerShape::Bubble,
+            },
             detail: Some(MarkerDetail {
                 title: None,
                 summary: None,
                 lines: vec!["Consumer Price Index".to_owned()],
+            }),
+        }
+    }
+
+    fn pane_marker(
+        id: u64,
+        pane: PaneId,
+        anchor: MarkerAnchor,
+        label: &str,
+        shape: MarkerShape,
+    ) -> ChartMarker {
+        ChartMarker {
+            id: MarkerId(id),
+            pane,
+            anchor,
+            label: label.to_owned(),
+            style: MarkerStyle {
+                color: OverlayColor::Palette(0),
+                shape,
+            },
+            detail: Some(MarkerDetail {
+                title: None,
+                summary: None,
+                lines: vec![format!("{label} detail")],
             }),
         }
     }
@@ -1702,6 +1763,430 @@ mod tests {
 
         app.replace_markers(vec![cpi_marker(2, bar.ts as f64)])
             .unwrap();
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn markers_on_secondary_pane_render_and_can_be_hovered() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let inner = app.last_inner.expect("rendered inner area");
+        let main_plot = app.last_plot.expect("rendered main plot");
+        let (pane_plot, pane_scale) = pane_plot_and_scale(&app, PaneId(1));
+        let range = visible_range(&app.viewport(), main_plot, app.series().len());
+        let bar = app.series().get(range.end - 1).expect("visible bar");
+        let row = inner.y + ((pane_plot.y + pane_plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        let anchor_y = (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT;
+        let anchor_price = y_to_price(&pane_scale, anchor_y, pane_plot);
+        assert!(anchor_price.is_finite(), "pane anchor price must be finite");
+        app.replace_markers(vec![pane_marker(
+            41,
+            PaneId(1),
+            MarkerAnchor::Point {
+                time_ms: bar.ts as f64,
+                price: anchor_price,
+                side: MarkerSide::Above,
+            },
+            "SECMARK",
+            MarkerShape::Bubble,
+        )])
+        .expect("valid secondary pane marker");
+
+        let (text, _) = render_text(&mut app, 120, 36);
+        assert!(
+            text.contains("SECMARK"),
+            "secondary pane marker label missing: {text}"
+        );
+        let layout = app
+            .last_marker_layout
+            .clone()
+            .expect("marker layout cached");
+        let bubble = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(41))
+            .expect("secondary pane bubble placed");
+        assert_eq!(bubble.pane, PaneId(1));
+        assert_eq!(bubble.shape, MarkerShape::Bubble);
+        assert!(bubble.bubble_rect.bottom() <= pane_plot.bottom() + 1e-6);
+
+        let (column, hit_row) = cell_inside_rect(&app, bubble.bubble_rect);
+        assert!(app.handle_pointer(PointerInput::Move {
+            column,
+            row: hit_row
+        }));
+        assert_eq!(app.hovered_marker(), Some(MarkerId(41)));
+        let _ = render_text(&mut app, 120, 36);
+        assert_eq!(
+            app.hovered_marker(),
+            Some(MarkerId(41)),
+            "hover on a secondary pane must survive a re-render"
+        );
+
+        assert!(app.handle_pointer(PointerInput::Move {
+            column: inner.x + 1,
+            row: inner.y + 1,
+        }));
+        assert_eq!(app.hovered_marker(), None);
+        assert!(app.handle_pointer(PointerInput::Leave));
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn dot_and_flag_markers_use_multi_pane_final_layout() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let inner = app.last_inner.expect("rendered inner area");
+        let main_plot = app.last_plot.expect("rendered main plot");
+        let (pane_plot, pane_scale) = pane_plot_and_scale(&app, PaneId(1));
+        let range = visible_range(&app.viewport(), main_plot, app.series().len());
+        let flag_bar = app.series().get(range.end - 1).expect("visible flag bar");
+        let dot_bar = app.series().get(range.end - 8).expect("visible dot bar");
+        let row = inner.y + ((pane_plot.y + pane_plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        let anchor_y = (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT;
+        let price = y_to_price(&pane_scale, anchor_y, pane_plot);
+        assert!(price.is_finite(), "pane anchor price must be finite");
+        app.replace_markers(vec![
+            pane_marker(
+                51,
+                PaneId(1),
+                MarkerAnchor::Point {
+                    time_ms: flag_bar.ts as f64,
+                    price,
+                    side: MarkerSide::Above,
+                },
+                "F",
+                MarkerShape::Flag,
+            ),
+            pane_marker(
+                52,
+                PaneId(1),
+                MarkerAnchor::Point {
+                    time_ms: dot_bar.ts as f64,
+                    price,
+                    side: MarkerSide::Above,
+                },
+                "D",
+                MarkerShape::Dot,
+            ),
+        ])
+        .expect("valid pane markers");
+        let _ = render_text(&mut app, 120, 36);
+
+        let layout = app
+            .last_marker_layout
+            .clone()
+            .expect("marker layout cached");
+        let flag = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(51))
+            .expect("flag placed on secondary pane");
+        let dot = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(52))
+            .expect("dot placed on secondary pane");
+        assert_eq!(flag.pane, PaneId(1));
+        assert_eq!(flag.shape, MarkerShape::Flag);
+        assert_eq!(dot.pane, PaneId(1));
+        assert_eq!(dot.shape, MarkerShape::Dot);
+
+        assert!(
+            flag.anchor.y > flag.bubble_rect.bottom(),
+            "flag anchor must lie outside its final layout rect"
+        );
+        let anchor_column = inner.x + (flag.anchor.x / CELL_WIDTH).floor() as u16;
+        let anchor_row = inner.y + (flag.anchor.y / CELL_HEIGHT).floor() as u16;
+        let (flag_column, flag_row) = cell_inside_rect(&app, flag.bubble_rect);
+        assert_ne!(
+            (flag_column, flag_row),
+            (anchor_column, anchor_row),
+            "flag hit cell must come from the final layout, not the raw anchor"
+        );
+        let _ = app.handle_pointer(PointerInput::Move {
+            column: anchor_column,
+            row: anchor_row,
+        });
+        assert_eq!(
+            app.hovered_marker(),
+            None,
+            "raw flag anchor cell must not hit"
+        );
+        assert!(app.handle_pointer(PointerInput::Move {
+            column: flag_column,
+            row: flag_row,
+        }));
+        assert_eq!(app.hovered_marker(), Some(MarkerId(51)));
+
+        let (dot_column, dot_row) = cell_inside_rect(&app, dot.bubble_rect);
+        assert!(app.handle_pointer(PointerInput::Move {
+            column: dot_column,
+            row: dot_row,
+        }));
+        assert_eq!(app.hovered_marker(), Some(MarkerId(52)));
+
+        let outside_point = cell_center(&app, dot_column + 1, dot_row);
+        assert!(
+            outside_point.x > dot.bubble_rect.right(),
+            "neighbouring cell must lie outside the dot's final bbox"
+        );
+        let _ = app.handle_pointer(PointerInput::Move {
+            column: dot_column + 1,
+            row: dot_row,
+        });
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn dot_marker_straddling_cell_boundary_is_hoverable() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let inner = app.last_inner.expect("rendered inner area");
+        let main_plot = app.last_plot.expect("rendered main plot");
+        let (pane_plot, pane_scale) = pane_plot_and_scale(&app, PaneId(1));
+        let range = visible_range(&app.viewport(), main_plot, app.series().len());
+        let bar = app.series().get(range.end - 1).expect("visible bar");
+        // Anchor exactly on a cell row boundary: the 8px Dot rect straddles two
+        // rows while both rows' cell centres stay 4px outside the rect.
+        let row = inner.y + ((pane_plot.y + pane_plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        let boundary_y = f64::from(row - inner.y) * CELL_HEIGHT;
+        let price = y_to_price(&pane_scale, boundary_y, pane_plot);
+        assert!(price.is_finite(), "pane anchor price must be finite");
+        app.replace_markers(vec![pane_marker(
+            71,
+            PaneId(1),
+            MarkerAnchor::Point {
+                time_ms: bar.ts as f64,
+                price,
+                side: MarkerSide::Above,
+            },
+            "DOTX",
+            MarkerShape::Dot,
+        )])
+        .expect("valid straddling dot marker");
+        let _ = render_text(&mut app, 120, 36);
+
+        let layout = app
+            .last_marker_layout
+            .clone()
+            .expect("marker layout cached");
+        let dot = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(71))
+            .expect("straddling dot placed");
+        assert_eq!(dot.shape, MarkerShape::Dot);
+        assert_eq!(dot.pane, PaneId(1));
+        assert_eq!(dot.anchor.y, boundary_y);
+        assert!(
+            dot.bubble_rect.top() < boundary_y && dot.bubble_rect.bottom() > boundary_y,
+            "dot rect must straddle the cell row boundary"
+        );
+
+        let dot_column = inner.x + (dot.anchor.x / CELL_WIDTH).floor() as u16;
+        let rows = [row - 1, row];
+        for check_row in rows {
+            let center = cell_center(&app, dot_column, check_row);
+            assert!(
+                center.y < dot.bubble_rect.top() || center.y > dot.bubble_rect.bottom(),
+                "cell centre in row {check_row} must lie outside the 8px dot rect"
+            );
+            assert!(
+                hit_marker_bubble(&layout, center).is_none(),
+                "cell-centre hit must miss the straddling dot"
+            );
+        }
+        for check_row in rows {
+            let _ = app.handle_pointer(PointerInput::Leave);
+            assert!(app.handle_pointer(PointerInput::Move {
+                column: dot_column,
+                row: check_row,
+            }));
+            assert_eq!(
+                app.hovered_marker(),
+                Some(MarkerId(71)),
+                "row {check_row} overlaps the dot rect and must hover the dot"
+            );
+        }
+
+        let _ = app.handle_pointer(PointerInput::Leave);
+        let outside_row = row - 2;
+        let outside_cell_bottom = f64::from(outside_row - inner.y + 1) * CELL_HEIGHT;
+        assert!(
+            outside_cell_bottom <= dot.bubble_rect.top(),
+            "cell in row {outside_row} must not overlap the dot rect"
+        );
+        let _ = app.handle_pointer(PointerInput::Move {
+            column: dot_column,
+            row: outside_row,
+        });
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn detail_less_shape_does_not_block_dot_cell_overlap_hover() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        let _ = render_text(&mut app, 120, 36);
+        let inner = app.last_inner.expect("rendered inner area");
+        let plot = app.last_plot.expect("rendered main plot");
+        let price_scale = app.last_price_scale.expect("main price scale");
+        let range = visible_range(&app.viewport(), plot, app.series().len());
+        let bar = app.series().get(range.end - 1).expect("visible bar");
+        let anchor_x = index_to_x(&app.viewport(), (range.end - 1) as f64, plot);
+        let column = inner.x + (anchor_x / CELL_WIDTH).floor() as u16;
+        let row = inner.y + ((plot.y + plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        let center = cell_center(&app, column, row);
+
+        // A detail-less Flag whose final rect contains the hovered cell centre.
+        let flag_anchor_y = center.y + MARKER_ANCHOR_GAP + MARKER_FLAG_HEIGHT / 2.0;
+        let mut flag = pane_marker(
+            81,
+            PaneId(0),
+            MarkerAnchor::Point {
+                time_ms: bar.ts as f64,
+                price: y_to_price(&price_scale, flag_anchor_y, plot),
+                side: MarkerSide::Above,
+            },
+            "F",
+            MarkerShape::Flag,
+        );
+        flag.detail = None;
+        // A detail-bearing Dot shifted below the centre: its 8px rect strictly
+        // overlaps the cell but the cell centre lies outside the dot rect.
+        let dot_anchor_y = center.y + MARKER_DOT_DIAMETER / 2.0 + 3.0;
+        let dot = pane_marker(
+            82,
+            PaneId(0),
+            MarkerAnchor::Point {
+                time_ms: bar.ts as f64,
+                price: y_to_price(&price_scale, dot_anchor_y, plot),
+                side: MarkerSide::Above,
+            },
+            "D",
+            MarkerShape::Dot,
+        );
+        app.replace_markers(vec![flag.clone(), dot.clone()])
+            .expect("valid markers");
+        let _ = render_text(&mut app, 120, 36);
+        let layout = app.last_marker_layout.clone().expect("layout cached");
+        let placed_flag = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(81))
+            .expect("flag placed");
+        let placed_dot = layout
+            .bubbles
+            .iter()
+            .find(|bubble| bubble.id == MarkerId(82))
+            .expect("dot placed");
+        assert_eq!(placed_flag.shape, MarkerShape::Flag);
+        assert_eq!(placed_dot.shape, MarkerShape::Dot);
+        assert!(
+            placed_flag.bubble_rect.left() <= center.x
+                && center.x <= placed_flag.bubble_rect.right()
+                && placed_flag.bubble_rect.top() <= center.y
+                && center.y <= placed_flag.bubble_rect.bottom(),
+            "flag rect {flag:?} must contain the cell centre {center:?}",
+            flag = placed_flag.bubble_rect
+        );
+        assert!(
+            placed_dot.bubble_rect.left() < center.x + CELL_WIDTH / 2.0
+                && center.x - CELL_WIDTH / 2.0 < placed_dot.bubble_rect.right()
+                && placed_dot.bubble_rect.top() < center.y + CELL_HEIGHT / 2.0
+                && center.y - CELL_HEIGHT / 2.0 < placed_dot.bubble_rect.bottom(),
+            "dot rect {:?} must strictly overlap the hovered cell around {center:?}",
+            placed_dot.bubble_rect
+        );
+        assert!(
+            !(center.x >= placed_dot.bubble_rect.left()
+                && center.x <= placed_dot.bubble_rect.right()
+                && center.y >= placed_dot.bubble_rect.top()
+                && center.y <= placed_dot.bubble_rect.bottom()),
+            "cell centre must lie outside the dot rect"
+        );
+        assert_eq!(hit_marker_bubble(&layout, center), Some(MarkerId(81)));
+
+        let _ = app.handle_pointer(PointerInput::Leave);
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        assert_eq!(
+            app.hovered_marker(),
+            Some(MarkerId(82)),
+            "a detail-less shape centre hit must not block the detail-bearing Dot fallback"
+        );
+
+        // A detail-bearing Flag on the same cell centre still wins over the Dot.
+        let mut detailed_flag = flag.clone();
+        detailed_flag.detail = Some(MarkerDetail {
+            title: None,
+            summary: None,
+            lines: vec!["flag detail".to_owned()],
+        });
+        app.replace_markers(vec![detailed_flag, dot.clone()])
+            .expect("valid markers");
+        let _ = render_text(&mut app, 120, 36);
+        let _ = app.handle_pointer(PointerInput::Leave);
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        assert_eq!(app.hovered_marker(), Some(MarkerId(81)));
+
+        // Without any overlapping Dot, the detail-less centre hit clears hover.
+        app.replace_markers(vec![flag])
+            .expect("valid detail-less flag");
+        let _ = render_text(&mut app, 120, 36);
+        app.hovered_marker = Some(MarkerId(81));
+        assert!(app.handle_pointer(PointerInput::Move { column, row }));
+        assert_eq!(app.hovered_marker(), None);
+    }
+
+    #[test]
+    fn markers_on_pane_missing_from_layout_do_not_hover() {
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        app.layout.panes.truncate(1);
+        let (baseline_text, _) = render_text(&mut app, 120, 36);
+        let baseline_prims = app.last_scene_prims();
+        let inner = app.last_inner.expect("rendered inner area");
+        let main_plot = app.last_plot.expect("rendered main plot");
+        let price_scale = app.last_price_scale.expect("main price scale");
+        let range = visible_range(&app.viewport(), main_plot, app.series().len());
+        let bar = app.series().get(range.end - 1).expect("visible bar");
+        let row = inner.y + ((main_plot.y + main_plot.height * 0.5) / CELL_HEIGHT).floor() as u16;
+        let anchor_y = (f64::from(row - inner.y) + 0.5) * CELL_HEIGHT;
+        let price = y_to_price(&price_scale, anchor_y, main_plot);
+        app.replace_markers(vec![pane_marker(
+            61,
+            PaneId(1),
+            MarkerAnchor::Point {
+                time_ms: bar.ts as f64,
+                price,
+                side: MarkerSide::Above,
+            },
+            "GHOST",
+            MarkerShape::Bubble,
+        )])
+        .expect("valid marker on a pane missing from the layout");
+
+        let (text, _) = render_text(&mut app, 120, 36);
+        assert_eq!(
+            text, baseline_text,
+            "marker on a missing pane must not change the rendered frame"
+        );
+        assert_eq!(
+            app.last_scene_prims(),
+            baseline_prims,
+            "marker on a missing pane must add no scene primitives"
+        );
+        let layout = app
+            .last_marker_layout
+            .clone()
+            .expect("marker layout cached");
+        assert!(layout.bubbles.is_empty());
+        assert_eq!(layout.stats.total, 1);
+        assert_eq!(layout.stats.skipped_unknown_pane, 1);
+
+        let column = inner.x + ((main_plot.x + main_plot.width * 0.5) / CELL_WIDTH).floor() as u16;
+        let _ = app.handle_pointer(PointerInput::Move { column, row });
+        assert_eq!(app.hovered_marker(), None);
+        let _ = app.handle_pointer(PointerInput::Click { column, row });
         assert_eq!(app.hovered_marker(), None);
     }
 
@@ -1842,6 +2327,38 @@ mod tests {
             }
         }
         panic!("no cell centre inside {rect:?}");
+    }
+
+    fn pane_plot_and_scale(app: &TuiApp, pane: PaneId) -> (SceneRect, PriceScale) {
+        let inner = app.last_inner.expect("rendered inner area");
+        let logical = SceneRect::new(
+            0.0,
+            0.0,
+            f64::from(inner.width) * CELL_WIDTH,
+            f64::from(inner.height) * CELL_HEIGHT,
+        );
+        let solved = solve_layout(&app.layout, logical);
+        let axis_scales = compute_axis_scales(
+            &app.series,
+            &app.viewport(),
+            &app.layout,
+            &solved,
+            &app.indicators,
+            Some(PriceScaleMode::Linear),
+        );
+        let plot = solved
+            .panes
+            .iter()
+            .find(|pane_layout| pane_layout.pane_id == pane)
+            .expect("pane present in solved layout")
+            .plot;
+        let scale = axis_scales
+            .iter()
+            .find(|scales| scales.pane_id == pane)
+            .and_then(|scales| scales.primary())
+            .expect("pane primary scale present")
+            .scale;
+        (plot, scale)
     }
 
     #[test]

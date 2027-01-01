@@ -13,6 +13,7 @@ description: klinegp-core がエクスポートするコアデータ、インジ
 - `klinegp::gpui_adapter` は GPUI 0.3 アダプターレイヤー（`KLineChartView`、チャート要素、ペインター、テキストキャッシュ）を公開します。
 - 一般的なコア型と GPUI 型は `klinegp` クレートルートから直接再エクスポートされるため、ホストコードは通常 `klinegp` だけに依存します。
 - `overlay_store` ファサードはバージョン付き Overlay JSON 永続化を提供します：`serialize_overlays`、`deserialize_overlays`、`OVERLAY_FORMAT_VERSION`、`OverlayEnvelope`。
+- `marker_store` ファサード（0.8.0 で新規）はバージョン付きのイベントマーカー JSON 永続化を提供します：`serialize_markers`、`deserialize_markers`、`MARKER_FORMAT_VERSION`（1）、`MarkerEnvelope`。純粋なコーデックであり、ファイルへの書き込みやビューへの作用は行いません。`ChartLinkGroup` は GPUI アダプターで定義され、`klinegp` が再エクスポートします。
 
 ```rust
 use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
@@ -83,13 +84,20 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `ClipboardEnvelopeError` | ファサード JSON エラー：`Json`、`UnsupportedVersion { found, expected }`、`Empty`、`InvalidOverlay { index, source }`、`DuplicateId { index, id }`。`serialize_overlay_clipboard` / `deserialize_overlay_clipboard` が v1 エンベロープを公開します。 |
 | `PasteOffset` | `{ Auto, None, Data { time_ms, price } }`（`paste_overlays` 用）。`Auto` はクリップボードのバウンディングボックス中心をクロスヘアにマッピングするか、10 バー相当の時間シフトにフォールバックし、`None` はアンカーを維持し、`Data` は一様な有限差分を加算します。 |
 | `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>`。`Overlay::validate` とホストモーダルのコミットが共有するテキスト規則（非空、制御文字/改行なし、最大 `OVERLAY_TEXT_MAX_CHARS = 160` の Unicode スカラー。テキスト系以外の種別は `UnexpectedText` を返します）。 |
-| `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`。ホストが所有する読み取り専用マーカーデータ。 |
+| `ChartMarker` | `{ id: MarkerId, pane: PaneId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`。ホストが所有する読み取り専用マーカーデータ。`ChartMarker::new` は `pane` を `PaneId(0)`（メイン価格ペイン）に既定設定し、`with_pane`、`with_style`、`with_detail` ビルダーを持ちます。`pane` は `validate_markers` で検証されず、レイアウトは有効なレイアウトに存在しないペインをスキップします。 |
 | `MarkerId` | `pub struct MarkerId(pub u64)`。ホストが割り当て、マーカーリスト内で一意です。 |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` または `Point { time_ms: f64, price: f64, side: MarkerSide }`。 |
 | `MarkerSide` | `{ Above, Below }`。 |
-| `MarkerStyle` | `{ color_index: u8 }`。`Theme::series_palette` への `0..8` のインデックス。 |
+| `MarkerStyle` | `{ color: OverlayColor, shape: MarkerShape }`。`Default` は `OverlayColor::Palette(0)` + `MarkerShape::Bubble` です。`validate()` はパレットインデックス `0..8` と任意の `Custom` RGBA を受理し、範囲外のパレットインデックスを `MarkerError::InvalidColorIndex { color_index }` に対応付けます。旧 `color_index: u8` フィールドは削除されました（0.8.0）。 |
+| `MarkerShape` | `{ Bubble, Dot, Flag }`（`Clone, Copy, Debug, Default, PartialEq, Eq, Hash`；JSON は snake_case `bubble`/`dot`/`flag`）。`Bubble` は既定のカプセルラベル、`Dot` はテキスト/リーダー/回避を持たない 8×8 のアンカードット、`Flag` は回避に参加するコンパクトでパディング付きのラベルです。 |
 | `MarkerDetail` | `{ title: Option<String>, summary: Option<String>, lines: Vec<String> }`。少なくとも 1 つのテキスト項目が必要です。 |
 | `MarkerError` | 検証失敗：`DuplicateId`、`InvalidLabel`、`InvalidDetail`、`TextTooLong`、`InvalidColorIndex`、`NonFiniteAnchor`。 |
+| `MarkerBubbleLayout` | `{ id: MarkerId, pane: PaneId, shape: MarkerShape, anchor: Point, bubble_rect: Rect, leader_end: Point, color: OverlayColor }`。最終レイアウトに配置された 1 つの形状。`bubble_rect` はヒット矩形でもあり（Dot ではドットのバウンディングボックス）、`leader_end` は Dot ではアンカーと等しくなります。 |
+| `MarkerCardLayout` | `{ marker_id: MarkerId, kind: MarkerCardKind, rect: Rect, lines: Vec<String>, color: OverlayColor }`。`MarkerCardKind` は `{ Hover, Active }`。 |
+| `MarkerFrameLayout` | `{ bubbles: Vec<MarkerBubbleLayout>, card: Option<MarkerCardLayout>, stats: MarkerLayoutStats }`。`bubbles` は配置されたすべての形状を、有効なペイン順、次にホストリスト順で保持します。 |
+| `MarkerLayoutStats` | フレームごとのレイアウト統計：`total`、`placed`、`skipped`、`bubbles`、`dots`、`flags`、`skipped_unknown_pane`、`skipped_missing_bar`、`skipped_non_finite_anchor`、`skipped_outside_plot`、`skipped_too_wide`、`skipped_no_slot`、`max_stack_depth`（1 つの `(pane, side)` 上に配置されたラベル形状の最大数、配置なしなら 0）。不変条件：`total == placed + skipped`、`skipped == sum(skipped_*)`、`placed == bubbles + dots + flags`。 |
+| `layout_marker_frame_panes` | マルチペインのレイアウト入口：`layout_marker_frame_panes(series, viewport, solved, axis_scales, markers, hovered, active) -> MarkerFrameLayout`。`layout_marker_frame` / `layout_marker_bubbles` は `PaneId(0)` 用の単一ペインラッパーのままです。`layout_marker_card` はシグネチャを維持します。 |
+| `MarkerEnvelope` / `MarkerEnvelopeError` | `MarkerEnvelope { version: u32, markers: Vec<ChartMarker> }`（`new` と `validate` 付き）；`MARKER_FORMAT_VERSION = 1`。エラーバリアント：`Json(serde_json::Error)`、`UnsupportedVersion { found, expected }`、`InvalidMarker { index, source }`、`DuplicateId { index, id }`（0 始まりのインデックス）。ファサード関数 `serialize_markers(&[ChartMarker]) -> Result<String, MarkerEnvelopeError>` と `deserialize_markers(&str) -> Result<Vec<ChartMarker>, MarkerEnvelopeError>`。厳密な JSON：バージョン 1 のみ（`0`/`2+` は非対応）、未知のフィールドはすべての階層で拒否、単一の検証パス（最初にバージョン、次にインデックスごとのマーカー検証、続いて以前のエントリに対する重複 id チェック）で、部分的な出力はありません。 |
 
 ## レイアウトとスケールの型
 
@@ -133,6 +141,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | 型 | フィールドと意味論 |
 |---|---|
 | `ChartEvent` | 16 バリアント：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged { selected_overlay, selected_overlays }`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`、`CustomHotkey`、`OverlayTextEditRequested { overlay, current_text }`、`OverlayTextEditClosed { overlay, committed }`。 |
+| `ChartLinkGroup` | GPUI ビューリンクハンドル（`klinegp_gpui::ChartLinkGroup`、`klinegp` が再エクスポート）：`#[derive(Clone)]`、共有 `Rc<RefCell<...>>` メンバーシップテーブル（`Send`/`Sync` ではない、GPUI メインスレッド専用）、`new()` と `member_count()`（有効な弱参照メンバー。解放されたビューを遅延的に削除）。メンバーは `WeakEntity<KLineChartView>` のみです。ビューは `link_group()` / `set_link_group(Option<ChartLinkGroup>, cx) -> bool` で参加します。同じグループなら `false` を返し、アタッチは即座に同期せず、切り替えは旧グループから登録解除し、`None` は離脱します。リンクするのはメインペインの可視時間ウィンドウとクロスヘアのみで、`ChartEvent` には含まれず、シリアライズされず、`workspace_store` にも入りません。TUI はサポートしません。 |
+| `HotkeyAction`（マーカーアクション） | 0.8.0 は `PreviousMarker` と `NextMarker` を `#[non_exhaustive]` 列挙型に追加します。既定の未修飾バインディングは `[`（前）と `]`（次）で、`HotkeyBindings::default_bindings()` の一部であり、`builtin_enabled` がオンの間 `default_action_for` を通じて照会されます。ナビゲーションはペイン全体にわたる detail 付きの配置済みマーカーを対象とし、アンカー時刻、次にホスト順で並び、ラップします。 |
 | `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`；`RestoreStrategy` は `{ Strict, SkipUnknown }`（既定 `Strict`）。`SkipUnknown` は未登録のカスタムインジケーター定義のみをスキップし、`SkippedIndicator { index, id, definition, reason }` を `RestoreReport` に記録します。 |
 | `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`；`WORKSPACE_FORMAT_VERSION = 1`、ネストされた overlay version `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`。`WorkspacePane` は `{ pane, kind, height_ratio, y_axes }` を保持します。 |
 | `WorkspaceError` | 厳密なコーデック/復元失敗バリアント：`Json`、`UnsupportedVersion`、`UnsupportedOverlayVersion`、`InvalidOverlay`、`DuplicateOverlayId`、`DuplicateIndicatorId`、`DuplicatePaneId`、`UnknownPane`、`UnknownIndicatorInPane`、`UnknownIndicator`、およびパラメーター/範囲エラー。失敗はビューを変更しません。 |

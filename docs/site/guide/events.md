@@ -24,7 +24,7 @@ KLineGP notifies host code through 16 `ChartEvent` variants. Ten variants report
 | `SelectionChanged` | `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }` | The primary or multi-selection changed, including deselection. `selected_overlays` is ordered by draw order; `selected_overlay` is the primary id. |
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | The active drawing tool changed, including returning to selection mode (`None`). |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | The marker list actually changed through `replace_markers` or `clear_markers`. The payload is a copy of all markers in host order. |
-| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | The hovered preview or pinned detail state changed, including when it is cleared. |
+| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | The hovered preview or pinned detail state changed, including when it is cleared and when `PreviousMarker`/`NextMarker` keyboard navigation selects an active marker. |
 | `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | The realtime subscription status actually changed: start or stop, subscription success or failure, channel closure, or automatic cleanup by a load, switch or data replacement. Fires once per actual status change. |
 | `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | The configured pane layout actually changed. It compares the pane count and order, each pane's `id`, `kind` and `height_ratio`, and the maximized pane; changing only `y_axes` or `indicators` does not fire it. `panes` is the full configured layout even while a pane is maximized, and `maximized` reports the temporary maximized pane separately. |
 | `HistoryChanged` | `{ can_undo: bool, can_redo: bool, undo_depth: usize, redo_depth: usize }` | Overlay edit history availability or stack depth changed after an edit, undo, redo, clear or workspace restore. Capability bits only report non-empty stacks and do not include transient gates such as a parameter dialog, text edit or pointer gesture. |
@@ -44,6 +44,14 @@ KLineGP notifies host code through 16 `ChartEvent` variants. Ten variants report
 - Dispatch is synchronous and broadcasts in listener registration order to `subscribe_chart_events` subscriptions and to `ChartEventListener` handlers alike, including `CustomHotkey`.
 - Callbacks should return quickly and must not synchronously modify the current view or trigger a re-entrant update of the same entity.
 - The event snapshot stores only the marker revision and the hovered/active marker ids, so a host that never called `replace_markers` receives no marker events.
+
+## Markers, keyboard navigation and linked views
+
+- 0.8.0 keeps the same 16 `ChartEvent` variants. `MarkersChanged` carries the full `ChartMarker` values, so its payload includes the new `pane` field and `style` `{ color, shape }`; no new marker event kind exists.
+- Keyboard marker navigation (`HotkeyAction::PreviousMarker` / `NextMarker`, default `[`/`]`) selects an active marker, clears the hover and emits exactly one `MarkerInteractionChanged` through the normal state-batch path. It never emits `MarkersChanged`, `SelectionChanged`, `ViewportAction` or `HistoryChanged`; with no navigable target the key is not consumed and nothing is emitted. Markers with no `MarkerDetail` are never navigation targets.
+- A `ChartLinkGroup` does not add an event variant. After a local viewport or crosshair change, the source view finishes its own state update and emits its own events first; peers in the group then apply the linked state through their normal internal path and each emits its own existing `VisibleRangeChanged` / `CrosshairChanged` events exactly as for a local change (viewport and crosshair changes from one linked round merge into one state batch, with `VisibleRangeChanged` before `CrosshairChanged`). Linked application never emits `ViewportAction`, never re-broadcasts to the source, and never triggers a feedback loop.
+- Linked state is not carried in event payloads: `ChartLinkGroup` is a host-side handle (not serialized, not in `workspace_store`, not part of `ChartEvent`). Events for a peer are dispatched synchronously during the source's operation, so the existing rule applies: a callback must not synchronously modify the view or trigger a re-entrant update of the same entity.
+- The TUI has no `HotkeyAction` marker navigation and no `ChartLinkGroup`; neither mechanism changes the event set in the terminal renderer.
 
 ## Listeners and subscriptions
 
@@ -102,7 +110,7 @@ view.unsubscribe_chart_events(subscription);
 
 ## Limits
 
-- `ChartEvent` has 16 variants: ten state-batch event kinds, three gesture/action events (`ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`), `CustomHotkey` and the two host-modal text-edit events. There is no separate domain for finer interactions, theme changes or indicator updates.
+- `ChartEvent` has 16 variants, unchanged in 0.8.0: ten state-batch event kinds, three gesture/action events (`ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`), `CustomHotkey` and the two host-modal text-edit events. There is no separate domain for finer interactions, theme changes, indicator updates, marker navigation, linked-view state or link-group membership.
 - No priorities, conditional filters, debouncing or asynchronous queues are supported; callbacks run synchronously on the emitting call.
 - There is no wildcard subscription: a callback receives every event and must match the variants it cares about.
 - Event payloads contain public state values only; they do not expose the view, the scene or mutable handles.
@@ -111,6 +119,6 @@ view.unsubscribe_chart_events(subscription);
 ## Related
 
 - [Embedding](embedding.md) — mount a view, connect an event listener and wire host state.
-- [Event Markers](markers.md) — marker data, interaction and the two marker event variants.
+- [Event Markers](markers.md) — marker data, panes, shapes, keyboard navigation and the two marker event variants.
 - [Overlays & Drawing](overlays.md) — Overlay operations that drive `OverlaysChanged`, `SelectionChanged`, `HistoryChanged`, `OverlayTextEditRequested` and `OverlayTextEditClosed`.
 - [View API Reference](api-view.md) — the event subscription methods in the grouped view reference.

@@ -13,6 +13,7 @@ description: klinegp-core 导出的数据、指标、画线、标记、布局、
 - `klinegp::gpui_adapter` 暴露 GPUI 0.3 适配层（`KLineChartView`、图表元素、painter 与文本缓存）。
 - 常用核心与 GPUI 类型直接从 `klinegp` crate 根重导出，因此宿主通常只需依赖 `klinegp`。
 - `overlay_store` 门面提供带版本的 Overlay JSON 持久化：`serialize_overlays`、`deserialize_overlays`、`OVERLAY_FORMAT_VERSION` 与 `OverlayEnvelope`。
+- `marker_store` 门面（0.8.0 新增）提供带版本的事件标记 JSON 持久化：`serialize_markers`、`deserialize_markers`、`MARKER_FORMAT_VERSION`（1）与 `MarkerEnvelope`；它是纯编解码器，不写文件，也不接触视图。`ChartLinkGroup` 定义在 GPUI 适配层，并由 `klinegp` 重导出。
 
 ```rust
 use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
@@ -83,13 +84,20 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `ClipboardEnvelopeError` | 门面 JSON 错误：`Json`、`UnsupportedVersion { found, expected }`、`Empty`、`InvalidOverlay { index, source }` 或 `DuplicateId { index, id }`；`serialize_overlay_clipboard` / `deserialize_overlay_clipboard` 暴露 v1 信封。 |
 | `PasteOffset` | `{ Auto, None, Data { time_ms, price } }`，用于 `paste_overlays`；`Auto` 将剪贴板包围盒中心映射到十字光标，或在无十字光标时回退到十 bar 等效时间偏移；`None` 保持锚点；`Data` 添加统一有限位移。 |
 | `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>`；供 `Overlay::validate` 与宿主模态提交共用的文本规则（非空、不含控制字符/换行、最多 `OVERLAY_TEXT_MAX_CHARS = 160` 个 Unicode 标量；非文本类返回 `UnexpectedText`）。 |
-| `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`；宿主拥有的只读标记数据。 |
+| `ChartMarker` | `{ id: MarkerId, pane: PaneId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`；宿主拥有的只读标记数据。`ChartMarker::new` 将 `pane` 默认为 `PaneId(0)`（主图价格窗格），并提供 `with_pane`、`with_style` 与 `with_detail` 构造器；`pane` 不由 `validate_markers` 校验，布局会跳过有效布局中不存在的窗格。 |
 | `MarkerId` | `pub struct MarkerId(pub u64)`，由宿主分配并在标记列表内唯一。 |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` 或 `Point { time_ms: f64, price: f64, side: MarkerSide }`。 |
 | `MarkerSide` | `{ Above, Below }`。 |
-| `MarkerStyle` | `{ color_index: u8 }`，索引 `Theme::series_palette` 的 `0..8`。 |
+| `MarkerStyle` | `{ color: OverlayColor, shape: MarkerShape }`；`Default` 为 `OverlayColor::Palette(0)` + `MarkerShape::Bubble`。`validate()` 接受 `0..8` 的调色板下标与任意 `Custom` RGBA，并将越界调色板下标映射为 `MarkerError::InvalidColorIndex { color_index }`。原 `color_index: u8` 字段已移除（0.8.0）。 |
+| `MarkerShape` | `{ Bubble, Dot, Flag }`（`Clone, Copy, Debug, Default, PartialEq, Eq, Hash`；JSON snake_case 为 `bubble`/`dot`/`flag`）。`Bubble` 是默认胶囊标签，`Dot` 是 8×8 的锚点圆点，不带文本/引线/避让，`Flag` 是参与避让的紧凑带内边距标签。 |
 | `MarkerDetail` | `{ title: Option<String>, summary: Option<String>, lines: Vec<String> }`；至少需要一项文本。 |
 | `MarkerError` | 校验失败：`DuplicateId`、`InvalidLabel`、`InvalidDetail`、`TextTooLong`、`InvalidColorIndex` 或 `NonFiniteAnchor`。 |
+| `MarkerBubbleLayout` | `{ id: MarkerId, pane: PaneId, shape: MarkerShape, anchor: Point, bubble_rect: Rect, leader_end: Point, color: OverlayColor }`；最终布局中的一个已放置形状。`bubble_rect` 同时是命中矩形（对 Dot 而言是点的包围盒）；对 Dot 而言 `leader_end` 等于锚点。 |
+| `MarkerCardLayout` | `{ marker_id: MarkerId, kind: MarkerCardKind, rect: Rect, lines: Vec<String>, color: OverlayColor }`；`MarkerCardKind` 为 `{ Hover, Active }`。 |
+| `MarkerFrameLayout` | `{ bubbles: Vec<MarkerBubbleLayout>, card: Option<MarkerCardLayout>, stats: MarkerLayoutStats }`；`bubbles` 保存所有已放置形状，先按有效窗格顺序、再按宿主列表顺序排列。 |
+| `MarkerLayoutStats` | 每帧布局统计：`total`、`placed`、`skipped`、`bubbles`、`dots`、`flags`、`skipped_unknown_pane`、`skipped_missing_bar`、`skipped_non_finite_anchor`、`skipped_outside_plot`、`skipped_too_wide`、`skipped_no_slot` 与 `max_stack_depth`（单个 `(pane, side)` 上已放置标签形状的最大数量，无标签形状时为 0）。不变量：`total == placed + skipped`、`skipped == sum(skipped_*)`、`placed == bubbles + dots + flags`。 |
+| `layout_marker_frame_panes` | 多窗格布局入口：`layout_marker_frame_panes(series, viewport, solved, axis_scales, markers, hovered, active) -> MarkerFrameLayout`。`layout_marker_frame` / `layout_marker_bubbles` 仍是 `PaneId(0)` 的单窗格包装；`layout_marker_card` 保持签名不变。 |
+| `MarkerEnvelope` / `MarkerEnvelopeError` | `MarkerEnvelope { version: u32, markers: Vec<ChartMarker> }`，带 `new` 与 `validate`；`MARKER_FORMAT_VERSION = 1`。错误变体：`Json(serde_json::Error)`、`UnsupportedVersion { found, expected }`、`InvalidMarker { index, source }` 与 `DuplicateId { index, id }`（0 基下标）。门面函数 `serialize_markers(&[ChartMarker]) -> Result<String, MarkerEnvelopeError>` 与 `deserialize_markers(&str) -> Result<Vec<ChartMarker>, MarkerEnvelopeError>`。严格 JSON：仅接受版本 1（`0`/`2+` 不支持），所有层级都拒绝未知字段，且只做一趟校验（先校验版本，再按索引校验各标记，然后对更早条目做 id 重复检查），任何失败都不产生部分输出。 |
 
 ## 布局与比例尺类型
 
@@ -133,6 +141,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | 类型 | 字段与语义 |
 |---|---|
 | `ChartEvent` | 16 个变体：`VisibleRangeChanged`、`CrosshairChanged`、`OverlaysChanged`、`SelectionChanged { selected_overlay, selected_overlays }`、`OverlayToolChanged`、`MarkersChanged`、`MarkerInteractionChanged`、`RealtimeStatusChanged`、`PanesChanged`、`HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`、`ViewportAction`、`CandleBarClicked`、`PaneDividerDragged`、`CustomHotkey`、`OverlayTextEditRequested { overlay, current_text }` 与 `OverlayTextEditClosed { overlay, committed }`。 |
+| `ChartLinkGroup` | GPUI 视图联动句柄（`klinegp_gpui::ChartLinkGroup`，由 `klinegp` 重导出）：`#[derive(Clone)]`，共享的 `Rc<RefCell<...>>` 成员表（非 `Send`/`Sync`；仅限 GPUI 主线程），提供 `new()` 与 `member_count()`（存活的弱成员；惰性清理已释放视图）。成员仅以 `WeakEntity<KLineChartView>` 保存。视图通过 `link_group()` / `set_link_group(Option<ChartLinkGroup>, cx) -> bool` 加入；传入同一组返回 `false`，挂接不会立即同步，切换会从旧组注销，`None` 则退出。仅联动主窗格的可见时间窗口与十字光标；不在 `ChartEvent` 中、不序列化、不进入 `workspace_store`；TUI 不支持。 |
+| `HotkeyAction`（标记动作） | 0.8.0 向 `#[non_exhaustive]` 枚举追加 `PreviousMarker` 与 `NextMarker`；默认未修改绑定为 `[`（上一个）与 `]`（下一个），属于 `HotkeyBindings::default_bindings()`，并在 `builtin_enabled` 开启时通过 `default_action_for` 查询。导航覆盖各窗格中带 detail 的已放置标记，按锚点时间、再按宿主顺序排序，并循环。 |
 | `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`；`RestoreStrategy` 为 `{ Strict, SkipUnknown }`（默认 `Strict`）。`SkipUnknown` 仅跳过未注册自定义指标定义，并在 `RestoreReport` 中记录 `SkippedIndicator { index, id, definition, reason }`。 |
 | `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`；`WORKSPACE_FORMAT_VERSION = 1`，内嵌 Overlay 版本 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`。`WorkspacePane` 包含 `{ pane, kind, height_ratio, y_axes }`。 |
 | `WorkspaceError` | 严格编解码/恢复错误，包括 `Json`、`UnsupportedVersion`、`UnsupportedOverlayVersion`、`InvalidOverlay`、`DuplicateOverlayId`、`DuplicateIndicatorId`、`DuplicatePaneId`、`UnknownPane`、`UnknownIndicatorInPane`、`UnknownIndicator` 以及参数/范围错误；任何失败都不修改 View。 |

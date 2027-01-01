@@ -31,7 +31,7 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 | `tick_formatters` | `AxisTickFormatters` | 空 | 省略可能な価格軸と時間軸の目盛りラベルコールバック。 |
 | `tooltip_formatter` | `TooltipFormatter` | 空 | 省略可能な OHLC tooltip 行コールバック。 |
 | `theme_overrides` | `ThemeOverrides` | 空 | 基本テーマの上に適用する部分的なトークン上書き。 |
-| `hotkeys` | `HotkeyBindings` | default | 組み込みナビゲーションキーが有効で、`with_binding` の上書きも `with_custom_binding` のアプリ独自ショートカットもありません。 |
+| `hotkeys` | `HotkeyBindings` | default | 組み込みナビゲーションキーが有効で、`with_binding` の上書きも `with_custom_binding` のアプリ独自ショートカットもありません。暗黙の既定レイヤーには未修飾の `[`（PreviousMarker）と `]`（NextMarker）のマーカーナビゲーションキーが含まれます。`with_builtin_enabled(false)` は他の組み込み既定とともにこれらを無効化しますが、それらのキーに対する明示的な `with_binding` は依然として優先されます。 |
 | `zoom_enabled` | `bool` | `true` | ユーザーのジェスチャーとショートカットによるズーム（ホイール、キーボードズーム、`ZoomIn`/`ZoomOut`）を許可します。プログラムによる `zoom_at_*` は常に利用できます。 |
 | `scroll_enabled` | `bool` | `true` | ユーザーのジェスチャーとショートカットによるパン（左ボタンドラッグ、キーボードナビゲーション、`Scroll*`）を許可します。プログラムによる `scroll_*` と `set_viewport` は常に利用できます。 |
 | `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY`（100） | Overlay 編集履歴の容量。`0` で履歴記録を無効にします。[描画とオーバーレイ](overlays.md)を参照してください。 |
@@ -93,6 +93,14 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 - `chart_style`、`display`、`locale`、`tick_formatters`、`tooltip_formatter`、`theme_overrides`、`hotkeys` には実行時 setter があります。[View API リファレンス](api-view.md) のグループ別メソッド表を参照してください。
 - `zoom_enabled` と `scroll_enabled` は、実行時に View の getter/setter（`zoom_enabled()`、`set_zoom_enabled(enabled)`、`scroll_enabled()`、`set_scroll_enabled(enabled)`）で切り替えられます。変更は再描画を伴わず、ユーザーのジェスチャーとショートカットだけをゲートし、プログラム API、クロスヘア、選択、シーンキャッシュは変わりません。
 
+## マーカーとビューのリンク
+
+`ChartConfig` はマーカーリストもリンクグループも保持しません。どちらもビュー間で共有される実行時のホスト所有状態です：
+
+- マーカーは `view.replace_markers(list, cx)` で供給し、`clear_markers(cx)` でクリアします。`ChartMarker::pane` の既定値は `PaneId(0)` なので、単一ペインのホストは追加フィールドなしで 0.7 の動作を維持できます。マーカーリストは `workspace_store` や `ChartConfig` の一部ではありません。ホスト側の永続化が必要な場合は `klinegp::marker_store` を使用してください。
+- `ChartLinkGroup` はホストが作成し（`ChartLinkGroup::new()`）、`view.set_link_group(Some(group), cx)` で各ビューにハンドルをクローンして共有します。`ChartConfig` のフィールドではなく、シリアライズもされず、ワークスペーススナップショットにも入りません。サポートするのは GPUI ビューだけです。
+- マーカーのキーボードナビゲーションは上記の `hotkeys` 設定を使用します。既定の `[`/`]` バインディングは `with_binding` で置き換え、`with_builtin_enabled(false)` で無効化し、実行時に `set_hotkeys` で変更できます。
+
 ## 制限
 
 - フィールドの型と既定値はソースコードに従います。このページは `KLineChartView` のメソッドシグネチャを列挙しません。
@@ -100,6 +108,7 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 - `load_page_size` はビュー自身のロードコントローラーに影響します。結果を手動で適用するホストは独自のページサイズを決めます。
 - `single_pane()` は `layout` と `indicators` だけを変更し、その他のフィールドはすべて `ChartConfig::default()` と同じです。
 - `theme_overrides` は `KLineChartView::new` に渡したテーマの上に重ねられ、`set_theme` をまたいで有効のままです。
+- マーカーリスト、マーカーのインタラクション状態、リンクグループのメンバーシップは設定ではなく、`workspace_store` によって復元されません。[イベントマーカー](markers.md) と [操作とショートカット](interaction.md) を参照してください。
 
 ## 関連リンク
 

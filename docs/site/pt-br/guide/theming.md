@@ -89,7 +89,7 @@ O tema fornece as cores: `up` e `down` colorem os candles (`close >= open` é tr
 
 - Existem apenas os doze tokens de `Theme` / `ThemeOverrides`; não há tokens de tema adicionais arbitrários.
 - O tema não é global; ele pertence a cada visualização e é injetado pelo host.
-- `OverlayStyle.color` pode usar `OverlayColor::Palette` (a `series_palette` de 8 cores) ou `OverlayColor::Custom` (qualquer RGBA), enquanto `MarkerStyle.color_index` continua limitado à paleta de 8 cores `series_palette` (`0..8`).
+- Tanto `OverlayStyle.color` quanto `MarkerStyle.color` usam `OverlayColor`: `Palette(index)` para a `series_palette` de 8 cores (`0..8`) ou `Custom(Color)` para qualquer RGBA; `MarkerStyle` também carrega `shape: MarkerShape`.
 - `set_theme` e `toggle_theme` mantêm a camada de sobrescritas atual. Para voltar completamente a uma predefinição, limpe as sobrescritas separadamente com `clear_theme_overrides`.
 - `is_light_theme()` compara o tema base com `Theme::light()`; temas base personalizados são tratados como escuros por `toggle_theme`.
 

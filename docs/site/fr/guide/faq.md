@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Quelle version dois-je utiliser ?
 
-Utilisez la dernière version publiée sur crates.io ; la version indiquée dans l’extrait d’installation ci-dessus est la version actuelle et sert de base à cette documentation. Elle inclut les fonctionnalités 0.4 telles que le catalogue partagé d’indicateurs avec sorties `Step`/`Band`, les remplacements de style par sortie, la capture d’`IndicatorSnapshot`, les styles d’Overlay RGBA personnalisés et pointillés avec saisie hex, la suppression par lot d’Overlays, les raccourcis personnalisés et `format_big_number`, ainsi que les fonctionnalités 0.3 telles que les abonnements en temps réel (`DataLoader::subscribe` et `push_bar`), les périodes en secondes et personnalisées avec `SymbolMeta`, les panneaux d’indicateurs à l’exécution et la suppression d’un Overlay par id. Les changements de version sont listés dans [Versions et compatibilité](migration.md) et dans le CHANGELOG du dépôt.
+Utilisez la dernière version publiée sur crates.io ; la version indiquée dans l’extrait d’installation ci-dessus est la version actuelle et sert de base à cette documentation. Elle inclut le modèle de marqueurs d’événements 0.8 (`ChartMarker` multipanneau, `MarkerShape::{Bubble, Dot, Flag}`, `MarkerStyle { color, shape }`, `MarkerLayoutStats`, la navigation clavier `[`/`]` et le JSON `marker_store` v1) et le chaînage de vues GPUI `ChartLinkGroup`, la persistance d’espace de travail et les API créatives de 0.7, les fonctionnalités 0.4 telles que le catalogue partagé d’indicateurs avec sorties `Step`/`Band`, les remplacements de style par sortie, la capture d’`IndicatorSnapshot`, les styles d’Overlay RGBA personnalisés et pointillés avec saisie hex, la suppression par lot d’Overlays, les raccourcis personnalisés et `format_big_number`, ainsi que les fonctionnalités antérieures telles que les abonnements en temps réel (`DataLoader::subscribe` et `push_bar`), les périodes en secondes et personnalisées avec `SymbolMeta`, les panneaux d’indicateurs à l’exécution et la suppression d’un Overlay par id. Les changements de version sont listés dans [Versions et compatibilité](migration.md) et dans le CHANGELOG du dépôt.
 
 **Voir aussi :** [Versions et compatibilité](migration.md), [Premiers pas](getting-started.md).
 
@@ -85,9 +85,27 @@ La désérialisation accepte les versions de format `1` et `2` (`1..=2`, le form
 
 ### Pourquoi les marqueurs manquent-ils ou les cartes ne sont-elles pas interactives ?
 
-Appelez d’abord `replace_markers`. L’horodatage d’un ancrage `Bar` doit correspondre exactement à une barre de la série courante ; un `Point` hors de la zone de tracé, une bulle plus large que la zone de tracé ou un amas dense sans emplacement disponible est ignoré pour l’image courante seulement. Les marqueurs se dessinent uniquement sur le panneau de prix principal, et seuls les marqueurs dotés d’un `MarkerDetail` sont interactifs. Le survol et le clic cèdent tant qu’un outil de dessin, un Overlay, une session de glissement, une boîte de dialogue ou un menu déployé est actif, et les marqueurs ne sont pas écrits dans `overlay_store`.
+Appelez d’abord `replace_markers`. L’horodatage d’un ancrage `Bar` doit correspondre exactement à une barre de la série courante ; un marqueur dont le `pane` n’est pas dans la disposition effective (y compris un panneau masqué par la maximisation d’un autre panneau), un `Point` hors de la zone de tracé, une étiquette plus large que la zone de tracé ou un amas dense sans emplacement disponible est ignoré pour l’image courante seulement. `MarkerLayoutStats` obtenu via `marker_layout_stats()` ventile les ignorances par raison. Les marqueurs peuvent cibler tout panneau effectif (par défaut `PaneId(0)`), les formes sont `Bubble`/`Dot`/`Flag` avec des couleurs de palette ou RGBA personnalisées, et seuls les marqueurs dotés d’un `MarkerDetail` sont interactifs. Le survol et le clic cèdent tant qu’un outil de dessin, un Overlay, une session de glissement, une boîte de dialogue ou un menu déployé est actif, et les marqueurs ne sont pas écrits dans `overlay_store` ni `workspace_store`.
 
 **Voir aussi :** [Marqueurs d’événements](markers.md), [Événements](events.md).
+
+### Pourquoi la navigation des marqueurs `[`/`]` ne fait-elle rien ?
+
+La navigation n’a de cibles que lorsque la scène la plus récente contient des marqueurs placés portant un `MarkerDetail` ; les marqueurs ignorés par la disposition, sans détail ou des panneaux masqués sont exclus. Elle est réservée à GPUI et activée uniquement via la couche de raccourcis par défaut : `with_builtin_enabled(false)` désactive les liaisons par défaut `[`/`]` (un `with_binding` explicite fonctionne encore), et les boîtes de dialogue ou menus de priorité plus élevée s’exécutent d’abord. Sans cible, la touche n’est pas consommée et aucun événement n’est envoyé. Voir [Interaction et raccourcis](interaction.md).
+
+**Voir aussi :** [Marqueurs d’événements](markers.md), [Interaction et raccourcis](interaction.md).
+
+### Pourquoi le JSON marker_store échoue-t-il à charger ou enregistrer ?
+
+`klinegp::marker_store` n’accepte que la version de format `1` (les autres versions renvoient `UnsupportedVersion`), rejette les champs inconnus à chaque niveau (y compris à l’intérieur des charges utiles d’ancrage), les libellés d’énumération inconnus et les champs manquants, valide chaque marqueur par index avant de vérifier les identifiants en double, et ne renvoie aucune liste partielle en cas d’échec. `serialize_markers` valide d’abord. Le codec n’effectue aucune E/S de fichiers et n’appelle jamais `replace_markers` ; `overlay_store` et `workspace_store` sont des formats distincts qui ne contiennent jamais de marqueurs.
+
+**Voir aussi :** [Marqueurs d’événements](markers.md), [Types de données de base](api-types.md).
+
+### Pourquoi un graphique lié ne suit-il pas le mien ?
+
+Les vues doivent partager un même handle `ChartLinkGroup` via `set_link_group` ; la jointure est passive, la première synchronisation a donc lieu au prochain changement local de la fenêtre temporelle visible ou du réticule du panneau principal, et non au moment de l’attache. Seuls la fenêtre temporelle et le réticule du panneau principal (`PaneId(0)`) sont liés — les autres panneaux, Overlays, marqueurs, sélection, outils, thèmes et indicateurs ne se synchronisent jamais. Un membre est ignoré pour une manche lorsqu’il n’a pas de zone de tracé principale effective, une `Series` vide ou un `bar_width` cible hors de `[MIN_BAR_WIDTH, MAX_BAR_WIDTH]` ; un réticule avant la première barre de la cible ou hors de sa zone de tracé visible est effacé au lieu d’être laissé périmé. `ChartLinkGroup` est réservé à GPUI et n’a pas de prise en charge TUI.
+
+**Voir aussi :** [Interaction et raccourcis](interaction.md), [Référence de l’API View](api-view.md).
 
 ### Pourquoi mon callback d’événement ne reçoit-il rien ?
 

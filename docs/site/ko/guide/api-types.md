@@ -13,6 +13,7 @@ description: klinegp-core가 내보내는 핵심 데이터, 지표, 오버레이
 - `klinegp::gpui_adapter`는 GPUI 0.3 어댑터 레이어(`KLineChartView`, 차트 요소, 페인터, 텍스트 캐시)를 노출합니다.
 - 일반적인 핵심 타입과 GPUI 타입은 `klinegp` 크레이트 루트에서 직접 다시 내보내므로 호스트 코드는 보통 `klinegp`에만 의존합니다.
 - `overlay_store` 파사드는 버전이 지정된 Overlay JSON 영속화를 제공합니다: `serialize_overlays`, `deserialize_overlays`, `OVERLAY_FORMAT_VERSION`, `OverlayEnvelope`.
+- `marker_store` 파사드(0.8.0 신규)는 버전이 지정된 이벤트 마커 JSON 영속화를 제공합니다: `serialize_markers`, `deserialize_markers`, `MARKER_FORMAT_VERSION`(1), `MarkerEnvelope`. 순수 코덱이며 파일을 쓰거나 뷰를 건드리지 않습니다. `ChartLinkGroup`은 GPUI 어댑터에 정의되고 `klinegp`에서 재내보내기됩니다.
 
 ```rust
 use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
@@ -83,13 +84,20 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `ClipboardEnvelopeError` | 파사드 JSON 오류: `Json`, `UnsupportedVersion { found, expected }`, `Empty`, `InvalidOverlay { index, source }`, `DuplicateId { index, id }`; `serialize_overlay_clipboard` / `deserialize_overlay_clipboard`가 v1 봉투를 노출합니다. |
 | `PasteOffset` | `paste_overlays`용 `{ Auto, None, Data { time_ms, price } }`. `Auto`는 클립보드 경계 상자 중심을 십자선에 매핑하거나 10바 상당 시간 이동으로 폴백하고, `None`은 앵커를 유지하며, `Data`는 균일한 유한 델타를 더합니다. |
 | `validate_overlay_text` | `validate_overlay_text(kind, text) -> Result<(), OverlayError>`; `Overlay::validate`와 호스트 모달 커밋이 공유하는 텍스트 규칙(비어 있지 않고, 제어 문자/줄바꿈 없음, 최대 `OVERLAY_TEXT_MAX_CHARS = 160` 유니코드 스칼라 값; 텍스트가 아닌 종류는 `UnexpectedText` 반환). |
-| `ChartMarker` | `{ id: MarkerId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`. 호스트가 소유하는 읽기 전용 마커 데이터. |
+| `ChartMarker` | `{ id: MarkerId, pane: PaneId, anchor: MarkerAnchor, label: String, style: MarkerStyle, detail: Option<MarkerDetail> }`. 호스트가 소유하는 읽기 전용 마커 데이터. `ChartMarker::new`는 `pane`을 `PaneId(0)`(메인 가격 패널)으로 기본 설정하며 `with_pane`, `with_style`, `with_detail` 빌더가 있습니다. `pane`은 `validate_markers`로 검증되지 않으며 레이아웃은 유효 레이아웃에서 없는 패널을 건너뜁니다. |
 | `MarkerId` | `pub struct MarkerId(pub u64)`. 호스트가 할당하며 마커 목록 내에서 고유합니다. |
 | `MarkerAnchor` | `Bar { time_ms: f64, side: MarkerSide }` 또는 `Point { time_ms: f64, price: f64, side: MarkerSide }`. |
 | `MarkerSide` | `{ Above, Below }`. |
-| `MarkerStyle` | `{ color_index: u8 }`. `Theme::series_palette`에 대한 `0..8` 인덱스. |
+| `MarkerStyle` | `{ color: OverlayColor, shape: MarkerShape }`. `Default`는 `OverlayColor::Palette(0)` + `MarkerShape::Bubble`. `validate()`는 팔레트 인덱스 `0..8`과 모든 `Custom` RGBA를 허용하며 범위를 벗어난 팔레트 인덱스를 `MarkerError::InvalidColorIndex { color_index }`로 매핑합니다. 기존 `color_index: u8` 필드는 제거되었습니다(0.8.0). |
+| `MarkerShape` | `{ Bubble, Dot, Flag }`(`Clone, Copy, Debug, Default, PartialEq, Eq, Hash`; JSON snake_case `bubble`/`dot`/`flag`). `Bubble`은 기본 캡슐 레이블, `Dot`은 텍스트/리더/회피 없는 8×8 앵커 점, `Flag`는 회피에 참여하는 간결한 패딩 레이블입니다. |
 | `MarkerDetail` | `{ title: Option<String>, summary: Option<String>, lines: Vec<String> }`. 텍스트 항목이 하나 이상 있어야 합니다. |
 | `MarkerError` | 검증 실패: `DuplicateId`, `InvalidLabel`, `InvalidDetail`, `TextTooLong`, `InvalidColorIndex`, `NonFiniteAnchor`. |
+| `MarkerBubbleLayout` | `{ id: MarkerId, pane: PaneId, shape: MarkerShape, anchor: Point, bubble_rect: Rect, leader_end: Point, color: OverlayColor }`. 최종 레이아웃에 배치된 모양 하나. `bubble_rect`는 히트 직사각형이기도 합니다(Dot은 점의 경계 상자). `leader_end`는 Dot에서 앵커와 같습니다. |
+| `MarkerCardLayout` | `{ marker_id: MarkerId, kind: MarkerCardKind, rect: Rect, lines: Vec<String>, color: OverlayColor }`; `MarkerCardKind`는 `{ Hover, Active }`. |
+| `MarkerFrameLayout` | `{ bubbles: Vec<MarkerBubbleLayout>, card: Option<MarkerCardLayout>, stats: MarkerLayoutStats }`; `bubbles`는 유효 패널 순서, 다음 호스트 목록 순서로 정렬된 모든 배치 모양을 담습니다. |
+| `MarkerLayoutStats` | 프레임별 레이아웃 통계: `total`, `placed`, `skipped`, `bubbles`, `dots`, `flags`, `skipped_unknown_pane`, `skipped_missing_bar`, `skipped_non_finite_anchor`, `skipped_outside_plot`, `skipped_too_wide`, `skipped_no_slot`, `max_stack_depth`(하나의 `(pane, side)`에 배치된 레이블 모양 최대 수, 없으면 0). 불변식: `total == placed + skipped`, `skipped == sum(skipped_*)`, `placed == bubbles + dots + flags`. |
+| `layout_marker_frame_panes` | 다중 패널 레이아웃 진입점: `layout_marker_frame_panes(series, viewport, solved, axis_scales, markers, hovered, active) -> MarkerFrameLayout`. `layout_marker_frame` / `layout_marker_bubbles`는 `PaneId(0)`용 단일 패널 래퍼로 남아 있고 `layout_marker_card`는 시그니처를 유지합니다. |
+| `MarkerEnvelope` / `MarkerEnvelopeError` | `MarkerEnvelope { version: u32, markers: Vec<ChartMarker> }`와 `new`, `validate`; `MARKER_FORMAT_VERSION = 1`. 오류 배리언트: `Json(serde_json::Error)`, `UnsupportedVersion { found, expected }`, `InvalidMarker { index, source }`, `DuplicateId { index, id }`(0 기반 인덱스). 파사드 함수 `serialize_markers(&[ChartMarker]) -> Result<String, MarkerEnvelopeError>`와 `deserialize_markers(&str) -> Result<Vec<ChartMarker>, MarkerEnvelopeError>`. 엄격한 JSON: 버전 1만(`0`/`2+`는 미지원), 모든 곳에서 알 수 없는 필드 거부, 단일 검증 통과(버전 먼저, 다음 인덱스별 마커 검증 후 이전 항목과 중복 id 확인), 부분 출력 없음. |
 
 ## 레이아웃 및 스케일 타입
 
@@ -133,6 +141,8 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | 타입 | 필드와 의미 |
 |---|---|
 | `ChartEvent` | 16개 변형: `VisibleRangeChanged`, `CrosshairChanged`, `OverlaysChanged`, `SelectionChanged { selected_overlay, selected_overlays }`, `OverlayToolChanged`, `MarkersChanged`, `MarkerInteractionChanged`, `RealtimeStatusChanged`, `PanesChanged`, `HistoryChanged { can_undo, can_redo, undo_depth, redo_depth }`, `ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`, `CustomHotkey`, `OverlayTextEditRequested { overlay, current_text }`, `OverlayTextEditClosed { overlay, committed }`. |
+| `ChartLinkGroup` | GPUI 뷰 연결 핸들(`klinegp_gpui::ChartLinkGroup`, `klinegp`에서 재내보내기됨): `#[derive(Clone)]`, 공유 `Rc<RefCell<...>>` 멤버십 테이블(`Send`/`Sync` 아님; GPUI 메인 스레드 전용), `new()`와 `member_count()`(살아 있는 약한 멤버; 해제된 뷰를 지연 정리). 멤버는 `WeakEntity<KLineChartView>`뿐입니다. 뷰는 `link_group()` / `set_link_group(Option<ChartLinkGroup>, cx) -> bool`로 참여합니다. 같은 그룹은 `false`를 반환하고, 연결은 즉시 동기화하지 않으며, 전환은 이전 그룹을 등록 해제하고 `None`은 탈퇴합니다. 메인 패널의 표시 시간 창과 십자선만 연결하며 `ChartEvent`에 없고 직렬화되지 않으며 `workspace_store`에 없습니다. TUI는 지원하지 않습니다. |
+| `HotkeyAction`(마커 동작) | 0.8.0은 `#[non_exhaustive]` 열거형에 `PreviousMarker`와 `NextMarker`를 추가합니다. 기본 수정자 없는 바인딩은 `[`(이전)와 `]`(다음)이며 `HotkeyBindings::default_bindings()`의 일부이고 `builtin_enabled`가 켜져 있는 동안 `default_action_for`로 조회됩니다. 탐색은 세부를 가진 배치 마커를 패널 전반에서 앵커 시간, 다음 호스트 순서로 정렬해 순환합니다. |
 | `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`; `RestoreStrategy`는 `{ Strict, SkipUnknown }`(기본 `Strict`). `SkipUnknown`은 등록되지 않은 사용자 정의 지표 정의만 건너뛰고 `RestoreReport`에 `SkippedIndicator { index, id, definition, reason }`를 기록합니다. |
 | `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`; `WORKSPACE_FORMAT_VERSION = 1`, 중첩 Overlay 버전 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`. `WorkspacePane`은 `{ pane, kind, height_ratio, y_axes }`를 가집니다. |
 | `WorkspaceError` | `Json`, `UnsupportedVersion`, `UnsupportedOverlayVersion`, `InvalidOverlay`, `DuplicateOverlayId`, `DuplicateIndicatorId`, `DuplicatePaneId`, `UnknownPane`, `UnknownIndicatorInPane`, `UnknownIndicator`, 매개변수/범위 오류를 포함한 엄격한 코덱/복원 실패 변형. 모든 실패는 뷰를 변경하지 않습니다. |

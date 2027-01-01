@@ -26,6 +26,7 @@ pub mod chart_events;
 pub mod element;
 pub mod event;
 pub mod hotkeys;
+pub mod link_group;
 mod marker_input;
 pub mod overlay_style;
 pub mod overlay_toolbar_groups;
@@ -49,6 +50,7 @@ pub use event::{
 pub use hotkeys::{
     CustomHotkeyBinding, HotkeyAction, HotkeyBinding, HotkeyBindingError, HotkeyBindings, HotkeyKey,
 };
+pub use link_group::ChartLinkGroup;
 pub use overlay_style::{
     OVERLAY_STYLE_BUTTON_HEIGHT, OVERLAY_STYLE_EDITOR_HEIGHT, OVERLAY_STYLE_EDITOR_MARGIN,
     OVERLAY_STYLE_EDITOR_WIDTH, OVERLAY_STYLE_LINE_WIDTH_PRESETS, OVERLAY_STYLE_SWATCH_SIZE,

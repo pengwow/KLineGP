@@ -51,8 +51,8 @@ Enable `features = ["app"]` to share the native CLI's platform-neutral state wit
 Read-only analysis controls:
 
 - Keyboard cursor keys (`H`/`L`/`K`/`J`, `c` in the CLI) move or clear the crosshair; legend values and the tooltip come from the shared scene.
-- `replace_overlays`, `replace_markers`, `set_selected_overlay`, and `hovered_marker` carry host-owned data; the TUI only selects and previews it. Markers with `detail` show a hover preview instead of a fixed card.
-- `handle_pointer(PointerInput)` maps terminal cells to the rendered frame: hover shows the crosshair or marker preview, a click selects an overlay, and leaving clears transient focus.
+- `replace_overlays`, `replace_markers`, `set_selected_overlay`, and `hovered_marker` carry host-owned data; the TUI only renders it and exposes hover/selection state. Markers with `detail` update hover state on pointer move (and clear the crosshair); no visible hover summary or fixed detail card is drawn.
+- `handle_pointer(PointerInput)` maps terminal cells to the rendered frame: hover shows the crosshair, or updates marker hover state when over a marker with `detail`, a click selects an overlay, and leaving clears transient focus.
 - `apply_tick` and `apply_bar` forward host updates to `Series`; a real change pauses synthetic playback, resyncs indicators, and clears stale crosshair and marker hover. Invalid updates leave state unchanged.
 
 Native CLI playback controls live in `klinegp-cli`; the browser host lives in `demo/preview-tui-web`. The default build remains a pure `ratatui-core` rasterizer.
@@ -64,7 +64,7 @@ Native CLI playback controls live in `klinegp-cli`; the browser host lives in `d
 - One cell has a single foreground colour. The first Braille primitive that claims a cell owns that colour; later overlapping lines only add their dots, so a grid line keeps its grey when the current-price line crosses it instead of the whole cell being recoloured. Later `Quad`/`Text` primitives still replace the cell and release that ownership.
 - `Text` maps one logical row per terminal row. Wide (CJK) characters occupy their display width; labels truncate at the clip edge and are counted as skipped when they do not start inside the clip.
 - `to_plain_text` / `to_ansi` skip continuation cells of wide glyphs.
-- The TUI is a read-only analysis renderer. Overlays and markers are owned and supplied by the host: there is no overlay creation, dragging, anchor or text editing, no parameter dialog, no fixed marker detail card, no per-marker keyboard navigation, no drag or wheel editing, and no built-in real-time feed or persisted settings. Only pointer hover and click selection are mapped.
+- The TUI is a read-only analysis renderer. Overlays and markers are owned and supplied by the host: there is no overlay creation, dragging, anchor or text editing, no parameter dialog, no fixed marker detail card or visible hover summary, no per-marker keyboard navigation, no drag or wheel editing, and no built-in real-time feed or persisted settings. Only pointer hover and click selection are mapped.
 
 ## Compatibility
 

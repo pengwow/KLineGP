@@ -89,7 +89,7 @@ Farben liefert das Theme: `up` und `down` färben Kerzen (`close >= open` gilt a
 
 - Es existieren nur die zwölf `Theme`- / `ThemeOverrides`-Tokens; willkürliche zusätzliche Theme-Tokens gibt es nicht.
 - Das Theme ist nicht global; es gehört zu jeder Ansicht und wird vom Host injiziert.
-- `OverlayStyle.color` kann `OverlayColor::Palette` (die 8-Farben-`series_palette`) oder `OverlayColor::Custom` (beliebiges RGBA) nutzen, während `MarkerStyle.color_index` weiterhin auf die 8-Farben-`series_palette` (`0..8`) beschränkt ist.
+- Sowohl `OverlayStyle.color` als auch `MarkerStyle.color` verwenden `OverlayColor`: `Palette(index)` für die 8-farbige `series_palette` (`0..8`) oder `Custom(Color)` für beliebiges RGBA; `MarkerStyle` trägt außerdem `shape: MarkerShape`.
 - `set_theme` und `toggle_theme` behalten die aktuelle Überschreibungsebene. Um vollständig zu einem Preset zurückzukehren, löschen Sie die Überschreibungen separat mit `clear_theme_overrides`.
 - `is_light_theme()` vergleicht das Basis-Theme mit `Theme::light()`; eigene Basis-Themes werden von `toggle_theme` als dunkel behandelt.
 

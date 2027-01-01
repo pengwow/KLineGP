@@ -70,9 +70,9 @@ Os indicadores têm guias próprios: [Indicadores](indicators.md) cobre os 27 in
 
 ## Eventos e marcadores
 
-`ChartEvent` tem 13 variantes: `ChartEvent` e `ChartEventListener` cobrem doze tipos de mudança de estado do lote de estado mais o `CustomHotkey`, despachado separadamente, com transmissão síncrona na ordem de registro, remoção por ID de assinatura e um estado de referência do novo listener definido como o estado atual. A lista de variantes, as cargas e a ordem de despacho estão em [Eventos](events.md).
+`ChartEvent` tem 16 variantes: `ChartEventListener` entrega os dez eventos de lote de estado (incluindo `HistoryChanged`) e os eventos de gesto/ação, além do `CustomHotkey` independente e dos dois eventos modais de edição de texto do host, com transmissão síncrona na ordem de registro, remoção por ID de assinatura e um estado de referência do novo listener definido como o estado atual. A lista de variantes, as cargas e a ordem de despacho estão em [Eventos](events.md).
 
-Desde a versão 0.2.0, a visualização também aceita uma camada somente leitura de marcadores de eventos no painel de preços principal. Chame `KLineChartView::replace_markers` com uma lista completa de valores `ChartMarker`, retire-a com `clear_markers` e leia-a de volta com `markers()`. Os marcadores são somente para exibição e ficam separados de `Overlay`, da barra de ferramentas de desenho e de `overlay_store`; o modelo de dados, o layout e as regras de interação estão em [Marcadores de eventos](markers.md).
+Desde a versão 0.2.0, a visualização também aceita uma camada somente leitura de marcadores de eventos e, desde a 0.8.0, `ChartMarker.pane` tem como alvo qualquer painel no layout efetivo (padrão `PaneId(0)`, o painel de preços principal) com formas `Bubble`/`Dot`/`Flag` e cores `OverlayColor`. Chame `KLineChartView::replace_markers` com uma lista completa de valores `ChartMarker`, retire-a com `clear_markers` e leia-a de volta com `markers()`; `marker_layout_stats()` informa contagens de ignorados por quadro. Os marcadores são somente para exibição e ficam separados de `Overlay`, da barra de ferramentas de desenho e de `overlay_store`; o modelo de dados, o layout, a persistência em `marker_store` e as regras de interação estão em [Marcadores de eventos](markers.md).
 
 ## Persistência de Overlays
 

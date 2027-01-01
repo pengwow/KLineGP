@@ -18,7 +18,7 @@ gpui = "=0.3.0"
 
 ### Which version should I use?
 
-Use the latest release published on crates.io; the version in the install snippet above is the current release and the baseline for this documentation. It includes 0.4 capabilities such as shared indicator catalogs with `Step`/`Band` outputs, per-output style overrides, `IndicatorSnapshot` capture, custom RGBA and dotted overlay styles with hex input, batch overlay removal, custom hotkeys and `format_big_number`, plus earlier 0.3 capabilities such as real-time subscriptions (`DataLoader::subscribe` and `push_bar`), second and custom periods with `SymbolMeta`, runtime indicator panes, and removing an Overlay by id. Version changes are listed in [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html) and in the repository CHANGELOG.
+Use the latest release published on crates.io; the version in the install snippet above is the current release and the baseline for this documentation. It includes the 0.8 event-marker model (multi-pane `ChartMarker`, `MarkerShape::{Bubble, Dot, Flag}`, `MarkerStyle { color, shape }`, `MarkerLayoutStats`, `[`/`]` keyboard navigation and `marker_store` v1 JSON) and GPUI `ChartLinkGroup` view linking, the 0.7 workspace persistence and creative APIs, the 0.4 capabilities such as shared indicator catalogs with `Step`/`Band` outputs, per-output style overrides, `IndicatorSnapshot` capture, custom RGBA and dotted overlay styles with hex input, batch overlay removal, custom hotkeys and `format_big_number`, plus earlier capabilities such as real-time subscriptions (`DataLoader::subscribe` and `push_bar`), second and custom periods with `SymbolMeta`, runtime indicator panes, and removing an Overlay by id. Version changes are listed in [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html) and in the repository CHANGELOG.
 
 **Related:** [Versions & Compatibility](https://pengwow.github.io/KLineGP/guide/migration.html), [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html).
 
@@ -80,9 +80,27 @@ Deserialization accepts format versions `1` and `2` (`1..=2`, current format is 
 
 ### Why are markers missing or cards not interactive?
 
-Call `replace_markers` first. A `Bar` anchor timestamp must exactly match a bar in the current series; a `Point` outside the plot, a bubble wider than the plot, or a dense cluster with no available slot is skipped for the current frame only. Markers draw only on the main price pane, and only markers with a `MarkerDetail` are interactive. Hover and click yield while a drawing tool, Overlay, drag session, dialog or expanded menu is active, and markers are not written to `overlay_store`.
+Call `replace_markers` first. A `Bar` anchor timestamp must exactly match a bar in the current series; a marker whose `pane` is not in the effective layout (including a pane hidden by maximizing another pane), a `Point` outside the plot, a label wider than the plot, or a dense cluster with no available slot is skipped for the current frame only. `MarkerLayoutStats` from `marker_layout_stats()` breaks skips down by reason. Markers can target any effective pane (default `PaneId(0)`), shapes are `Bubble`/`Dot`/`Flag` with palette or custom RGBA colours, and only markers with a `MarkerDetail` are interactive. Hover and click yield while a drawing tool, Overlay, drag session, dialog or expanded menu is active, and markers are not written to `overlay_store` or `workspace_store`.
 
 **Related:** [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html), [Events](https://pengwow.github.io/KLineGP/guide/events.html).
+
+### Why does `[`/`]` marker navigation do nothing?
+
+Navigation only has targets when the most recent scene has placed markers that carry a `MarkerDetail`; markers skipped by layout, without detail, or hidden panes are excluded. It is GPUI-only and enabled only through the default hotkey layer: `with_builtin_enabled(false)` turns the default `[`/`]` bindings off (an explicit `with_binding` still works), and higher-priority dialogs or menus run first. With no target the key is not consumed and no event is sent. See [Interaction & Hotkeys](https://pengwow.github.io/KLineGP/guide/interaction.html).
+
+**Related:** [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html), [Interaction & Hotkeys](https://pengwow.github.io/KLineGP/guide/interaction.html).
+
+### Why does marker_store JSON fail to load or save?
+
+`klinegp::marker_store` accepts only format version `1` (other versions return `UnsupportedVersion`), rejects unknown fields at every level (including inside anchor payloads), unknown enum labels and missing fields, validates each marker by index before checking duplicate ids, and returns no partial list on any failure. `serialize_markers` validates first. The codec does no file I/O and never calls `replace_markers`; `overlay_store` and `workspace_store` are separate formats and never contain markers.
+
+**Related:** [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html), [Core Data Types](https://pengwow.github.io/KLineGP/guide/api-types.html).
+
+### Why does a linked chart not follow mine?
+
+Views must share one `ChartLinkGroup` handle through `set_link_group`; joining is passive, so the first sync happens on the next local change of the main pane's visible time window or crosshair, not at attach time. Only the main pane (`PaneId(0)`) time window and crosshair are linked — other panes, Overlays, markers, selection, tools, themes and indicators never sync. A member is skipped for a round when it has no effective main pane plot, an empty `Series`, or a target `bar_width` outside `[MIN_BAR_WIDTH, MAX_BAR_WIDTH]`; a crosshair before the target's first bar or outside its visible plot is cleared instead of being left stale. `ChartLinkGroup` is GPUI-only and has no TUI support.
+
+**Related:** [Interaction & Hotkeys](https://pengwow.github.io/KLineGP/guide/interaction.html), [View API Reference](https://pengwow.github.io/KLineGP/guide/api-view.html).
 
 ### Why does my event callback receive nothing?
 

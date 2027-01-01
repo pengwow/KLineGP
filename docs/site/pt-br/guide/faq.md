@@ -23,7 +23,7 @@ gpui = "=0.3.0"
 
 ### Qual versão devo usar?
 
-Use a versão mais recente publicada no crates.io; a versão no trecho de instalação acima é a versão atual e a base desta documentação. Ela inclui recursos do 0.4 como o catálogo compartilhado de indicadores com saídas `Step`/`Band`, sobrescritas de estilo por saída, captura de `IndicatorSnapshot`, estilos de Overlay RGBA personalizados e pontilhados com entrada hex, remoção em lote de Overlays, atalhos personalizados e `format_big_number`, além de recursos do 0.3 como assinaturas em tempo real (`DataLoader::subscribe` e `push_bar`), períodos em segundos e personalizados com `SymbolMeta`, painéis de indicadores em tempo de execução e remoção de um Overlay por id. As mudanças de versão estão listadas em [Versões e compatibilidade](migration.md) e no CHANGELOG do repositório.
+Use a versão mais recente publicada no crates.io; a versão no trecho de instalação acima é a versão atual e a base desta documentação. Ela inclui o modelo de marcadores de eventos da 0.8 (multi-painel `ChartMarker`, `MarkerShape::{Bubble, Dot, Flag}`, `MarkerStyle { color, shape }`, `MarkerLayoutStats`, navegação de teclado `[`/`]` e JSON v1 de `marker_store`) e a vinculação de visualizações GPUI por `ChartLinkGroup`, a persistência de workspace e as APIs criativas da 0.7, os recursos da 0.4 como o catálogo compartilhado de indicadores com saídas `Step`/`Band`, sobrescritas de estilo por saída, captura de `IndicatorSnapshot`, estilos de Overlay RGBA personalizados e pontilhados com entrada hex, remoção em lote de Overlays, atalhos personalizados e `format_big_number`, além de recursos anteriores como assinaturas em tempo real (`DataLoader::subscribe` e `push_bar`), períodos em segundos e personalizados com `SymbolMeta`, painéis de indicadores em tempo de execução e remoção de um Overlay por id. As mudanças de versão estão listadas em [Versões e compatibilidade](migration.md) e no CHANGELOG do repositório.
 
 **Relacionado:** [Versões e compatibilidade](migration.md), [Primeiros passos](getting-started.md).
 
@@ -85,9 +85,27 @@ A desserialização aceita as versões de formato `1` e `2` (`1..=2`, o formato 
 
 ### Por que os marcadores estão ausentes ou os cartões não são interativos?
 
-Chame `replace_markers` primeiro. O timestamp de uma âncora `Bar` deve corresponder exatamente a uma barra da série atual; um `Point` fora da área de plotagem, um balão mais largo que a área de plotagem ou um agrupamento denso sem espaço disponível é ignorado apenas no quadro atual. Os marcadores são desenhados apenas no painel de preços principal, e apenas marcadores com um `MarkerDetail` são interativos. O hover e o clique cedem enquanto uma ferramenta de desenho, um Overlay, uma sessão de arraste, um diálogo ou um menu expandido estiver ativo, e os marcadores não são escritos em `overlay_store`.
+Chame `replace_markers` primeiro. O timestamp de uma âncora `Bar` deve corresponder exatamente a uma barra da série atual; um marcador cujo `pane` não está no layout efetivo (incluindo um painel ocultado ao maximizar outro painel), um `Point` fora da área de plotagem, um rótulo mais largo que a área de plotagem ou um agrupamento denso sem espaço disponível é ignorado apenas no quadro atual. `MarkerLayoutStats` de `marker_layout_stats()` detalha os ignorados por motivo. Os marcadores podem ter como alvo qualquer painel efetivo (padrão `PaneId(0)`), as formas são `Bubble`/`Dot`/`Flag` com cores de paleta ou RGBA personalizadas, e apenas marcadores com um `MarkerDetail` são interativos. O hover e o clique cedem enquanto uma ferramenta de desenho, um Overlay, uma sessão de arraste, um diálogo ou um menu expandido estiver ativo, e os marcadores não são escritos em `overlay_store` nem em `workspace_store`.
 
 **Relacionado:** [Marcadores de eventos](markers.md), [Eventos](events.md).
+
+### Por que a navegação de marcadores com `[`/`]` não faz nada?
+
+A navegação só tem alvos quando a cena mais recente posicionou marcadores que carregam um `MarkerDetail`; marcadores ignorados pelo layout, sem detalhe ou em painéis ocultos são excluídos. Ela existe apenas no GPUI e é ativada somente pela camada de atalhos padrão: `with_builtin_enabled(false)` desativa as vinculações padrão de `[`/`]` (um `with_binding` explícito continua funcionando), e diálogos ou menus de prioridade mais alta são executados primeiro. Sem alvo, a tecla não é consumida e nenhum evento é enviado. Veja [Interação e atalhos](interaction.md).
+
+**Relacionado:** [Marcadores de eventos](markers.md), [Interação e atalhos](interaction.md).
+
+### Por que o JSON de `marker_store` falha ao carregar ou salvar?
+
+`klinegp::marker_store` aceita apenas a versão de formato `1` (outras versões retornam `UnsupportedVersion`), rejeita campos desconhecidos em todos os níveis (inclusive dentro das cargas de âncora), rótulos de enum desconhecidos e campos ausentes, valida cada marcador por índice antes de verificar ids duplicados, e não retorna lista parcial em nenhuma falha. `serialize_markers` valida primeiro. O codec não faz E/S de arquivos e nunca chama `replace_markers`; `overlay_store` e `workspace_store` são formatos separados e nunca contêm marcadores.
+
+**Relacionado:** [Marcadores de eventos](markers.md), [Tipos de dados principais](api-types.md).
+
+### Por que um gráfico vinculado não acompanha o meu?
+
+As visualizações devem compartilhar um handle `ChartLinkGroup` por `set_link_group`; entrar é passivo, então a primeira sincronização acontece na próxima mudança local da janela de tempo visível ou do cursor em cruz do painel principal, não no momento de anexar. Apenas a janela de tempo e o cursor em cruz do painel principal (`PaneId(0)`) são vinculados — outros painéis, Overlays, marcadores, seleção, ferramentas, temas e indicadores nunca sincronizam. Um membro é ignorado em uma rodada quando não tem plot efetivo do painel principal, tem um `Series` vazio ou tem `bar_width` alvo fora de `[MIN_BAR_WIDTH, MAX_BAR_WIDTH]`; um cursor em cruz antes da primeira barra do alvo ou fora de seu plot visível é limpo em vez de permanecer obsoleto. `ChartLinkGroup` existe apenas no GPUI e não tem suporte na TUI.
+
+**Relacionado:** [Interação e atalhos](interaction.md), [Referência da API View](api-view.md).
 
 ### Por que meu callback de eventos não recebe nada?
 

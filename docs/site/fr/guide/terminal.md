@@ -14,8 +14,10 @@ description: "Analyse terminal en lecture seule avec klinegp-tui et la CLI kline
 | Rendu de scène | Même scène core : deux panneaux (principal + volume), MA(20)/MA(60)/VOL, bougies, axes, légendes, LOD, palettes truecolor/256/16/mono et texte compatible CJK | Moteur en lecture seule ; aucune sémantique de graphique spécifique au terminal |
 | Réticule et infobulle | Clavier `H`/`L`/`K`/`J` et `c`, survol du pointeur ; valeurs de légende et infobulle issues de la scène partagée | Lecture seule ; aucune infobulle épinglée |
 | Overlays | Liste fournie par l’hôte via `replace_overlays` ; sélection par clic ou `set_selected_overlay` | Aucune création, aucun glisser, aucune édition d’ancre ou de texte ni persistance dans le terminal |
-| Marker d’événement | Liste fournie par l’hôte via `replace_markers` ; aperçu au survol pour les Marker avec `detail` | Aucune carte de détail fixe, aucune édition, navigation clavier des Marker absente |
-| Souris | Le déplacement survole le réticule ou une bulle Marker ; clic gauche sélectionne un Overlay | Pas d’édition par glisser, de zoom molette ni d’interaction souris complète |
+| Marker d’événement | Liste fournie par l’hôte via `replace_markers` ; 0.8.0 dispose et teste au ciblage les marqueurs sur chaque panneau effectif via `layout_marker_frame_panes`, rend les formes `Bubble`/`Dot`/`Flag` et les couleurs de palette ou RGBA personnalisées via la scène core partagée, et met à jour l’état de survol pour les marqueurs avec `detail` (aucun résumé de survol ni carte visibles) | Aucune carte de détail fixe, aucun épinglage, aucune édition ni navigation clavier des marqueurs |
+| Navigation clavier des Marker et chaînage de vues | Non pris en charge | `PreviousMarker`/`NextMarker` et `ChartLinkGroup` sont réservés à GPUI ; la TUI n’a ni navigation de marqueur par `HotkeyAction` ni chaînage de groupe |
+| Persistance des Marker | Côté hôte uniquement : le JSON `klinegp::marker_store` v1 est disponible pour l’hôte | Non relié à la CLI/TUI ; l’hôte valide, stocke et soumet à nouveau les marqueurs avec `replace_markers` |
+| Souris | Le déplacement survole le réticule ou une forme de Marker (un Dot est aussi touché quand son rectangle de 8 px chevauche la cellule) ; clic gauche sélectionne un Overlay | Pas d’édition par glisser, de zoom molette ni d’interaction souris complète |
 | Commandes | Lecture/pause, vitesse 1×/4×/16×, thème sombre/clair, cycle des neuf périodes, réinitialisation, déplacement, zoom, suivi | Lecture synthétique uniquement dans la CLI ; les données réelles appartiennent à l’hôte |
 | Mises à jour hôte | `apply_tick` et `apply_bar` délèguent à `Series` et resynchronisent les indicateurs | L’hôte aligne les ticks sur les seaux de barre et possède le flux |
 | Instantanés | `--once` et `--ansi` conservent les octets de 0.5.0 avec les options par défaut | `--play`/`--speed` sont refusés avec `--csv` |
@@ -38,16 +40,16 @@ cargo run -p klinegp-cli --release -- --csv crates/klinegp-cli/examples/sample.c
 - `Space` bascule la lecture synthétique ; `s` fait défiler 1× → 4× → 16× ; `t` bascule sombre/clair ; `p` fait défiler les neuf périodes d’affichage ; `r` réinitialise les données et le viewport.
 - `h`/`l`, `a`/`d` ou les flèches déplacent ; `+`/`=` et `-`/`_` zooment par pas d’une cellule ; `f` suit la dernière barre ; `q`, `Esc` ou `Ctrl-C` quitte.
 - `H`/`L`/`K`/`J` déplacent le réticule d’une barre visible à gauche/droite ou d’une cellule en haut/bas ; `c` l’efface. Déplacement, zoom, réinitialisation, changement de période et mises à jour hôte effacent le focus obsolète.
-- Le déplacement de la souris projette le centre de cellule sur le panneau principal : une bulle Marker avec `detail` prime sur le réticule, sinon le réticule s’aligne sur la barre la plus proche. Le clic gauche sélectionne l’Overlay le plus haut sous le pointeur ; un clic dans une zone vide efface la sélection. Quitter la zone ou perdre le focus du terminal efface l’état du pointeur.
+- Le déplacement de la souris projette le centre de cellule sur le panneau principal : une forme de Marker avec `detail` prime sur le réticule, sinon le réticule s’aligne sur la barre la plus proche. Les markers Dot ne font que 8 px de large, donc quand la collision au centre de cellule ne trouve aucun marqueur, la TUI correspond aussi à tout Dot dont le rectangle de collision de 8 px chevauche strictement la cellule survolée — chaque point visiblement dessiné a une cellule survolable, tandis que les zones de collision Bubble/Flag restent limitées au centre de cellule. Le clic gauche sélectionne l’Overlay le plus haut sous le pointeur ; un clic dans une zone vide efface la sélection. Quitter la zone ou perdre le focus du terminal efface l’état du pointeur.
 
 ## Overlays et Marker fournis par l’hôte
 
-L’hôte possède les deux listes ; l’application terminal ne fait que les valider, les stocker et les rendre. `replace_overlays` délègue à `ChartState`, `replace_markers` valide avec `validate_markers` ; une entrée refusée laisse la liste précédente et l’état de survol inchangés. Remplacer une liste de Marker supprime le survol d’un id qui n’existe plus ou n’a pas de `detail`.
+L’hôte possède les deux listes ; l’application terminal ne fait que les valider, les stocker et les rendre. `replace_overlays` délègue à `ChartState`, `replace_markers` valide avec `validate_markers` ; une entrée refusée laisse la liste précédente et l’état de survol inchangés. Remplacer une liste de Marker supprime le survol d’un id qui n’existe plus ou n’a pas de `detail`. Les marqueurs peuvent cibler n’importe quel panneau de la disposition effective (par défaut `PaneId(0)`) ; la TUI les dispose avec l’entrée core multipanneau et teste au ciblage la disposition finale, de sorte qu’un panneau masqué par la maximisation d’un autre panneau n’a pas de survol de marqueur dans cette image. Les trois formes et les couleurs RGBA personnalisées sont rendues via la même scène core ; les terminaux à faible nombre de couleurs quantifient le RVB personnalisé selon les règles existantes des modes de couleur. La TUI suit l’état de survol des marqueurs (`hovered_marker()`) mais ne dessine aucun résumé de survol visible ; les cartes de détail épinglées, la navigation clavier des marqueurs et le chaînage de vues ne sont pas implémentés dans la TUI.
 
 ```rust
 use klinegp_core::{
-    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, MarkerStyle,
-    Overlay, OverlayId, OverlayKind, Period,
+    ChartMarker, DataPoint, MarkerAnchor, MarkerDetail, MarkerId, MarkerShape, MarkerSide,
+    MarkerStyle, Overlay, OverlayColor, OverlayId, OverlayKind, PaneId, Period,
 };
 use klinegp_tui::{ColorMode, Input, PointerInput, TuiApp};
 
@@ -63,9 +65,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_selected_overlay(Some(OverlayId(1)));
     app.replace_markers(vec![ChartMarker {
         id: MarkerId(7),
+        pane: PaneId(0),
         anchor: MarkerAnchor::Bar { time_ms: bar.ts as f64, side: MarkerSide::Above },
         label: "CPI".to_owned(),
-        style: MarkerStyle { color_index: 0 },
+        style: MarkerStyle { color: OverlayColor::Palette(0), shape: MarkerShape::Flag },
         detail: Some(MarkerDetail { title: None, summary: None, lines: vec!["Consumer Price Index".to_owned()] }),
     }])?;
     app.handle_input(Input::CursorLeft);
@@ -99,13 +102,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Taille, palettes et compatibilité
 
 - La taille minimale du terminal est `30x12` ; les zones plus petites affichent `terminal too small (need at least 30x12)` au lieu de dessiner. Les libellés CJK larges sont tronqués au bord de découpe et les cellules de continuation des glyphes larges sont ignorées dans les instantanés texte et ANSI.
+- Couleurs des marqueurs : `OverlayColor::Custom` s’affiche directement en truecolor ; dans les modes 256 couleurs, 16 couleurs et monochrome, il est quantifié selon les règles existantes de la palette du terminal. Les formes des marqueurs, la sélection de panneau et l’évitement par panneau proviennent de la disposition core partagée.
 - `TuiApp` ne crée jamais de terminal, ne lit jamais d’événements et ne touche jamais de fichiers, et ne dépend jamais de GPUI ni de crossterm. Seul `klinegp-cli` possède le cycle de vie du terminal, la capture de la souris et la boucle d’événements crossterm.
-- Compatibilité : `Input` est désormais `#[non_exhaustive]` et gagne `CursorLeft`, `CursorRight`, `CursorUp`, `CursorDown`, `ClearCursor`, `TogglePlayback`, `CycleSpeed`, `ToggleTheme` et `CyclePeriod` ; `PointerInput` est une nouvelle énumération publique. Un `match` en aval sur `Input` doit avoir une branche générique. Les octets de sortie par défaut de `--once`/`--ansi` restent identiques à 0.5.0.
+- Compatibilité : `Input` est désormais `#[non_exhaustive]` et gagne `CursorLeft`, `CursorRight`, `CursorUp`, `CursorDown`, `ClearCursor`, `TogglePlayback`, `CycleSpeed`, `ToggleTheme` et `CyclePeriod` ; `PointerInput` est une nouvelle énumération publique. Un `match` en aval sur `Input` doit avoir une branche générique. Depuis 0.8.0, les littéraux `ChartMarker` ont besoin de `pane` et `MarkerStyle` utilise `{ color: OverlayColor, shape: MarkerShape }` ; voir [Versions et compatibilité](migration.md). Les octets de sortie par défaut de `--once`/`--ansi` restent identiques à 0.5.0.
 
 ## Non pris en charge (hors objectif)
 
 - Aucune création, aucun glisser, aucune poignée, aucune édition d’ancre ou de texte ni persistance des Overlays dans le terminal ; les Overlays restent la propriété de l’hôte et sont persistés par lui.
-- Pas de boîte de dialogue de paramètres, pas de carte de détail Marker épinglée, pas de navigation clavier entre Marker, pas d’interaction complète glisser/molette et pas de parité pixel avec GPUI.
+- Pas de boîte de dialogue de paramètres, pas de carte de détail Marker épinglée, pas de navigation clavier entre Marker (`[`/`]` sont réservés à GPUI), pas de chaînage de vues `ChartLinkGroup`, pas d’interaction complète glisser/molette et pas de parité pixel avec GPUI. `marker_store` n’est pas relié à la CLI/TUI ; les hôtes peuvent l’utiliser directement avant d’appeler `replace_markers`.
 - Aucune donnée de marché intégrée, aucun flux temps réel ou protocole de trading, et aucun changement de symbole à l’exécution dans la CLI. La démo TUI navigateur expose le même état d’application en lecture seule via son propre pont hôte.
 
 Voir aussi : [Capacités](capabilities.md), [Premiers pas](getting-started.md), [Dessin et Overlays](overlays.md), [Marqueurs d’événement](markers.md), [Interaction et raccourcis](interaction.md), [Versions et compatibilité](migration.md), [Démo Web](web-demo.md).

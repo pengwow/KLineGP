@@ -89,7 +89,7 @@ GPUI 适配层在一个地方完成核心颜色到 GPUI 颜色的转换：`rgba(
 
 - 只有 `Theme` / `ThemeOverrides` 列出的十二个 token，不支持任意扩展 token。
 - 主题不是全局的，由每个视图持有并由宿主注入。
-- `OverlayStyle.color` 可用 `OverlayColor::Palette`（8 色板 `series_palette`）或 `OverlayColor::Custom`（任意 RGBA），而 `MarkerStyle.color_index` 仍限 8 色板 `series_palette`（`0..8`）。
+- `OverlayStyle.color` 与 `MarkerStyle.color` 都使用 `OverlayColor`：`Palette(index)` 对应 8 色 `series_palette`（`0..8`），`Custom(Color)` 可为任意 RGBA；`MarkerStyle` 还携带 `shape: MarkerShape`。
 - `set_theme` 与 `toggle_theme` 保留当前覆盖层；要完全回到预设需另行调用 `clear_theme_overrides` 清除覆盖。
 - `is_light_theme()` 把基主题与 `Theme::light()` 比较；自定义基主题会被 `toggle_theme` 视为深色。
 

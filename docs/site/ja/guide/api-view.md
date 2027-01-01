@@ -42,6 +42,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `interaction()` | 現在のコアインタラクション状態（保留中のパン、パン中、クロスヘア、描画中、...）。 |
 | `resizing_divider()` | 現在ドラッグ中のペイン仕切りのインデックス。0 はペイン 0 と 1 の間。 |
 | `frame_stats()` | 最後に完了した描画の統計（フレームタイミング、ダーティフラグの消費、リアルタイム更新）。 |
+| `marker_layout_stats()` | 最後に構築されたシーンからの `MarkerLayoutStats`。シーンキャッシュが存在する前は既定値。マーカー/ビューポートの変更は次の描画前処理の成功後に更新され、シーンキャッシュをクリアするとシーン再構築まで既定値に戻ります。 |
 | `text_cache_stats()` | 累積のテキストキャッシュ統計。 |
 | `accessibility_summary()` | ローカライズされたアクセシブル要約：銘柄、期間、バー数、オーバーレイ数、選択、アクティブなツール、テーマ。 |
 
@@ -112,6 +113,8 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `set_scroll_enabled(enabled)` | ユーザーのドラッグ/キーボードパンと `Scroll*` アクションを有効/無効にします。同じ値なら `false` を返し、再描画やクロスヘア・選択のクリアは行いません。プログラムによる `scroll_*` と `set_viewport` は常に利用できます。 |
 
 各 `scroll_*` / `zoom_at_*` メソッドは、`true` を返しビューポートが実際に変わった場合、`VisibleRangeChanged` の後に `ViewportAction` を 1 つ発行します。`zoom_at_*` の kind は `Zoom`、`scroll_*` と `scroll_to_real_time` は `Scroll` です。ペインは明示的に渡されたペインで、`scroll_to_real_time` は実効レイアウトの最初の可視ペインです。`set_viewport` は `VisibleRangeChanged` のみを発行し、`ViewportAction` は発行しません。すべてのイベントと固定のディスパッチ順は[イベント](events.md)を参照してください。
+
+ビューが `ChartLinkGroup` に属している場合（[ビューのリンク](#view-linking-gpui)を参照）、メインペインの可視時間ウィンドウまたはクロスヘアへのローカルな変更は、ジェスチャー、これらのビューポートメソッド、データ/リアルタイム更新、リサイズ、最大化/復元、コンパクト価格軸の切り替え、自動追従の再配置を含め、ローカル状態の更新とローカルイベントの後にブロードキャストされます。ピアはリンクされた状態を内部パスを通じて静かに適用し、既存の `VisibleRangeChanged`/`CrosshairChanged` イベントを自身から発行します。リンクされた適用は `ViewportAction` を発行せず、再ブロードキャストもしません。
 
 ## インジケーター
 
@@ -235,11 +238,21 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `markers()` | 現在のイベントマーカーをホストの順序で返します。 |
 | `replace_markers(markers, cx)` | マーカーリスト全体をトランザクション的に検証して置き換えます。同一のリストは何もしません。失敗時は古いリストとインタラクション状態を変更しません。 |
 | `clear_markers(cx)` | マーカーとホバーおよび固定詳細の状態をクリアします。 |
+| `marker_layout_stats()` | 最後に成功したシーン構築からのフレームごとの `MarkerLayoutStats`（シーン前は既定値）。フィールドの意味論と不変条件は[イベントマーカー](markers.md)を参照してください。 |
 | `hovered_marker()` | 現在ホバー概要を表示しているマーカーの id（あれば）。 |
 | `active_marker()` | 詳細カードが固定されているマーカーの id（あれば）。 |
 | `dismiss_marker_detail(cx)` | 固定された詳細カードだけを閉じ、マーカーリストは保持します。 |
 
-マーカーは純粋な表示データであり Overlay とは分離されています。マーカーの意味論と制限は[機能](capabilities.md)を参照してください。
+マーカーは純粋な表示データであり、Overlay およびワークスペーススナップショットとは分離されています。0.8.0 から `ChartMarker.pane` は実効レイアウト内の任意のペインを対象とし（既定 `PaneId(0)`）、形状は `Bubble`/`Dot`/`Flag`、色は `OverlayColor` を使用し、キーボードアクション `PreviousMarker`/`NextMarker`（既定 `[`/`]`）はペイン全体にわたって detail 付きの配置済みマーカーをナビゲートします。固定カードとキーボードナビゲーションは GPUI 専用です。永続化は `klinegp::marker_store` によるホスト側です。意味論と制限は[イベントマーカー](markers.md)を参照してください。
+
+## ビューのリンク（GPUI）
+
+| メソッド | 動作 |
+|---|---|
+| `link_group()` | 現在の `Option<&ChartLinkGroup>` を返します。ビューがグループに属していない場合は `None` を返します。 |
+| `set_link_group(group, cx) -> bool` | グループへの参加、切り替え、離脱を行います。`Some(group)` は（あれば）旧グループから登録解除し、新しいグループにビューの弱参照エンティティを登録し、現在の時間ウィンドウを基準として保存します。`None` は現在のグループから離脱します。ビューがすでに同じ共有グループにいる場合、または `None` を渡したがすでにグループ外の場合は `false` を返します。参加/切り替え/離脱はビューポートやクロスヘアを即座に同期せず、通知も行わず、`ChartState`、シーンキャッシュ、イベントも変更しません。 |
+
+`ChartLinkGroup::new()` は空のグループを作成します。クローンは 1 つのメンバーシップテーブルを共有します（使用できるのはメインスレッドのみ）。`member_count()` は有効なメンバーを報告し、解放されたビューを削除します。メンバーは弱参照エンティティとして保持されるため、グループがビューの寿命を延ばすことはなく、解放されたビューはグループから遅延的に削除されます。グループはホストが作成しホストが保持します（グローバルレジストリはありません）。シリアライズされず、`workspace_store` にも入らず、`ChartEvent` のペイロードの一部になることもありません。同期の契約は[操作とショートカット](interaction.md)を参照してください。
 
 ## テーマ、ロケール、表示
 
@@ -295,6 +308,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - シグネチャはインラインで展開していません。パラメーター型が不明な場合は、docs.rs で現在のリリースの正確なシグネチャを確認してください。
 - 構成は通常、構築時に `ChartConfig` で行います。実行時のセッター（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys`、...）は値が実際に変わらない場合 `false` を返します。
 - `push_tick`、`push_bar`、`set_hotkeys` は自ら再描画を要求しません。リアルタイムのティックや完全なバーの次のフレームはホストがスケジュールし、ホットキーのキーマッチングはホストが構成します。
+- `link_group()` / `set_link_group()` は GPUI の `KLineChartView` にのみ存在し、TUI にリンクはありません。`marker_store` の関数はビューメソッドではなくフリー関数です。
 
 ## 関連リンク
 
@@ -302,3 +316,5 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - [インジケーター](indicators.md) — 組み込みカタログ、凡例、パラメーターダイアログ。
 - [描画とオーバーレイ](overlays.md) — Overlay ツール、スタイル、`overlay_store` の永続化。
 - [機能](capabilities.md) — 完全な機能インターフェースと既知の境界。
+- [操作とショートカット](interaction.md) — `ChartLinkGroup` の同期規則と既定の `[`/`]` マーカーバインディング。
+- [イベントマーカー](markers.md) — マーカーのペイン、形状、統計、`marker_store`。

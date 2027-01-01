@@ -31,7 +31,7 @@ description: Every ChartConfig field and default, plus the default analysis layo
 | `tick_formatters` | `AxisTickFormatters` | empty | Optional price and time axis tick label callbacks. |
 | `tooltip_formatter` | `TooltipFormatter` | empty | Optional OHLC tooltip line callback. |
 | `theme_overrides` | `ThemeOverrides` | empty | Partial token overrides applied on top of the base theme. |
-| `hotkeys` | `HotkeyBindings` | default | Built-in navigation keys enabled, with no `with_binding` overrides and no `with_custom_binding` application hotkeys. |
+| `hotkeys` | `HotkeyBindings` | default | Built-in navigation keys enabled, with no `with_binding` overrides and no `with_custom_binding` application hotkeys. The implicit default layer includes the unmodified `[` (PreviousMarker) and `]` (NextMarker) marker-navigation keys; `with_builtin_enabled(false)` disables them together with the other built-in defaults, while an explicit `with_binding` for those keys still wins. |
 | `zoom_enabled` | `bool` | `true` | Allows user gestures and shortcuts to zoom (wheel, keyboard zoom and `ZoomIn`/`ZoomOut`); programmatic `zoom_at_*` stays available. |
 | `scroll_enabled` | `bool` | `true` | Allows user gestures and shortcuts to pan (left-drag, keyboard navigation and `Scroll*`); programmatic `scroll_*` and `set_viewport` stay available. |
 | `history_capacity` | `usize` | `DEFAULT_HISTORY_CAPACITY` (100) | Overlay edit history capacity; `0` disables history recording. See [Overlays & Drawing](overlays.md). |
@@ -93,6 +93,14 @@ Some fields only take effect at construction or must be changed through a dedica
 - `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` and `hotkeys` have runtime setters; see the grouped method tables in [View API Reference](api-view.md).
 - `zoom_enabled` and `scroll_enabled` can be toggled at runtime through the View getters and setters (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`); a change does not repaint and only gates user gestures and shortcuts, leaving programmatic APIs, the crosshair, selection and scene cache intact.
 
+## Markers and view linking
+
+`ChartConfig` carries no marker list and no link group; both are runtime, host-owned state shared across views:
+
+- Markers are supplied with `view.replace_markers(list, cx)` and cleared with `clear_markers(cx)`; `ChartMarker::pane` defaults to `PaneId(0)`, so single-pane hosts keep the 0.7 behavior without extra fields. Marker lists are not part of `workspace_store` or `ChartConfig`; use `klinegp::marker_store` if host persistence is required.
+- `ChartLinkGroup` is created by the host (`ChartLinkGroup::new()`) and shared by cloning the handle to each view through `view.set_link_group(Some(group), cx)`; it is not a `ChartConfig` field, is not serialized and does not enter workspace snapshots. Only GPUI views support it.
+- Marker keyboard navigation uses the `hotkeys` configuration above: the default `[`/`]` bindings can be replaced with `with_binding`, disabled with `with_builtin_enabled(false)`, or changed at runtime with `set_hotkeys`.
+
 ## Limits
 
 - Field types and defaults follow the source code; this page does not list `KLineChartView` method signatures.
@@ -100,6 +108,7 @@ Some fields only take effect at construction or must be changed through a dedica
 - `load_page_size` affects the view's own loading controller; a host that applies results manually decides its own page size.
 - `single_pane()` changes only `layout` and `indicators`; every other field equals `ChartConfig::default()`.
 - `theme_overrides` are layered on top of the theme passed to `KLineChartView::new` and remain in effect across `set_theme`.
+- Marker lists, marker interaction state and link-group membership are not configuration and are not restored by `workspace_store`; see [Event Markers](markers.md) and [Interaction & Hotkeys](interaction.md).
 
 ## Related
 

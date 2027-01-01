@@ -24,7 +24,7 @@ O KLineGP notifica o código do host por meio de 16 variantes de `ChartEvent`. D
 | `SelectionChanged` | `{ selected_overlay: Option<OverlayId>, selected_overlays: Vec<OverlayId> }` | A seleção primária ou múltipla mudou, incluindo a desmarcação. `selected_overlays` é ordenada pela ordem de desenho; `selected_overlay` é o id primário. |
 | `OverlayToolChanged` | `{ tool: Option<OverlayKind> }` | A ferramenta de desenho ativa mudou, incluindo o retorno ao modo de seleção (`None`). |
 | `MarkersChanged` | `{ markers: Vec<ChartMarker> }` | A lista de marcadores mudou de fato via `replace_markers` ou `clear_markers`. A carga útil é uma cópia de todos os marcadores na ordem do host. |
-| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | O estado de prévia de hover ou de detalhe fixado mudou, incluindo quando é limpo. |
+| `MarkerInteractionChanged` | `{ hovered_marker: Option<MarkerId>, active_marker: Option<MarkerId> }` | O estado de prévia de hover ou de detalhe fixado mudou, incluindo quando é limpo e quando a navegação por teclado `PreviousMarker`/`NextMarker` seleciona um marcador ativo. |
 | `RealtimeStatusChanged` | `{ status: RealtimeStatus }` | O status de assinatura em tempo real realmente mudou: início ou parada, sucesso ou falha da assinatura, fechamento do canal ou limpeza automática por carregamento, troca ou substituição de dados. É emitido uma única vez por mudança real de status. |
 | `PanesChanged` | `{ panes: Vec<Pane>, maximized: Option<PaneId> }` | O layout configurado de painéis mudou de fato. Compara a quantidade e a ordem dos painéis, `id`, `kind` e `height_ratio` de cada painel, e o painel maximizado; mudar apenas `y_axes` ou `indicators` não o dispara. `panes` é o layout configurado completo mesmo enquanto um painel está maximizado, e `maximized` informa o painel maximizado temporário separadamente. |
 | `HistoryChanged` | `{ can_undo: bool, can_redo: bool, undo_depth: usize, redo_depth: usize }` | A disponibilidade ou a profundidade das pilhas do histórico de edição de Overlays mudou após uma edição, desfazer, refazer, limpeza ou restauração do workspace. Os bits de capacidade informam apenas pilhas não vazias e não incluem portões transitórios como diálogo de parâmetros, edição de texto ou gesto de ponteiro. |
@@ -44,6 +44,14 @@ O KLineGP notifica o código do host por meio de 16 variantes de `ChartEvent`. D
 - O despacho é síncrono e transmite na ordem de registro dos listeners tanto para assinaturas `subscribe_chart_events` quanto para handlers de `ChartEventListener`, incluindo `CustomHotkey`.
 - Os callbacks devem retornar rapidamente e não devem modificar de forma síncrona a visualização atual nem provocar uma atualização reentrante da mesma entidade.
 - O instantâneo de eventos armazena apenas a revisão dos marcadores e os ids do marcador em hover/ativo, então um host que nunca chamou `replace_markers` não recebe eventos de marcadores.
+
+## Marcadores, navegação por teclado e visualizações vinculadas
+
+- A 0.8.0 mantém as mesmas 16 variantes de `ChartEvent`. `MarkersChanged` carrega os valores `ChartMarker` completos, então sua carga inclui o novo campo `pane` e `style` `{ color, shape }`; não existe novo tipo de evento de marcador.
+- A navegação de marcadores por teclado (`HotkeyAction::PreviousMarker` / `NextMarker`, padrão `[`/`]`) seleciona um marcador ativo, limpa o hover e emite exatamente um `MarkerInteractionChanged` pelo caminho normal do lote de estado. Nunca emite `MarkersChanged`, `SelectionChanged`, `ViewportAction` nem `HistoryChanged`; sem alvo navegável a tecla não é consumida e nada é emitido. Marcadores sem `MarkerDetail` nunca são alvos de navegação.
+- Um `ChartLinkGroup` não adiciona variante de evento. Após uma mudança local de viewport ou cursor em cruz, a visualização de origem conclui sua própria atualização de estado e emite primeiro seus próprios eventos; os pares do grupo então aplicam o estado vinculado pelo caminho interno normal e cada um emite seus próprios eventos `VisibleRangeChanged` / `CrosshairChanged` existentes exatamente como em uma mudança local (mudanças de viewport e cursor em cruz de uma rodada vinculada se fundem em um lote de estado, com `VisibleRangeChanged` antes de `CrosshairChanged`). A aplicação vinculada nunca emite `ViewportAction`, nunca retransmite para a origem e nunca provoca laço de realimentação.
+- O estado vinculado não é carregado nas cargas de eventos: `ChartLinkGroup` é um handle do lado do host (não serializado, não está em `workspace_store`, não faz parte de `ChartEvent`). Eventos de um par são despachados de forma síncrona durante a operação da origem, então a regra existente se aplica: um callback não deve modificar a visualização de forma síncrona nem provocar uma atualização reentrante da mesma entidade.
+- A TUI não tem navegação de marcadores por `HotkeyAction` nem `ChartLinkGroup`; nenhum dos mecanismos altera o conjunto de eventos no renderizador de terminal.
 
 ## Listeners e assinaturas
 
@@ -102,7 +110,7 @@ view.unsubscribe_chart_events(subscription);
 
 ## Limites
 
-- `ChartEvent` tem 16 variantes: dez tipos de evento do lote de estado, três eventos de gesto/ação (`ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`), `CustomHotkey` e os dois eventos modais de edição de texto do host. Não há domínio separado para interações mais finas, mudanças de tema ou atualizações de indicadores.
+- `ChartEvent` tem 16 variantes, inalteradas na 0.8.0: dez tipos de evento do lote de estado, três eventos de gesto/ação (`ViewportAction`, `CandleBarClicked`, `PaneDividerDragged`), `CustomHotkey` e os dois eventos modais de edição de texto do host. Não há domínio separado para interações mais finas, mudanças de tema, atualizações de indicadores, navegação de marcadores, estado de visualização vinculada ou membresia de grupo de vinculação.
 - Prioridades, filtros condicionais, debounce e filas assíncronas não são suportados; os callbacks são executados de forma síncrona na chamada emissora.
 - Não há assinatura curinga: um callback recebe todos os eventos e deve corresponder às variantes de seu interesse.
 - As cargas úteis dos eventos contêm apenas valores de estado público; não expõem a visualização, a cena nem handles mutáveis.
@@ -111,6 +119,6 @@ view.unsubscribe_chart_events(subscription);
 ## Relacionado
 
 - [Incorporação](embedding.md) — montar uma visualização, conectar um listener de eventos e ligar o estado do host.
-- [Marcadores de eventos](markers.md) — dados de marcadores, interação e as duas variantes de evento de marcadores.
+- [Marcadores de eventos](markers.md) — dados de marcadores, painéis, formas, navegação por teclado e as duas variantes de evento de marcadores.
 - [Desenho e Overlays](overlays.md) — operações de Overlay que disparam `OverlaysChanged`, `SelectionChanged`, `HistoryChanged`, `OverlayTextEditRequested` e `OverlayTextEditClosed`.
 - [Referência da API View](api-view.md) — os métodos de assinatura de eventos na referência agrupada da visualização.

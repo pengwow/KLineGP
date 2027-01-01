@@ -6,6 +6,8 @@ Most applications should depend on the `klinegp` facade, which re-exports this c
 
 Highlights: multi-selection, Shift marquee selection and grouped overlay dragging; bulk lock/visibility/style/delete; undo/redo history with host transactions; versioned Overlay clipboard with `PasteOffset::{Auto, None, Data}` and duplication; host-modal text editing via `OverlayTextEditRequested`/`OverlayTextEditClosed` (IME gate has not passed, no inline editor); `workspace_store` v1 capture and atomic restore; and chart event subscriptions including `HistoryChanged` and text-edit events.
 
+0.8 adds multi-pane event markers on `KLineChartView` (`ChartMarker.pane`, `MarkerShape::{Bubble, Dot, Flag}`, `OverlayColor` palette/custom colours, hover and pinned detail cards, `marker_layout_stats()`, and the default `[`/`]` `PreviousMarker`/`NextMarker` keyboard navigation) plus `ChartLinkGroup`, a shared handle that mirrors the main-pane visible time window and crosshair across member views by time. Link groups hold weak entity references only, attach passively, skip members whose time window cannot be represented, and apply peer updates silently without emitting `ViewportAction` or feedback loops.
+
 ## Installation
 
 ```toml
