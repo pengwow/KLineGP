@@ -5,10 +5,11 @@ individual `TradeTick` atomically to every configured `klinegp_core::Period`
 and reports the forming bar, any bar closed by a rollover, and the accumulated
 turnover. Ignored ticks are reported explicitly and leave all state untouched.
 
-New in KLineGP 0.10.0. The crate depends only on `klinegp-core` and
-`thiserror`; it has no GPUI, TUI, serde or network dependency. Enable the
-opt-in `iana-timezone` feature to resolve IANA zones and DST rules through
-`klinegp-core`.
+New in KLineGP 0.10.0. The crate's direct dependencies are `klinegp-core` and
+`thiserror`; the default build pulls no GPUI, TUI, `jiff` or other time-zone
+dependency (`klinegp-core`'s own transitive dependencies such as `serde` still
+apply). Enable the opt-in `iana-timezone` feature to resolve IANA zones and DST
+rules through `klinegp-core`.
 
 ## Install
 

@@ -25,7 +25,7 @@ description: "Agréger les ticks de transaction en barres OHLCV multi-périodes 
 klinegp-agg = "0.9.0"
 ```
 
-Le crate dépend uniquement de `klinegp-core` et de `thiserror`. Sa compilation par défaut n’entraîne ni GPUI, ni TUI, ni serde, ni `jiff`, ni aucune autre dépendance de fuseau horaire.
+Les dépendances directes du crate sont `klinegp-core` et `thiserror`. Sa compilation par défaut n’entraîne ni GPUI, ni TUI, ni `jiff`, ni aucune autre dépendance de fuseau horaire ; les dépendances transitives de `klinegp-core` elle-même (comme `serde`) s’appliquent toujours.
 
 ## Démarrage rapide
 
@@ -162,15 +162,14 @@ Chaque tick contribue à hauteur de `turnover = tick.turnover.unwrap_or(tick.pri
 
 Les valeurs de turnover sont non négatives et jamais NaN. Elles sont finies pour des grandeurs normales, mais des entrées finies extrêmes dont le produit ou la somme cumulée déborde `f64` donnent `+infinity` sans paniquer ; la finitude n’est pas une garantie stricte.
 
-`Bar` conserve ses champs existants. Le crate n’appelle jamais les API GPUI, TUI ou `Series` : l’hôte décide d’écrire ou non `PeriodUpdate.bar` dans sa `Series` et de stocker `turnover` dans le fichier annexe de turnover de `Series` (par exemple avec `Series::set_turnover`). Les barres et le turnover appartiennent sinon à l’hôte.
+`Bar` conserve ses champs existants. Le crate n’appelle jamais les API GPUI, TUI ou `Series` : l’hôte décide d’écrire ou non `PeriodUpdate.bar` dans sa `Series` et de stocker `turnover` dans la colonne latérale de chiffre d’affaires (turnover) de `Series` (par exemple avec `Series::set_turnover`). Les barres et le turnover appartiennent sinon à l’hôte.
 
 ## Fonctionnalité `iana-timezone`
 
 La fonctionnalité `iana-timezone` est désactivée par défaut et transmet `klinegp-core/iana-timezone` ; le crate lui-même ne dépend pas de `jiff`. Activez-la lorsque les seaux calendaires doivent suivre les zones IANA et les règles DST :
 
-```toml
-[dependencies]
-klinegp-agg = { version = "0.9.0", features = ["iana-timezone"] }
+```sh
+cargo add klinegp-agg --features iana-timezone
 ```
 
 ```rust

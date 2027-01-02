@@ -25,7 +25,7 @@ description: "klinegp-agg で取引ティックを複数期間の OHLCV バー�
 klinegp-agg = "0.9.0"
 ```
 
-このクレートは `klinegp-core` と `thiserror` にのみ依存します。既定のビルドでは GPUI、TUI、serde、`jiff` その他のタイムゾーン依存クレートを取得しません。
+このクレートの直接の依存は `klinegp-core` と `thiserror` です。既定のビルドでは GPUI、TUI、`jiff` その他のタイムゾーン依存クレートを取得しませんが、`klinegp-core` 自身の推移的依存（`serde` など）はそのまま適用されます。
 
 ## クイックスタート
 
@@ -168,9 +168,8 @@ agg.seed(
 
 `iana-timezone` feature は既定で無効で、`klinegp-core/iana-timezone` を転送します。クレート自体は `jiff` に依存しません。暦バケットを IANA ゾーンと DST 規則に従わせたい場合に有効にします：
 
-```toml
-[dependencies]
-klinegp-agg = { version = "0.9.0", features = ["iana-timezone"] }
+```sh
+cargo add klinegp-agg --features iana-timezone
 ```
 
 ```rust

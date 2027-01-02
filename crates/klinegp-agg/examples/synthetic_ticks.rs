@@ -73,6 +73,23 @@ fn print_closed(closed: &ClosedBar) -> String {
     )
 }
 
+/// Counts the disposition of every push so the summary reports observed values.
+#[derive(Default)]
+struct Tally {
+    applied: u32,
+    ignored: u32,
+}
+
+impl Tally {
+    fn record(&mut self, batch: &AggregationBatch) {
+        match batch.issued {
+            TickDisposition::Applied => self.applied += 1,
+            TickDisposition::Ignored(TickIssue::NotTradingTime) => self.ignored += 1,
+            other => panic!("unexpected tick disposition: {other:?}"),
+        }
+    }
+}
+
 fn print_update(update: &PeriodUpdate) {
     let closed = update
         .closed
@@ -112,6 +129,8 @@ fn main() {
     )
     .expect("valid aggregation config");
 
+    let mut tally = Tally::default();
+
     agg.seed(
         Period::Min5,
         &[
@@ -144,6 +163,7 @@ fn main() {
 
     // 09:40 opens Min5's next bucket after the seed and starts Min1/Hour1.
     let t1 = agg.push(tick(at(9, 40), 102.0, 10.0, None));
+    tally.record(&t1);
     assert_applied(&t1, "t1");
     assert_eq!(update(&t1, Period::Min1).bar.ts, at(9, 40));
     assert_eq!(update(&t1, Period::Min5).bar.ts, at(9, 40));
@@ -154,6 +174,7 @@ fn main() {
 
     // 09:41 rolls Min1 only; Min5 and Hour1 update their forming bars.
     let t2 = agg.push(tick(at(9, 41), 103.0, 5.0, Some(600.0)));
+    tally.record(&t2);
     assert_applied(&t2, "t2");
     let min1 = update(&t2, Period::Min1);
     assert_eq!(
@@ -173,6 +194,7 @@ fn main() {
 
     // 09:42 rolls Min1 again; Min5's low is updated by the third trade.
     let t3 = agg.push(tick(at(9, 42), 101.0, 7.0, Some(700.0)));
+    tally.record(&t3);
     assert_applied(&t3, "t3");
     assert_eq!(
         update(&t3, Period::Min1)
@@ -190,6 +212,7 @@ fn main() {
 
     // 09:45 closes Min5's seeded-next bucket (opened at 09:40) and Min1's 09:42 bar.
     let t4 = agg.push(tick(at(9, 45), 104.0, 3.0, None));
+    tally.record(&t4);
     assert_applied(&t4, "t4");
     let min5 = update(&t4, Period::Min5);
     let closed = min5.closed.as_ref().expect("09:40 Min5 bar should close");
@@ -204,6 +227,7 @@ fn main() {
 
     // 08:00 is outside the trading session: the tick is ignored with no side effects.
     let ignored = agg.push(tick(at(8, 0), 105.0, 1.0, None));
+    tally.record(&ignored);
     assert_eq!(
         ignored.issued,
         TickDisposition::Ignored(TickIssue::NotTradingTime)
@@ -229,6 +253,7 @@ fn main() {
 
     // 10:00 rolls all three periods at once; Hour1 closes with its full turnover.
     let t6 = agg.push(tick(at(10, 0), 105.0, 2.0, None));
+    tally.record(&t6);
     assert_applied(&t6, "t6");
     assert_eq!(
         update(&t6, Period::Min1)
@@ -258,9 +283,12 @@ fn main() {
     );
     print_batch("t6 10:00", &t6);
 
+    let snapshot = agg
+        .snapshot(Period::Min5)
+        .expect("Min5 has a forming bar after t6");
     println!(
-        "base summary: 6 pushes applied, 1 ignored (NotTradingTime); snapshot Min5 ts={}",
-        at(10, 0)
+        "base summary: {} pushes applied, {} ignored (NotTradingTime); snapshot Min5 ts={}",
+        tally.applied, tally.ignored, snapshot.ts
     );
 
     #[cfg(feature = "iana-timezone")]

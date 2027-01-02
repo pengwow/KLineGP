@@ -25,7 +25,7 @@ description: "klinegp-agg로 거래 틱을 여러 주기의 OHLCV 바로 집계�
 klinegp-agg = "0.9.0"
 ```
 
-이 크레이트는 `klinegp-core`와 `thiserror`에만 의존합니다. 기본 빌드는 GPUI, TUI, serde, `jiff` 또는 다른 시간대 의존성을 가져오지 않습니다.
+이 크레이트의 직접 의존성은 `klinegp-core`와 `thiserror`입니다. 기본 빌드는 GPUI, TUI, `jiff` 또는 다른 시간대 의존성을 가져오지 않지만, `klinegp-core` 자체의 전이 의존성(예: `serde`)은 그대로 적용됩니다.
 
 ## 빠른 시작
 
@@ -168,9 +168,8 @@ agg.seed(
 
 `iana-timezone` feature는 기본 꺼짐이며 `klinegp-core/iana-timezone`을 전달합니다. 크레이트 자체는 `jiff`에 의존하지 않습니다. 달력 버킷이 IANA 시간대와 DST 규칙을 따라야 할 때 활성화하세요:
 
-```toml
-[dependencies]
-klinegp-agg = { version = "0.9.0", features = ["iana-timezone"] }
+```sh
+cargo add klinegp-agg --features iana-timezone
 ```
 
 ```rust

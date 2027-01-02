@@ -25,7 +25,7 @@ description: "Handels-Ticks mit klinegp-agg zu OHLCV-Balken über mehrere Period
 klinegp-agg = "0.9.0"
 ```
 
-Das Crate hängt nur von `klinegp-core` und `thiserror` ab. Sein Standard-Build zieht kein GPUI, kein TUI, kein serde, kein `jiff` und keine andere Zeitzonen-Abhängigkeit.
+Die direkten Abhängigkeiten des Crates sind `klinegp-core` und `thiserror`. Der Standard-Build zieht kein GPUI, kein TUI, kein `jiff` und keine andere Zeitzonen-Abhängigkeit; die transitiven Abhängigkeiten von `klinegp-core` selbst (etwa `serde`) gelten jedoch weiterhin.
 
 ## Schnellstart
 
@@ -168,9 +168,8 @@ Umsatzwerte sind nicht-negativ und niemals NaN. Für normale Größenordnungen s
 
 Das Feature `iana-timezone` ist standardmäßig deaktiviert und reicht `klinegp-core/iana-timezone` weiter; das Crate selbst hängt nicht von `jiff` ab. Aktivieren Sie es, wenn Kalender-Buckets IANA-Zonen und DST-Regeln folgen sollen:
 
-```toml
-[dependencies]
-klinegp-agg = { version = "0.9.0", features = ["iana-timezone"] }
+```sh
+cargo add klinegp-agg --features iana-timezone
 ```
 
 ```rust

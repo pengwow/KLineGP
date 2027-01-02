@@ -20,7 +20,7 @@
 klinegp-agg = "0.9.0"
 ```
 
-The crate depends only on `klinegp-core` and `thiserror`. Its default build pulls no GPUI, TUI, serde, `jiff` or other time-zone dependency.
+The crate's direct dependencies are `klinegp-core` and `thiserror`. The default build pulls no GPUI, TUI, `jiff` or other time-zone dependency; `klinegp-core`'s own transitive dependencies (such as `serde`) still apply.
 
 ## Quick start
 
@@ -163,9 +163,8 @@ Turnover values are non-negative and never NaN. They are finite for normal magni
 
 The `iana-timezone` feature is off by default and forwards `klinegp-core/iana-timezone`; the crate itself does not depend on `jiff`. Enable it when calendar buckets should follow IANA zones and DST rules:
 
-```toml
-[dependencies]
-klinegp-agg = { version = "0.9.0", features = ["iana-timezone"] }
+```sh
+cargo add klinegp-agg --features iana-timezone
 ```
 
 ```rust

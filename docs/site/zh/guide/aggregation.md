@@ -25,7 +25,7 @@ description: "使用 klinegp-agg 将逐笔成交聚合为多周期 OHLCV bar：�
 klinegp-agg = "0.9.0"
 ```
 
-该 crate 只依赖 `klinegp-core` 与 `thiserror`。默认构建不引入 GPUI、TUI、serde、`jiff` 或其他时区依赖。
+该 crate 的直接依赖是 `klinegp-core` 与 `thiserror`。默认构建不引入 GPUI、TUI、`jiff` 或其他时区依赖；但 `klinegp-core` 自身的传递依赖（例如 `serde`）仍然适用。
 
 ## 快速开始
 
@@ -162,15 +162,14 @@ agg.seed(
 
 成交额值为非负且永不为 NaN。在正常量级下它们为有限值，但极端的有限输入若其乘积或累计和溢出 `f64`，会产生 `+infinity` 而不会 panic；有限性并非硬性保证。
 
-`Bar` 保留其既有字段。该 crate 从不调用 GPUI、TUI 或 `Series` API：宿主决定是否将 `PeriodUpdate.bar` 写入其 `Series`，以及是否将 `turnover` 存入 `Series` 的成交额旁路存储（例如使用 `Series::set_turnover`）。bar 与成交额在其他方面归宿主所有。
+`Bar` 保留其既有字段。该 crate 从不调用 GPUI、TUI 或 `Series` API：宿主决定是否将 `PeriodUpdate.bar` 写入其 `Series`，以及是否将 `turnover` 存入 `Series` 的成交额副列（sidecar）（例如使用 `Series::set_turnover`）。bar 与成交额在其他方面归宿主所有。
 
 ## `iana-timezone` feature
 
 `iana-timezone` feature 默认关闭，并转发 `klinegp-core/iana-timezone`；该 crate 本身不依赖 `jiff`。当日历桶需要遵循 IANA 时区与 DST 规则时启用它：
 
-```toml
-[dependencies]
-klinegp-agg = { version = "0.9.0", features = ["iana-timezone"] }
+```sh
+cargo add klinegp-agg --features iana-timezone
 ```
 
 ```rust

@@ -25,7 +25,7 @@ description: "Agregue ticks de negociação em barras OHLCV de múltiplos perío
 klinegp-agg = "0.9.0"
 ```
 
-O crate depende apenas de `klinegp-core` e `thiserror`. Sua compilação padrão não traz GPUI, TUI, serde, `jiff` nem outra dependência de fuso horário.
+As dependências diretas do crate são `klinegp-core` e `thiserror`. Sua compilação padrão não traz GPUI, TUI, `jiff` nem outra dependência de fuso horário; as dependências transitivas do próprio `klinegp-core` (como `serde`) continuam valendo.
 
 ## Início rápido
 
@@ -168,9 +168,8 @@ Os valores de volume financeiro são não negativos e nunca NaN. Eles são finit
 
 A feature `iana-timezone` vem desativada por padrão e encaminha `klinegp-core/iana-timezone`; o crate em si não depende de `jiff`. Ative-a quando os buckets de calendário devem seguir fusos IANA e regras de horário de verão:
 
-```toml
-[dependencies]
-klinegp-agg = { version = "0.9.0", features = ["iana-timezone"] }
+```sh
+cargo add klinegp-agg --features iana-timezone
 ```
 
 ```rust
