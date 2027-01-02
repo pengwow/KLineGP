@@ -13,7 +13,7 @@ description: klinegp-core がエクスポートするコアデータ、インジ
 - `klinegp::gpui_adapter` は GPUI 0.3 アダプターレイヤー（`KLineChartView`、チャート要素、ペインター、テキストキャッシュ）を公開します。
 - 一般的なコア型と GPUI 型は `klinegp` クレートルートから直接再エクスポートされるため、ホストコードは通常 `klinegp` だけに依存します。
 - `overlay_store` ファサードはバージョン付き Overlay JSON 永続化を提供します：`serialize_overlays`、`deserialize_overlays`、`OVERLAY_FORMAT_VERSION`、`OverlayEnvelope`。
-- `marker_store` ファサード（0.8.0 で新規）はバージョン付きのイベントマーカー JSON 永続化を提供します：`serialize_markers`、`deserialize_markers`、`MARKER_FORMAT_VERSION`（1）、`MarkerEnvelope`。純粋なコーデックであり、ファイルへの書き込みやビューへの作用は行いません。`ChartLinkGroup` は GPUI アダプターで定義され、`klinegp` が再エクスポートします。
+- `marker_store` ファサード（0.8.0 で新規）はバージョン付きのイベントマーカー JSON 永続化を提供します：`serialize_markers`、`deserialize_markers`、`MARKER_FORMAT_VERSION`（1）、`MarkerEnvelope`。純粋なコーデックであり、ファイルへの書き込みやビューへの作用は行いません。`ChartLinkGroup` は GPUI アダプターで定義され、`klinegp` が再エクスポートします。 タイムゾーンの契約である `ChartTimeZone`、`TimeZoneResolver`、`TimeZoneOffset`、および `iana-timezone` feature 有効時の `IanaTimeZone`/`IanaTimeZoneError` は `klinegp-core` と `klinegp` クレートルートからエクスポートされます。`WorkspaceTimeZone` は `workspace_store` で定義され、`klinegp` が再エクスポートします。
 
 ```rust
 use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
@@ -116,7 +116,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`（論理 px）。 |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`。 |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`。 |
-| `ChartSceneInput` | 公開のシーン合成入力。0.7.0 から `selected_overlays: &[OverlayId]`（描画順の複数選択）と `marquee: Option<Rect>`（アクティブなマーキー矩形）を含みます。外部の構造体リテラルを更新してください。どちらのフィールドも借用参照です。 |
+| `ChartSceneInput` | 公開のシーン合成入力。`time_zone: &ChartTimeZone`（0.9.0 から必須）、`selected_overlays: &[OverlayId]`（描画順の複数選択）、`marquee: Option<Rect>`（アクティブなマーキー矩形）を含みます。外部の構造体リテラルを更新してください。これらのフィールドは借用参照です。 |
 
 ## テーマ、表示、フォーマットの型
 
@@ -125,12 +125,15 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Theme` | 12 個のトークン：`bg`、`grid`、`axis_line`、`axis_text`、`up`、`down`、`volume_up`、`volume_down`、`crosshair`、`tooltip_bg`、`tooltip_text`、`series_palette: [Color; 8]`。 |
 | `ThemeOverrides` | 同じ 12 個のトークンを `Option` フィールドとして持つ。未設定のトークンは基本テーマに従います。 |
 | `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`（sRGB、乗算前のストレートアルファ）。 |
-| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`。`volume_precision` の既定値は `None` で、従来の 2 桁の出来高表示を維持します。`with_symbol_meta(Option<&SymbolMeta>)` が唯一の結合入口で、銘柄の値がグローバル値より優先されます。 |
-| `TimeZoneOffset` | 分単位の固定 UTC オフセット（`-840..=840`、東が正）。`UTC` と、`Option<Self>` を返す `new(minutes)` を持ちます。 |
+| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, show_timezone_suffix: bool }`（`Clone, Copy, Debug, PartialEq`；0.9.0 で `timezone` フィールドと `format_tooltip_time` メソッドを削除）。`volume_precision` の既定値は `None` で、従来の 2 桁の出来高表示を維持します。`with_symbol_meta(Option<&SymbolMeta>)` が唯一の結合入口で、銘柄の値がグローバル値より優先されます。 |
+| `TimeZoneOffset` | 分単位の固定 UTC オフセット（`-840..=840`、東が正）。`UTC`、`Option<Self>` を返す `new(minutes)`、`UTC` / `UTC+8` / `UTC+5:30` 形式のラベルを返す `label()` を持ち、固定 `ChartTimeZone` で使われます。 |
+| `ChartTimeZone` | チャート単位のタイムゾーン：`Fixed(TimeZoneOffset)` または `Resolver(Arc<dyn TimeZoneResolver>)`。`Clone` だが `Copy` ではなく、`Default` は `Fixed(TimeZoneOffset::UTC)`。`fixed(offset)`、`resolver(Arc<dyn TimeZoneResolver>)`、`offset_at(utc_ms) -> TimeZoneOffset`、`label_at(utc_ms) -> String`、`format_tooltip_time(ts_ms, show_suffix) -> String`、`fixed_offset() -> Option<TimeZoneOffset>`、`identifier() -> Option<&str>` を提供し、等価性は固定オフセットを値で、リゾルバーを `Arc::ptr_eq` で比較します。feature で有効になる `iana(identifier) -> Result<Self, IanaTimeZoneError>` には `iana-timezone` が必要です。 |
+| `TimeZoneResolver` | ホストの trait（`Send + Sync + 'static`）：`offset_at(&self, utc_ms: i64) -> TimeZoneOffset` が必須、`label_at(&self, utc_ms: i64) -> String`（オフセットラベル）と `identifier(&self) -> Option<&str>`（`None`）は既定実装です。表示するタイムスタンプごとに 1 回呼ばれ、決定的である必要があり、システムのタイムゾーンや現在時刻を読んではなりません。 |
+| `IanaTimeZone` / `IanaTimeZoneError` | `iana-timezone` feature 専用：`IanaTimeZone::new(identifier) -> Result<Self, IanaTimeZoneError>` は `jiff 0.2.46` に同梱された tzdb から IANA 規則を解決します。`UnknownIdentifier(String)` は空と未知の名前を扱い、`identifier()` は保存した名前を返し、ラベルは `UTC-5` のような数値オフセットです。jiff の範囲外のタイムスタンプは UTC にフォールバックします。 |
 | `Locale` | `{ ZhCn, EnUs }`。`Locale::ALL` は両方を列挙し、`ZhCn` が既定です。 |
 | `AxisTickFormatters` | 省略可能な価格と時刻の目盛りラベルコールバック。`new`、`with_price`、`with_time` で構築します。 |
 | `PriceLabelContext` | `{ pane: PaneId, axis_id: YAxisId, mode: PriceScaleMode, value: f64 }`。`value` は常に生価格です。 |
-| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`。 |
+| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`。`timezone` はその目盛りの `timestamp_ms` でチャートのタイムゾーンから解決されたローカルオフセットです。 |
 | `TooltipFormatter` | 省略可能な OHLC tooltip 行コールバック。`new` と `with_lines` で構築します。 |
 | `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`。 |
 | `MAX_TOOLTIP_LINES` | `32`：カスタム tooltip 行の最大数。 |
@@ -144,8 +147,9 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `ChartLinkGroup` | GPUI ビューリンクハンドル（`klinegp_gpui::ChartLinkGroup`、`klinegp` が再エクスポート）：`#[derive(Clone)]`、共有 `Rc<RefCell<...>>` メンバーシップテーブル（`Send`/`Sync` ではない、GPUI メインスレッド専用）、`new()` と `member_count()`（有効な弱参照メンバー。解放されたビューを遅延的に削除）。メンバーは `WeakEntity<KLineChartView>` のみです。ビューは `link_group()` / `set_link_group(Option<ChartLinkGroup>, cx) -> bool` で参加します。同じグループなら `false` を返し、アタッチは即座に同期せず、切り替えは旧グループから登録解除し、`None` は離脱します。リンクするのはメインペインの可視時間ウィンドウとクロスヘアのみで、`ChartEvent` には含まれず、シリアライズされず、`workspace_store` にも入りません。TUI はサポートしません。 |
 | `HotkeyAction`（マーカーアクション） | 0.8.0 は `PreviousMarker` と `NextMarker` を `#[non_exhaustive]` 列挙型に追加します。既定の未修飾バインディングは `[`（前）と `]`（次）で、`HotkeyBindings::default_bindings()` の一部であり、`builtin_enabled` がオンの間 `default_action_for` を通じて照会されます。ナビゲーションはペイン全体にわたる detail 付きの配置済みマーカーを対象とし、アンカー時刻、次にホスト順で並び、ラップします。 |
 | `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`；`RestoreStrategy` は `{ Strict, SkipUnknown }`（既定 `Strict`）。`SkipUnknown` は未登録のカスタムインジケーター定義のみをスキップし、`SkippedIndicator { index, id, definition, reason }` を `RestoreReport` に記録します。 |
-| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`；`WORKSPACE_FORMAT_VERSION = 1`、ネストされた overlay version `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`。`WorkspacePane` は `{ pane, kind, height_ratio, y_axes }` を保持します。 |
-| `WorkspaceError` | 厳密なコーデック/復元失敗バリアント：`Json`、`UnsupportedVersion`、`UnsupportedOverlayVersion`、`InvalidOverlay`、`DuplicateOverlayId`、`DuplicateIndicatorId`、`DuplicatePaneId`、`UnknownPane`、`UnknownIndicatorInPane`、`UnknownIndicator`、およびパラメーター/範囲エラー。失敗はビューを変更しません。 |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, time_zone: WorkspaceTimeZone, theme_overrides: ThemeOverrides }`；`WORKSPACE_FORMAT_VERSION = 2`、ネストされた overlay version `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`。`WorkspacePane` は `{ pane, kind, height_ratio, y_axes }` を保持します。 |
+| `WorkspaceTimeZone` | `{ Fixed(TimeZoneOffset), Iana(String) }`。v2 の wire は `{"kind":"fixed","offset_minutes":480}` または `{"kind":"iana","identifier":"Asia/Shanghai"}`。v1 文書（`display.timezone_minutes`）は読み込み時に `Fixed` へ対応付けられ、書き出しは常に v2 です。カスタムリゾルバーはシリアライズできません。 |
+| `WorkspaceError` | 厳密なコーデック/復元失敗バリアント：`Json`、`UnsupportedVersion`、`UnsupportedOverlayVersion`、`UnsupportedTimeZone { reason }`（カスタムリゾルバーの撮影、feature 無効時の IANA 読み込み、空または未知の識別子）、`InvalidDisplay { field, reason }`（例：v1 の `timezone_minutes`、v2 の `time_zone.offset_minutes`）、`InvalidOverlay`、`DuplicateOverlayId`、`DuplicateIndicatorId`、`DuplicatePaneId`、`UnknownPane`、`UnknownIndicatorInPane`、`UnknownIndicator`、およびパラメーター/範囲エラー。失敗はビューを変更しません。 |
 | `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`。`new` は空白のみの id（`EmptyId`）や `> 128` バイト（`IdTooLong`）を拒否。`HotkeyBindings::with_custom_binding`（組み込み `with_binding` とは別）でバインドし、`ChartEvent::CustomHotkey { id: SmolStr }` を発行します。 |
 | `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` のアクション種別。 |
 | `ChartEventListener` | クローン可能なコールバックテーブル。`new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler`、`dispatch` を持ちます。 |

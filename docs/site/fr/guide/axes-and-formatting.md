@@ -5,7 +5,7 @@ description: Plusieurs axes Y par panneau, modes d’échelle de prix, options d
 
 # Axes et formatage
 
-Chaque panneau possède une liste ordonnée d’axes Y et un axe temporel inférieur partagé. Un panneau peut afficher un axe principal plus des axes externes ou internes supplémentaires de chaque côté, chacun avec son mode d’échelle de prix, sa direction et sa plage fixe. Le formatage vient par-dessus : `DisplayOptions` contrôle la précision, le regroupement, les zéros finaux et le décalage UTC fixe, tandis que des callbacks facultatifs remplacent les libellés de graduations d’axe et les lignes de l’infobulle OHLC.
+Chaque panneau possède une liste ordonnée d’axes Y et un axe temporel inférieur partagé. Un panneau peut afficher un axe principal plus des axes externes ou internes supplémentaires de chaque côté, chacun avec son mode d’échelle de prix, sa direction et sa plage fixe. Le formatage vient par-dessus : `DisplayOptions` contrôle la précision, le regroupement et les zéros finaux, la `ChartTimeZone` au niveau du graphique contrôle par horodatage les libellés de l’axe temporel, les bulles et les heures des infobulles, tandis que des callbacks facultatifs remplacent les libellés de graduations d’axe et les lignes de l’infobulle OHLC.
 
 ## Plusieurs axes Y
 
@@ -82,7 +82,7 @@ Les conversions `*_on_axis` utilisent l’échelle résolue de cet axe, ainsi `r
 
 ## Options d’affichage
 
-`DisplayOptions` contrôle la présentation numérique et temporelle. Ses valeurs par défaut sont `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` et `show_timezone_suffix = false`.
+`DisplayOptions` contrôle la présentation numérique et les suffixes de fuseau horaire et reste `Copy`. Ses valeurs par défaut sont `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true` et `show_timezone_suffix = false`. Les règles de fuseau horaire résident dans la `ChartTimeZone` au niveau du graphique, pas dans `DisplayOptions` ; le champ `timezone` et la méthode `format_tooltip_time` supprimés sont décrits dans [Versions et compatibilité](migration.md).
 
 | Champ | Type | Défaut | Signification |
 |---|---|---|---|
@@ -90,12 +90,66 @@ Les conversions `*_on_axis` utilisent l’échelle résolue de cet axe, ainsi `r
 | `volume_precision` | `Option<u8>` | `None` | `None` conserve le format historique à deux décimales pour le volume ; `Some` impose ce nombre de décimales, limité à `0..=MAX_PRICE_PRECISION`. |
 | `group_thousands` | `bool` | `true` | Insère des séparateurs de milliers `,` uniquement dans la partie entière. |
 | `trim_trailing_zeros` | `bool` | `true` | Supprime les zéros fractionnaires finaux et un point décimal final. |
-| `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Décalage UTC fixe utilisé pour les libellés de l’axe temporel et les heures des infobulles. |
-| `show_timezone_suffix` | `bool` | `false` | Ajoute le libellé de fuseau horaire (par exemple ` UTC+8`) aux heures des infobulles. |
+| `show_timezone_suffix` | `bool` | `false` | Ajoute aux heures des infobulles le libellé de fuseau horaire résolu (par exemple ` UTC+8`, ou ` UTC-5` / ` UTC-4` de part et d’autre d’un changement d’heure). |
 
 Les deux champs de précision sont limités à `0..=MAX_PRICE_PRECISION` (12) : par exemple, `Some(255)` formate avec 12 décimales. `SymbolMeta` prime sur les `DisplayOptions` globaux ; une précision par symbole non définie retombe sur la valeur globale. `DisplayOptions::with_symbol_meta(meta)` est le seul point de fusion et applique `meta.price_precision.or(display.price_precision)` et `meta.volume_precision.or(display.volume_precision)`. Les vues fusionnent les métadonnées courantes du symbole dans leurs options d’affichage effectives ; les hôtes définissent donc normalement l’un ou l’autre plutôt que de les combiner manuellement.
 
-`TimeZoneOffset` stocke un décalage fixe en minutes, positif à l’est d’UTC. `TimeZoneOffset::new(minutes)` accepte `-840..=840` et renvoie `None` hors de cette plage ; `TimeZoneOffset::UTC` est le décalage nul. Son `label()` produit des libellés de style `UTC`, `UTC+8`, `UTC+5:30` ou `UTC-3`. Tous les horodatages de données restent en millisecondes UTC ; le décalage n’est appliqué qu’au formatage.
+## Fuseaux horaires du graphique
+
+Le fuseau horaire est une `ChartTimeZone` au niveau du graphique, ce n’est plus un champ de `DisplayOptions`. `DisplayOptions` reste `Copy` ; `ChartTimeZone` est `Clone` mais pas `Copy` et prend deux formes : un décalage fixe (`ChartTimeZone::fixed(offset)`) ou un résolveur hôte (`ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)`). `ChartTimeZone::default()` vaut `ChartTimeZone::fixed(TimeZoneOffset::UTC)`.
+
+| Méthode | Comportement |
+|---|---|
+| `fixed(offset)` | Enveloppe un `TimeZoneOffset` ; chaque horodatage se résout au même décalage. |
+| `resolver(Arc<dyn TimeZoneResolver>)` | Résout chaque horodatage via le résolveur hôte. |
+| `iana(identifier)` | Constructeur conditionné par la feature, renvoyant `Result<ChartTimeZone, IanaTimeZoneError>` ; nécessite la feature `iana-timezone`. |
+| `offset_at(utc_ms)` | `TimeZoneOffset` résolu à cet horodatage UTC. |
+| `label_at(utc_ms)` | Libellé d’affichage pour cet horodatage : libellé de décalage pour les zones fixes ou `label_at` du résolveur. |
+| `format_tooltip_time(ts_ms, show_suffix)` | Formate `YYYY-MM-DD HH:mm` dans la zone et ajoute un espace puis `label_at(ts_ms)` si `show_suffix` est vrai. |
+| `fixed_offset()` | Renvoie `Some(TimeZoneOffset)` pour les zones fixes et `None` pour les résolveurs. |
+| `identifier()` | Renvoie l’identifiant IANA du résolveur lorsqu’il existe ; `None` pour les zones fixes et les résolveurs personnalisés sans identifiant. |
+
+`TimeZoneResolver` est un trait implémenté par l’hôte (`Send + Sync + 'static`) : `offset_at(&self, utc_ms: i64) -> TimeZoneOffset` est requis, `label_at(&self, utc_ms: i64) -> String` renvoie par défaut le libellé de décalage, et `identifier(&self) -> Option<&str>` vaut `None` par défaut. Le résolveur est interrogé une fois par horodatage affiché lors du formatage ; il doit donc être déterministe et peu coûteux. La bibliothèque ne lit jamais le fuseau horaire système ni l’heure courante. `TimeZoneOffset` garantit que le décalage renvoyé est dans `-840..=840`.
+
+Les libellés de graduations de l’axe temporel, les bulles temporelles du réticule, les heures des infobulles OHLC, les libellés de `show_timezone_suffix` et `TimeLabelContext.timezone` se résolvent tous à l’horodatage de la barre ou de la graduation affichée. Une plage visible traversant un changement d’heure formate donc chaque côté avec son propre décalage : pour `America/New_York`, le 2024-03-10 à 07:00Z passe de `UTC-5` à `UTC-4` (les libellés locaux affichent 01:xx puis 03:xx, sans 02:xx) et le 2024-11-03 à 06:00Z repasse de `UTC-4` à `UTC-5` (l’heure locale 01:xx se répète pendant deux heures UTC consécutives ; les barres conservent leurs propres horodatages et ne sont ni dédoublonnées ni réordonnées). Les libellés `Period::Day1` et plus longs utilisent la date locale de l’horodatage de chaque barre.
+
+### Fuseaux IANA et heure d’été
+
+La feature facultative `iana-timezone` est désactivée par défaut sur `klinegp-core`, `klinegp-gpui`, `klinegp-tui` et `klinegp`. Activée, elle ajoute `IanaTimeZone`, `IanaTimeZoneError` et `ChartTimeZone::iana(identifier)` en s’appuyant sur la base de fuseaux horaires intégrée à `jiff 0.2.46`. Aucun accès à zoneinfo système ni au réseau n’est utilisé, et les builds par défaut ne compilent ni ne dépendent de `jiff`.
+
+```toml
+[dependencies]
+klinegp = { version = "0.8.0", features = ["iana-timezone"] }
+# ou, pour le noyau de calcul uniquement :
+# klinegp-core = { version = "0.8.0", features = ["iana-timezone"] }
+```
+
+```rust
+use klinegp::{ChartConfig, ChartTimeZone, DisplayOptions};
+
+let zone = ChartTimeZone::iana("America/New_York")?;
+let options = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+// 06:45Z = 01:45 local (UTC-5) ; 07:00Z = 03:00 local (UTC-4).
+assert_eq!(zone.format_tooltip_time(1_710_053_100_000, options.show_timezone_suffix), "2024-03-10 01:45 UTC-5");
+assert_eq!(zone.format_tooltip_time(1_710_054_000_000, options.show_timezone_suffix), "2024-03-10 03:00 UTC-4");
+let config = ChartConfig {
+    time_zone: zone.clone(),
+    display: options,
+    ..ChartConfig::single_pane()
+};
+// Modification à l’exécution ; renvoie false si la zone est inchangée.
+view.set_time_zone(zone, cx);
+```
+
+- `IanaTimeZone::new(identifier)` et `ChartTimeZone::iana(identifier)` valident le nom et renvoient `IanaTimeZoneError::UnknownIdentifier` pour un identifiant vide ou inconnu ; `IanaTimeZone::identifier()` et `ChartTimeZone::identifier()` renvoient le nom IANA.
+- Les libellés par défaut sont des décalages numériques comme `UTC-5` ou `UTC+5:30`, pas des abréviations ambiguës comme EST/EDT. Surchargez `TimeZoneResolver::label_at` sur un résolveur personnalisé si des abréviations sont nécessaires.
+- `IanaTimeZone` tronque vers zéro les décalages historiques à la seconde près (uniquement pertinent pour l’heure locale moyenne du XIXe siècle) et retombe sur UTC pour les horodatages hors de la plage représentable ; il ne panique jamais.
+- La feature ne fournit que des règles IANA. Calendriers personnalisés, sessions de trading, alignement des barres sur l’heure locale et mises à jour tzdb en ligne sont hors périmètre ; `Bar.ts` reste en millisecondes UTC.
+
+Dans GPUI, définissez `ChartConfig.time_zone` à la construction ou appelez `view.set_time_zone(zone, cx)` à l’exécution ; la TUI expose `TuiApp::time_zone()` et `set_time_zone(zone)`. Les deux moteurs résolvent le fuseau par horodatage et n’ajoutent pas de sélecteur de fuseau interactif.
 
 ## Formateurs de graduations et d’infobulle
 
@@ -121,7 +175,7 @@ Les deux champs de précision sont limités à `0..=MAX_PRICE_PRECISION` (12) : 
 | `period` | `Period` | Période courante de la série. |
 | `index` | `usize` | Index global de barre basé sur zéro pour la graduation. |
 | `timestamp_ms` | `i64` | Horodatage en millisecondes UTC de cette barre. |
-| `timezone` | `TimeZoneOffset` | Décalage UTC fixe actuellement utilisé par les options d’affichage. |
+| `timezone` | `TimeZoneOffset` | Décalage local résolu à l’horodatage de cette graduation selon le fuseau du graphique. |
 
 `TooltipFormatter` enveloppe le callback du contenu de l’infobulle OHLC. `TooltipFormatter::new()` démarre vide et conserve les sept lignes intégrées ; `with_lines(F)` installe un callback `Fn(TooltipContext, &[String]) -> Vec<String>` qui reçoit le contexte et les lignes intégrées courantes.
 
@@ -189,7 +243,8 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 ## Limites
 
-- Les fuseaux horaires sont uniquement des décalages UTC fixes. Les zones IANA, l’heure d’été et les motifs de date propres à une locale ne sont pas pris en charge.
+- Les fuseaux horaires ne modifient pas les données : `Bar.ts` est toujours en millisecondes UTC, et les fuseaux n’affectent que le texte d’affichage, les bulles du réticule, les infobulles et `TimeLabelContext.timezone`. Le découpage en barres, le tri et la sémantique de `Period` restent en UTC, et les motifs de date propres à une locale ne sont pas pris en charge.
+- L’affichage IANA/DST nécessite la feature `iana-timezone` ou un `TimeZoneResolver` hôte ; les builds par défaut ne prennent en charge que les décalages fixes. Les règles DST historiques viennent de la tzdb intégrée ; zoneinfo système, bases de fuseaux en ligne, sessions de trading et alignement des barres sur l’heure locale ne sont pas utilisés. Lors du retour à l’heure d’hiver, une heure locale se répète, si bien que deux barres UTC distinctes peuvent afficher le même libellé local ; le positionnement du réticule et les index de données utilisent toujours les horodatages UTC et les indices de série.
 - Les formateurs remplacent uniquement le texte affiché ; ils ne peuvent pas changer les positions de graduation, les échelles, les plages, les lignes de grille, le réticule, le test de collision, les données ni la fenêtre d’affichage.
 - Tant qu’une carte de détail de marqueur est visible, l’infobulle OHLC est supprimée ; le `TooltipFormatter` d’origine revient après la fermeture de la carte.
 - `MAX_TOOLTIP_LINES` plafonne les lignes personnalisées de l’infobulle, et toute ligne vide ou contenant un caractère de contrôle écarte tout le résultat personnalisé au profit des lignes intégrées.
@@ -199,5 +254,5 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 - [Référence de l’API View](api-view.md) — tableaux de méthodes groupées pour les réglages d’axes, d’affichage et de formateurs.
 - [Configuration et mise en page](api-config.md) — champs `ChartConfig` et disposition de panneaux par défaut.
-- [Types de données de base](api-types.md) — référence au niveau des champs pour `YAxis`, `DisplayOptions`, `TimeZoneOffset` et les contextes de formateurs.
+- [Types de données de base](api-types.md) — référence au niveau des champs pour `YAxis`, `DisplayOptions`, `ChartTimeZone`, `TimeZoneResolver`, `TimeZoneOffset` et les contextes de formateurs.
 - [Thèmes et apparence](theming.md) — jetons de thème qui colorent les axes, les lignes de grille, les infobulles et le réticule.

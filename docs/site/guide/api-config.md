@@ -5,7 +5,7 @@ description: Every ChartConfig field and default, plus the default analysis layo
 
 # Configuration & Layout
 
-`ChartConfig` is the construction-time configuration of `KLineChartView`. It carries the initial main-chart style, the price mode override for the main pane's primary axis, viewport parameters, pane layout, indicator bindings, display options, responsive price axis option, theme overrides, formatters and hotkeys. This page lists every field with its default, then describes the default analysis layout and how configuration is split between construction time and runtime setters.
+`ChartConfig` is the construction-time configuration of `KLineChartView`. It carries the initial main-chart style, the price mode override for the main pane's primary axis, viewport parameters, pane layout, indicator bindings, display options, the chart time zone, the responsive price axis option, theme overrides, formatters and hotkeys. This page lists every field with its default, then describes the default analysis layout and how configuration is split between construction time and runtime setters.
 
 ## ChartConfig fields
 
@@ -21,7 +21,8 @@ description: Every ChartConfig field and default, plus the default analysis layo
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Initial indicator bindings consumed at construction. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Number of bars requested by `load_latest` and older-page requests. |
 | `overlay_toolbar` | `bool` | `false` | Renders the wrapping Overlay toolbar above the chart when `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Global price and volume precision, grouping, trailing zeros, time zone and tooltip suffix; per-symbol precision is a runtime override, not a `ChartConfig` field. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Global price and volume precision, grouping, trailing zeros and tooltip suffix; per-symbol precision is a runtime override, not a `ChartConfig` field. |
+| `time_zone` | `ChartTimeZone` | `ChartTimeZone::default()` (`Fixed(TimeZoneOffset::UTC)`) | Chart-level time zone used for time-axis labels, crosshair bubbles, tooltip times and suffixes. Set it to `ChartTimeZone::fixed(offset)`, `ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)`, or with the `iana-timezone` feature `ChartTimeZone::iana(identifier)`. |
 | `theme_toggle` | `bool` | `false` | Appends a theme button when `overlay_toolbar` is also `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Folds the 18 drawing tools into four grouped menus when the toolbar is shown. |
 | `overlay_style_editor` | `bool` | `false` | Shows the `316 × 166` selected-overlay style panel at the top-right of the chart (8 palette swatches, Solid / Dashed / Dotted, width presets, hex custom color input, fill, labels, reset, close). |
@@ -90,7 +91,7 @@ Some fields only take effect at construction or must be changed through a dedica
 - `responsive_price_axis` is a construction-time option with no runtime setter, so choose it when creating the view.
 - `load_page_size` is consumed at construction by the loading controller.
 - `layout` can be adjusted at runtime with `add_y_axis`, `update_y_axis`, `remove_y_axis` and the indicator create/remove methods.
-- `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` and `hotkeys` have runtime setters; see the grouped method tables in [View API Reference](api-view.md).
+- `chart_style`, `display`, `time_zone`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` and `hotkeys` have runtime setters; see the grouped method tables in [View API Reference](api-view.md). `set_time_zone(zone, cx)` invalidates the scene and notifies only when the zone actually changes.
 - `zoom_enabled` and `scroll_enabled` can be toggled at runtime through the View getters and setters (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`); a change does not repaint and only gates user gestures and shortcuts, leaving programmatic APIs, the crosshair, selection and scene cache intact.
 
 ## Markers and view linking

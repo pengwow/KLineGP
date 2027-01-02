@@ -4,6 +4,16 @@
 
 It provides the data model (`Series`, `Bar`, `Tick`, `Period`), incremental indicator runtimes, compile-time Rust custom indicator traits, overlay models, price/time scaling, pane layout, scene construction, themes, localization, and SVG scene export.
 
+## Time zones
+
+`DisplayOptions` stays `Copy` and controls precision, grouping, trailing zeros and the `show_timezone_suffix` flag. Time zones are chart-level: `ChartTimeZone` is either `Fixed(TimeZoneOffset)` or `Resolver(Arc<dyn TimeZoneResolver>)`, defaults to fixed UTC, and resolves each timestamp through `offset_at` / `label_at` / `format_tooltip_time`. `time_ticks_with_zone` formats axis ticks per timestamp, and `TimeLabelContext.timezone` is the offset resolved for that tick. `Bar.ts` always remains UTC milliseconds; time zones only affect display text.
+
+The optional, default-off `iana-timezone` feature adds `IanaTimeZone`, `IanaTimeZoneError` and `ChartTimeZone::iana(&str)`, backed by `jiff 0.2.46` with a bundled tzdb (IANA rules including DST). Default builds keep the original dependency set:
+
+```toml
+klinegp-core = { version = "0.8.0", features = ["iana-timezone"] }
+```
+
 ## Installation
 
 ```toml

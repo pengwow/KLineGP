@@ -1,6 +1,6 @@
 ---
 title: 버전과 호환성
-description: 버전 정책과 호스트 업그레이드 가이드. 0.8.0, 0.7.0, 0.4.0, 0.3.0 및 0.2.0 변경 사항, 호환성 참고 사항, 마이그레이션 단계를 설명합니다.
+description: 버전 정책과 호스트 업그레이드 가이드. 0.9.0, 0.8.0, 0.7.0, 0.4.0, 0.3.0 및 0.2.0 변경 사항, 호환성 참고 사항, 마이그레이션 단계를 설명합니다.
 ---
 
 # 버전과 호환성
@@ -22,6 +22,45 @@ KLineGP는 시맨틱 버저닝을 따릅니다. 현재 릴리스는 `0.8.0`이�
 아래 각 릴리스 절은 변경을 도입한 버전별로 분류한 영구적인 기록입니다. 새 버전이 출시되어도 이미 공개된 업그레이드 노트는 다시 쓰지 않습니다.
 
 업그레이드할 때 하나 이상의 마이너 릴리스를 건너뛰면 의존성, enum, 구조체 마이그레이션 단계를 놓치지 않도록 사이의 모든 절을 순서대로 읽으세요.
+
+## 0.9.0의 호환성 변경과 추가
+
+0.9.0은 시장 시간 릴리스입니다. 시간대는 `DisplayOptions`에서 차트 수준 `ChartTimeZone`으로 이동해 타임스탬프별로 해석되며 선택적으로 IANA/DST를 지원합니다. 1.0 이전 마이너 릴리스로서 소스 수준 및 wire 형식 변경이 있으므로 `0.8.0`에서 업그레이드하려면 다음 갱신이 필요합니다:
+
+1. **`DisplayOptions`에 더 이상 시간대가 없습니다:** `timezone: TimeZoneOffset` 필드와 `format_tooltip_time(ts_ms)` 메서드가 제거되었습니다. `DisplayOptions`는 `Copy`로 유지되고 `show_timezone_suffix`는 남습니다. 완전한 구조체 리터럴을 갱신하고 대신 차트 시간대를 설정하세요(`ChartConfig.time_zone`, `view.set_time_zone`, `TuiApp::set_time_zone` 또는 `ChartSceneInput.time_zone`). 툴팁 시간은 `ChartTimeZone::format_tooltip_time(ts_ms, options.show_timezone_suffix)`로 포맷하세요.
+2. **새 시간대 계약:** `ChartTimeZone`(`Fixed(TimeZoneOffset)` 또는 `Resolver(Arc<dyn TimeZoneResolver>)`; `Clone`이지만 `Copy` 아님; 기본 `Fixed(UTC)`; `fixed`, `resolver`, `offset_at`, `label_at`, `format_tooltip_time`, `fixed_offset`, `identifier`; feature 게이트 `iana`)과 `TimeZoneResolver`(`offset_at`, 기본 `label_at`, 기본 `identifier`)가 `klinegp-core`와 `klinegp` 파사드에서 내보내집니다. `TimeZoneOffset`, `format_time_label_in_zone`, `format_tooltip_time_in_zone`, `time_ticks`는 시그니처와 고정 오프셋 출력을 유지합니다. 축 눈금, 십자선 버블, 툴팁 시간, 접미사, `TimeLabelContext.timezone`는 모두 타임스탬프별로 해석됩니다. `TimeLabelContext.timezone`은 이제 해당 눈금에서 해석된 오프셋을 뜻합니다.
+3. **`time_ticks_with_options` 제거:** `time_ticks_with_zone(series, viewport, plot, min_spacing_px, &options, &time_zone)`을 사용하세요. `options` 매개변수는 호출부 호환성을 위해 남습니다. 시간대는 `ChartTimeZone`에서만 가져옵니다.
+4. **씬 입력과 빌더:** `ChartSceneInput`에 필수 빌림 필드 `time_zone: &ChartTimeZone`이 추가됩니다. `build_pane_crosshair_with_options_and_tooltip_formatter_and_style`와 `build_crosshair_with_options_and_tooltip_formatter`는 `options` 바로 뒤에 `time_zone: &ChartTimeZone` 매개변수를 추가합니다. 단순 변형들은 시그니처를 유지하고 고정 UTC로 포맷합니다. 외부 구조체 리터럴과 호출자를 갱신하세요.
+5. **GPUI와 TUI 호스트 API:** `ChartConfig`에 `time_zone: ChartTimeZone`(기본 `Fixed(UTC)`, `ChartConfig`는 `Clone` 유지)이 추가됩니다. `KLineChartView::time_zone()`과 `set_time_zone(zone, cx) -> bool`; 값이 바뀌면 씬 캐시를 무효화하고 `ui_revision`을 증가시키며 통지하고, 같은 값이면 `false`를 반환합니다(고정 오프셋은 값 비교, 리졸버는 `Arc::ptr_eq`). `set_display_options`는 더 이상 시간대를 건드리지 않습니다. `TuiApp::time_zone()` / `set_time_zone(zone) -> bool`도 대칭이며 다음 프레임에서 씬을 다시 빌드합니다. 두 렌더러 모두 대화형 시간대 선택기를 추가하지 않습니다.
+6. **선택적 `iana-timezone` feature:** `klinegp-core`, `klinegp-gpui`, `klinegp-tui`, `klinegp`에서 기본 꺼짐입니다. `IanaTimeZone`, `IanaTimeZoneError`, `ChartTimeZone::iana(&str) -> Result<_, IanaTimeZoneError>`를 추가하고 다른 크레이트로 feature를 전달하며, 내장 tzdb를 가진 `jiff 0.2.46`이 지원합니다. 기본 빌드의 의존성 집합은 그대로입니다. `klinegp`는 워크스페이스 IANA 읽기/쓰기를 위해 core와 gpui에 feature를 전달합니다.
+7. **워크스페이스 형식 v2:** `WORKSPACE_FORMAT_VERSION`은 `2`입니다. `WorkspaceEnvelope`에 `time_zone: WorkspaceTimeZone`이 추가되고 `display`에서 `timezone_minutes`가 제거됩니다(`show_timezone_suffix` 유지). `capture_workspace(&view)`는 이제 `Result<WorkspaceEnvelope, WorkspaceError>`를 반환합니다. 사용자 정의 리졸버는 `WorkspaceError::UnsupportedTimeZone`을 반환합니다. v2 wire는 `"time_zone":{"kind":"fixed","offset_minutes":480}` 또는 `{"kind":"iana","identifier":"Asia/Shanghai"}`를 사용합니다. v1 문서는 계속 읽을 수 있으며(`display.timezone_minutes`는 고정 시간대로 매핑, `show_timezone_suffix` 유지), 다시 쓸 때는 v2가 됩니다. IANA 워크스페이스를 읽거나 적용하려면 `iana-timezone` feature가 필요합니다. 빈/알 수 없는 식별자, 잘못된 오프셋, 알 수 없는 kind는 명시적으로 실패하고 `apply_workspace` 실패 시 뷰를 변경하지 않습니다. `WorkspaceError`에 `UnsupportedTimeZone { reason }`이 추가됩니다. 잘못된 오프셋은 `InvalidDisplay`를 사용하며 필드는 `timezone_minutes`(v1) 또는 `time_zone.offset_minutes`(v2)입니다.
+8. **변경 없음:** `ChartEvent`는 16개 변형 그대로, `overlay_store`와 `marker_store` 형식 불변, `TimeZoneOffset`과 고정 오프셋 포맷 출력 불변, 시간대 UI나 CLI 플래그도 추가되지 않습니다. `Bar.ts`는 UTC 밀리초 그대로이며 시간대는 표시 텍스트와 `TimeLabelContext.timezone`만 바꿉니다.
+
+마이그레이션 예:
+
+```rust
+use klinegp_core::{ChartTimeZone, DisplayOptions, TimeZoneOffset, time_ticks_with_zone};
+
+// 0.8: the fixed offset lived in DisplayOptions.
+let old_display = DisplayOptions {
+    timezone: TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC),
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let old_tooltip = old_display.format_tooltip_time(bar.ts);
+
+// 0.9: the zone is chart-level; DisplayOptions stays Copy without a zone.
+let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC));
+let display = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let ticks = time_ticks_with_zone(&series, &viewport, plot, 80.0, &display, &zone);
+let tooltip = zone.format_tooltip_time(bar.ts, display.show_timezone_suffix);
+
+// GPUI: set ChartConfig.time_zone at construction or call view.set_time_zone(zone, cx).
+// TUI: app.set_time_zone(zone); workspace: capture_workspace(&view)? now returns a Result.
+```
 
 ## 0.8.0의 호환성 변경과 추가
 

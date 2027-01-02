@@ -44,7 +44,7 @@ Call `set_loader` before `load_latest`. `load_older` only starts when the view i
 
 ### Why is the time zone wrong?
 
-Only fixed UTC offsets are supported. Configure `TimeZoneOffset` with `DisplayOptions.timezone` and enable `show_timezone_suffix` when the tooltip should show the label; the offset accepts `-840..=840` minutes and rejects IANA zones or daylight saving time. Data timestamps are always UTC milliseconds.
+The time zone is chart-level since 0.9.0: `DisplayOptions` no longer has a `timezone` field or `format_tooltip_time`; enable `show_timezone_suffix` in `DisplayOptions` when tooltip times should include the label. Set `ChartConfig.time_zone` (or call `view.set_time_zone(zone, cx)` in GPUI / `app.set_time_zone(zone)` in the TUI) to `ChartTimeZone::fixed(TimeZoneOffset::new(minutes)?)`; the offset accepts `-840..=840` minutes. For IANA zones and daylight saving time enable the `iana-timezone` feature and use `ChartTimeZone::iana("America/New_York")`, or supply a `TimeZoneResolver`. Labels and tooltips resolve at each bar's timestamp, so a range spanning a DST transition shows different offsets on each side, and the repeated fall-back hour can display the same local time for two distinct bars. Data timestamps are always UTC milliseconds.
 
 **Related:** [Axes & Formatting](https://pengwow.github.io/KLineGP/guide/axes-and-formatting.html).
 

@@ -1,6 +1,6 @@
 ---
 title: 版本与兼容
-description: 版本策略与宿主升级指南，涵盖 0.8.0、0.7.0、0.4.0、0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
+description: 版本策略与宿主升级指南，涵盖 0.9.0、0.8.0、0.7.0、0.4.0、0.3.0 与 0.2.0 的变更、兼容性说明与迁移步骤。
 ---
 
 # 版本与兼容
@@ -22,6 +22,45 @@ KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.8.0`；首个公�
 下文每个版本小节都是按引入该变更的版本归档的永久记录。新版本发布时不会改写已发布版本的升级说明。
 
 升级时如果跨过一个或多个 minor 版本，请按顺序阅读中间每个版本的小节，以免遗漏依赖、枚举或结构体的迁移步骤。
+
+## 0.9.0 的兼容性变更与新增
+
+0.9.0 是市场时间版本：时区从 `DisplayOptions` 上移到图表级 `ChartTimeZone`，按每个时间戳解析，并可选用 IANA/DST 支持。作为 1.0 之前的 minor 版本，它包含源码级与 wire 格式变更；从 `0.8.0` 升级需要以下更新：
+
+1. **`DisplayOptions` 不再携带时区：** 移除 `timezone: TimeZoneOffset` 字段与 `format_tooltip_time(ts_ms)` 方法。`DisplayOptions` 保持 `Copy`；`show_timezone_suffix` 保留。请更新完整结构体字面量，并改为设置图表时区（`ChartConfig.time_zone`、`view.set_time_zone`、`TuiApp::set_time_zone` 或 `ChartSceneInput.time_zone`）。tooltip 时间改用 `ChartTimeZone::format_tooltip_time(ts_ms, options.show_timezone_suffix)` 格式化。
+2. **新的时区契约：** `ChartTimeZone`（`Fixed(TimeZoneOffset)` 或 `Resolver(Arc<dyn TimeZoneResolver>)`；`Clone` 但不是 `Copy`；默认 `Fixed(UTC)`；提供 `fixed`、`resolver`、`offset_at`、`label_at`、`format_tooltip_time`、`fixed_offset`、`identifier`；受 feature 控制的 `iana`）与 `TimeZoneResolver`（`offset_at`、默认 `label_at`、默认 `identifier`）由 `klinegp-core` 与 `klinegp` 门面导出。`TimeZoneOffset`、`format_time_label_in_zone`、`format_tooltip_time_in_zone` 与 `time_ticks` 签名和固定偏移输出不变。轴刻度、十字光标气泡、tooltip 时间、后缀与 `TimeLabelContext.timezone` 都按各自时间戳解析；`TimeLabelContext.timezone` 现在表示该刻度解析出的偏移。
+3. **移除 `time_ticks_with_options`：** 改用 `time_ticks_with_zone(series, viewport, plot, min_spacing_px, &options, &time_zone)`。`options` 参数为调用点兼容而保留；时区只来自 `ChartTimeZone`。
+4. **场景输入与构建器：** `ChartSceneInput` 新增必填借用字段 `time_zone: &ChartTimeZone`。`build_pane_crosshair_with_options_and_tooltip_formatter_and_style` 与 `build_crosshair_with_options_and_tooltip_formatter` 在 `options` 之后新增 `time_zone: &ChartTimeZone` 参数。简化变体签名不变，按固定 UTC 格式化。请更新外部结构体字面量与调用方。
+5. **GPUI 与 TUI 宿主 API：** `ChartConfig` 新增 `time_zone: ChartTimeZone`（默认 `Fixed(UTC)`；`ChartConfig` 保持 `Clone`）。`KLineChartView::time_zone()` 与 `set_time_zone(zone, cx) -> bool`；值变化时失效场景缓存、递增 `ui_revision` 并通知，等值返回 `false`（固定偏移按值比较，resolver 按 `Arc::ptr_eq`）。`set_display_options` 不再修改时区。`TuiApp::time_zone()` / `set_time_zone(zone) -> bool` 对称，下一帧重建场景。两端都不新增交互式时区选择器。
+6. **可选 `iana-timezone` feature：** 在 `klinegp-core`、`klinegp-gpui`、`klinegp-tui` 与 `klinegp` 上默认关闭；它新增 `IanaTimeZone`、`IanaTimeZoneError`、`ChartTimeZone::iana(&str) -> Result<_, IanaTimeZoneError>`，并在其他 crate 上透传该 feature，由内置 tzdb 的 `jiff 0.2.46` 支撑。默认构建的依赖集合不变。`klinegp` 将 feature 透传给 core 与 gpui，以支持工作区的 IANA 读写。
+7. **工作区格式 v2：** `WORKSPACE_FORMAT_VERSION` 为 `2`；`WorkspaceEnvelope` 新增 `time_zone: WorkspaceTimeZone`，`display` 去掉 `timezone_minutes`（保留 `show_timezone_suffix`）。`capture_workspace(&view)` 现在返回 `Result<WorkspaceEnvelope, WorkspaceError>`；自定义 resolver 返回 `WorkspaceError::UnsupportedTimeZone`。v2 wire 使用 `"time_zone":{"kind":"fixed","offset_minutes":480}` 或 `{"kind":"iana","identifier":"Asia/Shanghai"}`。v1 文档仍可读取（`display.timezone_minutes` 映射为固定时区，保留 `show_timezone_suffix`），再次写出为 v2。读取或应用 IANA 工作区需要 `iana-timezone` feature；空/未知标识、非法偏移与未知 kind 都会显式失败，`apply_workspace` 失败时保持 View 不变。`WorkspaceError` 新增 `UnsupportedTimeZone { reason }`；非法偏移使用 `InvalidDisplay`，字段为 `timezone_minutes`（v1）或 `time_zone.offset_minutes`（v2）。
+8. **不变项：** `ChartEvent` 仍为 16 个变体，`overlay_store` 与 `marker_store` 格式不变，`TimeZoneOffset` 与固定偏移格式化输出不变，不新增时区 UI 或 CLI 参数。`Bar.ts` 始终是 UTC 毫秒；时区只改变显示文本与 `TimeLabelContext.timezone`。
+
+迁移示例：
+
+```rust
+use klinegp_core::{ChartTimeZone, DisplayOptions, TimeZoneOffset, time_ticks_with_zone};
+
+// 0.8: the fixed offset lived in DisplayOptions.
+let old_display = DisplayOptions {
+    timezone: TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC),
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let old_tooltip = old_display.format_tooltip_time(bar.ts);
+
+// 0.9: the zone is chart-level; DisplayOptions stays Copy without a zone.
+let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC));
+let display = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let ticks = time_ticks_with_zone(&series, &viewport, plot, 80.0, &display, &zone);
+let tooltip = zone.format_tooltip_time(bar.ts, display.show_timezone_suffix);
+
+// GPUI: set ChartConfig.time_zone at construction or call view.set_time_zone(zone, cx).
+// TUI: app.set_time_zone(zone); workspace: capture_workspace(&view)? now returns a Result.
+```
 
 ## 0.8.0 的兼容性变更与新增
 

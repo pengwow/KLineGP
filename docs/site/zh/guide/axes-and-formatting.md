@@ -5,7 +5,7 @@ description: 同窗格多 Y 轴、价格轴模式、轴布局选项、显示精�
 
 # 坐标轴与显示
 
-每个窗格拥有一组有序的 Y 轴和一条共享的底部时间轴。窗格可以显示主轴，以及左右两侧额外的外置轴或内置轴；每个轴都有自己的价格轴模式、方向与固定范围。格式化叠加在其上：`DisplayOptions` 控制精度、千分位、尾零折叠与固定 UTC 偏移，可选回调则替换轴刻度标签与 OHLC tooltip 行。
+每个窗格拥有一组有序的 Y 轴和一条共享的底部时间轴。窗格可以显示主轴，以及左右两侧额外的外置轴或内置轴；每个轴都有自己的价格轴模式、方向与固定范围。格式化叠加在其上：`DisplayOptions` 控制精度、千分位与尾零折叠，图表级 `ChartTimeZone` 按各自时间戳控制时间轴标签、气泡与 tooltip 时间，可选回调则替换轴刻度标签与 OHLC tooltip 行。
 
 ## 多 Y 轴
 
@@ -82,7 +82,7 @@ description: 同窗格多 Y 轴、价格轴模式、轴布局选项、显示精�
 
 ## 显示选项
 
-`DisplayOptions` 控制数值与时间显示。默认值为 `price_precision = None`、`volume_precision = None`、`group_thousands = true`、`trim_trailing_zeros = true`、`timezone = TimeZoneOffset::UTC`、`show_timezone_suffix = false`。
+`DisplayOptions` 控制数值与时间后缀显示，并保持 `Copy`。默认值为 `price_precision = None`、`volume_precision = None`、`group_thousands = true`、`trim_trailing_zeros = true`、`show_timezone_suffix = false`。时区规则位于图表级 `ChartTimeZone`，而非 `DisplayOptions`；已移除的 `timezone` 字段与 `format_tooltip_time` 方法的迁移方式见[版本与兼容](migration.md)。
 
 | 字段 | 类型 | 默认值 | 含义 |
 |---|---|---|---|
@@ -90,12 +90,66 @@ description: 同窗格多 Y 轴、价格轴模式、轴布局选项、显示精�
 | `volume_precision` | `Option<u8>` | `None` | `None` 保持旧的两位成交量小数格式；`Some` 强制该小数位，并夹到 `0..=MAX_PRICE_PRECISION`。 |
 | `group_thousands` | `bool` | `true` | 只在整数部分插入 `,` 千分位分隔符。 |
 | `trim_trailing_zeros` | `bool` | `true` | 折叠小数尾零与末尾小数点。 |
-| `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | 用于时间轴标签与 tooltip 时间的固定 UTC 偏移。 |
-| `show_timezone_suffix` | `bool` | `false` | 在 tooltip 时间末尾追加时区标签（如 ` UTC+8`）。 |
+| `show_timezone_suffix` | `bool` | `false` | 在 tooltip 时间末尾追加解析后的时区标签（如 ` UTC+8`，跨 DST 切换时可为 ` UTC-5` / ` UTC-4`）。 |
 
 两个精度字段都会夹到 `0..=MAX_PRICE_PRECISION`（12）：例如 `Some(255)` 按 12 位小数格式化。`SymbolMeta` 优先于全局 `DisplayOptions`；标的精度未设置时回退到全局值。`DisplayOptions::with_symbol_meta(meta)` 是唯一的合并入口，执行 `meta.price_precision.or(display.price_precision)` 与 `meta.volume_precision.or(display.volume_precision)`。视图会在有效显示选项中合并当前标的元数据，因此宿主通常只设置其中一层，不需要手动组合。
 
-`TimeZoneOffset` 以分钟保存固定偏移，东为正。`TimeZoneOffset::new(minutes)` 接受 `-840..=840`，超出范围返回 `None`；`TimeZoneOffset::UTC` 是零偏移。`label()` 生成 `UTC`、`UTC+8`、`UTC+5:30` 或 `UTC-3` 形式的标签。全部数据时间戳始终保持 UTC 毫秒，只在格式化时应用偏移。
+## 图表时区
+
+时区是图表级 `ChartTimeZone`，不再是 `DisplayOptions` 字段。`DisplayOptions` 保持 `Copy`；`ChartTimeZone` 为 `Clone` 但不是 `Copy`，有固定偏移（`ChartTimeZone::fixed(offset)`）与宿主解析器（`ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)`）两种形式。`ChartTimeZone::default()` 为 `ChartTimeZone::fixed(TimeZoneOffset::UTC)`。
+
+| 方法 | 行为 |
+|---|---|
+| `fixed(offset)` | 包装 `TimeZoneOffset`；每个时间戳都解析为同一偏移。 |
+| `resolver(Arc<dyn TimeZoneResolver>)` | 通过宿主解析器逐时间戳解析。 |
+| `iana(identifier)` | 受 feature 控制的构造函数，返回 `Result<ChartTimeZone, IanaTimeZoneError>`；需要 `iana-timezone` feature。 |
+| `offset_at(utc_ms)` | 该 UTC 时间戳解析出的 `TimeZoneOffset`。 |
+| `label_at(utc_ms)` | 该时间戳的显示标签：固定时区为偏移标签，resolver 为其 `label_at`。 |
+| `format_tooltip_time(ts_ms, show_suffix)` | 在该时区按 `YYYY-MM-DD HH:mm` 格式化；`show_suffix` 为真时追加一个空格与 `label_at(ts_ms)`。 |
+| `fixed_offset()` | 固定时区返回 `Some(TimeZoneOffset)`，resolver 返回 `None`。 |
+| `identifier()` | resolver 有 IANA 标识时返回该标识；固定时区与未提供标识的自定义 resolver 返回 `None`。 |
+
+`TimeZoneResolver` 是由宿主实现的 trait（`Send + Sync + 'static`）：必须实现 `offset_at(&self, utc_ms: i64) -> TimeZoneOffset`；`label_at(&self, utc_ms: i64) -> String` 默认返回偏移标签；`identifier(&self) -> Option<&str>` 默认返回 `None`。解析器在每次格式化显示时间戳时查询一次，因此应保持确定性且开销小；库不会读取系统时区或当前时间。`TimeZoneOffset` 保证返回的偏移在 `-840..=840` 内。
+
+时间轴刻度标签、十字光标时间轴气泡、OHLC tooltip 时间、`show_timezone_suffix` 后缀与 `TimeLabelContext.timezone` 都按所显示 bar/刻度各自的时间戳解析。因此可见区间跨越 DST 切换时，两侧各按自己的偏移格式化：以 `America/New_York` 为例，2024-03-10 07:00Z 从 `UTC-5` 切到 `UTC-4`（本地标签显示 01:xx 然后 03:xx，跳过 02:xx），2024-11-03 06:00Z 从 `UTC-4` 切回 `UTC-5`（本地 01:xx 小时在两个连续 UTC 小时内重复；bar 保留各自时间戳，不去重也不重排）。`Period::Day1` 及更长周期标签使用每根 bar 自己时间戳的本地日期。
+
+### IANA 时区与 DST
+
+可选 `iana-timezone` feature 在 `klinegp-core`、`klinegp-gpui`、`klinegp-tui` 与 `klinegp` 上默认关闭。启用后以 `jiff 0.2.46` 内置的时区数据库提供 `IanaTimeZone`、`IanaTimeZoneError` 与 `ChartTimeZone::iana(identifier)`。不使用系统 zoneinfo 或网络访问；默认构建不编译也不依赖 `jiff`。
+
+```toml
+[dependencies]
+klinegp = { version = "0.8.0", features = ["iana-timezone"] }
+# 只要计算内核时：
+# klinegp-core = { version = "0.8.0", features = ["iana-timezone"] }
+```
+
+```rust
+use klinegp::{ChartConfig, ChartTimeZone, DisplayOptions};
+
+let zone = ChartTimeZone::iana("America/New_York")?;
+let options = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+// 06:45Z = 本地 01:45（UTC-5）；07:00Z = 本地 03:00（UTC-4）。
+assert_eq!(zone.format_tooltip_time(1_710_053_100_000, options.show_timezone_suffix), "2024-03-10 01:45 UTC-5");
+assert_eq!(zone.format_tooltip_time(1_710_054_000_000, options.show_timezone_suffix), "2024-03-10 03:00 UTC-4");
+let config = ChartConfig {
+    time_zone: zone.clone(),
+    display: options,
+    ..ChartConfig::single_pane()
+};
+// 运行时修改；时区未变化时返回 false。
+view.set_time_zone(zone, cx);
+```
+
+- `IanaTimeZone::new(identifier)` 与 `ChartTimeZone::iana(identifier)` 会校验名称；空标识或未知标识返回 `IanaTimeZoneError::UnknownIdentifier`；`IanaTimeZone::identifier()` 与 `ChartTimeZone::identifier()` 返回 IANA 名称。
+- 默认标签为 `UTC-5`、`UTC+5:30` 这类数值偏移，不使用 EST/EDT 等有歧义的缩写。需要缩写时可在自定义 resolver 上覆盖 `TimeZoneResolver::label_at`。
+- `IanaTimeZone` 将历史上的秒级偏移向零截断（仅影响 19 世纪地方平时），超出可表示范围的时间戳回退 UTC；不会 panic。
+- 该 feature 只提供 IANA 规则。自定义日历、交易时段、本地时间切桶与在线 tzdb 更新不在范围内；`Bar.ts` 始终是 UTC 毫秒。
+
+在 GPUI 中，可在构造时设置 `ChartConfig.time_zone`，或在运行时调用 `view.set_time_zone(zone, cx)`；TUI 提供 `TuiApp::time_zone()` 与 `set_time_zone(zone)`。两个渲染端都按时间戳解析时区，且都不提供交互式时区选择器。
 
 ## 刻度与 tooltip 格式化器
 
@@ -121,7 +175,7 @@ description: 同窗格多 Y 轴、价格轴模式、轴布局选项、显示精�
 | `period` | `Period` | 当前序列周期。 |
 | `index` | `usize` | 该刻度的全局 0 基 bar 下标。 |
 | `timestamp_ms` | `i64` | 该 bar 的 UTC 毫秒时间戳。 |
-| `timezone` | `TimeZoneOffset` | 当前显示选项使用的固定 UTC 偏移。 |
+| `timezone` | `TimeZoneOffset` | 该刻度时间戳在图表时区下解析出的本地偏移。 |
 
 `TooltipFormatter` 封装 OHLC tooltip 内容回调。`TooltipFormatter::new()` 初始为空并沿用内置七行；`with_lines(F)` 安装 `Fn(TooltipContext, &[String]) -> Vec<String>` 回调，入参为上下文与当前内置行文本。
 
@@ -189,7 +243,8 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 ## 限制
 
-- 时区仅支持固定 UTC 偏移，不支持 IANA 时区、夏令时或区域化日期格式。
+- 时区不改变数据：`Bar.ts` 始终是 UTC 毫秒，时区只影响显示文本、十字光标气泡、tooltip 与 `TimeLabelContext.timezone`。切桶、排序与 `Period` 语义仍按 UTC，且不支持区域化日期格式。
+- IANA/DST 显示需要 `iana-timezone` feature 或宿主 `TimeZoneResolver`；默认构建只支持固定偏移。历史 DST 规则来自内置 tzdb；不使用系统 zoneinfo、在线时区数据库、交易时段或本地时间切桶。秋季回退会重复一个本地钟点小时，因此两个不同的 UTC bar 可能显示相同本地标签；十字光标定位与数据索引仍以 UTC 时间戳与序列下标为准。
 - 格式化器只替换展示文本，不能改变刻度位置、范围、网格线、十字光标、命中测试、数据或视口。
 - 标记详情卡片可见时 OHLC tooltip 会被抑制；卡片关闭后恢复原 `TooltipFormatter`。
 - `MAX_TOOLTIP_LINES` 限制自定义 tooltip 行数；任一行空白或含控制字符都会整体回退到内置行。
@@ -199,5 +254,5 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 - [View API 速查](api-view.md) — 轴、显示与格式化器 setter 的分组方法表。
 - [配置与布局](api-config.md) — `ChartConfig` 字段与默认窗格布局。
-- [核心数据类型](api-types.md) — `YAxis`、`DisplayOptions`、`TimeZoneOffset` 与格式化器上下文的字段级速查。
+- [核心数据类型](api-types.md) — `YAxis`、`DisplayOptions`、`ChartTimeZone`、`TimeZoneResolver`、`TimeZoneOffset` 与格式化器上下文的字段级速查。
 - [主题与外观](theming.md) — 为轴、网格线、tooltip 与十字光标着色的主题 token。

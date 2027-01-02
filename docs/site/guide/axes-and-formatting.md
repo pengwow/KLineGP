@@ -5,7 +5,7 @@ description: Multiple Y axes per pane, price scale modes, axis layout options, d
 
 # Axes & Formatting
 
-Every pane owns an ordered list of Y axes and one shared bottom time axis. A pane can display a primary axis plus additional external or inside axes on either side, each with its own price scale mode, direction and fixed range. Formatting is layered on top: `DisplayOptions` controls precision, grouping, trailing zeros and the fixed UTC offset, while optional callbacks replace axis tick labels and OHLC tooltip lines.
+Every pane owns an ordered list of Y axes and one shared bottom time axis. A pane can display a primary axis plus additional external or inside axes on either side, each with its own price scale mode, direction and fixed range. Formatting is layered on top: `DisplayOptions` controls precision, grouping and trailing zeros, the chart-level `ChartTimeZone` controls time-axis labels, bubbles and tooltip times per timestamp, and optional callbacks replace axis tick labels and OHLC tooltip lines.
 
 ## Multiple Y axes
 
@@ -82,7 +82,7 @@ The `*_on_axis` conversions use that axis's resolved scale, so `reverse` and a f
 
 ## Display options
 
-`DisplayOptions` controls numeric and time presentation. Its defaults are `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` and `show_timezone_suffix = false`.
+`DisplayOptions` controls numeric and time-suffix presentation and remains `Copy`. Its defaults are `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true` and `show_timezone_suffix = false`. Time zone rules live in the chart-level `ChartTimeZone`, not in `DisplayOptions`; the removed `timezone` field and `format_tooltip_time` method migrate as described in [Versions & Compatibility](migration.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -90,12 +90,68 @@ The `*_on_axis` conversions use that axis's resolved scale, so `reverse` and a f
 | `volume_precision` | `Option<u8>` | `None` | `None` keeps the legacy two-decimal volume format; `Some` forces that many decimals, clamped to `0..=MAX_PRICE_PRECISION`. |
 | `group_thousands` | `bool` | `true` | Inserts `,` thousands separators into the integer part only. |
 | `trim_trailing_zeros` | `bool` | `true` | Folds trailing fractional zeros and a trailing decimal point. |
-| `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Fixed UTC offset used for time-axis labels and tooltip times. |
-| `show_timezone_suffix` | `bool` | `false` | Appends the time zone label (for example ` UTC+8`) to tooltip times. |
+| `show_timezone_suffix` | `bool` | `false` | Appends the resolved time zone label (for example ` UTC+8`, or ` UTC-5` / ` UTC-4` across a DST transition) to tooltip times. |
 
 Both precision fields are clamped to `0..=MAX_PRICE_PRECISION` (12): for example, `Some(255)` formats with 12 decimal places. `SymbolMeta` has priority over the global `DisplayOptions`; an unset per-symbol precision falls back to the global value. `DisplayOptions::with_symbol_meta(meta)` is the only merge entry point and applies `meta.price_precision.or(display.price_precision)` and `meta.volume_precision.or(display.volume_precision)`. Views merge the current symbol metadata in their effective display options, so hosts normally set one or the other instead of combining them manually.
 
-`TimeZoneOffset` stores a fixed offset in minutes, positive east of UTC. `TimeZoneOffset::new(minutes)` accepts `-840..=840` and returns `None` outside that range; `TimeZoneOffset::UTC` is the zero offset. Its `label()` produces `UTC`, `UTC+8`, `UTC+5:30` or `UTC-3` style labels. All data timestamps remain UTC milliseconds; the offset is applied only when formatting.
+`TimeZoneOffset` stores a fixed offset in minutes, positive east of UTC. `TimeZoneOffset::new(minutes)` accepts `-840..=840` and returns `None` outside that range; `TimeZoneOffset::UTC` is the zero offset. Its `label()` produces `UTC`, `UTC+8`, `UTC+5:30` or `UTC-3` style labels. All data timestamps remain UTC milliseconds; an offset is applied only when formatting a time text.
+
+## Chart time zones
+
+The time zone is a chart-level `ChartTimeZone`, not a `DisplayOptions` field. `DisplayOptions` remains `Copy`; `ChartTimeZone` is `Clone` but not `Copy` and has two forms: a fixed offset (`ChartTimeZone::fixed(offset)`) or a host resolver (`ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)`). `ChartTimeZone::default()` is `ChartTimeZone::fixed(TimeZoneOffset::UTC)`.
+
+| Method | Behaviour |
+|---|---|
+| `fixed(offset)` | Wraps a `TimeZoneOffset`; every timestamp resolves to the same offset. |
+| `resolver(Arc<dyn TimeZoneResolver>)` | Resolves each timestamp through the host resolver. |
+| `iana(identifier)` | Feature-gated constructor returning `Result<ChartTimeZone, IanaTimeZoneError>`; requires the `iana-timezone` feature. |
+| `offset_at(utc_ms)` | Resolved `TimeZoneOffset` at that UTC timestamp. |
+| `label_at(utc_ms)` | Display label for that timestamp: the offset label for fixed zones or the resolver's `label_at`. |
+| `format_tooltip_time(ts_ms, show_suffix)` | Formats `YYYY-MM-DD HH:mm` in the zone and appends a space plus `label_at(ts_ms)` when `show_suffix` is true. |
+| `fixed_offset()` | Returns `Some(TimeZoneOffset)` for fixed zones and `None` for resolvers. |
+| `identifier()` | Returns the resolver's IANA identifier when available; `None` for fixed zones and custom resolvers without one. |
+
+`TimeZoneResolver` is a host-implemented trait (`Send + Sync + 'static`): `offset_at(&self, utc_ms: i64) -> TimeZoneOffset` is required, `label_at(&self, utc_ms: i64) -> String` defaults to the offset label, and `identifier(&self) -> Option<&str>` defaults to `None`. The resolver is queried once per displayed timestamp while formatting, so it should be deterministic and cheap; the library never reads the system time zone or current time. `TimeZoneOffset` guarantees the returned offset is within `-840..=840`.
+
+Time-axis tick labels, crosshair time-axis bubbles, OHLC tooltip times, `show_timezone_suffix` labels and `TimeLabelContext.timezone` all resolve at the timestamp of the bar or tick they display. A visible range spanning a DST transition therefore formats each side with its own offset: for `America/New_York`, 2024-03-10 07:00Z switches from `UTC-5` to `UTC-4` (local labels read 01:xx and then 03:xx, skipping 02:xx), and 2024-11-03 06:00Z switches back from `UTC-4` to `UTC-5` (the local 01:xx hour repeats for two consecutive UTC hours; the bars keep their own timestamps and are not de-duplicated or reordered). `Period::Day1` and longer labels use the local date at each bar's own timestamp.
+
+### IANA time zones and DST
+
+The optional `iana-timezone` feature is off by default on `klinegp-core`, `klinegp-gpui`, `klinegp-tui` and `klinegp`. When enabled it adds `IanaTimeZone`, `IanaTimeZoneError` and `ChartTimeZone::iana(identifier)`, backed by the time zone database bundled with `jiff 0.2.46`. No system zoneinfo or network access is used, and default builds do not compile or depend on `jiff`.
+
+```toml
+[dependencies]
+klinegp = { version = "0.8.0", features = ["iana-timezone"] }
+# or, for the computation kernel only:
+# klinegp-core = { version = "0.8.0", features = ["iana-timezone"] }
+```
+
+```rust
+use klinegp::{ChartConfig, ChartTimeZone, DisplayOptions};
+
+let zone = ChartTimeZone::iana("America/New_York")?;
+let options = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+// 06:45Z = 01:45 local (UTC-5); 07:00Z = 03:00 local (UTC-4).
+assert_eq!(zone.format_tooltip_time(1_710_053_100_000, options.show_timezone_suffix), "2024-03-10 01:45 UTC-5");
+assert_eq!(zone.format_tooltip_time(1_710_054_000_000, options.show_timezone_suffix), "2024-03-10 03:00 UTC-4");
+let config = ChartConfig {
+    time_zone: zone.clone(),
+    display: options,
+    ..ChartConfig::single_pane()
+};
+// Runtime change; returns false when the zone is unchanged.
+view.set_time_zone(zone, cx);
+```
+
+- `IanaTimeZone::new(identifier)` and `ChartTimeZone::iana(identifier)` validate the name and return `IanaTimeZoneError::UnknownIdentifier` for an empty or unknown identifier; `IanaTimeZone::identifier()` and `ChartTimeZone::identifier()` return the IANA name.
+- Default labels are numeric offsets such as `UTC-5` or `UTC+5:30`, not ambiguous abbreviations such as EST/EDT. Override `TimeZoneResolver::label_at` on a custom resolver if abbreviations are required.
+- `IanaTimeZone` truncates historical sub-minute offsets toward zero (only relevant to 19th-century local mean time) and falls back to UTC for timestamps outside the representable range; it never panics.
+- The feature supplies IANA rules only. Custom calendars, trading sessions, local-time bar alignment and online tzdb updates are out of scope; `Bar.ts` remains UTC milliseconds.
+
+In GPUI, set `ChartConfig.time_zone` at construction or call `view.set_time_zone(zone, cx)` at runtime; the TUI exposes `TuiApp::time_zone()` and `set_time_zone(zone)`. Both renderers resolve the zone per timestamp and neither adds an interactive time zone selector.
 
 ## Tick and tooltip formatters
 
@@ -121,7 +177,7 @@ Both precision fields are clamped to `0..=MAX_PRICE_PRECISION` (12): for example
 | `period` | `Period` | Current series period. |
 | `index` | `usize` | Global zero-based bar index of the tick. |
 | `timestamp_ms` | `i64` | UTC-millisecond timestamp of that bar. |
-| `timezone` | `TimeZoneOffset` | Fixed UTC offset currently used by display options. |
+| `timezone` | `TimeZoneOffset` | Resolved local offset at this tick's timestamp under the chart time zone. |
 
 `TooltipFormatter` wraps the OHLC tooltip content callback. `TooltipFormatter::new()` starts empty and keeps the built-in seven rows; `with_lines(F)` installs a `Fn(TooltipContext, &[String]) -> Vec<String>` callback that receives the context and the current built-in lines.
 
@@ -189,7 +245,8 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 ## Limits
 
-- Time zones are fixed UTC offsets only. IANA zones, daylight saving time and locale-specific date patterns are not supported.
+- Time zones never change data: `Bar.ts` is always UTC milliseconds, and time zones affect only display text, crosshair bubbles, tooltips and `TimeLabelContext.timezone`. Bucketing, sorting and `Period` semantics stay UTC, and locale-specific date patterns are not supported.
+- IANA/DST display requires the `iana-timezone` feature or a host `TimeZoneResolver`; default builds support fixed offsets only. Historical DST rules come from the bundled tzdb; system zoneinfo, online time zone databases, trading sessions and local-time bar alignment are not used. A DST fall-back repeats one local wall-clock hour, so two distinct UTC bars can show the same local label; crosshair positioning and data indexing still use UTC timestamps and series indices.
 - Formatters replace display text only; they cannot change tick positions, scales, ranges, grid lines, the crosshair, hit testing, data or the viewport.
 - While a marker detail card is visible, the OHLC tooltip is suppressed; the original `TooltipFormatter` returns after the card closes.
 - `MAX_TOOLTIP_LINES` caps custom tooltip rows, and any blank or control-character row discards the whole custom result in favour of the built-in rows.
@@ -199,5 +256,5 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 - [View API Reference](api-view.md) — grouped method tables for axis, display and formatter setters.
 - [Configuration & Layout](api-config.md) — `ChartConfig` fields and the default pane layout.
-- [Core Data Types](api-types.md) — field-level reference for `YAxis`, `DisplayOptions`, `TimeZoneOffset` and formatter contexts.
+- [Core Data Types](api-types.md) — field-level reference for `YAxis`, `DisplayOptions`, `ChartTimeZone`, `TimeZoneResolver`, `TimeZoneOffset` and formatter contexts.
 - [Theming](theming.md) — theme tokens that colour axes, grid lines, tooltips and the crosshair.

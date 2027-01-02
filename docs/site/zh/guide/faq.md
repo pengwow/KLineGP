@@ -49,7 +49,7 @@ gpui = "=0.3.0"
 
 ### 为什么时区不对？
 
-只支持固定 UTC 偏移。通过 `DisplayOptions.timezone` 配置 `TimeZoneOffset`，需要在 tooltip 中显示标签时再开启 `show_timezone_suffix`；偏移允许 `-840..=840` 分钟，不接受 IANA 时区或夏令时。数据时间戳始终是 UTC 毫秒。
+自 0.9.0 起时区位于图表级：`DisplayOptions` 不再有 `timezone` 字段或 `format_tooltip_time`；需要 tooltip 时间带标签时开启 `DisplayOptions` 的 `show_timezone_suffix`。把 `ChartConfig.time_zone`（或在 GPUI 调用 `view.set_time_zone(zone, cx)`、在 TUI 调用 `app.set_time_zone(zone)`）设为 `ChartTimeZone::fixed(TimeZoneOffset::new(minutes)?)`；偏移接受 `-840..=840` 分钟。需要 IANA 时区与夏令时时，启用 `iana-timezone` feature 并使用 `ChartTimeZone::iana("America/New_York")`，或提供 `TimeZoneResolver`。标签与 tooltip 按每根 bar 的时间戳解析，因此跨越 DST 切换的区间两侧偏移不同，秋季回退的重复小时可能让两根不同的 bar 显示相同的本地时间。数据时间戳始终是 UTC 毫秒。
 
 **相关链接：** [坐标轴与显示](axes-and-formatting.md)。
 

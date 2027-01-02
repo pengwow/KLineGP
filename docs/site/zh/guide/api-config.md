@@ -5,7 +5,7 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 
 # 配置与布局
 
-`ChartConfig` 是 `KLineChartView` 的构造期配置，承载初始主图形态、主图窗格主轴的价格模式覆盖、视口参数、窗格布局、指标绑定、显示选项、响应式价格轴选项、主题覆盖、格式化器与快捷键。本页列出每个字段及其默认值，然后说明默认分析布局，以及配置在构造期与运行时 setter 之间的分工。
+`ChartConfig` 是 `KLineChartView` 的构造期配置，承载初始主图形态、主图窗格主轴的价格模式覆盖、视口参数、窗格布局、指标绑定、显示选项、图表时区、响应式价格轴选项、主题覆盖、格式化器与快捷键。本页列出每个字段及其默认值，然后说明默认分析布局，以及配置在构造期与运行时 setter 之间的分工。
 
 ## ChartConfig 字段
 
@@ -21,7 +21,8 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | 构造时消费的初始指标绑定。 |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT`（500） | `load_latest` 与更早分页请求每次请求的 bar 数量。 |
 | `overlay_toolbar` | `bool` | `false` | 为 `true` 时在图表上方渲染自动换行的 Overlay 工具栏。 |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | 全局价格与成交量精度、千分位、尾零、时区与 tooltip 后缀；按标的精度是运行时覆盖，不是 `ChartConfig` 字段。 |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | 全局价格与成交量精度、千分位、尾零与 tooltip 后缀；按标的精度是运行时覆盖，不是 `ChartConfig` 字段。 |
+| `time_zone` | `ChartTimeZone` | `ChartTimeZone::default()`（`Fixed(TimeZoneOffset::UTC)`） | 图表级时区：用于时间轴标签、十字光标气泡、tooltip 时间与后缀。可设为 `ChartTimeZone::fixed(offset)`、`ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)`，或在启用 `iana-timezone` feature 时设为 `ChartTimeZone::iana(identifier)`。 |
 | `theme_toggle` | `bool` | `false` | `overlay_toolbar` 也为 `true` 时追加主题按钮。 |
 | `overlay_toolbar_groups` | `bool` | `false` | 显示工具栏时把 18 种画线工具折叠为四个分组菜单。 |
 | `overlay_style_editor` | `bool` | `false` | 在图表右上角显示 `316 × 166` 的选中 Overlay 样式面板（8 个色板色块、Solid / Dashed / Dotted、线宽预设、hex 自定义颜色输入、填充、标签、重置、关闭）。 |
@@ -90,7 +91,7 @@ description: ChartConfig 全字段与默认值，以及默认分析布局、窗�
 - `responsive_price_axis` 是没有运行时 setter 的构造期选项，因此应在创建视图时选定。
 - `load_page_size` 在构造时交给加载控制器使用。
 - `layout` 可以在运行时通过 `add_y_axis`、`update_y_axis`、`remove_y_axis` 以及指标增删方法调整。
-- `chart_style`、`display`、`locale`、`tick_formatters`、`tooltip_formatter`、`theme_overrides` 与 `hotkeys` 都有运行时 setter，见 [View API 速查](api-view.md) 中的分组方法表。
+- `chart_style`、`display`、`time_zone`、`locale`、`tick_formatters`、`tooltip_formatter`、`theme_overrides` 与 `hotkeys` 都有运行时 setter，见 [View API 速查](api-view.md) 中的分组方法表。`set_time_zone(zone, cx)` 仅在时区真正变化时失效场景并通知。
 - `zoom_enabled` 与 `scroll_enabled` 可在运行时通过 View 的 getter/setter（`zoom_enabled()`、`set_zoom_enabled(enabled)`、`scroll_enabled()`、`set_scroll_enabled(enabled)`）切换；修改不重绘，只门控用户手势与快捷键，程序化 API、十字光标、选择与场景缓存保持不变。
 
 ## 标记与视图联动

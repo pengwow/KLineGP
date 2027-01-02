@@ -5,7 +5,7 @@ description: ペインごとの複数 Y 軸、価格スケールモード、軸�
 
 # 軸とフォーマット
 
-すべてのペインは順序付きの Y 軸リストと共有の下部時間軸を 1 つ持ちます。ペインは主軸に加えて、どちらかの側に外部軸または内部軸を追加して表示でき、それぞれが独自の価格スケールモード、方向、固定範囲を持ちます。フォーマットはその上に重なります：`DisplayOptions` は精度、桁区切り、末尾ゼロ、固定 UTC オフセットを制御し、省略可能なコールバックが軸の目盛りラベルと OHLC tooltip の行を置き換えます。
+すべてのペインは順序付きの Y 軸リストと共有の下部時間軸を 1 つ持ちます。ペインは主軸に加えて、どちらかの側に外部軸または内部軸を追加して表示でき、それぞれが独自の価格スケールモード、方向、固定範囲を持ちます。フォーマットはその上に重なります：`DisplayOptions` は精度、桁区切り、末尾ゼロを制御し、チャート単位の `ChartTimeZone` がタイムスタンプごとに時間軸ラベル、バブル、tooltip の時刻を制御し、省略可能なコールバックが軸の目盛りラベルと OHLC tooltip の行を置き換えます。
 
 ## 複数の Y 軸
 
@@ -82,7 +82,7 @@ description: ペインごとの複数 Y 軸、価格スケールモード、軸�
 
 ## 表示オプション
 
-`DisplayOptions` は数値と時刻の表示を制御します。既定値は `price_precision = None`、`volume_precision = None`、`group_thousands = true`、`trim_trailing_zeros = true`、`timezone = TimeZoneOffset::UTC`、`show_timezone_suffix = false` です。
+`DisplayOptions` は数値とタイムゾーン接尾辞の表示を制御し、`Copy` のままです。既定値は `price_precision = None`、`volume_precision = None`、`group_thousands = true`、`trim_trailing_zeros = true`、`show_timezone_suffix = false` です。タイムゾーンの規則は `DisplayOptions` ではなくチャート単位の `ChartTimeZone` にあります。削除された `timezone` フィールドと `format_tooltip_time` メソッドの移行方法は[バージョンと互換性](migration.md)を参照してください。
 
 | フィールド | 型 | 既定値 | 意味 |
 |---|---|---|---|
@@ -90,12 +90,66 @@ description: ペインごとの複数 Y 軸、価格スケールモード、軸�
 | `volume_precision` | `Option<u8>` | `None` | `None` は従来の小数点以下 2 桁の出来高形式を維持します。`Some` はその桁数を強制し、`0..=MAX_PRICE_PRECISION` にクランプします。 |
 | `group_thousands` | `bool` | `true` | 整数部分にのみ `,` の桁区切りを挿入します。 |
 | `trim_trailing_zeros` | `bool` | `true` | 末尾の小数ゼロと末尾の小数点を折り畳みます。 |
-| `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | 時間軸ラベルと tooltip の時刻に使う固定 UTC オフセット。 |
-| `show_timezone_suffix` | `bool` | `false` | tooltip の時刻にタイムゾーンラベル（例：` UTC+8`）を追加します。 |
+| `show_timezone_suffix` | `bool` | `false` | tooltip の時刻に解決されたタイムゾーンラベル（例：` UTC+8`、DST 切替をまたぐ場合は ` UTC-5` / ` UTC-4`）を追加します。 |
 
 精度フィールドはどちらも `0..=MAX_PRICE_PRECISION`（12）にクランプされます。たとえば `Some(255)` は 12 桁で整形されます。`SymbolMeta` はグローバルの `DisplayOptions` より優先され、銘柄側の精度が未設定ならグローバル値にフォールバックします。`DisplayOptions::with_symbol_meta(meta)` が唯一の結合入口で、`meta.price_precision.or(display.price_precision)` と `meta.volume_precision.or(display.volume_precision)` を適用します。ビューは現在の銘柄メタデータを実効表示オプションに結合するため、ホストは通常どちらか一方を設定し、手動で組み合わせる必要はありません。
 
-`TimeZoneOffset` は分単位の固定オフセットを保持し、UTC より東が正です。`TimeZoneOffset::new(minutes)` は `-840..=840` を受け付け、範囲外では `None` を返します。`TimeZoneOffset::UTC` はゼロオフセットです。その `label()` は `UTC`、`UTC+8`、`UTC+5:30`、`UTC-3` 形式のラベルを生成します。すべてのデータタイムスタンプは UTC ミリ秒のままで、オフセットはフォーマット時のみ適用されます。
+## チャートのタイムゾーン
+
+タイムゾーンは `DisplayOptions` のフィールドではなく、チャート単位の `ChartTimeZone` です。`DisplayOptions` は `Copy` のままです。`ChartTimeZone` は `Clone` ですが `Copy` ではなく、固定オフセット（`ChartTimeZone::fixed(offset)`）とホストのリゾルバー（`ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)`）の 2 形式があります。`ChartTimeZone::default()` は `ChartTimeZone::fixed(TimeZoneOffset::UTC)` です。
+
+| メソッド | 動作 |
+|---|---|
+| `fixed(offset)` | `TimeZoneOffset` を包み、すべてのタイムスタンプを同じオフセットとして解決します。 |
+| `resolver(Arc<dyn TimeZoneResolver>)` | ホストのリゾルバーでタイムスタンプごとに解決します。 |
+| `iana(identifier)` | feature で有効になるコンストラクター。`Result<ChartTimeZone, IanaTimeZoneError>` を返し、`iana-timezone` feature が必要です。 |
+| `offset_at(utc_ms)` | その UTC タイムスタンプで解決された `TimeZoneOffset`。 |
+| `label_at(utc_ms)` | そのタイムスタンプの表示ラベル。固定ゾーンならオフセットラベル、リゾルバーなら `label_at` の結果。 |
+| `format_tooltip_time(ts_ms, show_suffix)` | そのゾーンで `YYYY-MM-DD HH:mm` に整形し、`show_suffix` が真なら空白と `label_at(ts_ms)` を付けます。 |
+| `fixed_offset()` | 固定ゾーンでは `Some(TimeZoneOffset)`、リゾルバーでは `None` を返します。 |
+| `identifier()` | 利用可能ならリゾルバーの IANA 識別子を返します。固定ゾーンと識別子のないカスタムリゾルバーでは `None` です。 |
+
+`TimeZoneResolver` はホストが実装する trait（`Send + Sync + 'static`）です：`offset_at(&self, utc_ms: i64) -> TimeZoneOffset` は必須、`label_at(&self, utc_ms: i64) -> String` は既定でオフセットラベルを返し、`identifier(&self) -> Option<&str>` の既定値は `None` です。リゾルバーは整形時に表示するタイムスタンプごとに 1 回問い合わせるため、決定的で軽量にしてください。ライブラリはシステムのタイムゾーンや現在時刻を読みません。`TimeZoneOffset` は返すオフセットが `-840..=840` 内であることを保証します。
+
+時間軸の目盛りラベル、十字カーソルの時間軸バブル、OHLC tooltip の時刻、`show_timezone_suffix` のラベル、`TimeLabelContext.timezone` はすべて、表示対象の bar／目盛りのタイムスタンプで解決されます。したがって可視範囲が DST の切替をまたぐ場合、両側がそれぞれのオフセットで整形されます：`America/New_York` では 2024-03-10 07:00Z に `UTC-5` から `UTC-4` へ切り替わり（ローカル表示は 01:xx の次が 03:xx で 02:xx を飛ばします）、2024-11-03 06:00Z に `UTC-4` から `UTC-5` へ戻ります（ローカルの 01:xx 時間帯が連続する 2 つの UTC 時間で繰り返されます。bar は各自のタイムスタンプを保ち、重複削除や並べ替えは行いません）。`Period::Day1` 以上のラベルは各 bar 自身のタイムスタンプのローカル日付を使います。
+
+### IANA タイムゾーンと DST
+
+省略可能な `iana-timezone` feature は `klinegp-core`、`klinegp-gpui`、`klinegp-tui`、`klinegp` で既定無効です。有効にすると `jiff 0.2.46` に同梱されたタイムゾーンデータベースを使い、`IanaTimeZone`、`IanaTimeZoneError`、`ChartTimeZone::iana(identifier)` を追加します。システムの zoneinfo やネットワークは使用せず、既定ビルドは `jiff` をコンパイルも依存もしません。
+
+```toml
+[dependencies]
+klinegp = { version = "0.8.0", features = ["iana-timezone"] }
+# 計算カーネルのみの場合：
+# klinegp-core = { version = "0.8.0", features = ["iana-timezone"] }
+```
+
+```rust
+use klinegp::{ChartConfig, ChartTimeZone, DisplayOptions};
+
+let zone = ChartTimeZone::iana("America/New_York")?;
+let options = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+// 06:45Z = ローカル 01:45（UTC-5）、07:00Z = ローカル 03:00（UTC-4）。
+assert_eq!(zone.format_tooltip_time(1_710_053_100_000, options.show_timezone_suffix), "2024-03-10 01:45 UTC-5");
+assert_eq!(zone.format_tooltip_time(1_710_054_000_000, options.show_timezone_suffix), "2024-03-10 03:00 UTC-4");
+let config = ChartConfig {
+    time_zone: zone.clone(),
+    display: options,
+    ..ChartConfig::single_pane()
+};
+// 実行時の変更。ゾーンが変わらなければ false を返します。
+view.set_time_zone(zone, cx);
+```
+
+- `IanaTimeZone::new(identifier)` と `ChartTimeZone::iana(identifier)` は名前を検証し、空または未知の識別子には `IanaTimeZoneError::UnknownIdentifier` を返します。`IanaTimeZone::identifier()` と `ChartTimeZone::identifier()` は IANA 名を返します。
+- 既定のラベルは `UTC-5` や `UTC+5:30` のような数値オフセットで、EST/EDT のような曖昧な略称は使いません。略称が必要な場合はカスタムリゾルバーで `TimeZoneResolver::label_at` を上書きしてください。
+- `IanaTimeZone` は歴史的な秒単位オフセットをゼロ方向に切り捨て（19 世紀の地方平均時にのみ関係）、表現範囲外のタイムスタンプは UTC にフォールバックします。panic はしません。
+- この feature は IANA 規則のみを提供します。カスタムカレンダー、取引セッション、ローカル時刻でのバケット整列、オンラインの tzdb 更新は対象外です。`Bar.ts` は UTC ミリ秒のままです。
+
+GPUI では構築時に `ChartConfig.time_zone` を設定するか、実行時に `view.set_time_zone(zone, cx)` を呼びます。TUI は `TuiApp::time_zone()` と `set_time_zone(zone)` を公開します。どちらのレンダラーもタイムスタンプごとにゾーンを解決し、インタラクティブなタイムゾーン選択 UI は追加しません。
 
 ## 目盛りと tooltip のフォーマッター
 
@@ -121,7 +175,7 @@ description: ペインごとの複数 Y 軸、価格スケールモード、軸�
 | `period` | `Period` | 現在のシリーズ期間。 |
 | `index` | `usize` | 目盛りの 0 始まりのグローバルバーインデックス。 |
 | `timestamp_ms` | `i64` | そのバーの UTC ミリ秒タイムスタンプ。 |
-| `timezone` | `TimeZoneOffset` | 表示オプションが現在使用している固定 UTC オフセット。 |
+| `timezone` | `TimeZoneOffset` | この目盛りのタイムスタンプでチャートのタイムゾーンから解決されたローカルオフセット。 |
 
 `TooltipFormatter` は OHLC tooltip 内容コールバックをラップします。`TooltipFormatter::new()` は空で開始して組み込みの 7 行を維持し、`with_lines(F)` はコンテキストと現在の組み込み行を受け取る `Fn(TooltipContext, &[String]) -> Vec<String>` コールバックをインストールします。
 
@@ -189,7 +243,8 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 ## 制限
 
-- タイムゾーンは固定 UTC オフセットのみです。IANA ゾーン、夏時間、ロケール固有の日付パターンはサポートされません。
+- タイムゾーンはデータを変えません。`Bar.ts` は常に UTC ミリ秒で、タイムゾーンは表示テキスト、十字カーソルのバブル、tooltip、`TimeLabelContext.timezone` にのみ影響します。バケット整列、並び順、`Period` の意味は UTC のままで、ロケール固有の日付パターンはサポートされません。
+- IANA/DST 表示には `iana-timezone` feature またはホストの `TimeZoneResolver` が必要です。既定ビルドは固定オフセットのみ対応します。過去の DST 規則は同梱の tzdb に基づき、システムの zoneinfo、オンラインのタイムゾーンデータベース、取引セッション、ローカル時刻でのバケット整列は使用しません。DST の終了時はローカルの壁時計 1 時間が繰り返されるため、別の UTC の bar が同じローカルラベルを表示することがあります。十字カーソルの位置決めとデータ索引は UTC のタイムスタンプと系列インデックスを使い続けます。
 - フォーマッターは表示テキストのみを置き換えます。目盛り位置、スケール、範囲、グリッド線、十字カーソル、ヒットテスト、データ、ビューポートは変更できません。
 - マーカーの詳細カードが表示されている間は OHLC tooltip が抑制されます。カードが閉じると元の `TooltipFormatter` が復帰します。
 - `MAX_TOOLTIP_LINES` はカスタム tooltip 行数を上限付けし、空白または制御文字を含む行が 1 つでもあるとカスタム結果全体が破棄され組み込み行が使われます。
@@ -199,5 +254,5 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 - [View API リファレンス](api-view.md) — 軸、表示、フォーマッターの setter をまとめたグループ別メソッド表。
 - [設定とレイアウト](api-config.md) — `ChartConfig` のフィールドと既定のペインレイアウト。
-- [コアデータ型](api-types.md) — `YAxis`、`DisplayOptions`、`TimeZoneOffset`、フォーマッターコンテキストのフィールドレベルリファレンス。
+- [コアデータ型](api-types.md) — `YAxis`、`DisplayOptions`、`ChartTimeZone`、`TimeZoneResolver`、`TimeZoneOffset`、フォーマッターコンテキストのフィールドレベルリファレンス。
 - [テーマと外観](theming.md) — 軸、グリッド線、tooltip、十字カーソルを着色するテーマトークン。

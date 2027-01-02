@@ -328,7 +328,7 @@ impl DataLoader for DemoLoader {
 - **오래되었거나 순서가 어긋난 응답.** `generation`과 `RequestTicket`을 존중하세요. `apply_load_result`를 우회하거나 결과를 `Series`에 직접 쓰지 마세요. 전환 후 늦게 도착한 응답은 설계상 `Stale`입니다. 진행 중인 요청이 없는 중복 또는 위조 응답은 부작용 없이 `Ignored`입니다.
 - **빈 시리즈에서 시작하기.** `Series::new`와 `set_data(series, cx)`를 함께 쓰거나 비어 있는 채로 `load_latest`를 호출하세요. `set_data`는 로드 컨트롤러를 `Idle`로 재설정하면서 세대를 단조 증가로 유지하므로 오래된 진행 중 응답이 새 데이터에 적용될 수 없습니다.
 - **비유한 숫자와 음수 거래량은 거부됩니다.** NaN 또는 무한대 OHLCV, 음수 거래량, 음수 틱 증분, 증가하지 않는 타임스탬프는 복구되지 않고 거부됩니다. 호스트 데이터는 라이브러리에 넘기기 전에 검증하세요. 잘못된 Latest 페이지는 재시도 가능한 `Error`로 드러납니다.
-- **시간대.** 표시에는 고정 UTC 오프셋(`DisplayOptions`)만 지원됩니다. IANA 시간대와 일광 절약 시간 전환은 없습니다.
+- **시간대.** `Bar.ts`와 `Tick.ts`는 항상 UTC 밀리초이며 시간대는 표시 텍스트와 `TimeLabelContext.timezone`에만 영향을 줍니다. 차트 수준 `ChartTimeZone`(고정 오프셋, 호스트 리졸버, 또는 `iana-timezone` 활성 시 IANA)을 설정하고 툴팁 접미사에는 `DisplayOptions`의 `show_timezone_suffix`를 켜세요. 레이블과 툴팁은 타임스탬프마다 해석되므로 DST 전환과 fall-back 반복 시간이 bar마다 표시됩니다. 로컬 시간 버킷 정렬이나 거래 세션 처리는 없습니다.
 - **이전 페이지는 시간으로 필터링됩니다.** Older 응답은 현재 가장 오래된 바보다 엄격히 이전인 바만 기여합니다. 더 이전 바가 반환되지 않으면 `has_more_older`가 false가 되고 바가 삽입되지 않습니다.
 - **피드도, 네트워크 클라이언트도, 타이머도 없습니다.** 라이브러리가 소켓을 열거나 폴링하거나 재구독하지 않습니다. 연결, 전송 계층 재시도(`LoadError { retryable: true }`로 노출하면 내장 배너 재시도를 활용할 수 있음), 실제 `subscribe` 구현은 호스트가 소유합니다. `DataLoader::subscribe`가 구현된 경우에만 뷰가 구독 세션을 구동합니다.
 

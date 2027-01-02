@@ -18,6 +18,45 @@ Each release section below is a permanent record grouped by the version that int
 
 When skipping one or more minor releases during an upgrade, read every intervening section in order so no dependency, enum or struct migration step is missed.
 
+## Breaking changes and additions in 0.9.0
+
+0.9.0 is the market-time release: time zones move from `DisplayOptions` to a chart-level `ChartTimeZone` resolved at each timestamp, with optional IANA/DST support. As a pre-1.0 minor release it contains source-level and wire-format changes; upgrading from `0.8.0` requires these updates:
+
+1. **`DisplayOptions` no longer carries a time zone:** the `timezone: TimeZoneOffset` field and the `format_tooltip_time(ts_ms)` method are removed. `DisplayOptions` remains `Copy`; `show_timezone_suffix` stays. Update full struct literals and set the chart time zone instead (`ChartConfig.time_zone`, `view.set_time_zone`, `TuiApp::set_time_zone` or `ChartSceneInput.time_zone`). Format tooltip times with `ChartTimeZone::format_tooltip_time(ts_ms, options.show_timezone_suffix)`.
+2. **New time zone contract:** `ChartTimeZone` (`Fixed(TimeZoneOffset)` or `Resolver(Arc<dyn TimeZoneResolver>)`; `Clone` but not `Copy`; default `Fixed(UTC)`; `fixed`, `resolver`, `offset_at`, `label_at`, `format_tooltip_time`, `fixed_offset`, `identifier`; feature-gated `iana`) and `TimeZoneResolver` (`offset_at`, default `label_at`, default `identifier`) are exported from `klinegp-core` and the `klinegp` facade. `TimeZoneOffset`, `format_time_label_in_zone`, `format_tooltip_time_in_zone` and `time_ticks` keep their signatures and fixed-offset output. Axis ticks, crosshair bubbles, tooltip times, suffixes and `TimeLabelContext.timezone` all resolve per timestamp; `TimeLabelContext.timezone` now means the offset resolved at that tick.
+3. **`time_ticks_with_options` is removed:** use `time_ticks_with_zone(series, viewport, plot, min_spacing_px, &options, &time_zone)`. The `options` parameter remains for call-site compatibility; the time zone comes only from `ChartTimeZone`.
+4. **Scene inputs and builders:** `ChartSceneInput` gains the required borrowed field `time_zone: &ChartTimeZone`. `build_pane_crosshair_with_options_and_tooltip_formatter_and_style` and `build_crosshair_with_options_and_tooltip_formatter` gain a `time_zone: &ChartTimeZone` parameter right after `options`. The simpler variants keep their signatures and format with fixed UTC. Update external struct literals and callers.
+5. **GPUI and TUI host APIs:** `ChartConfig` gains `time_zone: ChartTimeZone` (default `Fixed(UTC)`; `ChartConfig` remains `Clone`). `KLineChartView::time_zone()` and `set_time_zone(zone, cx) -> bool`; a change invalidates the scene cache, increments `ui_revision` and notifies, while equal values return `false` (fixed offsets compare by value, resolvers by `Arc::ptr_eq`). `set_display_options` no longer touches time zones. `TuiApp::time_zone()` / `set_time_zone(zone) -> bool` mirror this and rebuild the scene on the next frame. Neither renderer adds an interactive time zone selector.
+6. **Optional `iana-timezone` feature:** off by default on `klinegp-core`, `klinegp-gpui`, `klinegp-tui` and `klinegp`; it adds `IanaTimeZone`, `IanaTimeZoneError`, `ChartTimeZone::iana(&str) -> Result<_, IanaTimeZoneError>` and the transitively forwarded feature on the other crates, backed by `jiff 0.2.46` with bundled tzdb. Default builds keep their dependency set. `klinegp` forwards the feature to core and gpui so workspace IANA read/write works.
+7. **Workspace format v2:** `WORKSPACE_FORMAT_VERSION` is `2`; `WorkspaceEnvelope` gains `time_zone: WorkspaceTimeZone` and `display` drops `timezone_minutes` (keeping `show_timezone_suffix`). `capture_workspace(&view)` now returns `Result<WorkspaceEnvelope, WorkspaceError>`; custom resolvers return `WorkspaceError::UnsupportedTimeZone`. The v2 wire uses `"time_zone":{"kind":"fixed","offset_minutes":480}` or `{"kind":"iana","identifier":"Asia/Shanghai"}`. v1 documents still read (`display.timezone_minutes` maps to a fixed zone, `show_timezone_suffix` preserved) and are written back as v2. Reading or applying an IANA workspace needs the `iana-timezone` feature; unknown or empty identifiers, invalid offsets and unknown kinds fail explicitly, and `apply_workspace` leaves the view unchanged on failure. `WorkspaceError` adds `UnsupportedTimeZone { reason }`; invalid offsets use `InvalidDisplay` with field `timezone_minutes` (v1) or `time_zone.offset_minutes` (v2).
+8. **Unchanged:** `ChartEvent` still has 16 variants, `overlay_store` and `marker_store` formats are unchanged, `TimeZoneOffset` and fixed-offset formatting output are unchanged, and no time zone UI or CLI flag is added. `Bar.ts` remains UTC milliseconds; time zones only change display text and `TimeLabelContext.timezone`.
+
+Migration examples:
+
+```rust
+use klinegp_core::{ChartTimeZone, DisplayOptions, TimeZoneOffset, time_ticks_with_zone};
+
+// 0.8: the fixed offset lived in DisplayOptions.
+let old_display = DisplayOptions {
+    timezone: TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC),
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let old_tooltip = old_display.format_tooltip_time(bar.ts);
+
+// 0.9: the zone is chart-level; DisplayOptions stays Copy without a zone.
+let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC));
+let display = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let ticks = time_ticks_with_zone(&series, &viewport, plot, 80.0, &display, &zone);
+let tooltip = zone.format_tooltip_time(bar.ts, display.show_timezone_suffix);
+
+// GPUI: set ChartConfig.time_zone at construction or call view.set_time_zone(zone, cx).
+// TUI: app.set_time_zone(zone); workspace: capture_workspace(&view)? now returns a Result.
+```
+
 ## Breaking changes and additions in 0.8.0
 
 0.8.0 is the multi-pane event-marker and chart-linking release. As a pre-1.0 minor release it contains source-level changes; upgrading from `0.7.1` requires these updates:
@@ -150,13 +189,14 @@ The `0.2.0` release adds the read-only event-marker layer, which introduces two 
 ## Upgrade steps
 
 1. Update the dependency versions. Use `klinegp = "0.8.0"` and pin `gpui = "=0.3.0"`; a host that only needs the computation kernel can depend on `klinegp-core = "0.8.0"` alone.
-2. For the 0.8.0 upgrade, add `pane` to `ChartMarker` struct literals, rewrite `MarkerStyle` values to `{ color, shape }` (in example code `MarkerStyle { color_index: n }` becomes `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), update `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` literals and destructuring, and cover `PreviousMarker`/`NextMarker` in exhaustive `HotkeyAction` matches (the enum is `#[non_exhaustive]`). `marker_store` and `ChartLinkGroup` are optional to adopt.
-3. Add wildcard arms (`_`) to downstream exhaustive matches on the `#[non_exhaustive]` enums: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` and `Period`.
-4. Replace integer casts on `Period` such as `period as u8` with an explicit `match`, `label()` or serde. Custom periods use `PeriodSpec` (`unit: PeriodUnit, span`) and the externally tagged JSON form `{"Custom": ...}`, while existing values such as `"Min1"` stay readable.
-5. Update full struct literals and exhaustive destructuring: add `volume_precision` on `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` on `ChartConfig` and `selected_overlays`/`marquee` on `ChartSceneInput`, or use `..Default::default()` (or a base such as `ChartConfig::single_pane()`) and `..` in patterns where applicable. For the 0.7.0 upgrade, also update `SelectionChanged` destructuring and exhaustive `HotkeyAction`/`ChartEvent` matches. New `SymbolMeta` and view methods are optional to adopt.
-6. Check the 0.7.0 behavior change for Delete/Backspace: default bulk deletion replaces primary-only deletion. If a host needs the old single-target behavior, bind `HotkeyAction::DeleteSelectedOverlay` explicitly or call `delete_selected_overlay`; the legacy action has no default binding.
-7. If upgrading from before `0.2.0` (such as `0.1.0`), also apply the `0.2.0` section above: handle `Layer::Marker` in explicit `Layer` matches and cover `MarkersChanged` and `MarkerInteractionChanged` on `ChartEvent` (explicit branches or the wildcard arm). See [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html) for `replace_markers` and the read-only marker model.
-8. Hosts that do not call the new APIs need no behavior changes, and `overlay_store` v1 JSON still reads and upgrades to v2 on the next save. Check the CHANGELOG and docs.rs for the full list of additions, including the new `ChartEvent` variants and pane, overlay and viewport APIs.
+2. For the 0.9.0 upgrade, remove `timezone` from `DisplayOptions` literals and replace `DisplayOptions::format_tooltip_time` calls with `ChartTimeZone::format_tooltip_time`, add `time_zone` to `ChartSceneInput` and the two full crosshair builders, replace `time_ticks_with_options` with `time_ticks_with_zone`, handle the `Result` from `capture_workspace`, and move the time zone into `ChartConfig.time_zone` / `set_time_zone`. Workspace v1 JSON still reads and is written back as v2; enable `iana-timezone` only if IANA zones are needed.
+3. For the 0.8.0 upgrade, add `pane` to `ChartMarker` struct literals, rewrite `MarkerStyle` values to `{ color, shape }` (in example code `MarkerStyle { color_index: n }` becomes `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), update `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` literals and destructuring, and cover `PreviousMarker`/`NextMarker` in exhaustive `HotkeyAction` matches (the enum is `#[non_exhaustive]`). `marker_store` and `ChartLinkGroup` are optional to adopt.
+4. Add wildcard arms (`_`) to downstream exhaustive matches on the `#[non_exhaustive]` enums: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` and `Period`.
+5. Replace integer casts on `Period` such as `period as u8` with an explicit `match`, `label()` or serde. Custom periods use `PeriodSpec` (`unit: PeriodUnit, span`) and the externally tagged JSON form `{"Custom": ...}`, while existing values such as `"Min1"` stay readable.
+6. Update full struct literals and exhaustive destructuring: add `volume_precision` on `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` on `ChartConfig` and `selected_overlays`/`marquee` on `ChartSceneInput`, or use `..Default::default()` (or a base such as `ChartConfig::single_pane()`) and `..` in patterns where applicable. For the 0.7.0 upgrade, also update `SelectionChanged` destructuring and exhaustive `HotkeyAction`/`ChartEvent` matches. New `SymbolMeta` and view methods are optional to adopt.
+7. Check the 0.7.0 behavior change for Delete/Backspace: default bulk deletion replaces primary-only deletion. If a host needs the old single-target behavior, bind `HotkeyAction::DeleteSelectedOverlay` explicitly or call `delete_selected_overlay`; the legacy action has no default binding.
+8. If upgrading from before `0.2.0` (such as `0.1.0`), also apply the `0.2.0` section above: handle `Layer::Marker` in explicit `Layer` matches and cover `MarkersChanged` and `MarkerInteractionChanged` on `ChartEvent` (explicit branches or the wildcard arm). See [Event Markers](https://pengwow.github.io/KLineGP/guide/markers.html) for `replace_markers` and the read-only marker model.
+9. Hosts that do not call the new APIs need no behavior changes, and `overlay_store` v1 JSON still reads and upgrades to v2 on the next save. Check the CHANGELOG and docs.rs for the full list of additions, including the new `ChartEvent` variants and pane, overlay and viewport APIs.
 
 To handle the 0.2.0 marker events explicitly while tolerating additional `ChartEvent` variants, keep a wildcard arm like this:
 
@@ -173,7 +213,7 @@ match event {
 - Toolchain: Rust 1.101.0 with edition 2024. GPUI is pinned to `gpui = "=0.3.0"`.
 - Release environment verification: release checks and publication run on Linux x86_64 (`ubuntu-latest`); CI runs workspace builds along with `klinegp-core` and GPUI headless tests on Linux x86_64 and Windows x86_64; real-window verification and performance budget baselines remain macOS arm64 only.
 - License: Apache-2.0.
-- Persistence: `overlay_store` v1 JSON still reads and upgrades to v2 on the next save; 0.4 writes format version `2`. `workspace_store` stays at v1. `marker_store` is a new separate v1 format for event markers and is not part of workspace snapshots.
+- Persistence: `overlay_store` v1 JSON still reads and upgrades to v2 on the next save; 0.4 writes format version `2`. `workspace_store` writes format version `2` and still reads v1 (`display.timezone_minutes` maps to a fixed zone); `marker_store` is a separate v1 format for event markers and is not part of workspace snapshots.
 
 ## Before 0.1.0
 

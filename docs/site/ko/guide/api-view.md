@@ -225,9 +225,9 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 | 함수 | 동작 |
 |---|---|
-| `capture_workspace(&view) -> WorkspaceEnvelope` | Overlay(중첩 형식 v2), 지표, 패널 레이아웃과 Y축, `chart_style`, `display`, `theme_overrides`를 캡처합니다. 데이터, 뷰포트, 선택, 활성 도구, 마커 상호작용, 로케일, 단축키, 창 구조는 제외합니다. |
-| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | `WorkspaceError`를 사용하는 엄격한 JSON 왕복; `WORKSPACE_FORMAT_VERSION = 1`. |
-| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | `RestoreReport`를 반환하는 원자적 복원. `RestoreStrategy::Strict`는 모든 불일치를 거부하고, `SkipUnknown`은 등록되지 않은 사용자 지정 지표만 건너뛰고 `skipped_indicators`에 보고합니다. 실패 시 뷰는 변경되지 않습니다. |
+| `capture_workspace(&view) -> Result<WorkspaceEnvelope, WorkspaceError>` | Overlay(중첩 형식 v2), 지표, 패널 레이아웃과 Y축, `chart_style`, `display`, `time_zone`, `theme_overrides`를 캡처합니다. 데이터, 뷰포트, 선택, 활성 도구, 마커 상호작용, 로케일, 단축키, 창 구조는 포함하지 않습니다. 고정 시간대는 `WorkspaceTimeZone::Fixed`로, IANA 식별자가 있는 리졸버는 `WorkspaceTimeZone::Iana`로 저장하며, 그 밖의 사용자 리졸버는 `WorkspaceError::UnsupportedTimeZone`을 반환합니다. |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | `WorkspaceError`를 사용하는 엄격한 JSON 왕복; `WORKSPACE_FORMAT_VERSION = 2`. v2 문서는 `time_zone`을 `{"kind":"fixed","offset_minutes":480}` 또는 `{"kind":"iana","identifier":"Asia/Shanghai"}`로 저장하고 `display`에서 `timezone_minutes`를 제거합니다. v1 문서(`display.timezone_minutes`)는 계속 읽을 수 있고 고정 시간대로 매핑되며 `show_timezone_suffix`를 보존한 채 v2로 다시 기록됩니다. v2 IANA 시간대를 읽으려면 `iana-timezone` feature가 필요합니다. |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | `RestoreReport`를 반환하는 원자적 복원. 모든 검증이 통과한 뒤에만 캡처된 차트 시간대와 표시 옵션을 설정합니다. `RestoreStrategy::Strict`는 모든 불일치를 거부하고, `SkipUnknown`은 등록되지 않은 사용자 지표만 건너뛰고 `skipped_indicators`에 보고합니다. `UnsupportedTimeZone`(사용자 리졸버, feature 비활성, 빈 식별자나 알 수 없는 IANA 식별자) 또는 `InvalidDisplay { field, reason }`(v1의 `timezone_minutes`, v2의 `time_zone.offset_minutes`) 같은 실패는 뷰를 변경하지 않습니다. |
 
 성공한 복원은 선택, 활성 도구, 파라미터 대화상자, 스타일 입력, 마커 호버/고정, 십자선, 상호작용 임시 상태, 편집 기록을 지웁니다. 대기 중인 텍스트 편집을 `OverlayTextEditClosed { committed: false }`로 취소하고 시리즈 데이터, 뷰포트, 자동 추적, 기본 테마, 로케일, 단축키, 호스트 마커는 유지합니다.
 
@@ -268,8 +268,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `clear_theme_overrides(cx)` | 모든 재정의를 지우고 기본 테마를 복원합니다. |
 | `locale()` | 현재 UI 언어. |
 | `set_locale(locale, cx)` | UI 언어를 전환하고 열린 매개변수 대화상자를 다시 번역하며 텍스트/씬 캐시를 지웁니다. |
-| `display_options()` | 전역 표시 옵션: 가격 정밀도, 거래량 정밀도, 천 단위 구분, 후행 0 접기, 시간대 오프셋, 툴팁 접미사. 심볼별 덮어쓰기는 `symbol_meta()`로 노출됩니다. |
-| `set_display_options(options, cx)` | 표시 옵션을 교체합니다. 같은 값이면 `false`. |
+| `display_options()` | 전역 표시 옵션: 가격 정밀도, 거래량 정밀도, 천 단위 구분, 후행 0 접기, 툴팁 접미사. 심볼별 덮어쓰기는 `symbol_meta()`로 노출됩니다. |
+| `set_display_options(options, cx)` | 표시 옵션을 교체합니다. 같은 값이면 `false`. 0.9.0부터 시간대는 표시 옵션에 없으므로 `set_time_zone`을 사용하세요. |
+| `time_zone()` | 현재 차트 수준 `ChartTimeZone`(기본값 `Fixed(TimeZoneOffset::UTC)`). |
+| `set_time_zone(zone, cx)` | 차트 수준 시간대를 교체합니다. 같으면 `false`(고정 오프셋은 값으로, 리졸버는 `Arc::ptr_eq`로 비교). 실제로 바뀌면 Scene 캐시를 무효화하고 `ui_revision`을 증가시키며 알립니다. Entity를 다시 만들지 않으며 데이터, 지표, Overlay, 선택, 뷰포트, 숫자 서식도 바꾸지 않습니다. |
 | `symbol_meta()` | 현재 심볼별 표시 메타데이터. 설정되지 않으면 `None`. |
 | `set_symbol_meta(meta, cx)` | 심볼별 메타데이터를 교체하거나 지웁니다. 두 정밀도 필드는 `0..=MAX_PRICE_PRECISION`으로 클램프되며, 정규화된 값이 같으면 장면 캐시 무효화, `ui_revision` 증가, 알림 없이 `false`를 반환합니다. 값이 바뀌면 캐시를 무효화하고 `ui_revision`을 증가시키며 알림을 보내고 `true`를 반환합니다. 시리즈, 지표, 뷰포트, 오버레이는 변경하지 않습니다. |
 | `chart_style()` | 현재 메인 차트 스타일. |
@@ -309,6 +311,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 구성은 보통 생성 시 `ChartConfig`로 합니다. 런타임 setter(`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...)는 값이 실제로 바뀌지 않으면 `false`를 반환합니다.
 - `push_tick`, `push_bar`, `set_hotkeys`는 스스로 다시 그리기를 요청하지 않습니다. 실시간 틱이나 완전한 바의 다음 프레임은 호스트가 스케줄하고 핫키의 키 매칭은 호스트가 구성합니다.
 - `link_group()` / `set_link_group()`은 GPUI `KLineChartView`에만 있습니다. TUI에는 연결이 없습니다. `marker_store` 함수는 뷰 메서드가 아니라 자유 함수입니다.
+- 작업 영역 영속화는 GPUI 전용입니다. TUI는 대칭적인 `time_zone()` / `set_time_zone(zone) -> bool` 호스트 API를 제공하며(다음 렌더 프레임에서 새 시간대로 장면을 재구성), 작업 영역 저장소도 상호작용형 시간대 선택 UI도 없습니다. 어느 렌더러도 시간대 선택 피커를 추가하지 않습니다.
 
 ## 관련 링크
 

@@ -1,6 +1,6 @@
 ---
 title: Versionen & Kompatibilität
-description: Versionspolitik und Host-Upgrade-Leitfaden zu den Änderungen in 0.8.0, 0.7.0, 0.4.0, 0.3.0 und 0.2.0, Kompatibilitätshinweisen und Migrationsschritten.
+description: Versionspolitik und Host-Upgrade-Leitfaden zu den Änderungen in 0.9.0, 0.8.0, 0.7.0, 0.4.0, 0.3.0 und 0.2.0, Kompatibilitätshinweisen und Migrationsschritten.
 ---
 
 # Versionen & Kompatibilität
@@ -22,6 +22,45 @@ Installations-Pins für das aktuelle Release stehen unter [Erste Schritte](getti
 Jeder Release-Abschnitt unten ist ein dauerhafter Eintrag, gruppiert nach der Version, die eine Änderung eingeführt hat. Veröffentlichte Upgrade-Hinweise werden bei neuen Versionen nicht umgeschrieben.
 
 Wenn Sie beim Upgrade ein oder mehrere Minor-Releases überspringen, lesen Sie alle dazwischenliegenden Abschnitte in Reihenfolge, damit kein Abhängigkeits-, Enum- oder Struct-Migrationsschritt fehlt.
+
+## Brechende Änderungen und Neuerungen in 0.9.0
+
+0.9.0 ist das Marktzeit-Release: Zeitzonen wandern von `DisplayOptions` zu einer chartweiten `ChartTimeZone`, die pro Zeitstempel aufgelöst wird, mit optionaler IANA/DST-Unterstützung. Als Minor-Release vor 1.0 enthält es Änderungen auf Quellcode- und Wire-Ebene; für das Upgrade von `0.8.0` sind diese Anpassungen nötig:
+
+1. **`DisplayOptions` enthält keine Zeitzone mehr:** Das Feld `timezone: TimeZoneOffset` und die Methode `format_tooltip_time(ts_ms)` wurden entfernt. `DisplayOptions` bleibt `Copy`; `show_timezone_suffix` bleibt. Aktualisieren Sie vollständige Struct-Literale und setzen Sie die Zeitzone stattdessen chartweit (`ChartConfig.time_zone`, `view.set_time_zone`, `TuiApp::set_time_zone` oder `ChartSceneInput.time_zone`). Tooltip-Zeiten formatieren Sie mit `ChartTimeZone::format_tooltip_time(ts_ms, options.show_timezone_suffix)`.
+2. **Neuer Zeitzonenvertrag:** `ChartTimeZone` (`Fixed(TimeZoneOffset)` oder `Resolver(Arc<dyn TimeZoneResolver>)`; `Clone`, aber nicht `Copy`; Standard `Fixed(UTC)`; `fixed`, `resolver`, `offset_at`, `label_at`, `format_tooltip_time`, `fixed_offset`, `identifier`; feature-gesteuertes `iana`) und `TimeZoneResolver` (`offset_at`, Standard-`label_at`, Standard-`identifier`) werden aus `klinegp-core` und der `klinegp`-Fassade exportiert. `TimeZoneOffset`, `format_time_label_in_zone`, `format_tooltip_time_in_zone` und `time_ticks` behalten Signatur und Ausgabe für feste Offsets. Achsen-Ticks, Fadenkreuz-Blasen, Tooltip-Zeiten, Suffixe und `TimeLabelContext.timezone` werden pro Zeitstempel aufgelöst; `TimeLabelContext.timezone` bedeutet jetzt den an diesem Tick aufgelösten Offset.
+3. **`time_ticks_with_options` wurde entfernt:** Verwenden Sie `time_ticks_with_zone(series, viewport, plot, min_spacing_px, &options, &time_zone)`. Der Parameter `options` bleibt aus Kompatibilitätsgründen für Aufrufstellen; die Zeitzone kommt nur aus `ChartTimeZone`.
+4. **Szeneneingaben und Builder:** `ChartSceneInput` erhält das erforderliche geliehene Feld `time_zone: &ChartTimeZone`. `build_pane_crosshair_with_options_and_tooltip_formatter_and_style` und `build_crosshair_with_options_and_tooltip_formatter` erhalten direkt nach `options` den Parameter `time_zone: &ChartTimeZone`. Die einfacheren Varianten behalten ihre Signatur und formatieren mit festem UTC. Aktualisieren Sie externe Struct-Literale und Aufrufer.
+5. **GPUI- und TUI-Host-APIs:** `ChartConfig` erhält `time_zone: ChartTimeZone` (Standard `Fixed(UTC)`; `ChartConfig` bleibt `Clone`). `KLineChartView::time_zone()` und `set_time_zone(zone, cx) -> bool`; eine Änderung invalidiert den Szenencache, erhöht `ui_revision` und benachrichtigt, gleiche Werte liefern `false` (feste Offsets werden nach Wert verglichen, Resolver nach `Arc::ptr_eq`). `set_display_options` berührt keine Zeitzonen mehr. `TuiApp::time_zone()` / `set_time_zone(zone) -> bool` spiegeln dies und bauen die Szene im nächsten Frame neu auf. Keiner der Renderer fügt einen interaktiven Zeitzonen-Selektor hinzu.
+6. **Optionales `iana-timezone`-Feature:** standardmäßig deaktiviert auf `klinegp-core`, `klinegp-gpui`, `klinegp-tui` und `klinegp`; es ergänzt `IanaTimeZone`, `IanaTimeZoneError`, `ChartTimeZone::iana(&str) -> Result<_, IanaTimeZoneError>` und reicht das Feature an die anderen Crates weiter, gestützt auf `jiff 0.2.46` mit gebündelter tzdb. Standard-Builds behalten ihre Abhängigkeitsmenge. `klinegp` reicht das Feature an core und gpui weiter, damit IANA im Workspace gelesen und geschrieben werden kann.
+7. **Workspace-Format v2:** `WORKSPACE_FORMAT_VERSION` ist `2`; `WorkspaceEnvelope` erhält `time_zone: WorkspaceTimeZone`, und `display` verliert `timezone_minutes` (`show_timezone_suffix` bleibt). `capture_workspace(&view)` gibt nun `Result<WorkspaceEnvelope, WorkspaceError>` zurück; benutzerdefinierte Resolver liefern `WorkspaceError::UnsupportedTimeZone`. Das v2-Wire-Format nutzt `"time_zone":{"kind":"fixed","offset_minutes":480}` oder `{"kind":"iana","identifier":"Asia/Shanghai"}`. v1-Dokumente werden weiterhin gelesen (`display.timezone_minutes` wird auf eine feste Zone abgebildet, `show_timezone_suffix` bleibt) und als v2 zurückgeschrieben. Lesen oder Anwenden eines IANA-Workspace erfordert das Feature `iana-timezone`; leere oder unbekannte Kennungen, ungültige Offsets und unbekannte `kind`-Werte schlagen explizit fehl, und `apply_workspace` lässt die Ansicht bei Fehlern unverändert. `WorkspaceError` erhält `UnsupportedTimeZone { reason }`; ungültige Offsets verwenden `InvalidDisplay` mit Feld `timezone_minutes` (v1) oder `time_zone.offset_minutes` (v2).
+8. **Unverändert:** `ChartEvent` hat weiterhin 16 Varianten, die Formate von `overlay_store` und `marker_store` sind unverändert, `TimeZoneOffset` und die Ausgabe der Festoffset-Formatierung bleiben gleich, und es wird keine Zeitzonen-UI und kein CLI-Flag ergänzt. `Bar.ts` bleibt in UTC-Millisekunden; Zeitzonen ändern nur Anzeigetext und `TimeLabelContext.timezone`.
+
+Migrationsbeispiele:
+
+```rust
+use klinegp_core::{ChartTimeZone, DisplayOptions, TimeZoneOffset, time_ticks_with_zone};
+
+// 0.8: the fixed offset lived in DisplayOptions.
+let old_display = DisplayOptions {
+    timezone: TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC),
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let old_tooltip = old_display.format_tooltip_time(bar.ts);
+
+// 0.9: the zone is chart-level; DisplayOptions stays Copy without a zone.
+let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC));
+let display = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let ticks = time_ticks_with_zone(&series, &viewport, plot, 80.0, &display, &zone);
+let tooltip = zone.format_tooltip_time(bar.ts, display.show_timezone_suffix);
+
+// GPUI: set ChartConfig.time_zone at construction or call view.set_time_zone(zone, cx).
+// TUI: app.set_time_zone(zone); workspace: capture_workspace(&view)? now returns a Result.
+```
 
 ## Brechende Änderungen und Neuerungen in 0.8.0
 

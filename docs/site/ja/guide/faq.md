@@ -49,7 +49,7 @@ crates.io で公開されている最新リリースを使用してください�
 
 ### タイムゾーンが正しくないのはなぜですか？
 
-固定 UTC オフセットのみがサポートされています。`DisplayOptions.timezone` で `TimeZoneOffset` を設定し、tooltip にラベルを表示する必要がある場合は `show_timezone_suffix` を有効にしてください。オフセットは `-840..=840` 分を受け付け、IANA ゾーンや夏時間は拒否します。データタイムスタンプは常に UTC ミリ秒です。
+0.9.0 以降、タイムゾーンはチャート単位です：`DisplayOptions` に `timezone` フィールドや `format_tooltip_time` はありません。tooltip の時刻にラベルを付けるには `DisplayOptions` の `show_timezone_suffix` を有効にします。`ChartConfig.time_zone`（GPUI では `view.set_time_zone(zone, cx)`、TUI では `app.set_time_zone(zone)`）を `ChartTimeZone::fixed(TimeZoneOffset::new(minutes)?)` に設定してください。オフセットは `-840..=840` 分を受け付けます。IANA ゾーンと夏時間には `iana-timezone` feature を有効にして `ChartTimeZone::iana("America/New_York")` を使うか、`TimeZoneResolver` を提供します。ラベルと tooltip は各 bar のタイムスタンプで解決されるため、DST の切替をまたぐ範囲では両側のオフセットが異なり、秋の戻りで繰り返される時間は別々の bar が同じローカル時刻を表示することがあります。データタイムスタンプは常に UTC ミリ秒です。
 
 **関連リンク：** [軸とフォーマット](axes-and-formatting.md)。
 

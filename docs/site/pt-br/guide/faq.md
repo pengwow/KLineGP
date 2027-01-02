@@ -49,7 +49,7 @@ Chame `set_loader` antes de `load_latest`. `load_older` só começa quando a vis
 
 ### Por que o fuso horário está errado?
 
-Apenas deslocamentos UTC fixos são suportados. Configure `TimeZoneOffset` com `DisplayOptions.timezone` e ative `show_timezone_suffix` quando o tooltip deve mostrar o rótulo; o deslocamento aceita `-840..=840` minutos e rejeita zonas IANA ou horário de verão. Os timestamps dos dados são sempre em milissegundos UTC.
+Desde a 0.9.0 o fuso horário é no nível do gráfico: `DisplayOptions` não tem mais o campo `timezone` nem o método `format_tooltip_time`; ative `show_timezone_suffix` em `DisplayOptions` quando as horas do tooltip devem incluir o rótulo. Defina `ChartConfig.time_zone` (ou chame `view.set_time_zone(zone, cx)` no GPUI / `app.set_time_zone(zone)` na TUI) como `ChartTimeZone::fixed(TimeZoneOffset::new(minutes)?)`; o deslocamento aceita `-840..=840` minutos. Para fusos IANA e horário de verão, ative a feature `iana-timezone` e use `ChartTimeZone::iana("America/New_York")`, ou forneça um `TimeZoneResolver`. Rótulos e tooltips são resolvidos no timestamp de cada barra, então uma faixa que cruza uma transição de horário de verão mostra deslocamentos diferentes dos dois lados, e a hora repetida no fim do horário de verão pode exibir a mesma hora local em duas barras distintas. Os timestamps dos dados são sempre em milissegundos UTC.
 
 **Relacionado:** [Eixos e formatação](axes-and-formatting.md).
 

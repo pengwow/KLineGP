@@ -49,7 +49,7 @@ Rufen Sie `set_loader` vor `load_latest` auf. `load_older` startet nur, wenn die
 
 ### Warum ist die Zeitzone falsch?
 
-Es werden nur feste UTC-Versätze unterstützt. Konfigurieren Sie `TimeZoneOffset` mit `DisplayOptions.timezone` und aktivieren Sie `show_timezone_suffix`, wenn der Tooltip die Beschriftung zeigen soll; der Versatz akzeptiert `-840..=840` Minuten und lehnt IANA-Zonen oder Sommerzeit ab. Datenzeitstempel sind immer UTC-Millisekunden.
+Seit 0.9.0 ist die Zeitzone chartweit: `DisplayOptions` hat kein Feld `timezone` und keine Methode `format_tooltip_time` mehr; aktivieren Sie `show_timezone_suffix` in `DisplayOptions`, wenn Tooltip-Zeiten die Beschriftung tragen sollen. Setzen Sie `ChartConfig.time_zone` (oder rufen Sie in GPUI `view.set_time_zone(zone, cx)` bzw. in der TUI `app.set_time_zone(zone)` auf) auf `ChartTimeZone::fixed(TimeZoneOffset::new(minutes)?)`; der Versatz akzeptiert `-840..=840` Minuten. Für IANA-Zonen und Sommerzeit aktivieren Sie das Feature `iana-timezone` und verwenden `ChartTimeZone::iana("America/New_York")`, oder stellen Sie einen `TimeZoneResolver`. Beschriftungen und Tooltips werden am Zeitstempel jedes Balkens aufgelöst, daher zeigt ein Bereich über einen DST-Wechsel auf beiden Seiten unterschiedliche Versätze, und die wiederholte Stunde beim Herbstwechsel kann bei zwei verschiedenen Balken dieselbe lokale Zeit anzeigen. Datenzeitstempel sind immer UTC-Millisekunden.
 
 **Verwandte Themen:** [Achsen & Formatierung](axes-and-formatting.md).
 

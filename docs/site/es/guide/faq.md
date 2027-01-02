@@ -49,7 +49,7 @@ Llame a `set_loader` antes de `load_latest`. `load_older` solo comienza cuando l
 
 ### ¿Por qué la zona horaria es incorrecta?
 
-Solo se admiten desplazamientos UTC fijos. Configure `TimeZoneOffset` con `DisplayOptions.timezone` y active `show_timezone_suffix` cuando el tooltip deba mostrar la etiqueta; el desplazamiento acepta `-840..=840` minutos y rechaza zonas IANA u horario de verano. Los timestamps de los datos son siempre milisegundos UTC.
+Desde 0.9.0 la zona horaria es de nivel de gráfico: `DisplayOptions` ya no tiene el campo `timezone` ni el método `format_tooltip_time`; activa `show_timezone_suffix` en `DisplayOptions` cuando las horas del tooltip deban incluir la etiqueta. Asigna `ChartConfig.time_zone` (o llama a `view.set_time_zone(zone, cx)` en GPUI / `app.set_time_zone(zone)` en la TUI) a `ChartTimeZone::fixed(TimeZoneOffset::new(minutes)?)`; el desplazamiento acepta `-840..=840` minutos. Para zonas IANA y horario de verano activa la feature `iana-timezone` y usa `ChartTimeZone::iana("America/New_York")`, o proporciona un `TimeZoneResolver`. Las etiquetas y los tooltips se resuelven en la marca de tiempo de cada barra, así que un rango que cruza un cambio de horario muestra desplazamientos distintos a cada lado, y la hora repetida del regreso al horario de invierno puede mostrar la misma hora local en dos barras distintas. Los timestamps de los datos son siempre milisegundos UTC.
 
 **Relacionado:** [Ejes y formato](axes-and-formatting.md).
 
