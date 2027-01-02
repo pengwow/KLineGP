@@ -28,7 +28,7 @@ KLineGP est publié sur [crates.io](https://crates.io/crates/klinegp) sous licen
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
@@ -36,10 +36,10 @@ Pour utiliser uniquement les données, les indicateurs et la construction de sc�
 
 ```toml
 [dependencies]
-klinegp-core = "0.9.0"
+klinegp-core = "0.10.0"
 ```
 
-Pour l’agrégation ticks→OHLCV indépendante des moteurs de rendu, dépendez de `klinegp-agg = "0.9.0"` ; activez sa fonctionnalité `iana-timezone` lorsque les seaux calendaires doivent suivre les zones IANA et les règles DST. Voir [Agrégation des ticks](aggregation.md).
+Pour l’agrégation ticks→OHLCV indépendante des moteurs de rendu, dépendez de `klinegp-agg = "0.10.0"` ; activez sa fonctionnalité `iana-timezone` lorsque les seaux calendaires doivent suivre les zones IANA et les règles DST. Voir [Agrégation des ticks](aggregation.md).
 
 Référence de l’API : [docs.rs/klinegp](https://docs.rs/klinegp), [docs.rs/klinegp-core](https://docs.rs/klinegp-core) et [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg). Historique des versions : [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 

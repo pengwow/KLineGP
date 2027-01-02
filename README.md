@@ -6,7 +6,7 @@ KLineGP is a high-performance, Rust-native financial charting library with two r
 
 The library is embedded in a host application that owns the window or terminal and supplies market data through `Series`, `DataLoader`, and `Tick`. The in-repo Web, desktop, and terminal previews render the same Rust chart semantics with deterministic synthetic data; none of them connects to a market feed or includes a full trading terminal.
 
-The current release is `0.9.0`, licensed under Apache-2.0.
+The current release is `0.10.0`, licensed under Apache-2.0.
 
 **Documentation center (site root):** [English docs](https://pengwow.github.io/KLineGP/) · [中文文档](https://pengwow.github.io/KLineGP/zh/)
 
@@ -35,7 +35,7 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 
 ## Install
 
-Install the library from [crates.io](https://crates.io/crates/klinegp) (`0.9.0`):
+Install the library from [crates.io](https://crates.io/crates/klinegp) (`0.10.0`):
 
 ```sh
 cargo add klinegp
@@ -45,23 +45,23 @@ Or add it to `Cargo.toml` directly. A host that renders with GPUI must use the s
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
-For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.9.0"` alone:
+For data, indicators, and scene construction without GPUI, depend on `klinegp-core = "0.10.0"` alone:
 
 ```sh
 cargo add klinegp-core
 ```
 
-For trade-tick aggregation without either renderer, depend on `klinegp-agg = "0.9.0"`; enable `iana-timezone` for IANA zones and DST:
+For trade-tick aggregation without either renderer, depend on `klinegp-agg = "0.10.0"`; enable `iana-timezone` for IANA zones and DST:
 
 ```sh
 cargo add klinegp-agg
 ```
 
-For terminal rendering without GPUI, depend on `klinegp-tui = "0.9.0"`. Its default build is a pure `ratatui-core` rasterizer; enable `app` for the platform-neutral terminal state, keyboard actions, and synthetic tick playback:
+For terminal rendering without GPUI, depend on `klinegp-tui = "0.10.0"`. Its default build is a pure `ratatui-core` rasterizer; enable `app` for the platform-neutral terminal state, keyboard actions, and synthetic tick playback:
 
 ```sh
 cargo add klinegp-tui
@@ -69,7 +69,7 @@ cargo add klinegp-tui
 
 ```toml
 [dependencies]
-klinegp-tui = { version = "0.9.0", features = ["app"] }
+klinegp-tui = { version = "0.10.0", features = ["app"] }
 ```
 
 API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui). [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.101.0` (edition 2024, including rustfmt and clippy).

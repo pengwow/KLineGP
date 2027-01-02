@@ -22,7 +22,7 @@ description: "Agréger les ticks de transaction en barres OHLCV multi-périodes 
 
 ```toml
 [dependencies]
-klinegp-agg = "0.9.0"
+klinegp-agg = "0.10.0"
 ```
 
 Les dépendances directes du crate sont `klinegp-core` et `thiserror`. Sa compilation par défaut n’entraîne ni GPUI, ni TUI, ni `jiff`, ni aucune autre dépendance de fuseau horaire ; les dépendances transitives de `klinegp-core` elle-même (comme `serde`) s’appliquent toujours.

@@ -15,14 +15,14 @@ rules through `klinegp-core`.
 
 ```toml
 [dependencies]
-klinegp-agg = "0.9.0"
+klinegp-agg = "0.10.0"
 ```
 
 For calendar buckets that follow IANA zones and DST rules:
 
 ```toml
 [dependencies]
-klinegp-agg = { version = "0.9.0", features = ["iana-timezone"] }
+klinegp-agg = { version = "0.10.0", features = ["iana-timezone"] }
 ```
 
 ## Quick start

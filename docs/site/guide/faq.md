@@ -15,7 +15,7 @@ A host that depends on the chart library must use the same GPUI version as `klin
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 

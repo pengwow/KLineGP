@@ -1,13 +1,13 @@
 # Versions & Compatibility
 
-KLineGP follows Semantic Versioning. The current release is `0.9.0`; the first public release was `0.1.0` (2026-12-22). Because the version is still below 1.0, a minor release may include breaking API changes. This page explains the version policy and the source-level changes introduced by recent minor releases.
+KLineGP follows Semantic Versioning. The current release is `0.10.0`; the first public release was `0.1.0` (2026-12-22). Because the version is still below 1.0, a minor release may include breaking API changes. This page explains the version policy and the source-level changes introduced by recent minor releases.
 
 Install pins for the current release live in [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html) and stay aligned with the workspace Cargo manifest. The sections below are kept as permanent release notes so hosts can upgrade from the previous minor release or from older versions.
 
 ## Version policy
 
 - Releases follow `SemVer`. Before `1.0.0`, minor releases may include breaking API changes, and patch releases are reserved for fixes.
-- The current version is `0.9.0`; the first public version is `0.1.0` (released 2026-12-22).
+- The current version is `0.10.0`; the first public version is `0.1.0` (released 2026-12-22).
 - Release `0.2.0` (2026-12-25) added the read-only event-marker layer; its changes are documented below for hosts upgrading from earlier versions.
 - Version history and per-release notes live in the repository [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 - API signatures for the released version are published on [docs.rs/klinegp](https://docs.rs/klinegp) and [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
@@ -192,7 +192,7 @@ The `0.2.0` release adds the read-only event-marker layer, which introduces two 
 
 ## Upgrade steps
 
-1. Update the dependency versions. Use `klinegp = "0.9.0"` and pin `gpui = "=0.3.0"`; a host that only needs the computation kernel can depend on `klinegp-core = "0.9.0"` alone.
+1. Update the dependency versions. Use `klinegp = "0.10.0"` and pin `gpui = "=0.3.0"`; a host that only needs the computation kernel can depend on `klinegp-core = "0.10.0"` alone.
 2. For the 0.9.0 upgrade, remove `timezone` from `DisplayOptions` literals and replace `DisplayOptions::format_tooltip_time` calls with `ChartTimeZone::format_tooltip_time`, add `time_zone` to `ChartSceneInput` and the two full crosshair builders, replace `time_ticks_with_options` with `time_ticks_with_zone`, handle the `Result` from `capture_workspace`, and move the time zone into `ChartConfig.time_zone` / `set_time_zone`. Workspace v1 JSON still reads and is written back as v2; enable `iana-timezone` only if IANA zones are needed.
 3. For the 0.8.0 upgrade, add `pane` to `ChartMarker` struct literals, rewrite `MarkerStyle` values to `{ color, shape }` (in example code `MarkerStyle { color_index: n }` becomes `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), update `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` literals and destructuring, and cover `PreviousMarker`/`NextMarker` in exhaustive `HotkeyAction` matches (the enum is `#[non_exhaustive]`). `marker_store` and `ChartLinkGroup` are optional to adopt.
 4. Add wildcard arms (`_`) to downstream exhaustive matches on the `#[non_exhaustive]` enums: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` and `Period`.

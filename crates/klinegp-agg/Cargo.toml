@@ -20,7 +20,7 @@ default = []
 iana-timezone = ["klinegp-core/iana-timezone"]
 
 [dependencies]
-klinegp-core = { version = "0.9.0", path = "../klinegp-core" }
+klinegp-core = { version = "0.10.0", path = "../klinegp-core" }
 thiserror = "2"
 
 [dev-dependencies]

@@ -23,7 +23,7 @@ KLineGP is published on [crates.io](https://crates.io/crates/klinegp) under Apac
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
@@ -31,10 +31,10 @@ For data, indicators, and scene construction without GPUI, depend on `klinegp-co
 
 ```toml
 [dependencies]
-klinegp-core = "0.9.0"
+klinegp-core = "0.10.0"
 ```
 
-For tick-to-OHLCV aggregation independent of the renderers, depend on `klinegp-agg = "0.9.0"`; enable its `iana-timezone` feature when calendar buckets should follow IANA zones and DST rules. See [Tick Aggregation](https://pengwow.github.io/KLineGP/guide/aggregation.html).
+For tick-to-OHLCV aggregation independent of the renderers, depend on `klinegp-agg = "0.10.0"`; enable its `iana-timezone` feature when calendar buckets should follow IANA zones and DST rules. See [Tick Aggregation](https://pengwow.github.io/KLineGP/guide/aggregation.html).
 
 API reference: [docs.rs/klinegp](https://docs.rs/klinegp), [docs.rs/klinegp-core](https://docs.rs/klinegp-core) and [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg). Version history: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 

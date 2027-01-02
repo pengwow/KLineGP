@@ -22,7 +22,7 @@ description: "Handels-Ticks mit klinegp-agg zu OHLCV-Balken über mehrere Period
 
 ```toml
 [dependencies]
-klinegp-agg = "0.9.0"
+klinegp-agg = "0.10.0"
 ```
 
 Die direkten Abhängigkeiten des Crates sind `klinegp-core` und `thiserror`. Der Standard-Build zieht kein GPUI, kein TUI, kein `jiff` und keine andere Zeitzonen-Abhängigkeit; die transitiven Abhängigkeiten von `klinegp-core` selbst (etwa `serde`) gelten jedoch weiterhin.

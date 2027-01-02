@@ -28,7 +28,7 @@ KLineGP는 Apache-2.0 라이선스로 [crates.io](https://crates.io/crates/kline
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
@@ -36,10 +36,10 @@ GPUI 없이 데이터, 지표, 씬 구성만 사용한다면 `klinegp-core`에�
 
 ```toml
 [dependencies]
-klinegp-core = "0.9.0"
+klinegp-core = "0.10.0"
 ```
 
-렌더러와 독립적으로 틱을 OHLCV로 집계하려면 `klinegp-agg = "0.9.0"`에 의존하세요. 달력 버킷이 IANA 시간대와 DST 규칙을 따라야 할 때는 `iana-timezone` feature를 활성화하세요. [틱 집계](aggregation.md)를 참고하세요.
+렌더러와 독립적으로 틱을 OHLCV로 집계하려면 `klinegp-agg = "0.10.0"`에 의존하세요. 달력 버킷이 IANA 시간대와 DST 규칙을 따라야 할 때는 `iana-timezone` feature를 활성화하세요. [틱 집계](aggregation.md)를 참고하세요.
 
 API 참조: [docs.rs/klinegp](https://docs.rs/klinegp), [docs.rs/klinegp-core](https://docs.rs/klinegp-core) 및 [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg). 버전 기록: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 

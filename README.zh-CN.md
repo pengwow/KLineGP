@@ -6,7 +6,7 @@ KLineGP 是高性能的 Rust 原生金融图表库，提供 GPUI 桌面与终端
 
 这个库用于嵌入宿主应用：窗口或终端由宿主创建，行情通过 `Series`、`DataLoader` 与 `Tick` 注入。仓库内的 Web、桌面与终端预览使用确定性合成数据渲染同一套 Rust 图表语义；它们都不连接行情源，也不包含完整交易终端。
 
-当前发布版本为 `0.9.0`，以 Apache-2.0 许可发布。
+当前发布版本为 `0.10.0`，以 Apache-2.0 许可发布。
 
 **文档中心（站点根路径）：** [中文文档](https://pengwow.github.io/KLineGP/zh/) · [English docs](https://pengwow.github.io/KLineGP/)
 
@@ -35,7 +35,7 @@ Web 预览是基于 GPUI Web/WebAssembly 的静态构建，面向支持 WebGPU �
 
 ## 安装
 
-从 [crates.io](https://crates.io/crates/klinegp) 安装库（`0.9.0`）：
+从 [crates.io](https://crates.io/crates/klinegp) 安装库（`0.10.0`）：
 
 ```sh
 cargo add klinegp
@@ -45,23 +45,23 @@ cargo add klinegp
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
-只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.9.0"`：
+只使用数据、指标或场景构建而不使用 GPUI 时，可只依赖 `klinegp-core = "0.10.0"`：
 
 ```sh
 cargo add klinegp-core
 ```
 
-只做逐笔成交聚合而不使用任一渲染端时，可依赖 `klinegp-agg = "0.9.0"`（启用 `iana-timezone` 可通过 IANA 时区与 DST 规则计算日历桶）：
+只做逐笔成交聚合而不使用任一渲染端时，可依赖 `klinegp-agg = "0.10.0"`（启用 `iana-timezone` 可通过 IANA 时区与 DST 规则计算日历桶）：
 
 ```sh
 cargo add klinegp-agg
 ```
 
-只使用终端渲染而不使用 GPUI 时，可依赖 `klinegp-tui = "0.9.0"`。默认构建是纯 `ratatui-core` 栅格化库；启用 `app` 可额外获得平台无关的终端状态、键盘动作与合成 Tick 播放：
+只使用终端渲染而不使用 GPUI 时，可依赖 `klinegp-tui = "0.10.0"`。默认构建是纯 `ratatui-core` 栅格化库；启用 `app` 可额外获得平台无关的终端状态、键盘动作与合成 Tick 播放：
 
 ```sh
 cargo add klinegp-tui
@@ -69,7 +69,7 @@ cargo add klinegp-tui
 
 ```toml
 [dependencies]
-klinegp-tui = { version = "0.9.0", features = ["app"] }
+klinegp-tui = { version = "0.10.0", features = ["app"] }
 ```
 
 API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui)。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.101.0`（edition 2024，含 rustfmt 与 clippy）。

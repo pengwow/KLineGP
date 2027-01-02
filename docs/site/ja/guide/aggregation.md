@@ -22,7 +22,7 @@ description: "klinegp-agg で取引ティックを複数期間の OHLCV バー�
 
 ```toml
 [dependencies]
-klinegp-agg = "0.9.0"
+klinegp-agg = "0.10.0"
 ```
 
 このクレートの直接の依存は `klinegp-core` と `thiserror` です。既定のビルドでは GPUI、TUI、`jiff` その他のタイムゾーン依存クレートを取得しませんが、`klinegp-core` 自身の推移的依存（`serde` など）はそのまま適用されます。

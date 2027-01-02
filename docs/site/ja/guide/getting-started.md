@@ -28,7 +28,7 @@ KLineGP は Apache-2.0 ライセンスで [crates.io](https://crates.io/crates/k
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
@@ -36,10 +36,10 @@ GPUI を使わずにデータ、インジケーター、シーン構築のみを
 
 ```toml
 [dependencies]
-klinegp-core = "0.9.0"
+klinegp-core = "0.10.0"
 ```
 
-レンダラーから独立したティックから OHLCV への集約が必要な場合は、`klinegp-agg = "0.9.0"` に依存します。暦バケットを IANA ゾーンと DST 規則に従わせる場合は、`iana-timezone` feature を有効にしてください。詳細は[ティック集約](aggregation.md)を参照してください。
+レンダラーから独立したティックから OHLCV への集約が必要な場合は、`klinegp-agg = "0.10.0"` に依存します。暦バケットを IANA ゾーンと DST 規則に従わせる場合は、`iana-timezone` feature を有効にしてください。詳細は[ティック集約](aggregation.md)を参照してください。
 
 API リファレンス：[docs.rs/klinegp](https://docs.rs/klinegp)、[docs.rs/klinegp-core](https://docs.rs/klinegp-core)、[docs.rs/klinegp-agg](https://docs.rs/klinegp-agg)。バージョン履歴：[CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
 

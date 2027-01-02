@@ -22,7 +22,7 @@ description: "Aggregate trade ticks into multi-period OHLCV bars with klinegp-ag
 
 ```toml
 [dependencies]
-klinegp-agg = "0.9.0"
+klinegp-agg = "0.10.0"
 ```
 
 The crate's direct dependencies are `klinegp-core` and `thiserror`. The default build pulls no GPUI, TUI, `jiff` or other time-zone dependency; `klinegp-core`'s own transitive dependencies (such as `serde`) still apply.

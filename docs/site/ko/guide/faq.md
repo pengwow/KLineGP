@@ -15,7 +15,7 @@ description: 설치, 데이터, 지표, Overlay, 이벤트 마커, 웹 데모, �
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 

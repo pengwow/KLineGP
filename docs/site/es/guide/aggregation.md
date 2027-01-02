@@ -22,7 +22,7 @@ description: "Agrega ticks de negociación en barras OHLCV multiperiodo con klin
 
 ```toml
 [dependencies]
-klinegp-agg = "0.9.0"
+klinegp-agg = "0.10.0"
 ```
 
 Las dependencias directas del crate son `klinegp-core` y `thiserror`. Su compilación predeterminada no incorpora GPUI, TUI, `jiff` ni ninguna otra dependencia de zona horaria; las dependencias transitivas de `klinegp-core` (como `serde`) sí se aplican.

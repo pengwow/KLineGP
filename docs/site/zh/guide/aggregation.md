@@ -22,7 +22,7 @@ description: "使用 klinegp-agg 将逐笔成交聚合为多周期 OHLCV bar：�
 
 ```toml
 [dependencies]
-klinegp-agg = "0.9.0"
+klinegp-agg = "0.10.0"
 ```
 
 该 crate 的直接依赖是 `klinegp-core` 与 `thiserror`。默认构建不引入 GPUI、TUI、`jiff` 或其他时区依赖；但 `klinegp-core` 自身的传递依赖（例如 `serde`）仍然适用。

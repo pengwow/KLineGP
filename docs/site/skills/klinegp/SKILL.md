@@ -15,7 +15,7 @@ Every KLineGP type, method, field, enum variant, default and error variant in co
 
 ## Version facts
 
-- KLineGP version: `0.9.0`
+- KLineGP version: `0.10.0`
 - Toolchain: `Rust 1.101.0`, `edition 2024` (pinned in `rust-toolchain.toml`)
 - GPUI: `gpui = "=0.3.0"` — exact pin, must match `klinegp-gpui`
 - Crates: `klinegp` (facade), `klinegp-core` (no GPUI dependency), `klinegp-gpui` (GPUI adapter), `klinegp-tui` (terminal renderer), `klinegp-cli` (`klinegp` terminal binary), `klinegp-agg` (tick-to-OHLCV aggregation, no GPUI dependency)
@@ -57,7 +57,7 @@ Read the listed files before editing. Every path is `references/<slug>.md`.
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
@@ -198,7 +198,7 @@ Before claiming a KLineGP task is done:
 
 ## Boundaries
 
-- Documentation and references describe version `0.9.0`; signatures follow docs.rs and the references. For version differences see `references/migration.md`.
+- Documentation and references describe version `0.10.0`; signatures follow docs.rs and the references. For version differences see `references/migration.md`.
 - KLineGP ships no market-data feed, network client or matching engine. The host supplies market data, calls the loader, tick-push and bar-push APIs, and may implement `DataLoader::subscribe`; the view can then manage the real-time subscription session automatically. Demo data is deterministic synthetic data.
 - Indicators are compile-time Rust only; there is no script/DSL engine or hot reload.
 - Custom overlay registration is unavailable; `export_svg` produces scene-level SVG only.

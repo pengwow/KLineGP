@@ -22,7 +22,7 @@ description: "klinegp-agg로 거래 틱을 여러 주기의 OHLCV 바로 집계�
 
 ```toml
 [dependencies]
-klinegp-agg = "0.9.0"
+klinegp-agg = "0.10.0"
 ```
 
 이 크레이트의 직접 의존성은 `klinegp-core`와 `thiserror`입니다. 기본 빌드는 GPUI, TUI, `jiff` 또는 다른 시간대 의존성을 가져오지 않지만, `klinegp-core` 자체의 전이 의존성(예: `serde`)은 그대로 적용됩니다.

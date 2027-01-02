@@ -28,7 +28,7 @@ O KLineGP está publicado no [crates.io](https://crates.io/crates/klinegp) sob a
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
@@ -36,10 +36,10 @@ Para usar dados, indicadores e construção de cena sem GPUI, dependa apenas do 
 
 ```toml
 [dependencies]
-klinegp-core = "0.9.0"
+klinegp-core = "0.10.0"
 ```
 
-Para agregação de ticks em OHLCV independente dos renderizadores, dependa de `klinegp-agg = "0.9.0"`; ative sua feature `iana-timezone` quando os buckets de calendário devem seguir fusos IANA e regras de horário de verão. Consulte [Agregação de ticks](aggregation.md).
+Para agregação de ticks em OHLCV independente dos renderizadores, dependa de `klinegp-agg = "0.10.0"`; ative sua feature `iana-timezone` quando os buckets de calendário devem seguir fusos IANA e regras de horário de verão. Consulte [Agregação de ticks](aggregation.md).
 
 Referência da API: [docs.rs/klinegp](https://docs.rs/klinegp), [docs.rs/klinegp-core](https://docs.rs/klinegp-core) e [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg). Histórico de versões: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 

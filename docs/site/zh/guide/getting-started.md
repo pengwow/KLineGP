@@ -28,7 +28,7 @@ KLineGP 以 Apache-2.0 许可证发布在 [crates.io](https://crates.io/crates/k
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
@@ -36,10 +36,10 @@ gpui = "=0.3.0"
 
 ```toml
 [dependencies]
-klinegp-core = "0.9.0"
+klinegp-core = "0.10.0"
 ```
 
-如需独立于渲染端的逐笔转 OHLCV 聚合，依赖 `klinegp-agg = "0.9.0"`；当日历桶需要遵循 IANA 时区与 DST 规则时，启用其 `iana-timezone` feature。见[逐笔聚合](aggregation.md)。
+如需独立于渲染端的逐笔转 OHLCV 聚合，依赖 `klinegp-agg = "0.10.0"`；当日历桶需要遵循 IANA 时区与 DST 规则时，启用其 `iana-timezone` feature。见[逐笔聚合](aggregation.md)。
 
 API 文档：[docs.rs/klinegp](https://docs.rs/klinegp)、[docs.rs/klinegp-core](https://docs.rs/klinegp-core) 与 [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg)。版本历史见 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
 

@@ -15,7 +15,7 @@ description: 常见安装、数据、指标、画线、事件标记、Web 演示
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 

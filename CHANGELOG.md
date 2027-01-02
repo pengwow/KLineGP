@@ -2,6 +2,41 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.10.0] - 2027-01-02
+
+### Changes
+
+- fix(agg): keep next bump safe for README and migration history (`b57946e`)
+- fix(agg): correct dependency wording and example summary (`dcfb75d`)
+- docs(agg): mirror aggregation guides across seven locales (`b00b13b`)
+- docs(agg): document klinegp-agg across README, site guides, and generated references (`8cfe5e4`)
+- feat(agg): add deterministic synthetic tick example (`22d4ad6`)
+- chore(release): register klinegp-agg in publish and bump tooling (`6b0abda`)
+- feat(agg): add deterministic seed semantics and property coverage (`e84033d`)
+- feat(agg): align calendar periods in the configured time zone (`2befdc4`)
+- fix(agg): reject negative prices and guard bucket arithmetic (`91e3098`)
+- feat(agg): add fixed and UTC calendar trade tick aggregation (`4d4fa98`)
+
+### Compatibility
+
+0.10.0 is a pre-1.0 minor release that adds a new optional workspace crate, `klinegp-agg`. No existing crate's source, public API, serialization format or behavior changes (`klinegp-core` / `klinegp-gpui` / `klinegp-tui` / `klinegp` / `klinegp-cli` source diff is empty). `Cargo.lock` gains only the `klinegp-agg` package entry and its existing dependencies. `klinegp-cli` stays `publish = false`.
+
+- Default builds add no new third-party dependency and pull no `jiff`, GPUI or TUI. `klinegp-agg` depends directly only on `klinegp-core` and `thiserror` (dev: `proptest`); `klinegp-core`'s transitive dependencies such as `serde` still apply. The optional `iana-timezone` feature is off by default and forwards to `klinegp-core/iana-timezone`.
+- New public crate `klinegp-agg` (lib `klinegp_agg`): `TradeTick`, `TradingSession`, `AggregationConfig` (`new` / `with_timezone` / `with_session`), `TickAggregator::{new, config, seed, push, snapshot}`, `AggregationBatch`, `PeriodUpdate`, `ClosedBar`, `TickField`, `TickIssue`, `TickDisposition`, `AggregationConfigError`, `SeedError`. Growing public enums are `#[non_exhaustive]`.
+- Transaction-ticks are not `klinegp-core::Tick`: `TradeTick { ts_ms, price, volume, turnover }` is raw trade data; the existing upstream-bucket-aligned `Tick` is unchanged. `TradeTick.price` must be finite and `>= 0` (negative price -> `InvalidTick(Price)`, zero allowed), `volume` finite and `>= 0`, `turnover` when `Some` finite and `>= 0`.
+- Bucket semantics: fixed nominal-duration periods (seconds, minutes, hours, `Day1`, and fixed-unit `Custom`) align to UTC epoch multiples; `Day1` is a fixed 24-hour UTC bucket and is not changed by the chart time zone. Weeks (Monday anchor), months, years and calendar `Custom` spans align to local boundaries in the configured `ChartTimeZone` (default fixed UTC), with DST gaps resolved to the earliest UTC instant whose local time falls in the bucket.
+- Tick check order is field validation -> `TradingSession::is_open` -> duplicate (identical to the last applied tick) -> out-of-order or closed/seeded bucket -> apply. Ignored ticks return empty `updates` and leave all state and the watermark unchanged. `seed(period, bars)` is allowed only before the first `push` and at most once per period; validation is all-or-nothing and ticks landing in a closed/seeded bucket are `OutOfOrder` for the whole tick.
+- `turnover = tick.turnover.unwrap_or(price * volume)` accumulates per period; it is always non-negative and non-NaN (normal magnitudes finite; extreme finite inputs may overflow to `+inf` without panicking). `Bar` keeps its 48-byte layout and existing fields; turnover is returned alongside bars and written to `Series` by the host.
+- Release tooling: `klinegp-agg` is the fifth public crate and is published after `klinegp-core` and before `klinegp-gpui` (`klinegp-core` -> `klinegp-agg` -> `klinegp-gpui` -> `klinegp` -> `klinegp-tui`). Its first crates.io publish requires a maintainer API token (`cargo login` + `cargo publish -p klinegp-agg --locked`), after which Trusted Publishing is configured; see `docs/releasing.md`.
+
+### Added
+
+- New workspace crate `crates/klinegp-agg` for deterministic trade-tick -> multi-period OHLCV aggregation: fixed UTC-epoch buckets and time-zone-aware calendar buckets (week/month/year and Custom spans), DST earliest-instant handling, explicit zero-side-effect issues, multi-period atomic updates, `seed` history semantics, `snapshot`, and accumulated turnover.
+- Optional `iana-timezone` feature passthrough to `klinegp-core`; default builds stay free of `jiff`. `TickAggregator::config()` exposes the resolved configuration; calendar arithmetic uses i128 intermediates clamped to `i64` so no `i64` timestamp panics.
+- Tests: unit/config/aggregation/issue/calendar suites in default mode (40 tests), real IANA/DST coverage for `America/New_York` and `Australia/Lord_Howe` under `--features iana-timezone` (42 tests), seed tests, and `proptest` properties for OHLCV invariants, volume conservation, turnover finiteness (normal ranges), determinism and invalid-tick zero side effects. The deterministic example is `crates/klinegp-agg/examples/synthetic_ticks.rs` (multi-period sync/rollover, session rejection, seed, turnover, and an `iana-timezone` DST week).
+- Release/docs integration: `klinegp-agg` added to the workspace, `bump_version.py` registries and pin regexes, `publish_crates.sh` order, `test_bump_version.py` (including two-consecutive-bump regression tests), CI/release workflows (`klinegp-agg` `iana-timezone` clippy/tests and dependency guards), and `docs/releasing.md` first-publish guidance.
+- Documentation across all eight site locales: new `guide/aggregation.md` plus mirrored capabilities, getting-started and migration pages, crate/root/root-zh READMEs, `docs-map` and theme navigation labels, `docs-content` page contract, `SKILL.md` routing and regenerated `docs/site/skills/klinegp/references`.
+
 ## [0.9.0] - 2027-01-02
 
 ### Changes
@@ -378,3 +413,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 [0.7.1]: https://github.com/pengwow/KLineGP/releases/tag/v0.7.1
 [0.8.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.8.0
 [0.9.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.9.0
+[0.10.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.10.0

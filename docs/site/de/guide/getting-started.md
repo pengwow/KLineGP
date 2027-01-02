@@ -28,7 +28,7 @@ KLineGP ist unter Apache-2.0 auf [crates.io](https://crates.io/crates/klinegp) v
 
 ```toml
 [dependencies]
-klinegp = "0.9.0"
+klinegp = "0.10.0"
 gpui = "=0.3.0"
 ```
 
@@ -36,10 +36,10 @@ Wenn Sie Daten, Indikatoren und Szenenaufbau ohne GPUI benötigen, hängen Sie a
 
 ```toml
 [dependencies]
-klinegp-core = "0.9.0"
+klinegp-core = "0.10.0"
 ```
 
-Für die Tick-zu-OHLCV-Aggregation unabhängig von den Renderern hängen Sie von `klinegp-agg = "0.9.0"` ab; aktivieren Sie dessen Feature `iana-timezone`, wenn Kalender-Buckets IANA-Zonen und DST-Regeln folgen sollen. Siehe [Tick-Aggregation](aggregation.md).
+Für die Tick-zu-OHLCV-Aggregation unabhängig von den Renderern hängen Sie von `klinegp-agg = "0.10.0"` ab; aktivieren Sie dessen Feature `iana-timezone`, wenn Kalender-Buckets IANA-Zonen und DST-Regeln folgen sollen. Siehe [Tick-Aggregation](aggregation.md).
 
 API-Referenz: [docs.rs/klinegp](https://docs.rs/klinegp), [docs.rs/klinegp-core](https://docs.rs/klinegp-core) und [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg). Versionshistorie: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 

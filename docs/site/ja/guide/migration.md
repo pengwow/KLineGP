@@ -5,14 +5,14 @@ description: バージョン方針とホストのアップグレードガイド�
 
 # バージョンと互換性
 
-KLineGP はセマンティックバージョニングに従います。現在のリリースは `0.9.0` で、最初の公開リリースは `0.1.0`（2026-12-22）でした。バージョンがまだ 1.0 未満のため、マイナーリリースに破壊的な API 変更が含まれることがあります。このページではバージョン方針と、最近のマイナーリリースで導入されたソースコードレベルの変更を説明します。
+KLineGP はセマンティックバージョニングに従います。現在のリリースは `0.10.0` で、最初の公開リリースは `0.1.0`（2026-12-22）でした。バージョンがまだ 1.0 未満のため、マイナーリリースに破壊的な API 変更が含まれることがあります。このページではバージョン方針と、最近のマイナーリリースで導入されたソースコードレベルの変更を説明します。
 
 現在のリリースのインストールピンは[はじめに](getting-started.md)に記載されており、ワークスペースの Cargo マニフェストと一致しています。以下の各節は永続的なリリースノートとして保持され、直前のマイナーリリースやそれより古いバージョンからのアップグレードに利用できます。
 
 ## バージョン方針
 
 - リリースは `SemVer` に従います。`1.0.0` より前はマイナーリリースに破壊的な API 変更が含まれることがあり、パッチリリースは修正用に予約されています。
-- 現在のバージョンは `0.9.0` で、最初の公開バージョンは `0.1.0`（2026-12-22 リリース）です。
+- 現在のバージョンは `0.10.0` で、最初の公開バージョンは `0.1.0`（2026-12-22 リリース）です。
 - リリース `0.2.0`（2026-12-25 リリース）では読み取り専用のイベントマーカーレイヤーが追加されました。それより前のバージョンからアップグレードするホスト向けに、下記にその変更を残しています。
 - バージョン履歴とリリースごとの注記はリポジトリの [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) にあります。
 - リリース済みバージョンの API シグネチャは [docs.rs/klinegp](https://docs.rs/klinegp) と [docs.rs/klinegp-core](https://docs.rs/klinegp-core) に公開されています。
@@ -197,7 +197,7 @@ let config = ChartConfig {
 
 ## アップグレード手順
 
-1. 依存バージョンを更新します。`klinegp = "0.9.0"` を使用して `gpui = "=0.3.0"` を固定します。計算カーネルだけが必要なホストは `klinegp-core = "0.9.0"` にのみ依存できます。
+1. 依存バージョンを更新します。`klinegp = "0.10.0"` を使用して `gpui = "=0.3.0"` を固定します。計算カーネルだけが必要なホストは `klinegp-core = "0.10.0"` にのみ依存できます。
 2. 0.9.0 へのアップグレードでは、`DisplayOptions` のリテラルから `timezone` を削除し、`DisplayOptions::format_tooltip_time` の呼び出しを `ChartTimeZone::format_tooltip_time` に置き換え、`ChartSceneInput` と 2 つの完全なクロスヘアビルダーに `time_zone` を追加し、`time_ticks_with_options` を `time_ticks_with_zone` に置き換え、`capture_workspace` の `Result` を処理し、タイムゾーンを `ChartConfig.time_zone` / `set_time_zone` に移します。ワークスペース v1 JSON は引き続き読み込め、v2 として書き戻されます。IANA ゾーンが必要な場合のみ `iana-timezone` を有効にします。
 3. 0.8.0 へのアップグレードでは、`ChartMarker` の構造体リテラルに `pane` を追加し、`MarkerStyle` の値を `{ color, shape }` に書き換え（例示コードでは `MarkerStyle { color_index: n }` は `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }` になります）、`MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` のリテラルと分解を更新し、網羅的な `HotkeyAction` の match で `PreviousMarker`/`NextMarker` をカバーします（列挙型は `#[non_exhaustive]`）。`marker_store` と `ChartLinkGroup` の採用は任意です。
 4. `#[non_exhaustive]` になった enum（`ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw`、`Period`）の下流の網羅的 match にワイルドカードアーム（`_`）を追加します。
