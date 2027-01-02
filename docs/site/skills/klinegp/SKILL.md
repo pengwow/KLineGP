@@ -33,8 +33,8 @@ Read the listed files before editing. Every path is `references/<slug>.md`.
 | Chart styles, panes and layouts | `references/charts.md` |
 | Built-in indicators, legend toggles, parameter dialogs | `references/indicators.md` |
 | Compile-time custom indicators | `references/custom-indicators.md` |
-| Drawing tools, overlay styling and `overlay_store` persistence | `references/overlays.md` |
-| Y axes, price scale modes, tick and tooltip formatting | `references/axes-and-formatting.md` |
+| Drawing tools, overlay styling, `overlay_store` persistence and workspace snapshots | `references/overlays.md`, `references/api-view.md` |
+| Y axes, price scale modes, tick and tooltip formatting, chart time zones and IANA/DST | `references/axes-and-formatting.md` |
 | Subscribe to `ChartEvent` state changes | `references/events.md` |
 | Read-only event markers on any pane, shapes, statistics and `marker_store` | `references/markers.md` |
 | Themes, overrides, locales and font settings | `references/theming.md` |
@@ -95,7 +95,7 @@ impl Render for ChartHost {
 }
 ```
 
-`ChartConfig::default()` builds the four-pane analysis layout; `ChartConfig::single_pane()` keeps defaults but uses one main pane with no indicators. All 24 fields are listed in `references/api-config.md`.
+`ChartConfig::default()` builds the four-pane analysis layout; `ChartConfig::single_pane()` keeps defaults but uses one main pane with no indicators. All 25 fields, including `time_zone`, are listed in `references/api-config.md`.
 
 ### Series, `set_data` and `push_tick` — see `references/data-integration.md`, `references/examples.md`
 
@@ -148,7 +148,7 @@ Do not call `DataLoader::load` yourself and push bars into `Series`; let the vie
 |---|---|
 | "I remember how another charting library names this method." | Different API surface. Open `references/api-view.md` and copy the verified signature. |
 | "This snippet will probably compile." | Compare it line by line with `references/embedding.md`; do not guess imports or lifetimes. |
-| "I'll fill the missing `ChartConfig` field from memory." | `references/api-config.md` lists all 24 fields and defaults. Read it. |
+| "I'll fill the missing `ChartConfig` field from memory." | `references/api-config.md` lists all 25 fields and defaults. Read it. |
 | "Quick fix now, read the references later." | Quick fixes with unverified symbols turn into build errors and wrong data. Read first. |
 | "The compiler error is obvious, I'll add a method to silence it." | Look the error up in `references/errors.md`; never invent APIs to make the build pass. |
 | "The user is in a hurry, so skip the reference." | Urgency does not make unverified symbols compile. Read the matching reference. |
@@ -170,4 +170,5 @@ Before claiming a KLineGP task is done:
 - KLineGP ships no market-data feed, network client or matching engine. The host supplies market data, calls the loader, tick-push and bar-push APIs, and may implement `DataLoader::subscribe`; the view can then manage the real-time subscription session automatically. Demo data is deterministic synthetic data.
 - Indicators are compile-time Rust only; there is no script/DSL engine or hot reload.
 - Custom overlay registration is unavailable; `export_svg` produces scene-level SVG only.
-- Time labels support fixed UTC offsets only, not IANA zones or daylight saving time.
+- Time labels, crosshair bubbles, tooltip times and suffixes use a chart-level `ChartTimeZone` resolved at each timestamp: set `ChartConfig.time_zone`, call `view.set_time_zone(zone, cx)` in GPUI or `TuiApp::set_time_zone(zone)` in the TUI. Fixed UTC offsets work by default; IANA zones and daylight saving time require the opt-in `iana-timezone` feature (or a host `TimeZoneResolver`), and a DST fall-back can repeat a local label. Neither renderer adds an interactive time zone selector or CLI flag, and `Bar.ts` stays UTC milliseconds. See `references/axes-and-formatting.md` and `references/api-view.md`.
+- Workspace snapshots use versioned `workspace_store` v2 JSON (v1 still reads and is written back as v2); `capture_workspace(&view)` returns `Result<WorkspaceEnvelope, WorkspaceError>`, and custom resolvers fail with `WorkspaceError::UnsupportedTimeZone`.
