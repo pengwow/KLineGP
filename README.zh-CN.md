@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-KLineGP 是高性能的 Rust 原生金融图表库，提供 GPUI 桌面与终端 TUI 两套渲染端。`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算；`klinegp-gpui` 基于 GPUI 0.3 提供离屏准备、绘制、文本缓存与输入适配；`klinegp` 是统一门面，并提供带版本号的 Overlay JSON 持久化；`klinegp-tui` 将同一套 core 场景栅格化到终端，其可选的 `app` feature 提供平台无关的终端状态与输入，供原生 `klinegp-cli` 命令和浏览器演示共用。
+KLineGP 是高性能的 Rust 原生金融图表库，提供 GPUI 桌面与终端 TUI 两套渲染端。`klinegp-core` 负责数据、坐标、指标、画线与场景构建等纯计算；`klinegp-gpui` 基于 GPUI 0.3 提供离屏准备、绘制、文本缓存与输入适配；`klinegp` 是统一门面，并提供带版本号的 Overlay JSON 持久化；`klinegp-tui` 将同一套 core 场景栅格化到终端，其可选的 `app` feature 提供平台无关的终端状态与输入，供原生 `klinegp-cli` 命令和浏览器演示共用；`klinegp-agg` 是独立的逐笔成交聚合 crate，把逐笔成交汇总为一个或多个周期的 OHLCV bar。
 
 这个库用于嵌入宿主应用：窗口或终端由宿主创建，行情通过 `Series`、`DataLoader` 与 `Tick` 注入。仓库内的 Web、桌面与终端预览使用确定性合成数据渲染同一套 Rust 图表语义；它们都不连接行情源，也不包含完整交易终端。
 
@@ -29,6 +29,7 @@ Web 预览是基于 GPUI Web/WebAssembly 的静态构建，面向支持 WebGPU �
 - **时区：** 图表级 `ChartTimeZone`（固定偏移、宿主 `TimeZoneResolver`，或启用 `iana-timezone` feature 后使用内置 tzdb 与 DST 规则）按各自时间戳解析轴标签、十字光标气泡、tooltip 时间与 `TimeLabelContext.timezone`。`DisplayOptions` 保持 `Copy` 并保留 `show_timezone_suffix`；GPUI 与 TUI 提供 `time_zone()` / `set_time_zone()`，但不新增交互式时区选择器。默认构建不新增时区依赖。
 - **宿主集成：** 多条独立 Y 轴、中英文界面、深/浅主题、可注入的刻度与 tooltip 格式化器、图表事件、快捷键，以及已求解场景的 SVG 导出。
 - **数据与规模：** 已收盘与正在形成的 bar、经 `DataLoader` 的异步历史加载、经 `push_tick` 的 tick 合并、四档 LOD 与 64-bar 块摘要，支撑大序列。
+- **逐笔聚合：** 可选的 `klinegp-agg` crate 将 `TradeTick` 逐笔成交聚合为一个或多个周期的 OHLCV bar，支持固定 UTC 对齐桶与日历桶、`ChartTimeZone`（默认 UTC、固定偏移，或启用 `iana-timezone` feature 使用 IANA/DST 规则）、确定性 issue 报告、历史 seed 与 snapshot。它是无界面的独立 crate：不含交易日历、网络行情、持久化或 `Series` 写入。
 - **终端图表：** `klinegp-tui` 把共享的 core 场景映射到 `ratatui-core` 缓冲，支持 truecolor/256/16/mono、CJK 宽度文本与 mono 形状冗余；`klinegp-cli` 提供两窗格图表、合成/CSV 输入、键盘平移/缩放/跟随/重置、带图例数值与 tooltip 的键盘十字光标、只读鼠标悬停/Overlay 选择、播放/速度/主题/周期/重置控制与 `--once`/`--ansi` 快照。宿主可通过 `replace_overlays`/`replace_markers` 提供只读 Overlay 与 Marker，并用 `apply_tick`/`apply_bar` 推送更新。TUI 经共享 core 场景布局并命中测试多窗格标记，支持 `Bubble`/`Dot`/`Flag` 形状与调色板/自定义 RGBA 颜色；固定 Marker 详情卡、键盘标记导航与 `ChartLinkGroup` 联动仅 GPUI 支持，`marker_store` 为宿主侧持久化门面。Overlay 与 Marker 仍归宿主所有：不支持编辑、参数弹窗或内置实时行情。
 - **持久化：** 带版本号的 Overlay `overlay_store` v2 JSON（可读取 v1）、事件标记 `marker_store` v1 JSON，以及工作区 `workspace_store` v2 快照，覆盖 Overlay、指标、窗格/Y 轴、主图形态、显示选项、图表时区与主题覆盖，支持 `Strict`/`SkipUnknown` 原子恢复（v1 文档仍可读取并映射为固定时区）；三者都拒绝未知版本与重复 id。
 
@@ -54,6 +55,12 @@ gpui = "=0.3.0"
 cargo add klinegp-core
 ```
 
+只做逐笔成交聚合而不使用任一渲染端时，可依赖 `klinegp-agg = "0.9.0"`（启用 `iana-timezone` 可通过 IANA 时区与 DST 规则计算日历桶）：
+
+```sh
+cargo add klinegp-agg
+```
+
 只使用终端渲染而不使用 GPUI 时，可依赖 `klinegp-tui = "0.9.0"`。默认构建是纯 `ratatui-core` 栅格化库；启用 `app` 可额外获得平台无关的终端状态、键盘动作与合成 Tick 播放：
 
 ```sh
@@ -65,7 +72,7 @@ cargo add klinegp-tui
 klinegp-tui = { version = "0.9.0", features = ["app"] }
 ```
 
-API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui)。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.101.0`（edition 2024，含 rustfmt 与 clippy）。
+API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui)。[rust-toolchain.toml](rust-toolchain.toml) 固定 Rust `1.101.0`（edition 2024，含 rustfmt 与 clippy）。
 
 ### 终端命令行（CLI）
 
@@ -99,7 +106,7 @@ cargo run -p klinegp-cli --release --
 ## 文档
 
 - **文档中心：** [中文](https://pengwow.github.io/KLineGP/zh/) · [English](https://pengwow.github.io/KLineGP/)
-- **指南：** [快速开始](https://pengwow.github.io/KLineGP/zh/guide/getting-started.html) · [嵌入](https://pengwow.github.io/KLineGP/zh/guide/embedding.html) · [能力](https://pengwow.github.io/KLineGP/zh/guide/capabilities.html) · [性能](https://pengwow.github.io/KLineGP/zh/guide/performance.html) · [Web 演示](https://pengwow.github.io/KLineGP/zh/guide/web-demo.html)
+- **指南：** [快速开始](https://pengwow.github.io/KLineGP/zh/guide/getting-started.html) · [嵌入](https://pengwow.github.io/KLineGP/zh/guide/embedding.html) · [能力](https://pengwow.github.io/KLineGP/zh/guide/capabilities.html) · [逐笔聚合](https://pengwow.github.io/KLineGP/zh/guide/aggregation.html) · [性能](https://pengwow.github.io/KLineGP/zh/guide/performance.html) · [Web 演示](https://pengwow.github.io/KLineGP/zh/guide/web-demo.html)
 - **预览：** [完整 Web Demo](https://pengwow.github.io/KLineGP/preview-web/) · [Web 预览指南](demo/preview-web/README.md) · [桌面预览指南](demo/preview-desktop/README.md)
 - **项目记录：** [CHANGELOG.md](CHANGELOG.md) · [性能基准说明](docs/benchmark.md) · [发布指南](docs/releasing.md) · [LICENSE](LICENSE)
 

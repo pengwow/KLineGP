@@ -21,6 +21,7 @@ export default {
       { slug: 'theming', label: 'Temas e aparência' },
       { slug: 'interaction', label: 'Interação e atalhos' },
       { slug: 'terminal', label: 'TUI de terminal' },
+      { slug: 'aggregation', label: 'Agregação de ticks' },
       { slug: 'api-view', label: 'Referência da API View' },
       { slug: 'api-config', label: 'Configuração e layout' },
       { slug: 'api-types', label: 'Tipos de dados principais' },

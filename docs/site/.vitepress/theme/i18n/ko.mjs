@@ -21,6 +21,7 @@ export default {
       { slug: 'theming', label: '테마와 화면 표시' },
       { slug: 'interaction', label: '상호작용과 단축키' },
       { slug: 'terminal', label: '터미널 TUI' },
+      { slug: 'aggregation', label: '틱 집계' },
       { slug: 'api-view', label: 'View API 빠른 참조' },
       { slug: 'api-config', label: '설정과 레이아웃' },
       { slug: 'api-types', label: '핵심 데이터 타입' },

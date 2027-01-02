@@ -21,6 +21,7 @@ export default {
       { slug: 'theming', label: 'テーマと外観' },
       { slug: 'interaction', label: '操作とショートカット' },
       { slug: 'terminal', label: 'ターミナル TUI' },
+      { slug: 'aggregation', label: 'ティック集約' },
       { slug: 'api-view', label: 'View API リファレンス' },
       { slug: 'api-config', label: '設定とレイアウト' },
       { slug: 'api-types', label: 'コアデータ型' },

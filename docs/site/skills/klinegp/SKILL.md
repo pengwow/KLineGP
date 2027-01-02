@@ -1,6 +1,6 @@
 ---
 name: klinegp
-description: "Use when writing, reviewing or debugging Rust code that embeds KLineGP (GPUI 0.3 K-line chart library: ChartHost, KLineChartView, Series/DataLoader, indicators, overlays, markers, events, theming, axes), or when facing KLineGP build errors or missing APIs."
+description: "Use when writing, reviewing or debugging Rust code that embeds KLineGP (GPUI 0.3 K-line chart library: ChartHost, KLineChartView, Series/DataLoader, indicators, overlays, markers, events, theming, axes) or klinegp-agg trade-tick aggregation, or when facing KLineGP build errors or missing APIs."
 ---
 
 # KLineGP Skill
@@ -18,7 +18,7 @@ Every KLineGP type, method, field, enum variant, default and error variant in co
 - KLineGP version: `0.9.0`
 - Toolchain: `Rust 1.101.0`, `edition 2024` (pinned in `rust-toolchain.toml`)
 - GPUI: `gpui = "=0.3.0"` — exact pin, must match `klinegp-gpui`
-- Crates: `klinegp` (facade), `klinegp-core` (no GPUI dependency), `klinegp-gpui` (GPUI adapter), `klinegp-tui` (terminal renderer), `klinegp-cli` (`klinegp` terminal binary)
+- Crates: `klinegp` (facade), `klinegp-core` (no GPUI dependency), `klinegp-gpui` (GPUI adapter), `klinegp-tui` (terminal renderer), `klinegp-cli` (`klinegp` terminal binary), `klinegp-agg` (tick-to-OHLCV aggregation, no GPUI dependency)
 
 ## Task routing
 
@@ -40,6 +40,7 @@ Read the listed files before editing. Every path is `references/<slug>.md`.
 | Themes, overrides, locales and font settings | `references/theming.md` |
 | Mouse, keyboard and hotkey interaction | `references/interaction.md` |
 | Terminal TUI renderer, read-only pointer hover and host-driven updates | `references/terminal.md` |
+| Aggregate trade ticks into multi-period OHLCV bars, seed history and handle issues | `references/aggregation.md` |
 | Look up a `KLineChartView` method or setter | `references/api-view.md` |
 | Look up a `ChartConfig` field or default value | `references/api-config.md` |
 | Look up a data, overlay, marker, axis or event type | `references/api-types.md` |
@@ -142,6 +143,37 @@ view.load_latest(cx);
 
 Do not call `DataLoader::load` yourself and push bars into `Series`; let the view drive requests and apply responses through `apply_load_result`.
 
+### Tick aggregation (`klinegp-agg`) — see `references/aggregation.md`
+
+```rust
+use klinegp_agg::{AggregationConfig, TickAggregator, TradeTick};
+use klinegp_core::{Bar, Period};
+
+let mut agg = TickAggregator::new(AggregationConfig::new([Period::Min1, Period::Min5]))
+    .expect("valid periods");
+agg.seed(
+    Period::Min5,
+    &[Bar {
+        ts: 1_704_188_100_000, // 2024-01-02T09:35:00Z, aligned to a Min5 bucket
+        open: 100.5,
+        high: 102.0,
+        low: 100.0,
+        close: 101.5,
+        volume: 120.0,
+    }],
+)
+.expect("aligned seed bars");
+let batch = agg.push(TradeTick {
+    ts_ms: 1_704_188_400_000, // 2024-01-02T09:40:00Z, opens a new Min5 bucket
+    price: 102.0,
+    volume: 10.0,
+    turnover: None, // falls back to price * volume
+});
+assert_eq!(batch.updates.len(), 2);
+```
+
+`seed` is allowed only before the first `push` and once per period; an ignored tick still starts the aggregator. `push` checks fields, session, duplicate, then out-of-order/closed bucket, and any ignored tick leaves state untouched. `AggregationConfig::new(periods)` defaults to UTC with no session; `with_timezone` and `with_session` configure calendar buckets and tick filtering.
+
 ## Excuses to reject
 
 | Thought | Reality |
@@ -172,3 +204,4 @@ Before claiming a KLineGP task is done:
 - Custom overlay registration is unavailable; `export_svg` produces scene-level SVG only.
 - Time labels, crosshair bubbles, tooltip times and suffixes use a chart-level `ChartTimeZone` resolved at each timestamp: set `ChartConfig.time_zone`, call `view.set_time_zone(zone, cx)` in GPUI or `TuiApp::set_time_zone(zone)` in the TUI. Fixed UTC offsets work by default; IANA zones and daylight saving time require the opt-in `iana-timezone` feature (or a host `TimeZoneResolver`), and a DST fall-back can repeat a local label. Neither renderer adds an interactive time zone selector or CLI flag, and `Bar.ts` stays UTC milliseconds. See `references/axes-and-formatting.md` and `references/api-view.md`.
 - Workspace snapshots use versioned `workspace_store` v2 JSON (v1 still reads and is written back as v2); `capture_workspace(&view)` returns `Result<WorkspaceEnvelope, WorkspaceError>`, and custom resolvers fail with `WorkspaceError::UnsupportedTimeZone`.
+- Tick aggregation lives in the separate headless `klinegp-agg` crate: no built-in trading calendar or holidays, no network feed, no persistence and no `Series` writes. `TradingSession` only filters tick timestamps, `Day1` is a fixed 24-hour UTC bucket, and IANA/DST calendar buckets need the optional `iana-timezone` feature; turnover is non-negative and non-NaN but extreme finite inputs can overflow to `+inf`. See `references/aggregation.md`.

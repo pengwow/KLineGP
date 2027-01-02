@@ -2,10 +2,11 @@
 
 KLineGP is a high-performance, Rust-native financial charting engine with GPUI and terminal TUI renderers. It is a library that you embed in your own app: the host owns the window or terminal, the data, and the layout, while KLineGP supplies the chart view, indicators, drawing tools, and scene construction.
 
-The workspace contains five crates:
+The workspace contains six crates:
 
 - `klinegp` — the unified facade. It re-exports the core and GPUI layers and provides versioned Overlay JSON persistence.
 - `klinegp-core` — the pure computation kernel: data, coordinates, indicators, drawing tools, and scene construction. It has no GPUI dependency and can be used on its own for data, indicators, and scene work.
+- `klinegp-agg` — the independent tick-to-OHLCV aggregation crate: `TradeTick` input, multi-period `Period` buckets, optional time-zone/DST calendar boundaries and seeded history. It depends only on `klinegp-core` and has no GPUI, TUI or network dependency; see [Tick Aggregation](https://pengwow.github.io/KLineGP/guide/aggregation.html).
 - `klinegp-gpui` — the GPUI 0.3 adapter: offscreen preparation, painting, text caching, and input adaptation.
 - `klinegp-tui` — the ratatui rasterizer for shared core scenes (truecolor/256/16/mono palettes and Braille sub-cell geometry), plus an optional `app` feature with platform-neutral terminal state, keyboard actions, and synthetic tick playback shared by the native CLI and browser demo.
 - `klinegp-cli` — the native terminal loop installed as the `klinegp` binary, with CSV/synthetic input and `--once` / `--ansi` snapshots.
@@ -33,7 +34,9 @@ For data, indicators, and scene construction without GPUI, depend on `klinegp-co
 klinegp-core = "0.9.0"
 ```
 
-API reference: [docs.rs/klinegp](https://docs.rs/klinegp) and [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Version history: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
+For tick-to-OHLCV aggregation independent of the renderers, depend on `klinegp-agg = "0.9.0"`; enable its `iana-timezone` feature when calendar buckets should follow IANA zones and DST rules. See [Tick Aggregation](https://pengwow.github.io/KLineGP/guide/aggregation.html).
+
+API reference: [docs.rs/klinegp](https://docs.rs/klinegp), [docs.rs/klinegp-core](https://docs.rs/klinegp-core) and [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg). Version history: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 
 ## The first window
 

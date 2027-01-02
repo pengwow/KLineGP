@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-KLineGP is a high-performance, Rust-native financial charting library with two rendering targets: GPUI for desktop applications and a TUI for terminals. `klinegp-core` handles data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` provides offscreen preparation, painting, text caching, and input adaptation for GPUI 0.3; `klinegp` is the unified facade with versioned Overlay JSON persistence; `klinegp-tui` rasterizes the same core scenes for terminals and, with its optional `app` feature, holds the platform-neutral terminal state and input shared by the native `klinegp-cli` binary and the browser demo.
+KLineGP is a high-performance, Rust-native financial charting library with two rendering targets: GPUI for desktop applications and a TUI for terminals. `klinegp-core` handles data, coordinates, indicators, drawing tools, and scene construction; `klinegp-gpui` provides offscreen preparation, painting, text caching, and input adaptation for GPUI 0.3; `klinegp` is the unified facade with versioned Overlay JSON persistence; `klinegp-tui` rasterizes the same core scenes for terminals and, with its optional `app` feature, holds the platform-neutral terminal state and input shared by the native `klinegp-cli` binary and the browser demo; `klinegp-agg` is an independent crate that aggregates trade ticks into multi-period OHLCV bars.
 
 The library is embedded in a host application that owns the window or terminal and supplies market data through `Series`, `DataLoader`, and `Tick`. The in-repo Web, desktop, and terminal previews render the same Rust chart semantics with deterministic synthetic data; none of them connects to a market feed or includes a full trading terminal.
 
@@ -29,6 +29,7 @@ The Web preview is a static GPUI Web/WebAssembly build for desktop browsers with
 - **Time zones:** a chart-level `ChartTimeZone` (fixed offset, host `TimeZoneResolver`, or the opt-in `iana-timezone` feature with bundled tzdb and DST rules) resolves axis labels, crosshair bubbles, tooltip times and `TimeLabelContext.timezone` per timestamp. `DisplayOptions` remains `Copy` and keeps `show_timezone_suffix`; GPUI and TUI expose `time_zone()` / `set_time_zone()` without an interactive time zone picker. Default builds add no time zone dependency.
 - **Host integration:** multiple independent Y axes, English/Chinese UI, dark/light themes, injectable tick and tooltip formatters, chart events, hotkeys, and SVG export of the solved scene.
 - **Data and scale:** closed and forming bars, asynchronous history loading through `DataLoader`, tick merging through `push_tick`, four LOD levels, and 64-bar block summaries for large series.
+- **Tick aggregation:** the optional `klinegp-agg` crate turns `TradeTick` trades into multi-period OHLCV bars with fixed UTC-aligned or calendar buckets, a `ChartTimeZone` (UTC by default, fixed offsets, or IANA/DST via the `iana-timezone` feature), deterministic issue reporting, seeded history and snapshots. It is headless: no trading calendar, network feed, persistence or `Series` writes.
 - **Terminal charts:** `klinegp-tui` maps shared core scenes to `ratatui-core` buffers with truecolor/256/16/mono palettes, CJK-aware text and mono shape redundancy; `klinegp-cli` adds a two-pane chart, synthetic/CSV input, keyboard pan/zoom/follow/reset, a keyboard crosshair with legend values and tooltips, read-only pointer hover and overlay selection, playback/speed/theme/period/reset controls, and `--once`/`--ansi` snapshots. Hosts can pass read-only Overlays and Markers via `replace_overlays`/`replace_markers` and push updates with `apply_tick`/`apply_bar`. The TUI renders and hit-tests multi-pane markers with `Bubble`/`Dot`/`Flag` shapes and palette or custom RGBA colours from the shared core scene; fixed marker detail cards, keyboard marker navigation and `ChartLinkGroup` linking are GPUI-only, and `marker_store` is a host-side persistence facade. Overlays and markers remain host-owned: editing, parameter dialogs and built-in live feeds are not supported.
 - **Persistence:** versioned `overlay_store` v2 JSON for Overlays (reading v1), `marker_store` v1 JSON for event markers, and `workspace_store` v2 snapshots for Overlays, indicators, panes/Y axes, chart style, display options, the chart time zone and theme overrides with `Strict`/`SkipUnknown` atomic restore (v1 documents still read and map to a fixed zone); all reject unknown versions and duplicate ids.
 
@@ -54,6 +55,12 @@ For data, indicators, and scene construction without GPUI, depend on `klinegp-co
 cargo add klinegp-core
 ```
 
+For trade-tick aggregation without either renderer, depend on `klinegp-agg = "0.9.0"`; enable `iana-timezone` for IANA zones and DST:
+
+```sh
+cargo add klinegp-agg
+```
+
 For terminal rendering without GPUI, depend on `klinegp-tui = "0.9.0"`. Its default build is a pure `ratatui-core` rasterizer; enable `app` for the platform-neutral terminal state, keyboard actions, and synthetic tick playback:
 
 ```sh
@@ -65,7 +72,7 @@ cargo add klinegp-tui
 klinegp-tui = { version = "0.9.0", features = ["app"] }
 ```
 
-API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui). [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.101.0` (edition 2024, including rustfmt and clippy).
+API documentation: [docs.rs/klinegp](https://docs.rs/klinegp) / [docs.rs/klinegp-core](https://docs.rs/klinegp-core) / [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg) / [docs.rs/klinegp-tui](https://docs.rs/klinegp-tui). [rust-toolchain.toml](rust-toolchain.toml) pins Rust `1.101.0` (edition 2024, including rustfmt and clippy).
 
 ### Terminal CLI
 
@@ -99,7 +106,7 @@ See [klinegp-cli/README.md](crates/klinegp-cli/README.md) and [klinegp-tui/READM
 ## Documentation
 
 - **Docs center:** [English](https://pengwow.github.io/KLineGP/) · [简体中文](https://pengwow.github.io/KLineGP/zh/)
-- **Guides:** [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html) · [Embedding](https://pengwow.github.io/KLineGP/guide/embedding.html) · [Capabilities](https://pengwow.github.io/KLineGP/guide/capabilities.html) · [Performance](https://pengwow.github.io/KLineGP/guide/performance.html) · [Web Demo](https://pengwow.github.io/KLineGP/guide/web-demo.html)
+- **Guides:** [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html) · [Embedding](https://pengwow.github.io/KLineGP/guide/embedding.html) · [Capabilities](https://pengwow.github.io/KLineGP/guide/capabilities.html) · [Tick Aggregation](https://pengwow.github.io/KLineGP/guide/aggregation.html) · [Performance](https://pengwow.github.io/KLineGP/guide/performance.html) · [Web Demo](https://pengwow.github.io/KLineGP/guide/web-demo.html)
 - **Previews:** [Full Web Demo](https://pengwow.github.io/KLineGP/preview-web/) · [Web preview guide](demo/preview-web/README.md) · [Desktop preview guide](demo/preview-desktop/README.md)
 - **Project records:** [CHANGELOG.md](CHANGELOG.md) · [benchmark notes](docs/benchmark.md) · [release guide](docs/releasing.md) · [LICENSE](LICENSE)
 
