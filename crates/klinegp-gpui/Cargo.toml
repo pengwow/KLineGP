@@ -15,6 +15,11 @@ categories.workspace = true
 [lints]
 workspace = true
 
+[[example]]
+name = "iana_timezone"
+path = "examples/iana_timezone.rs"
+required-features = ["iana-timezone"]
+
 [features]
 default = []
 # 仅测试用：开启 GPUI 的 TestAppContext 支持以运行 tests/element_events.rs。
