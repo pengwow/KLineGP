@@ -25,7 +25,7 @@ Wenn Sie beim Upgrade ein oder mehrere Minor-Releases überspringen, lesen Sie a
 
 ## Neuerungen in 0.10.0
 
-0.10.0 ergänzt das optionale Crate `klinegp-agg` für die Aggregation von Handels-Ticks zu mehrperiodigen OHLCV-Balken. Es ist ein eigenständiges Crate, das neben den bestehenden veröffentlicht wird; die bestehenden Crates behalten ihre öffentlichen APIs und ihr Verhalten ohne brechende Änderungen, sodass ein Upgrade von `0.9.0` keine Quellcode-Änderungen erfordert. Um Ticks zu aggregieren, fügen Sie `klinegp-agg = "0.9.0"` hinzu und lesen [Tick-Aggregation](aggregation.md); Installations-Pins für das aktuelle Release stehen unter [Erste Schritte](getting-started.md). Die Workspace-Version wechselt von `0.9.0` auf `0.10.0` durch den Release-Ablauf und nicht durch Handänderungen.
+0.10.0 ergänzt das optionale Crate `klinegp-agg` für die Aggregation von Handels-Ticks zu mehrperiodigen OHLCV-Balken. Es ist ein eigenständiges Crate, das neben den bestehenden veröffentlicht wird; die bestehenden Crates behalten ihre öffentlichen APIs und ihr Verhalten ohne brechende Änderungen, sodass ein Upgrade von `0.9.0` keine Quellcode-Änderungen erfordert. Um Ticks zu aggregieren, fügen Sie `klinegp-agg` hinzu und lesen [Tick-Aggregation](aggregation.md); Installations-Pins für das aktuelle Release stehen unter [Erste Schritte](getting-started.md). Die Workspace-Version wechselt von `0.9.0` auf `0.10.0` durch den Release-Ablauf und nicht durch Handänderungen.
 
 ## Brechende Änderungen und Neuerungen in 0.9.0
 

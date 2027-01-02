@@ -25,7 +25,7 @@ KLineGP 遵循语义化版本（SemVer）。当前版本是 `0.9.0`；首个公�
 
 ## 0.10.0 的新增
 
-0.10.0 增加了可选的 `klinegp-agg` crate，用于将逐笔成交聚合为多周期 OHLCV bar。它是一个与现有 crate 一同发布的独立 crate；现有 crate 保持其公开 API 与行为不变，因此从 `0.9.0` 升级无需任何源码改动。如需聚合逐笔成交，请添加 `klinegp-agg = "0.9.0"` 并阅读[逐笔聚合](aggregation.md)；当前发布版本的安装 pin 见[快速开始](getting-started.md)。工作区版本从 `0.9.0` 变为 `0.10.0` 由发布流程处理，而不是手工编辑。
+0.10.0 增加了可选的 `klinegp-agg` crate，用于将逐笔成交聚合为多周期 OHLCV bar。它是一个与现有 crate 一同发布的独立 crate；现有 crate 保持其公开 API 与行为不变，因此从 `0.9.0` 升级无需任何源码改动。如需聚合逐笔成交，请添加 `klinegp-agg` 并阅读[逐笔聚合](aggregation.md)；当前发布版本的安装 pin 见[快速开始](getting-started.md)。工作区版本从 `0.9.0` 变为 `0.10.0` 由发布流程处理，而不是手工编辑。
 
 ## 0.9.0 的兼容性变更与新增
 

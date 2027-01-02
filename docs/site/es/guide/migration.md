@@ -25,7 +25,7 @@ Cuando omitas una o más versiones menores durante una actualización, lee cada 
 
 ## Añadido en 0.10.0
 
-0.10.0 añade el crate opcional `klinegp-agg` para la agregación de ticks de negociación en barras OHLCV multiperiodo. Es un crate independiente publicado junto a los existentes; los crates existentes no tienen cambios disruptivos y conservan sus API públicas y su comportamiento, por lo que actualizar desde `0.9.0` no requiere cambios en el código fuente. Para agregar ticks, añade `klinegp-agg = "0.9.0"` y lee [Agregación de ticks](aggregation.md); los pines de instalación de la versión actual están en [Primeros pasos](getting-started.md). La versión del espacio de trabajo pasa de `0.9.0` a `0.10.0` mediante el flujo de publicación, no con ediciones manuales.
+0.10.0 añade el crate opcional `klinegp-agg` para la agregación de ticks de negociación en barras OHLCV multiperiodo. Es un crate independiente publicado junto a los existentes; los crates existentes no tienen cambios disruptivos y conservan sus API públicas y su comportamiento, por lo que actualizar desde `0.9.0` no requiere cambios en el código fuente. Para agregar ticks, añade `klinegp-agg` y lee [Agregación de ticks](aggregation.md); los pines de instalación de la versión actual están en [Primeros pasos](getting-started.md). La versión del espacio de trabajo pasa de `0.9.0` a `0.10.0` mediante el flujo de publicación, no con ediciones manuales.
 
 ## Cambios incompatibles y novedades en 0.9.0
 

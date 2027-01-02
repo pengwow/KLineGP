@@ -25,7 +25,7 @@ When skipping one or more minor releases during an upgrade, read every interveni
 
 ## Additions in 0.10.0
 
-0.10.0 adds the optional `klinegp-agg` crate for trade-tick to multi-period OHLCV bar aggregation. It is an independent crate published alongside the existing ones; the existing crates keep their public APIs and behavior, so upgrading from `0.9.0` requires no source changes. To aggregate ticks, add `klinegp-agg = "0.9.0"` and read [Tick Aggregation](aggregation.md); install pins for the current release live in [Getting Started](getting-started.md). The workspace version moves from `0.9.0` to `0.10.0` through the release flow rather than hand edits.
+0.10.0 adds the optional `klinegp-agg` crate for trade-tick to multi-period OHLCV bar aggregation. It is an independent crate published alongside the existing ones; the existing crates keep their public APIs and behavior, so upgrading from `0.9.0` requires no source changes. To aggregate ticks, add `klinegp-agg` and read [Tick Aggregation](aggregation.md); install pins for the current release live in [Getting Started](getting-started.md). The workspace version moves from `0.9.0` to `0.10.0` through the release flow rather than hand edits.
 
 ## Breaking changes and additions in 0.9.0
 

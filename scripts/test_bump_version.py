@@ -142,6 +142,89 @@ class ReadmeVersionTests(unittest.TestCase):
         self.assertEqual(updated.replace("0.4.0", "0.3.0"), text)
 
 
+def version_section(text: str, version: str) -> str:
+    """Return the release section whose heading names ``version``."""
+    match = re.search(
+        rf"(?ms)^## [^\n]*{re.escape(version)}[^\n]*\n.*?(?=^## |\Z)", text
+    )
+    if match is None:
+        raise AssertionError(f"no release section for {version}")
+    return match.group(0)
+
+
+class ConsecutiveReleaseBumpTests(unittest.TestCase):
+    @staticmethod
+    def bump_versions() -> tuple[str, str, str]:
+        old = bump_version.workspace_version(
+            (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        )
+        middle = bump_version.bump_semver(old, "minor")
+        new = bump_version.bump_semver(middle, "minor")
+        return old, middle, new
+
+    def test_consecutive_readme_bumps_succeed_for_every_readme(self) -> None:
+        old, middle, new = self.bump_versions()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for relative in bump_version.README_FILES:
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / relative, target)
+            for relative in bump_version.README_FILES:
+                path = root / relative
+                first = bump_version.replace_readme_versions(
+                    path.read_text(encoding="utf-8"), relative, old, middle
+                )
+                second = bump_version.replace_readme_versions(
+                    first, relative, middle, new
+                )
+                self.assertIn(new, second)
+                for line in second.splitlines():
+                    if bump_version._is_history_line(line):
+                        continue
+                    self.assertNotIn(middle, line, f"{relative}: {line}")
+
+    def test_migration_release_history_is_not_rewritten_by_later_bumps(self) -> None:
+        old, middle, new = self.bump_versions()
+        relative_paths = ["docs/site/guide/migration.md"] + [
+            f"docs/site/{locale}/guide/migration.md"
+            for locale in bump_version.DOCS_LOCALE_DIRS
+            if locale
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = []
+            for relative in relative_paths:
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / relative, target)
+                paths.append(target)
+            originals = {
+                path: version_section(path.read_text(encoding="utf-8"), "0.10.0")
+                for path in paths
+            }
+
+            first = bump_version.docs_version_updates(root, old, middle)
+            for path in paths:
+                self.assertIn(path, first)
+                path.write_text(first[path], encoding="utf-8")
+                self.assertEqual(
+                    version_section(first[path], "0.10.0"),
+                    originals[path],
+                    f"{path}: 0.10.0 history rewritten by {old} -> {middle}",
+                )
+
+            second = bump_version.docs_version_updates(root, middle, new)
+            for path in paths:
+                section = version_section(second[path], "0.10.0")
+                self.assertNotIn('klinegp-agg = "', section)
+                self.assertEqual(
+                    section,
+                    originals[path],
+                    f"{path}: 0.10.0 history rewritten by {middle} -> {new}",
+                )
+
+
 class PinReplacementTests(unittest.TestCase):
     def test_replace_klinegp_pins_covers_facade_core_and_agg_only(self) -> None:
         text = (
