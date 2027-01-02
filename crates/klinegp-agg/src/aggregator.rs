@@ -2,7 +2,7 @@
 
 use klinegp_core::{Bar, Period};
 
-use crate::calendar::bucket_start_utc;
+use crate::calendar::bucket_start;
 use crate::config::{AggregationConfig, AggregationConfigError, validate_periods};
 use crate::tick::{
     AggregationBatch, ClosedBar, PeriodUpdate, TickDisposition, TickIssue, TradeTick,
@@ -82,7 +82,7 @@ impl TickAggregator {
         let buckets: Vec<i64> = self
             .periods
             .iter()
-            .map(|state| bucket_start_utc(state.period, tick.ts_ms))
+            .map(|state| bucket_start(state.period, tick.ts_ms, &self.config.timezone))
             .collect();
 
         if self

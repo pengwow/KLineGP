@@ -348,7 +348,7 @@ fn utc_calendar_periods_align() {
     });
     assert_eq!(bar_ts(&batch, year2), 1_704_067_200_000);
 
-    // 2024-03-08 12:00 UTC: a two-week span starts on 2024-02-26.
+    // 2024-03-08 00:00 UTC: a two-week span starts on 2024-02-26.
     let mut agg = aggregator(&periods);
     let batch = agg.push(tick(1_709_856_000_000, 10.0, 1.0));
     assert_eq!(batch.issued, TickDisposition::Applied);
