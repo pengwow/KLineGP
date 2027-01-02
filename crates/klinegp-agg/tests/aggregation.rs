@@ -236,6 +236,75 @@ fn empty_buckets_are_skipped() {
 }
 
 #[test]
+fn extreme_timestamps_do_not_panic() {
+    let mut agg = aggregator(&[Period::Min1]);
+    let first = agg.push(tick(i64::MIN, 10.0, 1.0));
+    assert_eq!(first.issued, TickDisposition::Applied);
+    assert_eq!(first.updates.len(), 1);
+    assert_eq!(first.updates[0].bar.ts, i64::MIN);
+    assert_eq!(first.updates[0].closed, None);
+    assert_eq!(first.updates[0].turnover, 10.0);
+    assert_eq!(agg.snapshot(Period::Min1).map(|bar| bar.ts), Some(i64::MIN));
+
+    let second = agg.push(tick(i64::MAX, 11.0, 2.0));
+    assert_eq!(second.issued, TickDisposition::Applied);
+    assert_eq!(second.updates.len(), 1);
+    let update = &second.updates[0];
+    let closed = update
+        .closed
+        .as_ref()
+        .expect("the i64::MIN bucket should close");
+    assert_eq!(closed.bar.ts, i64::MIN);
+    assert_eq!(closed.bar, bar(i64::MIN, 10.0, 10.0, 10.0, 10.0, 1.0));
+    assert_eq!(closed.turnover, 10.0);
+    assert_eq!(update.bar.ts, 9_223_372_036_854_720_000);
+    assert_eq!(
+        update.bar,
+        bar(9_223_372_036_854_720_000, 11.0, 11.0, 11.0, 11.0, 2.0)
+    );
+    assert_eq!(update.turnover, 22.0);
+}
+
+#[test]
+fn extreme_calendar_timestamps_do_not_panic() {
+    let periods = [
+        Period::Week1,
+        Period::Month1,
+        Period::Year1,
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Week,
+            span: u32::MAX,
+        }),
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Month,
+            span: u32::MAX,
+        }),
+        Period::Custom(PeriodSpec {
+            unit: PeriodUnit::Year,
+            span: u32::MAX,
+        }),
+    ];
+    for period in periods {
+        let mut agg = aggregator(&[period]);
+        let first = agg.push(tick(i64::MIN, 10.0, 1.0));
+        assert_eq!(first.issued, TickDisposition::Applied, "period {period:?}");
+        assert_eq!(first.updates.len(), 1);
+        assert_eq!(first.updates[0].bar.ts, i64::MIN, "period {period:?}");
+        assert_eq!(first.updates[0].closed, None);
+
+        let second = agg.push(tick(i64::MAX, 11.0, 2.0));
+        assert_eq!(second.issued, TickDisposition::Applied, "period {period:?}");
+        let update = &second.updates[0];
+        let closed = update
+            .closed
+            .as_ref()
+            .unwrap_or_else(|| panic!("period {period:?} should close the closed bucket"));
+        assert_eq!(closed.bar.ts, i64::MIN, "period {period:?}");
+        assert!(update.bar.ts > i64::MIN, "period {period:?}");
+    }
+}
+
+#[test]
 fn snapshot_returns_forming_bar_and_unknown_period_none() {
     let mut agg = aggregator(&[Period::Min1]);
     assert_eq!(agg.snapshot(Period::Min1), None);

@@ -55,6 +55,24 @@ fn invalid_ticks_are_ignored_without_state_change() {
         (
             TradeTick {
                 ts_ms: 60_000,
+                price: f64::INFINITY,
+                volume: 1.0,
+                turnover: None,
+            },
+            TickField::Price,
+        ),
+        (
+            TradeTick {
+                ts_ms: 60_000,
+                price: -1.0,
+                volume: 1.0,
+                turnover: None,
+            },
+            TickField::Price,
+        ),
+        (
+            TradeTick {
+                ts_ms: 60_000,
                 price: 1.0,
                 volume: f64::INFINITY,
                 turnover: None,
@@ -107,6 +125,16 @@ fn invalid_ticks_are_ignored_without_state_change() {
         agg.snapshot(Period::Min1),
         Some(bar(60_000, 10.0, 10.0, 10.0, 10.0, 2.0))
     );
+}
+
+#[test]
+fn zero_price_is_accepted_with_zero_turnover() {
+    let mut agg = aggregator(&[Period::Min1]);
+    let batch = agg.push(tick(60_000, 0.0, 2.0));
+    assert_eq!(batch.issued, TickDisposition::Applied);
+    assert_eq!(batch.updates.len(), 1);
+    assert_eq!(batch.updates[0].bar, bar(60_000, 0.0, 0.0, 0.0, 0.0, 2.0));
+    assert_eq!(batch.updates[0].turnover, 0.0);
 }
 
 #[test]

@@ -10,9 +10,9 @@ use klinegp_core::{Bar, Period};
 pub struct TradeTick {
     /// Trade time, UTC milliseconds.
     pub ts_ms: i64,
-    /// Trade price.
+    /// Trade price; must be finite and non-negative.
     pub price: f64,
-    /// Trade volume.
+    /// Trade volume; must be finite and non-negative.
     pub volume: f64,
     /// Trade turnover; `None` falls back to `price * volume`.
     pub turnover: Option<f64>,
@@ -22,7 +22,7 @@ pub struct TradeTick {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TickField {
-    /// Price is not finite.
+    /// Price is not finite or is negative.
     Price,
     /// Volume is not finite or is negative.
     Volume,
@@ -90,7 +90,7 @@ pub struct AggregationBatch {
 impl TradeTick {
     /// Returns the first invalid field in Price -> Volume -> Turnover order.
     pub(crate) fn invalid_field(&self) -> Option<TickField> {
-        if !self.price.is_finite() {
+        if !self.price.is_finite() || self.price < 0.0 {
             return Some(TickField::Price);
         }
         if !self.volume.is_finite() || self.volume < 0.0 {
