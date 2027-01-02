@@ -1,10 +1,10 @@
 # KLineGP 发布流程
 
-workspace 内的所有 crate 共用同一个版本；crates.io 发布清单是 `klinegp-core`、`klinegp-gpui`、`klinegp`、`klinegp-tui` 四个公开 crate（见 [`scripts/publish_crates.sh`](../scripts/publish_crates.sh)）；`klinegp-cli` 保持 `publish = false`，只作为仓库内二进制分发。发布由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 手动触发：GitHub → Actions → **Release** → **Run workflow**。
+workspace 内的所有 crate 共用同一个版本；crates.io 发布清单是 `klinegp-core`、`klinegp-agg`、`klinegp-gpui`、`klinegp`、`klinegp-tui` 五个公开 crate（见 [`scripts/publish_crates.sh`](../scripts/publish_crates.sh)）；`klinegp-cli` 保持 `publish = false`，只作为仓库内二进制分发。发布由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 手动触发：GitHub → Actions → **Release** → **Run workflow**。
 
 ## 一次性准备：crates.io Trusted Publishing
 
-0.1.0 已经由本地 `cargo publish` 首次发布。后续发布使用 crates.io Trusted Publishing（OIDC，短期 token，不在仓库里保存长期 `CARGO_REGISTRY_TOKEN`）。需要给 `klinegp-core`、`klinegp-gpui`、`klinegp` 三个已有 crate 各配置一次：
+0.1.0 已经由本地 `cargo publish` 首次发布。后续发布使用 crates.io Trusted Publishing（OIDC，短期 token，不在仓库里保存长期 `CARGO_REGISTRY_TOKEN`）。需要给 `klinegp-core`、`klinegp-gpui`、`klinegp` 三个已有 crate 各配置一次；`klinegp-agg` 与 `klinegp-tui` 需要先完成一次手动首次发布再配置（见下文）：
 
 1. 打开 <https://crates.io/crates/klinegp-core/settings>，进入 **Trusted Publishing** → **Add** → **GitHub**：
    - Repository owner：`pengwow`
@@ -16,6 +16,17 @@ workspace 内的所有 crate 共用同一个版本；crates.io 发布清单是 `
 
 如果这三个 crate 没有全部配置，认证步骤会在推送提交和 tag 之前失败，不会留下「已推送版本但没有发布」的状态。
 
+### `klinegp-agg` 的首次发布
+
+`klinegp-agg` 是 0.10.0 新增的公开 crate，依赖 `klinegp-core`。与 `klinegp-tui` 相同，crates.io 的 Trusted Publishing 只适用于已经发布过的 crate（首次发布需要 API token），所以它需要一次手动首次发布，之后才能加入 OIDC 流程：
+
+1. 先让 `klinegp-core` 的目标版本发布到 crates.io（`klinegp-agg` 依赖它）；从包含目标版本的 `main` 或 tag 检出代码。
+2. 在维护者本机终端执行 `cargo login`，按提示输入具有发布权限的 crates.io API token。不要把 token 写入仓库、聊天或 CI 日志。
+3. 在仓库根目录执行 `cargo publish -p klinegp-agg --locked`。
+4. 首次发布成功后，打开 <https://crates.io/crates/klinegp-agg/settings> → **Trusted Publishing**，按上面的字段（owner `pengwow`、repo `KLineGP`、workflow `release.yml`、environment 留空）添加配置。
+
+发布脚本把 `klinegp-agg` 排在 `klinegp-core` 之后、`klinegp-gpui` 之前：如果 agg 首次发布尚未完成，流程会先发布 `klinegp-core`，再在 `klinegp-agg` 处停住。补完上面四步后，用 `bump=keep` 重跑，已发布的 crate 会被跳过，继续后续 crate 并创建 GitHub Release。
+
 ### `klinegp-tui` 的首次发布
 
 `klinegp-tui` 是 0.5.0 新增的公开 crate。crates.io 的 Trusted Publishing 只适用于已经发布过的 crate（首次发布需要 API token），所以它需要一次手动首次发布，之后才能加入 OIDC 流程：
@@ -25,7 +36,7 @@ workspace 内的所有 crate 共用同一个版本；crates.io 发布清单是 `
 3. 在仓库根目录执行 `cargo publish -p klinegp-tui --locked`。
 4. 首次发布成功后，打开 <https://crates.io/crates/klinegp-tui/settings> → **Trusted Publishing**，按上面的字段（owner `pengwow`、repo `KLineGP`、workflow `release.yml`、environment 留空）添加配置。
 
-发布脚本把 `klinegp-tui` 排在最后：如果首次发布尚未完成，流程会先推送 tag 并发布前三个 crate，再在 `klinegp-tui` 处停住。补完上面四步后，用 `bump=keep` 重跑，已发布的 crate 会被跳过，随后创建 GitHub Release。
+发布脚本把 `klinegp-tui` 排在最后：如果首次发布尚未完成，流程会先推送 tag 并发布前四个 crate，再在 `klinegp-tui` 处停住。补完上面四步后，用 `bump=keep` 重跑，已发布的 crate 会被跳过，随后创建 GitHub Release。
 
 ## 触发参数
 
@@ -44,14 +55,14 @@ workspace 内的所有 crate 共用同一个版本；crates.io 发布清单是 `
 
 ## 一次成功运行会做什么
 
-1. 运行与 `ci.yml` 对应的检查：fmt、两套严格 clippy、workspace 测试、`gpui-test-support` feature 测试（使用 `--tests` 跑全部测试目标）、依赖守卫、发布脚本单测与文档站单元测试（`npm ci && npm run test:unit`）。
+1. 运行与 `ci.yml` 对应的检查：fmt、三套严格 clippy（workspace、`gpui-test-support`、`klinegp-agg` 的 `iana-timezone`）、workspace 测试、`gpui-test-support` feature 测试与 `klinegp-agg` 的 `iana-timezone` feature 测试（使用 `--tests` 跑全部测试目标）、依赖守卫、发布脚本单测与文档站单元测试（`npm ci && npm run test:unit`）。
    发布任务运行在 `ubuntu-latest`，并安装与主 CI 相同的 Linux 系统依赖；真实窗口与性能门禁仍只在固定的 macOS arm64 基线机上执行。
-2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-gpui` / `klinegp` / `klinegp-tui` / `klinegp-cli` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`、可选 `extra_notes`，并追加 release link），以及文档站的当前版本槽位（8 语种 `getting-started` / `environment` / `faq` / `migration` 的 `klinegp` / `klinegp-core` 安装 pin、`migration` 前 25 行当前版本 `` `x.y.z` ``、`skills/klinegp/SKILL.md` 的版本行与安装 pin，并通过 `node --input-type=module -e` 直接导入 `docs/site/scripts/ai-assets.mjs` 调用 `syncSkillReferences({ siteDir })` 重新生成提交的 `references/`）。若写盘或同步步骤失败，脚本会回滚所有已修改的版本、文档与 `skills/klinegp` 文件，不留下半递增状态。
+2. 按 `bump` 同步版本：`Cargo.toml` 的 `[workspace.package] version`、`klinegp-agg` / `klinegp-gpui` / `klinegp` / `klinegp-tui` / `klinegp-cli` 的内部 path 依赖 pin、README 的当前版本引用、`Cargo.lock`、`CHANGELOG.md`（在顶部插入 `## [x.y.z] - UTC 日期` 与基于提交生成的 `### Changes`、可选 `extra_notes`，并追加 release link），以及文档站的当前版本槽位（8 语种 `getting-started` / `environment` / `faq` / `aggregation` / `migration` 的 `klinegp` / `klinegp-core` / `klinegp-agg` 安装 pin、`migration` 前 25 行当前版本 `` `x.y.z` ``、`skills/klinegp/SKILL.md` 的版本行与安装 pin，并通过 `node --input-type=module -e` 直接导入 `docs/site/scripts/ai-assets.mjs` 调用 `syncSkillReferences({ siteDir })` 重新生成提交的 `references/`）。若写盘或同步步骤失败，脚本会回滚所有已修改的版本、文档与 `skills/klinegp` 文件，不留下半递增状态。
 3. `cargo metadata --locked` 校验锁文件，并在**版本递增之后**再次运行文档站 `npm run test:unit` 校验新 pin 与 `references/` 一致性（因为推送使用 `GITHUB_TOKEN` 不会触发后续 CI）。
 4. `patch` / `minor` / `major` 提交 `chore(release): vX.Y.Z` 并打 annotated tag `vX.Y.Z`；`keep` 不递增、不提交，缺少 tag 时为当前 HEAD 补打 tag。
 5. `cargo package --workspace --no-verify` 检查 workspace 各包都能打包。
 6. 用 Trusted Publishing 认证后推送 `main` 与 tag。
-7. 依次发布 `klinegp-core` → `klinegp-gpui` → `klinegp` → `klinegp-tui`（[`scripts/publish_crates.sh`](../scripts/publish_crates.sh)；crates.io 上已存在的版本会跳过）。`klinegp-tui` 必须已经完成首次发布并配置 Trusted Publishing。
+7. 依次发布 `klinegp-core` → `klinegp-agg` → `klinegp-gpui` → `klinegp` → `klinegp-tui`（[`scripts/publish_crates.sh`](../scripts/publish_crates.sh)；crates.io 上已存在的版本会跳过）。`klinegp-agg` 与 `klinegp-tui` 必须已经完成首次发布并配置 Trusted Publishing。
 8. 创建 GitHub Release：说明取上一个 tag 到 `vX.Y.Z^` 之间的提交标题、可选 `extra_notes` 与 compare 链接。
 
 > 推送使用 `GITHUB_TOKEN`；GitHub 不会为它触发的 push 再创建 CI run，所以发布 workflow 内部运行了与 CI 相同的检查。修改 `ci.yml` 的检查步骤时请同步修改 `release.yml`。
@@ -62,7 +73,7 @@ crates.io 的已发布版本不能覆盖（只能 yank），所以发布流程�
 
 - 在认证之前失败（检查、打包等）：远端没有变化，直接重跑即可。
 - 认证失败：提交 / tag 只留在临时 runner 上，远端没有变化；确认 Trusted Publishing 配置后重跑。
-- `klinegp-tui` 首次发布尚未完成：认证与前三个 crate 可能已经成功并推送 tag，发布在 `klinegp-tui` 处失败。按「`klinegp-tui` 的首次发布」完成手动发布并配置 Trusted Publishing，再用 `bump=keep` 重跑。
+- `klinegp-agg` / `klinegp-tui` 首次发布尚未完成：认证与前序 crate 可能已经成功并推送 tag，发布会在尚未完成首次发布的 crate 处失败（`klinegp-agg` 停在 `klinegp-core` 之后，`klinegp-tui` 停在最后）。按对应「首次发布」小节完成手动发布并配置 Trusted Publishing，再用 `bump=keep` 重跑。
 - 已推送提交与 tag、但某个 crate 发布失败（例如网络或限流）：选 `bump=keep` 重跑。已有 tag 时 `HEAD` 必须就是该 tag 的提交；如果版本已提交到 `main` 但还没有 tag，`bump=keep` 会在当前 `HEAD` 补打 tag 并继续。脚本会跳过已存在的 crate 版本，继续剩余 crate。
 - GitHub Release 创建失败：同样用 `bump=keep` 重跑；已经存在的 Release 会跳过。
 

@@ -13,7 +13,8 @@ export const SECTIONS = [
     id: 'features',
     slugs: [
       'capabilities', 'charts', 'indicators', 'custom-indicators', 'overlays',
-      'axes-and-formatting', 'events', 'markers', 'theming', 'interaction', 'terminal'
+      'axes-and-formatting', 'events', 'markers', 'theming', 'interaction', 'terminal',
+      'aggregation'
     ]
   },
   {

@@ -7,10 +7,11 @@ description: 安装 KLineGP，匹配固定的 Rust 与 GPUI 版本，运行第�
 
 KLineGP 是高性能的 Rust 原生金融图表引擎，提供 GPUI 与终端 TUI 两种渲染端。它是一个嵌入宿主应用的库：窗口或终端、数据和布局由宿主负责，KLineGP 提供图表视图、指标、画线工具与场景构建。
 
-工作区包含五个 crate：
+工作区包含六个 crate：
 
 - `klinegp`：统一门面，重导出 core 与 GPUI 适配层，并提供带版本号的 Overlay JSON 持久化。
 - `klinegp-core`：纯计算内核，负责数据、坐标、指标、画线工具与场景构建；不依赖 GPUI，可单独用于数据、指标或场景工作。
+- `klinegp-agg`：独立的逐笔转 OHLCV 聚合 crate：`TradeTick` 输入、多周期 `Period` 桶、可选的时区/DST 日历边界与预置历史。它只依赖 `klinegp-core`，不依赖 GPUI、TUI 或网络；见[逐笔聚合](aggregation.md)。
 - `klinegp-gpui`：GPUI 0.3 适配层，负责离屏准备、绘制、文本缓存与输入适配。
 - `klinegp-tui`：面向共享 core 场景的 ratatui 栅格化库，支持 truecolor/256/16/mono 调色板与盲文子格几何；可选的 `app` feature 提供平台无关的终端应用状态、键盘动作与合成 Tick 播放，供原生 CLI 与浏览器演示共用。
 - `klinegp-cli`：原生终端事件循环，安装为 `klinegp` 二进制；支持 CSV/合成数据与 `--once` / `--ansi` 单帧输出。
@@ -38,7 +39,9 @@ gpui = "=0.3.0"
 klinegp-core = "0.9.0"
 ```
 
-API 文档：[docs.rs/klinegp](https://docs.rs/klinegp) 与 [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。版本历史见 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
+如需独立于渲染端的逐笔转 OHLCV 聚合，依赖 `klinegp-agg = "0.9.0"`；当日历桶需要遵循 IANA 时区与 DST 规则时，启用其 `iana-timezone` feature。见[逐笔聚合](aggregation.md)。
+
+API 文档：[docs.rs/klinegp](https://docs.rs/klinegp)、[docs.rs/klinegp-core](https://docs.rs/klinegp-core) 与 [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg)。版本历史见 [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
 
 ## 第一个窗口
 

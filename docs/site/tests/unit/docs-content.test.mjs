@@ -489,6 +489,26 @@ const PAGES = {
       '--play', '--speed', '--theme', '--once', '--ansi', '30x12'
     ]
   },
+  aggregation: {
+    title: {
+      en: 'Tick Aggregation',
+      zh: '逐笔聚合',
+      ja: 'ティック集約',
+      ko: '틱 집계',
+      de: 'Tick-Aggregation',
+      fr: 'Agrégation des ticks',
+      es: 'Agregación de ticks',
+      'pt-br': 'Agregação de ticks'
+    },
+    tokens: [
+      'klinegp-agg', 'TradeTick', 'AggregationConfig', 'TradingSession', 'TickAggregator',
+      'AggregationBatch', 'PeriodUpdate', 'ClosedBar', 'TickIssue', 'TickDisposition',
+      'TickField', 'seed', 'snapshot', 'iana-timezone', 'Day1', 'Week1', 'Month1', 'Year1',
+      'Custom', 'with_timezone', 'with_session', 'is_open', 'push', 'NotTradingTime',
+      'OutOfOrder', 'Duplicate', 'InvalidTick', 'SeedError', 'AggregationConfigError',
+      'ChartTimeZone', 'Bar', 'Period'
+    ]
+  },
   'local-development': {
     title: {
       en: 'Local Development',

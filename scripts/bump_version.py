@@ -29,12 +29,14 @@ from pathlib import Path
 REPOSITORY_URL = "https://github.com/pengwow/KLineGP"
 CRATES = (
     "klinegp-core",
+    "klinegp-agg",
     "klinegp-gpui",
     "klinegp",
     "klinegp-tui",
     "klinegp-cli",
 )
 DEPENDENCY_PINS = {
+    "crates/klinegp-agg/Cargo.toml": {"klinegp-core"},
     "crates/klinegp-gpui/Cargo.toml": {"klinegp-core"},
     "crates/klinegp/Cargo.toml": {"klinegp-core", "klinegp-gpui"},
     "crates/klinegp-tui/Cargo.toml": {"klinegp-core"},
@@ -47,19 +49,26 @@ README_FILES = (
     "README.md",
     "README.zh-CN.md",
     "crates/klinegp-core/README.md",
+    "crates/klinegp-agg/README.md",
     "crates/klinegp-gpui/README.md",
     "crates/klinegp/README.md",
 )
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 DEPENDENCY_PIN = re.compile(
-    r'^(?P<name>klinegp(?:-core|-gpui|-tui|-cli)?) = \{ version = "(?P<version>[^"]+)", path = "[^"]+"(?:, [^}]*)? \}$',
+    r'^(?P<name>klinegp(?:-core|-agg|-gpui|-tui|-cli)?) = \{ version = "(?P<version>[^"]+)", path = "[^"]+"(?:, [^}]*)? \}$',
     re.MULTILINE,
 )
 HISTORY_MARKERS = ("verification record", "验证记录")
 
 # 文档站与 locales.mjs 的目录保持一致；安装 pin 与 SKILL 版本事实随版本递增自动同步。
 DOCS_LOCALE_DIRS = ("", "zh", "ja", "ko", "de", "fr", "es", "pt-br")
-DOCS_PIN_GUIDES = ("getting-started.md", "environment.md", "faq.md", "migration.md")
+DOCS_PIN_GUIDES = (
+    "getting-started.md",
+    "environment.md",
+    "faq.md",
+    "aggregation.md",
+    "migration.md",
+)
 SKILL_VERSION_LINE_RE = re.compile(r"(?m)^(- KLineGP version: `)[^`]+(`)$")
 
 
@@ -233,9 +242,10 @@ def insert_changelog_section(
 
 
 def replace_klinegp_pins(text: str, new: str) -> str:
-    # 只匹配 klinegp / klinegp-core 依赖声明，绝不触碰 gpui = "=x.y.z"。
+    # 只匹配 klinegp / klinegp-core / klinegp-agg 依赖声明；不触碰
+    # klinegp-tui / klinegp-cli，也绝不触碰 gpui = "=x.y.z"。
     return re.sub(
-        r'klinegp(-core)? = "\d+\.\d+\.\d+"',
+        r'klinegp(-core|-agg)? = "\d+\.\d+\.\d+"',
         lambda match: f'klinegp{match.group(1) or ""} = "{new}"',
         text,
     )

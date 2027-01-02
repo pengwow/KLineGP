@@ -142,6 +142,131 @@ class ReadmeVersionTests(unittest.TestCase):
         self.assertEqual(updated.replace("0.4.0", "0.3.0"), text)
 
 
+def version_section(text: str, version: str) -> str:
+    """Return the release section whose heading names ``version``."""
+    match = re.search(
+        rf"(?ms)^## [^\n]*{re.escape(version)}[^\n]*\n.*?(?=^## |\Z)", text
+    )
+    if match is None:
+        raise AssertionError(f"no release section for {version}")
+    return match.group(0)
+
+
+class ConsecutiveReleaseBumpTests(unittest.TestCase):
+    @staticmethod
+    def bump_versions() -> tuple[str, str, str]:
+        old = bump_version.workspace_version(
+            (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        )
+        middle = bump_version.bump_semver(old, "minor")
+        new = bump_version.bump_semver(middle, "minor")
+        return old, middle, new
+
+    def test_consecutive_readme_bumps_succeed_for_every_readme(self) -> None:
+        old, middle, new = self.bump_versions()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for relative in bump_version.README_FILES:
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / relative, target)
+            for relative in bump_version.README_FILES:
+                path = root / relative
+                first = bump_version.replace_readme_versions(
+                    path.read_text(encoding="utf-8"), relative, old, middle
+                )
+                second = bump_version.replace_readme_versions(
+                    first, relative, middle, new
+                )
+                self.assertIn(new, second)
+                for line in second.splitlines():
+                    if bump_version._is_history_line(line):
+                        continue
+                    self.assertNotIn(middle, line, f"{relative}: {line}")
+
+    def test_migration_release_history_is_not_rewritten_by_later_bumps(self) -> None:
+        old, middle, new = self.bump_versions()
+        relative_paths = ["docs/site/guide/migration.md"] + [
+            f"docs/site/{locale}/guide/migration.md"
+            for locale in bump_version.DOCS_LOCALE_DIRS
+            if locale
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = []
+            for relative in relative_paths:
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / relative, target)
+                paths.append(target)
+            originals = {
+                path: version_section(path.read_text(encoding="utf-8"), "0.10.0")
+                for path in paths
+            }
+
+            first = bump_version.docs_version_updates(root, old, middle)
+            for path in paths:
+                self.assertIn(path, first)
+                path.write_text(first[path], encoding="utf-8")
+                self.assertEqual(
+                    version_section(first[path], "0.10.0"),
+                    originals[path],
+                    f"{path}: 0.10.0 history rewritten by {old} -> {middle}",
+                )
+
+            second = bump_version.docs_version_updates(root, middle, new)
+            for path in paths:
+                section = version_section(second[path], "0.10.0")
+                self.assertNotIn('klinegp-agg = "', section)
+                self.assertEqual(
+                    section,
+                    originals[path],
+                    f"{path}: 0.10.0 history rewritten by {middle} -> {new}",
+                )
+
+
+class PinReplacementTests(unittest.TestCase):
+    def test_replace_klinegp_pins_covers_facade_core_and_agg_only(self) -> None:
+        text = (
+            'klinegp = "0.9.0"\n'
+            'klinegp-core = "0.9.0"\n'
+            'klinegp-agg = "0.9.0"\n'
+            'klinegp-tui = "0.9.0"\n'
+            'klinegp-cli = "0.9.0"\n'
+        )
+        updated = bump_version.replace_klinegp_pins(text, "0.10.0")
+        self.assertIn('klinegp = "0.10.0"', updated)
+        self.assertIn('klinegp-core = "0.10.0"', updated)
+        self.assertIn('klinegp-agg = "0.10.0"', updated)
+        self.assertIn('klinegp-tui = "0.9.0"', updated)
+        self.assertIn('klinegp-cli = "0.9.0"', updated)
+
+
+class DocsPinGuideTests(unittest.TestCase):
+    def test_docs_version_updates_aggregation_pin(self) -> None:
+        old = bump_version.workspace_version(
+            (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        )
+        new = bump_version.bump_semver(old, "minor")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "docs/site/guide/aggregation.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                "# Tick aggregation\n\n"
+                f'klinegp = "{old}"\n'
+                f'klinegp-core = "{old}"\n'
+                f'klinegp-agg = "{old}"\n',
+                encoding="utf-8",
+            )
+            updates = bump_version.docs_version_updates(root, old, new)
+            self.assertIn(path, updates)
+            updated = updates[path]
+            self.assertIn(f'klinegp-agg = "{new}"', updated)
+            self.assertIn(f'klinegp-core = "{new}"', updated)
+            self.assertIn(f'klinegp = "{new}"', updated)
+
+
 class EndToEndTests(unittest.TestCase):
     def test_bumps_manifests_docs_lock_and_changelog(self) -> None:
         old = bump_version.workspace_version((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
@@ -494,7 +619,7 @@ class PublishCratesTests(unittest.TestCase):
         assert match is not None
         self.assertEqual(
             match.group(1).split(),
-            ["klinegp-core", "klinegp-gpui", "klinegp", "klinegp-tui"],
+            ["klinegp-core", "klinegp-agg", "klinegp-gpui", "klinegp", "klinegp-tui"],
         )
 
     def test_release_workflow_documents_tui_initial_publish(self) -> None:
@@ -503,6 +628,59 @@ class PublishCratesTests(unittest.TestCase):
         self.assertIn("klinegp-tui", header)
         self.assertIn("首次发布", header)
         self.assertIn("cargo publish -p klinegp-tui --locked", header)
+
+    def test_release_workflow_documents_agg_initial_publish(self) -> None:
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        header = text.split("name: Release", 1)[0]
+        self.assertIn("klinegp-agg", header)
+        self.assertIn("cargo publish -p klinegp-agg --locked", header)
+
+    def test_release_tooling_registers_klinegp_agg_everywhere(self) -> None:
+        self.assertEqual(
+            bump_version.CRATES,
+            (
+                "klinegp-core",
+                "klinegp-agg",
+                "klinegp-gpui",
+                "klinegp",
+                "klinegp-tui",
+                "klinegp-cli",
+            ),
+        )
+        self.assertEqual(
+            bump_version.DEPENDENCY_PINS.get("crates/klinegp-agg/Cargo.toml"),
+            {"klinegp-core"},
+        )
+        self.assertIn("crates/klinegp-agg/README.md", bump_version.README_FILES)
+        self.assertIn("aggregation.md", bump_version.DOCS_PIN_GUIDES)
+        releasing = (ROOT / "docs/releasing.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "`klinegp-core`、`klinegp-agg`、`klinegp-gpui`、`klinegp`、`klinegp-tui`",
+            releasing,
+        )
+
+    def test_workflows_guard_klinegp_agg_feature_tests_and_dependencies(self) -> None:
+        for relative in (".github/workflows/ci.yml", ".github/workflows/release.yml"):
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn("Clippy agg IANA timezone feature", text, relative)
+            self.assertIn(
+                "cargo clippy -p klinegp-agg --features iana-timezone --all-targets -- -D warnings",
+                text,
+                relative,
+            )
+            self.assertIn("Agg IANA timezone feature tests", text, relative)
+            self.assertIn(
+                "cargo test -p klinegp-agg --features iana-timezone --tests",
+                text,
+                relative,
+            )
+            self.assertIn("klinegp-agg must only depend on klinegp-core", text, relative)
+            self.assertIn("default klinegp-agg must not depend on jiff", text, relative)
+            self.assertIn(
+                "cargo tree -p klinegp-agg --edges normal --depth 1",
+                text,
+                relative,
+            )
 
     def test_release_workflow_runs_on_linux_with_ci_dependencies(self) -> None:
         text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")

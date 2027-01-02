@@ -18,6 +18,10 @@ Each release section below is a permanent record grouped by the version that int
 
 When skipping one or more minor releases during an upgrade, read every intervening section in order so no dependency, enum or struct migration step is missed.
 
+## Additions in 0.10.0
+
+0.10.0 adds the optional `klinegp-agg` crate for trade-tick to multi-period OHLCV bar aggregation. It is an independent crate published alongside the existing ones; the existing crates keep their public APIs and behavior, so upgrading from `0.9.0` requires no source changes. To aggregate ticks, add `klinegp-agg` and read [Tick Aggregation](https://pengwow.github.io/KLineGP/guide/aggregation.html); install pins for the current release live in [Getting Started](https://pengwow.github.io/KLineGP/guide/getting-started.html). The workspace version moves from `0.9.0` to `0.10.0` through the release flow rather than hand edits.
+
 ## Breaking changes and additions in 0.9.0
 
 0.9.0 is the market-time release: time zones move from `DisplayOptions` to a chart-level `ChartTimeZone` resolved at each timestamp, with optional IANA/DST support. As a pre-1.0 minor release it contains source-level and wire-format changes; upgrading from `0.8.0` requires these updates:
