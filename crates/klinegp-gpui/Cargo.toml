@@ -15,13 +15,21 @@ categories.workspace = true
 [lints]
 workspace = true
 
+[[example]]
+name = "iana_timezone"
+path = "examples/iana_timezone.rs"
+required-features = ["iana-timezone"]
+
 [features]
+default = []
 # 仅测试用：开启 GPUI 的 TestAppContext 支持以运行 tests/element_events.rs。
 # 默认关闭，生产依赖树不启用 gpui/test-support。
 gpui-test-support = ["gpui/test-support"]
 # 仅 P17A 可选 present/vsync 探针使用：启用 GPUI profiler 读取帧信号/提交时间戳。
 # 默认构建与 P7/P8/P10 门禁不启用该 feature，不改变生产/门禁依赖与输出。
 p17-present-probe = ["gpui/profiler"]
+# 可选 IANA 时区/DST 解析（jiff 内置 tzdb）；默认关闭，开启后透传到 core。
+iana-timezone = ["klinegp-core/iana-timezone"]
 
 [dependencies]
 klinegp-core = { version = "0.8.0", path = "../klinegp-core" }

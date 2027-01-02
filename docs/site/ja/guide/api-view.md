@@ -225,9 +225,9 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 | 関数 | 動作 |
 |---|---|
-| `capture_workspace(&view) -> WorkspaceEnvelope` | Overlays（ネストされた v2 形式）、インジケーター、ペインレイアウトと Y 軸、`chart_style`、`display`、`theme_overrides` をキャプチャします。データ、ビューポート、選択、アクティブなツール、マーカーのインタラクション、ロケール、ホットキー、ウィンドウ構造は除外されます。 |
-| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | `WorkspaceError` を使った厳密な JSON ラウンドトリップ。`WORKSPACE_FORMAT_VERSION = 1`。 |
-| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | `RestoreReport` を返すアトミックな復元。`RestoreStrategy::Strict` はすべての不整合を拒否し、`SkipUnknown` は未登録のカスタムインジケーターのみをスキップして `skipped_indicators` に報告します。失敗はビューを変更しません。 |
+| `capture_workspace(&view) -> Result<WorkspaceEnvelope, WorkspaceError>` | Overlays（ネストされた v2 形式）、インジケーター、ペインレイアウトと Y 軸、`chart_style`、`display`、`time_zone`、`theme_overrides` をキャプチャします。データ、ビューポート、選択、アクティブツール、マーカー操作、ロケール、ホットキー、ウィンドウ構造は含みません。固定ゾーンは `WorkspaceTimeZone::Fixed`、IANA 識別子を持つリゾルバーは `WorkspaceTimeZone::Iana` として保存され、その他のカスタムリゾルバーは `WorkspaceError::UnsupportedTimeZone` を返します。 |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | `WorkspaceError` を使った厳密な JSON ラウンドトリップ。`WORKSPACE_FORMAT_VERSION = 2`。v2 文書は `time_zone` を `{"kind":"fixed","offset_minutes":480}` または `{"kind":"iana","identifier":"Asia/Shanghai"}` として保存し、`display` から `timezone_minutes` を除きます。v1 文書（`display.timezone_minutes`）は引き続き読み込め、固定ゾーンへ対応付けて `show_timezone_suffix` を保持し、v2 として書き出されます。v2 の IANA ゾーンを読むには `iana-timezone` feature が必要です。 |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | `RestoreReport` を返すアトミックな復元。すべての検証に合格した後にのみ、キャプチャしたチャートのタイムゾーンと表示オプションを設定します。`RestoreStrategy::Strict` はすべての不整合を拒否し、`SkipUnknown` は未登録のカスタムインジケーターだけをスキップして `skipped_indicators` に報告します。`UnsupportedTimeZone`（カスタムリゾルバー、feature 無効、空または未知の IANA 識別子）や `InvalidDisplay { field, reason }`（v1 の `timezone_minutes`、v2 の `time_zone.offset_minutes`）などの失敗はビューを変更しません。 |
 
 成功した復元は選択、アクティブなツール、パラメーターダイアログ、スタイル入力、マーカーのホバー/ピン、クロスヘア、インタラクションの一時状態、編集履歴をクリアし、保留中のテキスト編集を `OverlayTextEditClosed { committed: false }` でキャンセルし、シリーズデータ、ビューポート、自動追従、ベーステーマ、ロケール、ホットキー、ホストのマーカーを保持します。
 
@@ -268,8 +268,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `clear_theme_overrides(cx)` | すべての上書きをクリアしベーステーマを復元します。 |
 | `locale()` | 現在の UI 言語。 |
 | `set_locale(locale, cx)` | UI 言語を切り替え、開いているパラメーターダイアログを再翻訳し、テキスト/シーンキャッシュをクリアします。 |
-| `display_options()` | グローバルの表示オプション：価格精度、出来高精度、桁区切り、末尾ゼロの折り畳み、タイムゾーンオフセット、tooltip 接尾辞。銘柄ごとの上書きは `symbol_meta()` で取得します。 |
-| `set_display_options(options, cx)` | 表示オプションを置き換えます。同じ値なら `false` を返します。 |
+| `display_options()` | グローバルの表示オプション：価格精度、出来高精度、桁区切り、末尾ゼロの折り畳み、tooltip 接尾辞。銘柄ごとの上書きは `symbol_meta()` で取得します。 |
+| `set_display_options(options, cx)` | 表示オプションを置き換えます。同じ値なら `false` を返します。0.9.0 以降タイムゾーンは表示オプションに含まれないため `set_time_zone` を使用してください。 |
+| `time_zone()` | 現在のチャート単位の `ChartTimeZone`（既定は `Fixed(TimeZoneOffset::UTC)`）。 |
+| `set_time_zone(zone, cx)` | チャート単位のタイムゾーンを置き換えます。同じ値なら `false`（固定オフセットは値で、リゾルバーは `Arc::ptr_eq` で比較）。実際に変わると Scene キャッシュを無効化し、`ui_revision` を増やして通知します。Entity を再構築せず、データ、インジケーター、Overlay、選択、ビューポート、数値フォーマットも変えません。 |
 | `symbol_meta()` | 現在の銘柄固有の表示メタデータ。未設定なら `None`。 |
 | `set_symbol_meta(meta, cx)` | 銘柄固有のメタデータを置換または解除します。両方の精度フィールドは `0..=MAX_PRICE_PRECISION` にクランプされ、正規化後の値が等しければ `false` を返し、シーンキャッシュの無効化、`ui_revision` の加算、通知を行いません。変更時はキャッシュを無効化し、`ui_revision` を加算して通知し、`true` を返します。シリーズ、インジケーター、ビューポート、オーバーレイは変更しません。 |
 | `chart_style()` | 現在のメインチャートスタイル。 |
@@ -309,6 +311,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 構成は通常、構築時に `ChartConfig` で行います。実行時のセッター（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys`、...）は値が実際に変わらない場合 `false` を返します。
 - `push_tick`、`push_bar`、`set_hotkeys` は自ら再描画を要求しません。リアルタイムのティックや完全なバーの次のフレームはホストがスケジュールし、ホットキーのキーマッチングはホストが構成します。
 - `link_group()` / `set_link_group()` は GPUI の `KLineChartView` にのみ存在し、TUI にリンクはありません。`marker_store` の関数はビューメソッドではなくフリー関数です。
+- ワークスペース永続化は GPUI 専用です。TUI は対称の `time_zone()` / `set_time_zone(zone) -> bool` ホスト API を提供し（次に描画されるフレームで新しいゾーンのシーンを再構築します）、ワークスペースストアもインタラクティブなタイムゾーン選択 UI も持ちません。どちらのレンダラーもタイムゾーン選択ピッカーを追加しません。
 
 ## 関連リンク
 

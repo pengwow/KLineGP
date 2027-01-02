@@ -246,9 +246,9 @@ view.replace_overlays(restored, cx).expect("valid overlays");
 
 ## 工作区快照
 
-`klinegp::workspace_store` 以带版本号的 JSON 捕获与恢复可编辑工作区（`WORKSPACE_FORMAT_VERSION = 1`，内嵌 Overlay 文档版本 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`）：
+`klinegp::workspace_store` 以带版本号的 JSON 捕获与恢复可编辑工作区（`WORKSPACE_FORMAT_VERSION = 2`，内嵌 Overlay 文档版本 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`）。v2 把图表时区保存为 `WorkspaceTimeZone`（`fixed` 或 `iana`）；v1 文档仍可读取（`display.timezone_minutes` 映射为固定时区），并再次写出为 v2。读取或应用 IANA 时区需要 `iana-timezone` feature。
 
-- `capture_workspace(&view) -> WorkspaceEnvelope` 包含 Overlay、指标实例与配置、窗格布局（高度比例与 Y 轴）、`chart_style`、`display` 选项与 `theme_overrides`；不包含行情数据、视口、自动跟随、选择、活动工具、标记悬停/固定、语言、快捷键、`SymbolMeta` 或窗口结构。
+- `capture_workspace(&view) -> Result<WorkspaceEnvelope, WorkspaceError>` 包含 Overlay、指标实例与配置、窗格布局（高度比例与 Y 轴）、`chart_style`、`display` 选项、`time_zone` 与 `theme_overrides`。自定义 resolver 返回 `WorkspaceError::UnsupportedTimeZone`。不包含行情数据、视口、自动跟随、选择、活动工具、标记悬停/固定、语言、快捷键、`SymbolMeta` 或窗口结构。
 - `serialize_workspace(&envelope) -> Result<String, WorkspaceError>` 与 `deserialize_workspace(&str) -> Result<WorkspaceEnvelope, WorkspaceError>` 严格校验完整信封；未知字段、不支持的版本、非法 Overlay、重复 id 与非法数值全部拒绝且不产生部分结果。
 - `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy }) -> Result<RestoreReport, WorkspaceError>` 原子恢复。`RestoreStrategy::Strict`（默认）拒绝任何不一致；`RestoreStrategy::SkipUnknown` 仅跳过未注册的自定义指标定义，并在 `RestoreReport.skipped_indicators` 中报告；被跳过的指标若仍被窗格或布局引用则视为错误。任何校验/构建失败都不修改 View。成功时替换工作区字段并清空选择、活动工具、参数弹窗、样式输入、标记悬停/固定、十字光标、交互暂态与编辑历史，取消待处理的文本编辑，同时保留序列数据、视口、自动跟随、主题基色、语言、快捷键与宿主 markers。
 

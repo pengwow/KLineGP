@@ -25,7 +25,12 @@ The host must use the same `gpui` version as `klinegp-gpui`. For data, indicator
 - Read-only event markers on the main pane or any pane in the effective layout: `ChartMarker.pane`, `MarkerShape::{Bubble, Dot, Flag}`, palette or custom RGBA `OverlayColor`, hover summaries and pinned detail cards (GPUI), `[`/`]` `PreviousMarker`/`NextMarker` navigation (GPUI), `MarkerLayoutStats` and strict `marker_store` v1 JSON
 - GPUI view linking through `ChartLinkGroup`: mirrors the main-pane visible time window and crosshair across views and periods by time, with weak members and silent peer application
 - Creative workspace: multi-selection, marquee, grouped dragging, bulk edits, undo/redo transactions, versioned clipboard with paste offsets and duplication, and host-modal text editing with request/writeback events (IME gate has not passed; no inline editor)
-- Versioned `workspace_store` v1 snapshots for Overlays, indicators, panes, chart style, display options and theme overrides with atomic `Strict`/`SkipUnknown` restore
+- Versioned `workspace_store` v2 snapshots for Overlays, indicators, panes, chart style, display options, the chart time zone and theme overrides with atomic `Strict`/`SkipUnknown` restore (v1 documents still read)
+- Chart-level time zones through `ChartTimeZone` (fixed UTC offset, host `TimeZoneResolver`, or opt-in `iana-timezone` IANA/DST), with `TimeZoneOffset`, `time_ticks_with_zone` and per-timestamp labels; `DisplayOptions` remains `Copy`. Enable the optional feature without changing the default dependency set:
+
+```toml
+klinegp = { version = "0.8.0", features = ["iana-timezone"] }
+```
 - Candlestick, OHLC and area chart styles; multiple panes and independent Y axes
 - Incremental ticks, forming bars, asynchronous data loading and 100k-bar-friendly level of detail
 - Keyboard and pointer input, crosshair, hotkeys, localized UI and light/dark themes

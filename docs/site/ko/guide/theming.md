@@ -67,7 +67,7 @@ GPUI 어댑터는 핵심 색상을 한 곳에서 GPUI 색상으로 변환합니�
 
 - `Locale::{ZhCn, EnUs}`는 지원되는 두 UI 언어를 나열합니다. `Locale::ALL`은 둘 다 안정적인 순서로 반환하며 기본값은 `ZhCn`입니다.
 - `locale()`은 현재 언어를 반환하고 `set_locale(locale, cx)`는 전환합니다. 실제 변경이 있으면 열려 있는 매개변수 대화상자를 다시 번역하고 텍스트 캐시를 지우고 씬을 무효화하며 다시 그리기를 요청합니다. 같은 값이면 `false`를 반환합니다. `ChartConfig.locale`은 초기 언어를 설정합니다.
-- 로케일은 표시 텍스트에만 영향을 줍니다. 숫자와 시간 형식은 로케일이 아니라 `DisplayOptions`가 제어합니다.
+- 로케일은 표시 텍스트에만 영향을 줍니다. 숫자 형식은 `DisplayOptions`, 시간 형식은 차트 수준 `ChartTimeZone`이 제어하며(툴팁 접미사는 `DisplayOptions.show_timezone_suffix`), 로케일의 영향을 받지 않습니다.
 - `font_family: Option<SharedString>`은 `ChartConfig`에서 글꼴 패밀리를 설정합니다. `None`은 GPUI 기본 `.SystemUIFont`를 사용합니다. `font_family`에는 런타임 setter가 없습니다.
 
 ## 테마 색상과 차트 스타일

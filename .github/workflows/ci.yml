@@ -46,6 +46,14 @@ jobs:
         run: cargo test --workspace --all-targets
       - name: GPUI feature tests
         run: cargo test -p klinegp-gpui --features gpui-test-support --tests
+      - name: Core IANA timezone feature tests
+        run: cargo test -p klinegp-core --features iana-timezone --tests
+      - name: Clippy core IANA timezone feature
+        run: cargo clippy -p klinegp-core --features iana-timezone --all-targets -- -D warnings
+      - name: GPUI IANA timezone feature tests
+        run: cargo test -p klinegp-gpui --features "gpui-test-support iana-timezone" --tests
+      - name: TUI IANA timezone feature check
+        run: cargo check -p klinegp-tui --features "app iana-timezone" --all-targets
       - name: Dependency guards
         shell: bash
         run: |

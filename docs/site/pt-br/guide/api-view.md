@@ -225,9 +225,9 @@ A persistência do workspace é fornecida por funções livres reexportadas na r
 
 | Função | Comportamento |
 |---|---|
-| `capture_workspace(&view) -> WorkspaceEnvelope` | Captura Overlays (formato aninhado v2), indicadores, layout de painéis e eixos Y, `chart_style`, `display` e `theme_overrides`. Exclui dados, viewport, seleção, ferramenta ativa, interação de marcadores, locale, hotkeys e estrutura de janela. |
-| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | Ida e volta JSON estrita com `WorkspaceError`; `WORKSPACE_FORMAT_VERSION = 1`. |
-| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | Restauração atômica retornando `RestoreReport`; `RestoreStrategy::Strict` rejeita toda inconsistência, `SkipUnknown` ignora apenas indicadores personalizados não registrados e os relata em `skipped_indicators`. Uma falha deixa a visualização intacta. |
+| `capture_workspace(&view) -> Result<WorkspaceEnvelope, WorkspaceError>` | Captura Overlays (formato aninhado v2), indicadores, layout de painéis e eixos Y, `chart_style`, `display`, `time_zone` e `theme_overrides`. Exclui dados, viewport, seleção, ferramenta ativa, interação de marcadores, locale, atalhos e estrutura da janela. Uma zona fixa é salva como `WorkspaceTimeZone::Fixed`; um resolvedor com identificador IANA como `WorkspaceTimeZone::Iana`; qualquer outro resolvedor personalizado retorna `WorkspaceError::UnsupportedTimeZone`. |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | Ida e volta JSON estrita com `WorkspaceError`; `WORKSPACE_FORMAT_VERSION = 2`. Um documento v2 grava `time_zone` como `{"kind":"fixed","offset_minutes":480}` ou `{"kind":"iana","identifier":"Asia/Shanghai"}` e omite `timezone_minutes` de `display`; documentos v1 (`display.timezone_minutes`) continuam sendo lidos, são mapeados para uma zona fixa preservando `show_timezone_suffix` e são regravados como v2. Ler uma zona IANA v2 exige a feature `iana-timezone`. |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | Restauração atômica retornando `RestoreReport`; aplica o fuso horário e as opções de exibição capturados somente depois que todas as verificações passam. `RestoreStrategy::Strict` rejeita toda inconsistência, `SkipUnknown` só ignora indicadores personalizados não registrados e os informa em `skipped_indicators`. Falhas como `UnsupportedTimeZone` (resolvedor personalizado, feature desativada, identificador IANA vazio ou desconhecido) ou `InvalidDisplay { field, reason }` (`timezone_minutes` na v1, `time_zone.offset_minutes` na v2) deixam a visualização inalterada. |
 
 Uma restauração bem-sucedida limpa seleção, ferramenta ativa, diálogo de parâmetros, entrada de estilo, hover/fixar de marcador, cursor em cruz, transitórios de interação e histórico de edição; cancela uma edição de texto pendente com `OverlayTextEditClosed { committed: false }` e mantém dados de série, viewport, auto-follow, tema base, locale, hotkeys e marcadores do host.
 
@@ -268,8 +268,10 @@ Os marcadores são apenas dados de exibição e ficam separados dos Overlays e d
 | `clear_theme_overrides(cx)` | Limpa todas as sobrescritas e restaura o tema base. |
 | `locale()` | Idioma atual da interface. |
 | `set_locale(locale, cx)` | Troca o idioma da interface, retraduz um diálogo de parâmetros aberto e limpa os caches de texto/cena. |
-| `display_options()` | Opções globais de exibição: precisão de preço, precisão de volume, agrupamento de milhares, dobra de zeros finais, deslocamento de fuso horário e sufixo do tooltip. Substituições por símbolo são expostas por `symbol_meta()`. |
-| `set_display_options(options, cx)` | Substitui as opções de exibição; retorna `false` para um valor igual. |
+| `display_options()` | Opções globais de exibição: precisão de preço, precisão de volume, agrupamento de milhares, dobra de zeros finais e sufixo do tooltip. As substituições por símbolo são expostas por `symbol_meta()`. |
+| `set_display_options(options, cx)` | Substitui as opções de exibição; retorna `false` para um valor igual. Desde a 0.9.0 os fusos horários não fazem parte das opções de exibição; use `set_time_zone`. |
+| `time_zone()` | `ChartTimeZone` no nível do gráfico (padrão `Fixed(TimeZoneOffset::UTC)`). |
+| `set_time_zone(zone, cx)` | Substitui o fuso horário no nível do gráfico; retorna `false` se igual (deslocamentos fixos comparados por valor, resolvedores por `Arc::ptr_eq`). Uma mudança real invalida o cache de cena, incrementa `ui_revision` e notifica; não reconstrói a entidade nem altera dados, indicadores, Overlays, seleção, viewport ou formatação numérica. |
 | `symbol_meta()` | Metadados atuais de exibição por símbolo, ou `None`. |
 | `set_symbol_meta(meta, cx)` | Substitui ou limpa os metadados por símbolo. Os dois campos de precisão são limitados a `0..=MAX_PRICE_PRECISION`; um valor normalizado igual retorna `false` sem invalidar o cache de cena, incrementar `ui_revision` ou notificar. Uma alteração invalida o cache, incrementa `ui_revision`, notifica e retorna `true` sem alterar a série, os indicadores, o viewport ou os overlays. |
 | `chart_style()` | Estilo atual do gráfico principal. |
@@ -309,6 +311,7 @@ Os marcadores são apenas dados de exibição e ficam separados dos Overlays e d
 - A configuração é normalmente feita na construção via `ChartConfig`; setters de tempo de execução (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) retornam `false` quando o valor não muda de fato.
 - `push_tick`, `push_bar` e `set_hotkeys` não solicitam um redesenho por conta própria; o host agenda o próximo quadro para ticks em tempo real ou barras completas e configura a correspondência de teclas para os atalhos.
 - `link_group()` / `set_link_group()` existem apenas no `KLineChartView` do GPUI; a TUI não tem vinculação. As funções de `marker_store` são funções livres, não métodos de visualização.
+- A persistência de workspace é exclusiva do GPUI. A TUI expõe a API de host simétrica `time_zone()` / `set_time_zone(zone) -> bool` (o próximo quadro renderizado reconstrói sua cena com a nova zona), mas não possui armazenamento de workspace nem seletor interativo de fuso horário; nenhum dos dois renderizadores adiciona um seletor de fuso horário.
 
 ## Relacionado
 

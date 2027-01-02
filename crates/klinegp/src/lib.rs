@@ -32,8 +32,8 @@ pub use klinegp_gpui::workspace_store;
 pub use klinegp_gpui::workspace_store::{
     RestoreOptions, RestoreReport, RestoreStrategy, SkippedIndicator, WORKSPACE_FORMAT_VERSION,
     WORKSPACE_OVERLAY_FORMAT_VERSION, WorkspaceEnvelope, WorkspaceError, WorkspaceIndicator,
-    WorkspaceOverlays, WorkspacePane, apply_workspace, capture_workspace, deserialize_workspace,
-    serialize_workspace,
+    WorkspaceOverlays, WorkspacePane, WorkspaceTimeZone, apply_workspace, capture_workspace,
+    deserialize_workspace, serialize_workspace,
 };
 // gpui 适配层的模块名与 core 的 `theme` 冲突，因此模块本身经 `gpui_adapter` 暴露；
 // 这里只列出无歧义的常用类型与函数。

@@ -13,6 +13,7 @@ description: "klinegp-tui と klinegp CLI による読み取り専用の端末�
 | --- | --- | --- |
 | シーン描画 | 同一の core シーン：メイン + 出来高の 2 ペイン、MA(20)/MA(60)/VOL、ローソク、軸、凡例、LOD、truecolor/256/16/mono パレット、CJK 対応テキスト | 読み取り専用レンダラー。端末専用のチャート意味論はなし |
 | 十字カーソルとツールチップ | キーボード `H`/`L`/`K`/`J` と `c`、ポインターホバー。凡例値とツールチップは共有シーンから | 読み取り専用。ツールチップの固定表示なし |
+| タイムゾーン | チャート単位の `TuiApp::time_zone()` / `set_time_zone(zone)`（既定は `ChartTimeZone::fixed(TimeZoneOffset::UTC)`）。軸ラベル、バブル、tooltip の時刻は固定オフセット、ホストの `TimeZoneResolver`、または feature で有効になる IANA リゾルバーを使ってタイムスタンプごとに解決されます | インタラクティブなタイムゾーン選択器、CLI のタイムゾーンフラグ、ワークスペース永続化はありません。次に描画されるフレームで新しいゾーンのシーンを再構築します |
 | Overlay | `replace_overlays` でホスト提供リストを設定。クリックまたは `set_selected_overlay` で 1 件選択 | 端末内での作成、ドラッグ、アンカー/テキスト編集、永続化なし |
 | イベント Marker | `replace_markers` でホスト提供リストを設定。0.8.0 は `layout_marker_frame_panes` を通じてすべての実効ペインで Marker をレイアウトしヒットテストし、共有 core シーンを通じて `Bubble`/`Dot`/`Flag` 形状とパレットまたはカスタム RGBA 色を描画し、`detail` 付き Marker のホバー状態を更新（表示されるホバー概要やカードなし） | 詳細カード固定表示なし、ピン留めなし、編集なし、Marker 単位のキーボード移動なし |
 | Marker のキーボード移動とビューリンク | 非対応 | `PreviousMarker`/`NextMarker` と `ChartLinkGroup` は GPUI 専用。TUI には `HotkeyAction` の Marker 移動もグループリンクもありません |
@@ -104,12 +105,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - 最小端末サイズは `30x12` で、それより小さい領域では描画せず `terminal too small (need at least 30x12)` を表示します。CJK の全角ラベルはクリップ端で切り詰められ、全角字形の継続セルはプレーン/ANSI スナップショットで省略されます。
 - Marker の色：`OverlayColor::Custom` は truecolor で直接描画されます。256 色、16 色、単色モードでは既存の端末パレット規則で量子化されます。Marker の形状、ペイン選択、ペインごとの回避は共有 core レイアウトから決まります。
 - `TuiApp` は端末の作成、イベント読み取り、ファイル操作を行わず、GPUI や crossterm に依存しません。端末ライフサイクル、マウスキャプチャ、crossterm イベントループは `klinegp-cli` のみが担当します。
-- 互換性：`Input` は `#[non_exhaustive]` になり、`CursorLeft`、`CursorRight`、`CursorUp`、`CursorDown`、`ClearCursor`、`TogglePlayback`、`CycleSpeed`、`ToggleTheme`、`CyclePeriod` が追加されました。`PointerInput` は新しい公開 enum です。下流の `Input` への `match` にはワイルドカード分岐が必要です。0.8.0 から `ChartMarker` リテラルには `pane` が必要で、`MarkerStyle` は `{ color: OverlayColor, shape: MarkerShape }` を使用します。[バージョンと互換性](migration.md)を参照してください。`--once`/`--ansi` の既定出力バイトは 0.5.0 と同一です。
+- 互換性：`Input` は `#[non_exhaustive]` になり、`CursorLeft`、`CursorRight`、`CursorUp`、`CursorDown`、`ClearCursor`、`TogglePlayback`、`CycleSpeed`、`ToggleTheme`、`CyclePeriod` が追加されました。`PointerInput` は新しい公開 enum です。下流の `Input` への `match` にはワイルドカード分岐が必要です。0.8.0 から `ChartMarker` リテラルには `pane` が必要で、`MarkerStyle` は `{ color: OverlayColor, shape: MarkerShape }` を使用します。[バージョンと互換性](migration.md)を参照してください。`--once`/`--ansi` の既定出力バイトは 0.5.0 と同一です。 0.9.0 から `TuiApp` に `time_zone()` と `set_time_zone(zone) -> bool` が加わりました。`ChartConfig` と GPUI ビューも同じチャート単位の設定を公開します。タイムゾーン選択 UI や CLI フラグはなく、既定の固定 UTC 出力は変わりません。
 
 ## 非対応（非目標）
 
 - 端末内での Overlay 作成、ドラッグ、ハンドル、アンカー編集、テキスト編集、永続化はありません。Overlay はホストが所有し、ホストが永続化します。
-- パラメーターダイアログ、固定の Marker 詳細カード、キーボードによる Marker 移動（`[`/`]` は GPUI 専用）、`ChartLinkGroup` ビューリンク、完全なマウスドラッグ/ホイール操作、GPUI とのピクセル一致は対象外です。`marker_store` は CLI/TUI に配線されていません。ホストは `replace_markers` を呼ぶ前に直接利用できます。
+- パラメーターダイアログ、固定の Marker 詳細カード、キーボードによる Marker 移動（`[`/`]` は GPUI 専用）、`ChartLinkGroup` ビューリンク、完全なマウスドラッグ/ホイール操作、GPUI とのピクセル一致は対象外です。`marker_store` は CLI/TUI に配線されていません。ホストは `replace_markers` を呼ぶ前に直接利用できます。 TUI にはタイムゾーン選択器も CLI のタイムゾーンフラグもありません（ホストが固定オフセットやカスタムリゾルバーをプログラムで設定します。[軸とフォーマット](axes-and-formatting.md)を参照してください）。
 - 組み込み市況データ、リアルタイムフィード、取引プロトコルはなく、CLI は実行中の銘柄切替を提供しません。ブラウザ TUI デモは独自のホストブリッジ経由で同じ読み取り専用アプリ状態を公開します。
 
 関連：[機能一覧](capabilities.md)、[はじめに](getting-started.md)、[描画とオーバーレイ](overlays.md)、[イベントマーカー](markers.md)、[操作とショートカット](interaction.md)、[バージョンと互換性](migration.md)、[Web デモ](web-demo.md)。

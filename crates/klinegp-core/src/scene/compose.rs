@@ -5,7 +5,7 @@
 
 use crate::axis::{
     AXIS_LABEL_FONT_SIZE, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, PriceTick, TimeTick,
-    price_ticks_with_options, time_ticks_with_options,
+    price_ticks_with_options, time_ticks_with_zone,
 };
 use crate::axis_formatter::{PriceLabelContext, TimeLabelContext};
 use crate::axis_scale::{PaneAxisScales, resolve_indicator_axis_id};
@@ -28,6 +28,7 @@ use crate::scene::{
     price_tick_text_overlaps_bubble_with_font_size,
 };
 use crate::theme::{Color, Theme};
+use crate::timezone::ChartTimeZone;
 use crate::tooltip_formatter::TooltipFormatter;
 
 /// 组装场景时使用的字号/间距度量（逻辑 px）。GPUI 使用默认像素常量；
@@ -87,6 +88,8 @@ pub struct ChartSceneInput<'a> {
     pub load_status: &'a crate::loader::LoadStatus,
     /// 数值/时间格式化选项。
     pub display_options: &'a crate::format::DisplayOptions,
+    /// 图表时区：每个时间戳独立解析本地偏移与标签（轴刻度、气泡、tooltip 与回调）。
+    pub time_zone: &'a ChartTimeZone,
     /// 语言。
     pub locale: crate::i18n::Locale,
     /// 轴标签回调。
@@ -152,6 +155,7 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
     let dialog = input.dialog;
     let load_status = input.load_status;
     let display_options = input.display_options;
+    let time_zone = input.time_zone;
     let locale = input.locale;
     let tick_formatters = input.tick_formatters;
     let tooltip_formatter = input.tooltip_formatter;
@@ -244,12 +248,13 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
         .panes
         .first()
         .map(|pane| {
-            time_ticks_with_options(
+            time_ticks_with_zone(
                 series,
                 viewport,
                 pane.plot,
                 metrics.min_time_label_spacing,
                 display_options,
+                time_zone,
             )
         })
         .unwrap_or_default();
@@ -260,7 +265,7 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
                     period: series.period(),
                     index: tick.index,
                     timestamp_ms: bar.ts,
-                    timezone: display_options.timezone,
+                    timezone: time_zone.offset_at(bar.ts),
                 };
                 let label = tick_formatters.format_time_label(context, &tick.label);
                 tick.label = label;
@@ -621,6 +626,7 @@ pub fn compose_chart_scene(input: &ChartSceneInput<'_>) -> BuiltScene {
         theme,
         crosshair,
         display_options,
+        time_zone,
         active_tooltip_formatter,
         &price_axis_style,
     );
@@ -790,19 +796,23 @@ pub fn axis_checks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+
     use crate::axis::{PriceTick, TimeTick};
-    use crate::axis_formatter::AxisTickFormatters;
+    use crate::axis_formatter::{AxisTickFormatters, TimeLabelContext};
     use crate::axis_scale::compute_axis_scales;
     use crate::data::{Bar, Period, Series};
-    use crate::format::DisplayOptions;
+    use crate::format::{DisplayOptions, TimeZoneOffset, format_time_label_in_zone};
     use crate::geometry::Rect;
     use crate::i18n::Locale;
     use crate::indicator::{IndicatorSet, default_analysis_indicators};
+    use crate::input::CrosshairState;
     use crate::layout::{ChartLayout, solve_layout};
     use crate::loader::LoadStatus;
     use crate::scale::Viewport;
     use crate::scene::PriceAxisStyle;
     use crate::theme::Theme;
+    use crate::timezone::{ChartTimeZone, TimeZoneResolver};
     use crate::tooltip_formatter::TooltipFormatter;
 
     fn sample_series() -> Series {
@@ -846,6 +856,7 @@ mod tests {
             compute_axis_scales(&series, &viewport, layout, &solved, &indicators, None);
         let theme = Theme::dark();
         let display_options = DisplayOptions::default();
+        let time_zone = ChartTimeZone::default();
         let tick_formatters = AxisTickFormatters::new();
         let tooltip_formatter = TooltipFormatter::new();
         let load_status = LoadStatus::Idle;
@@ -866,6 +877,7 @@ mod tests {
             dialog: None,
             load_status: &load_status,
             display_options: &display_options,
+            time_zone: &time_zone,
             locale: Locale::EnUs,
             tick_formatters: &tick_formatters,
             tooltip_formatter: &tooltip_formatter,
@@ -1037,5 +1049,190 @@ mod tests {
         let (overlaps, overflows) = axis_checks(&solved, &ticks, &time, metrics);
         assert_eq!(overlaps, 1);
         assert_eq!(overflows, 1);
+    }
+
+    fn test_offset(minutes: i32) -> TimeZoneOffset {
+        TimeZoneOffset::new(minutes).expect("valid test offset")
+    }
+
+    const DST_SWITCH_MS: i64 = 1_710_054_000_000; // 2024-03-10T07:00:00Z
+    const DST_SERIES_START_MS: i64 = 1_710_046_800_000; // 2024-03-10T05:00:00Z
+    const DST_BAR_STEP_MS: i64 = 15 * 60_000;
+
+    /// 美国东部 2024 春季 DST：07:00 UTC 前 UTC-5，之后 UTC-4。
+    struct DstStepZone;
+
+    impl TimeZoneResolver for DstStepZone {
+        fn offset_at(&self, utc_ms: i64) -> TimeZoneOffset {
+            if utc_ms >= DST_SWITCH_MS {
+                test_offset(-240)
+            } else {
+                test_offset(-300)
+            }
+        }
+    }
+
+    fn dst_15m_series() -> Series {
+        let bars: Vec<Bar> = (0..16)
+            .map(|index| {
+                let open = 100.0 + index as f64 * 0.5;
+                let close = open + 0.25;
+                Bar {
+                    ts: DST_SERIES_START_MS + index as i64 * DST_BAR_STEP_MS,
+                    open,
+                    high: open.max(close) + 0.5,
+                    low: open.min(close) - 0.5,
+                    close,
+                    volume: 1000.0 + index as f64 * 15.0,
+                }
+            })
+            .collect();
+        Series::from_closed("COMPOSE-DST", Period::Min15, bars).expect("valid 15m dst series")
+    }
+
+    #[test]
+    fn compose_resolves_time_zone_per_tick_tooltip_and_context() {
+        let series = dst_15m_series();
+        let layout = ChartLayout::single_main();
+        let mut indicators = IndicatorSet::from_bindings(&default_analysis_indicators());
+        let _ = indicators.sync_all(&series);
+        let viewport = Viewport {
+            right: 16.0,
+            bar_width: 30.0,
+            right_padding_ratio: 0.0,
+        };
+        let available = Rect::new(0.0, 0.0, 900.0, 520.0);
+        let solved = solve_layout(&layout, available);
+        let axis_scales =
+            compute_axis_scales(&series, &viewport, &layout, &solved, &indicators, None);
+        let theme = Theme::dark();
+        // 场景只认 time_zone 的逐点解析，数字展示选项不再携带时区。
+        let options = DisplayOptions {
+            show_timezone_suffix: true,
+            ..DisplayOptions::default()
+        };
+        let zone = ChartTimeZone::resolver(Arc::new(DstStepZone));
+        let recorded = Arc::new(Mutex::new(Vec::<TimeLabelContext>::new()));
+        let sink = Arc::clone(&recorded);
+        let tick_formatters = AxisTickFormatters::new().with_time(move |context, fallback| {
+            sink.lock().expect("context log lock").push(context);
+            fallback.to_owned()
+        });
+        let tooltip_formatter = TooltipFormatter::new();
+        let load_status = LoadStatus::Idle;
+        let crosshair_index = 8; // 2024-03-10 07:00 UTC：切换后第一根
+        let plot = solved.panes[0].plot;
+        let input = ChartSceneInput {
+            series: &series,
+            viewport: &viewport,
+            theme: &theme,
+            chart_style: crate::scene::ChartStyle::CandleSolid,
+            chart_layout: &layout,
+            solved: &solved,
+            axis_scales: &axis_scales,
+            indicators: &indicators,
+            overlays: &[],
+            selected_overlay: None,
+            selected_overlays: &[],
+            marquee: None,
+            crosshair: Some(CrosshairState {
+                index: crosshair_index,
+                y: plot.top() + plot.height / 2.0,
+            }),
+            dialog: None,
+            load_status: &load_status,
+            display_options: &options,
+            locale: Locale::EnUs,
+            tick_formatters: &tick_formatters,
+            tooltip_formatter: &tooltip_formatter,
+            show_last_price_line: true,
+            price_axis_style: PriceAxisStyle::standard(),
+            markers: &[],
+            hovered_marker: None,
+            active_marker: None,
+            marker_cards_allowed: true,
+            time_zone: &zone,
+            // 每根 bar 一个刻度（30px 间距下 20px 最小间距取步长 1），便于逐 tick 断言。
+            metrics: SceneMetrics {
+                min_time_label_spacing: 20.0,
+                ..SceneMetrics::default()
+            },
+        };
+        let built = compose_chart_scene(&input);
+
+        // 时间轴刻度逐点使用各自 bar 的解析偏移。
+        assert!(!built.time_ticks.is_empty());
+        for tick in &built.time_ticks {
+            let bar = series.get(tick.index).expect("tick index in series");
+            assert_eq!(
+                tick.label,
+                format_time_label_in_zone(bar.ts, Period::Min15, zone.offset_at(bar.ts)),
+                "tick {} must use its own resolved offset",
+                tick.index
+            );
+        }
+        let before = built
+            .time_ticks
+            .iter()
+            .find(|tick| tick.index == 7)
+            .expect("pre-switch tick at 06:45 UTC");
+        let after = built
+            .time_ticks
+            .iter()
+            .find(|tick| tick.index == 8)
+            .expect("post-switch tick at 07:00 UTC");
+        assert_eq!(before.label, "01:45");
+        assert_eq!(after.label, "03:00");
+
+        // 回调上下文逐 tick 携带该 bar 的解析偏移，切换前后不同。
+        let contexts = recorded.lock().expect("context log lock").clone();
+        assert_eq!(contexts.len(), built.time_ticks.len());
+        for context in &contexts {
+            let bar = series.get(context.index).expect("context index in series");
+            assert_eq!(context.timestamp_ms, bar.ts);
+            assert_eq!(context.timezone, zone.offset_at(bar.ts));
+        }
+        assert!(
+            contexts
+                .iter()
+                .any(|context| context.index == 7 && context.timezone == test_offset(-300))
+        );
+        assert!(
+            contexts
+                .iter()
+                .any(|context| context.index == 8 && context.timezone == test_offset(-240))
+        );
+        assert_ne!(test_offset(-300), test_offset(-240));
+
+        // 场景文本：切换后 bar 的时间气泡与带解析后缀的 tooltip。
+        let bar = series.get(crosshair_index).expect("crosshair bar");
+        let texts: Vec<String> = built
+            .scene
+            .prims
+            .iter()
+            .filter_map(|scene_prim| match &scene_prim.prim {
+                Prim::Text { text, .. } => Some(text.to_string()),
+                _ => None,
+            })
+            .collect();
+        let bubble = format_time_label_in_zone(bar.ts, Period::Min15, zone.offset_at(bar.ts));
+        assert_eq!(bubble, "03:00");
+        assert!(
+            texts.iter().any(|text| text == &bubble),
+            "missing resolved bubble {bubble:?} in {texts:?}"
+        );
+        let tooltip = zone.format_tooltip_time(bar.ts, true);
+        assert_eq!(tooltip, "2024-03-10 03:00 UTC-4");
+        assert!(
+            built.scene.prims.iter().any(|scene_prim| {
+                scene_prim.layer == Layer::Tooltip
+                    && matches!(&scene_prim.prim, Prim::Text { text, .. } if text.as_str() == tooltip)
+            }),
+            "missing resolved tooltip {tooltip:?} in {texts:?}"
+        );
+        assert!(
+            texts.iter().all(|text| !text.contains("UTC+8")),
+            "fixed +8 offset leaked into resolver scene: {texts:?}"
+        );
     }
 }

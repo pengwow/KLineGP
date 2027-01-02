@@ -383,8 +383,12 @@ fn run_cancel_case(cause: CancelCause, cx: &mut TestAppContext) {
     );
     draw(&mut cx);
     let envelope = match cause {
-        CancelCause::WorkspaceRestore => snapshot(&mut cx, &view, capture_workspace),
-        _ => snapshot(&mut cx, &view, capture_workspace),
+        CancelCause::WorkspaceRestore => snapshot(&mut cx, &view, |view| {
+            capture_workspace(view).expect("workspace captures")
+        }),
+        _ => snapshot(&mut cx, &view, |view| {
+            capture_workspace(view).expect("workspace captures")
+        }),
     };
     let events = capture_events(&mut cx, &view);
     let _ = take_events(&events);
@@ -583,7 +587,9 @@ fn failed_workspace_restore_keeps_edit_state_until_cancelled(cx: &mut TestAppCon
     draw(&mut cx);
     let events = capture_events(&mut cx, &view);
     let _ = take_events(&events);
-    let mut envelope = snapshot(&mut cx, &view, capture_workspace);
+    let mut envelope = snapshot(&mut cx, &view, |view| {
+        capture_workspace(view).expect("workspace captures")
+    });
     envelope.panes[0].height_ratio = 0.0;
     assert!(view.update(&mut cx, |view, cx| view.begin_overlay_text_edit(id, cx)));
     let _ = take_events(&events);

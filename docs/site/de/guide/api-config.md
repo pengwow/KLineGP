@@ -5,7 +5,7 @@ description: Jedes ChartConfig-Feld mit Standardwert sowie das Standard-Analysel
 
 # Konfiguration & Layout
 
-`ChartConfig` ist die Erstellungskonfiguration von `KLineChartView`. Sie trägt den anfänglichen Hauptchart-Stil, die Preis-Modus-Überschreibung für die Hauptachse des Hauptbereichs, Viewport-Parameter, Bereichslayout, Indikatorbindungen, Anzeigeoptionen, die Option für eine reaktive Preisachse, Theme-Überschreibungen, Formatierer und Hotkeys. Diese Seite listet jedes Feld mit seinem Standardwert auf und beschreibt dann das Standard-Analyselayout und wie sich die Konfiguration zwischen Erstellungszeit und Laufzeit-Settern aufteilt.
+`ChartConfig` ist die Erstellungskonfiguration von `KLineChartView`. Sie trägt den anfänglichen Hauptchart-Stil, die Preis-Modus-Überschreibung für die Hauptachse des Hauptbereichs, Viewport-Parameter, Bereichslayout, Indikatorbindungen, Anzeigeoptionen, die Chart-Zeitzone, die Option für eine reaktive Preisachse, Theme-Überschreibungen, Formatierer und Hotkeys. Diese Seite listet jedes Feld mit seinem Standardwert auf und beschreibt dann das Standard-Analyselayout und wie sich die Konfiguration zwischen Erstellungszeit und Laufzeit-Settern aufteilt.
 
 ## ChartConfig-Felder
 
@@ -21,7 +21,8 @@ description: Jedes ChartConfig-Feld mit Standardwert sowie das Standard-Analysel
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Anfängliche Indikatorbindungen, die bei der Erstellung konsumiert werden. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Anzahl der Balken, die `load_latest` und Anfragen für ältere Seiten anfordern. |
 | `overlay_toolbar` | `bool` | `false` | Zeichnet die umbrechende Overlay-Werkzeugleiste über dem Chart, wenn `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Globale Preis- und Volumengenauigkeit, Gruppierung, nachgestellte Nullen, Zeitzone und Tooltip-Suffix; symbolbezogene Genauigkeit ist eine Laufzeitüberschreibung und kein Feld von `ChartConfig`. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Globale Preis- und Volumengenauigkeit, Gruppierung, nachgestellte Nullen und Tooltip-Suffix; symbolbezogene Genauigkeit ist eine Laufzeitüberschreibung und kein Feld von `ChartConfig`. |
+| `time_zone` | `ChartTimeZone` | `ChartTimeZone::default()` (`Fixed(TimeZoneOffset::UTC)`) | Chartweite Zeitzone für Zeitachsenbeschriftungen, Fadenkreuz-Blasen, Tooltip-Zeiten und -Suffixe. Setzbar über `ChartTimeZone::fixed(offset)`, `ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)` oder mit dem Feature `iana-timezone` über `ChartTimeZone::iana(identifier)`. |
 | `theme_toggle` | `bool` | `false` | Fügt eine Theme-Schaltfläche an, wenn `overlay_toolbar` ebenfalls `true` ist. |
 | `overlay_toolbar_groups` | `bool` | `false` | Faltet die 18 Zeichenwerkzeuge in vier gruppierte Menüs, wenn die Werkzeugleiste angezeigt wird. |
 | `overlay_style_editor` | `bool` | `false` | Zeigt das `316 × 166` Stilpanel des gewählten Overlays oben rechts im Chart (8 Farbfelder, Solid / Dashed / Dotted, Breitenvorgaben, Hex-Farbeingabe, Füllung, Beschriftung, Zurücksetzen, Schließen). |
@@ -90,7 +91,7 @@ Einige Felder wirken nur bei der Erstellung oder müssen über eine eigene Metho
 - `responsive_price_axis` ist eine Erstellungsoption ohne Setter zur Laufzeit; wählen Sie sie daher beim Erstellen der Ansicht.
 - `load_page_size` wird bei der Erstellung vom Laderegler konsumiert.
 - `layout` kann zur Laufzeit mit `add_y_axis`, `update_y_axis`, `remove_y_axis` und den Methoden zum Erstellen/Entfernen von Indikatoren angepasst werden.
-- `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` und `hotkeys` haben Setter zur Laufzeit; siehe die gruppierten Methodentabellen in der [View-API-Referenz](api-view.md).
+- `chart_style`, `display`, `time_zone`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` und `hotkeys` haben Setter zur Laufzeit; siehe die gruppierten Methodentabellen in der [View-API-Referenz](api-view.md). `set_time_zone(zone, cx)` invalidiert die Szene und benachrichtigt nur, wenn sich die Zone tatsächlich ändert.
 - `zoom_enabled` und `scroll_enabled` lassen sich zur Laufzeit über die View-Getter und -Setter (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`) umschalten; eine Änderung zeichnet nicht neu und steuert nur Benutzergesten und Tastenkürzel, während programmgesteuerte APIs, Fadenkreuz, Auswahl und Szenen-Cache unverändert bleiben.
 
 ## Marker und Ansichtsverknüpfung

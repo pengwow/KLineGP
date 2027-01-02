@@ -67,7 +67,7 @@ El adaptador de GPUI convierte los colores centrales a colores de GPUI en un sol
 
 - `Locale::{ZhCn, EnUs}` enumera los dos idiomas de interfaz compatibles. `Locale::ALL` devuelve ambos en orden estable y el predeterminado es `ZhCn`.
 - `locale()` devuelve el idioma actual y `set_locale(locale, cx)` lo cambia. Un cambio real vuelve a traducir un diálogo de parámetros abierto, borra la caché de texto, invalida la escena y solicita un repintado; un valor igual devuelve `false`. `ChartConfig.locale` establece el idioma inicial.
-- La configuración regional solo afecta al texto mostrado; los formatos numéricos y temporales los controla `DisplayOptions`, no la configuración regional.
+- La configuración regional solo afecta al texto mostrado; los formatos numéricos los controla `DisplayOptions` y los formatos temporales la `ChartTimeZone` del gráfico (`DisplayOptions.show_timezone_suffix` controla el sufijo del tooltip), no la configuración regional.
 - `font_family: Option<SharedString>` establece la familia de fuentes en `ChartConfig`. `None` usa el valor predeterminado de GPUI `.SystemUIFont`. No hay un setter en tiempo de ejecución para `font_family`.
 
 ## Colores del tema frente a estilo del gráfico

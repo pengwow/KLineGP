@@ -5,7 +5,7 @@ description: Chaque champ ChartConfig et sa valeur par défaut, ainsi que la dis
 
 # Configuration et mise en page
 
-`ChartConfig` est la configuration de construction de `KLineChartView`. Elle porte le style initial du graphique principal, la substitution du mode de prix pour l’axe principal du panneau principal, les paramètres de viewport, la disposition des panneaux, les liaisons d’indicateurs, les options d’affichage, l’option d’axe de prix réactif, les surcharges de thème, les formateurs et les raccourcis clavier. Cette page liste chaque champ avec sa valeur par défaut, puis décrit la disposition d’analyse par défaut et la façon dont la configuration se partage entre la construction et les setters d’exécution.
+`ChartConfig` est la configuration de construction de `KLineChartView`. Elle porte le style initial du graphique principal, la substitution du mode de prix pour l’axe principal du panneau principal, les paramètres de viewport, la disposition des panneaux, les liaisons d’indicateurs, les options d’affichage, le fuseau horaire du graphique, l’option d’axe de prix réactif, les surcharges de thème, les formateurs et les raccourcis clavier. Cette page liste chaque champ avec sa valeur par défaut, puis décrit la disposition d’analyse par défaut et la façon dont la configuration se partage entre la construction et les setters d’exécution.
 
 ## Champs de ChartConfig
 
@@ -21,7 +21,8 @@ description: Chaque champ ChartConfig et sa valeur par défaut, ainsi que la dis
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Liaisons d’indicateurs initiales consommées à la construction. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Nombre de barres demandées par `load_latest` et les requêtes de pages plus anciennes. |
 | `overlay_toolbar` | `bool` | `false` | Rend la barre d’outils des Overlays qui passe à la ligne au-dessus du graphique quand `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Précision globale des prix et des volumes, regroupement, zéros finaux, fuseau horaire et suffixe d’infobulle ; la précision par symbole est une surcharge d’exécution et non un champ de `ChartConfig`. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Précision globale des prix et des volumes, regroupement, zéros finaux et suffixe d’infobulle ; la précision par symbole est une surcharge d’exécution et non un champ de `ChartConfig`. |
+| `time_zone` | `ChartTimeZone` | `ChartTimeZone::default()` (`Fixed(TimeZoneOffset::UTC)`) | Fuseau horaire au niveau du graphique pour les libellés de l’axe temporel, les bulles du réticule, les heures et suffixes d’infobulle. À définir via `ChartTimeZone::fixed(offset)`, `ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)` ou, avec la feature `iana-timezone`, `ChartTimeZone::iana(identifier)`. |
 | `theme_toggle` | `bool` | `false` | Ajoute un bouton de thème quand `overlay_toolbar` vaut aussi `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Replie les 18 outils de dessin dans quatre menus groupés quand la barre d’outils est affichée. |
 | `overlay_style_editor` | `bool` | `false` | Affiche le panneau de style de l’Overlay sélectionné (`316 × 166`) en haut à droite du graphique (8 pastilles, Solid / Dashed / Dotted, préréglages d’épaisseur, saisie hex de couleur, remplissage, étiquettes, réinitialisation, fermeture). |
@@ -90,7 +91,7 @@ Certains champs ne prennent effet qu’à la construction ou doivent être modif
 - `responsive_price_axis` est une option de construction sans setter à l’exécution, choisissez-la donc lors de la création de la vue.
 - `load_page_size` est consommé à la construction par le contrôleur de chargement.
 - `layout` peut être ajusté à l’exécution avec `add_y_axis`, `update_y_axis`, `remove_y_axis` et les méthodes de création/suppression d’indicateurs.
-- `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` et `hotkeys` ont des setters à l’exécution ; voir les tableaux de méthodes groupées dans la [Référence de l’API View](api-view.md).
+- `chart_style`, `display`, `time_zone`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` et `hotkeys` ont des setters à l’exécution ; voir les tableaux de méthodes groupées dans la [Référence de l’API View](api-view.md). `set_time_zone(zone, cx)` invalide la scène et notifie seulement lorsque le fuseau change réellement.
 - `zoom_enabled` et `scroll_enabled` peuvent être basculés à l’exécution via les getters et setters de la vue (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`) ; une modification ne redessine pas et ne conditionne que les gestes et raccourcis de l’utilisateur, laissant intactes les API programmatiques, le réticule, la sélection et le cache de scène.
 
 ## Marqueurs et chaînage de vues

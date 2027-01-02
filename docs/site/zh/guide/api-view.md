@@ -225,9 +225,9 @@ let svg = view.export_svg(&SvgExportOptions::default());
 
 | 函数 | 行为 |
 |---|---|
-| `capture_workspace(&view) -> WorkspaceEnvelope` | 捕获 Overlay（内嵌格式 v2）、指标、窗格布局与 Y 轴、`chart_style`、`display` 与 `theme_overrides`；不包含数据、视口、选择、活动工具、标记交互、语言、快捷键或窗口结构。 |
-| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | 严格 JSON 往返，错误为 `WorkspaceError`；`WORKSPACE_FORMAT_VERSION = 1`。 |
-| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | 原子恢复并返回 `RestoreReport`；`RestoreStrategy::Strict` 拒绝任何不一致，`SkipUnknown` 仅跳过未注册自定义指标并在 `skipped_indicators` 中报告。失败时 View 保持不变。 |
+| `capture_workspace(&view) -> Result<WorkspaceEnvelope, WorkspaceError>` | 捕获 Overlay（内嵌格式 v2）、指标、窗格布局与 Y 轴、`chart_style`、`display`、`time_zone` 与 `theme_overrides`；不包含数据、视口、选择、活动工具、标记交互、语言、快捷键或窗口结构。固定时区保存为 `WorkspaceTimeZone::Fixed`；带 IANA 标识的 resolver 保存为 `WorkspaceTimeZone::Iana`；其他自定义 resolver 返回 `WorkspaceError::UnsupportedTimeZone`。 |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | 严格 JSON 往返，错误为 `WorkspaceError`；`WORKSPACE_FORMAT_VERSION = 2`。v2 文档把 `time_zone` 写为 `{"kind":"fixed","offset_minutes":480}` 或 `{"kind":"iana","identifier":"Asia/Shanghai"}`，并从 `display` 中移除 `timezone_minutes`；v1 文档（`display.timezone_minutes`）仍可读取，映射为固定时区并保留 `show_timezone_suffix`，再次写出为 v2。读取 v2 的 IANA 时区需要 `iana-timezone` feature。 |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | 原子恢复并返回 `RestoreReport`；仅在所有校验通过后设置捕获的图表时区与显示选项。`RestoreStrategy::Strict` 拒绝任何不一致，`SkipUnknown` 仅跳过未注册自定义指标并在 `skipped_indicators` 中报告。`UnsupportedTimeZone`（自定义 resolver、未启用 feature、空或未知 IANA 标识）或 `InvalidDisplay { field, reason }`（v1 的 `timezone_minutes`、v2 的 `time_zone.offset_minutes`）等失败保持 View 不变。 |
 
 成功恢复会清空选择、活动工具、参数弹窗、样式输入、标记悬停/固定、十字光标、交互暂态与编辑历史；若有待处理文本编辑则以 `OverlayTextEditClosed { committed: false }` 取消，同时保留序列数据、视口、自动跟随、主题基色、语言、快捷键与宿主 markers。
 
@@ -268,8 +268,10 @@ let svg = view.export_svg(&SvgExportOptions::default());
 | `clear_theme_overrides(cx)` | 清除全部覆盖并恢复基主题。 |
 | `locale()` | 当前界面语言。 |
 | `set_locale(locale, cx)` | 切换界面语言，同步翻译已打开的参数弹窗并清理文本/场景缓存。 |
-| `display_options()` | 全局显示选项：价格精度、成交量精度、千分位、尾零折叠、时区偏移与 tooltip 后缀。按标的覆盖的值由 `symbol_meta()` 提供。 |
-| `set_display_options(options, cx)` | 替换展示格式选项；等值返回 `false`。 |
+| `display_options()` | 全局显示选项：价格精度、成交量精度、千分位、尾零折叠与 tooltip 后缀。按标的覆盖的值由 `symbol_meta()` 提供。 |
+| `set_display_options(options, cx)` | 替换展示格式选项；等值返回 `false`。自 0.9.0 起时区不属于显示选项，请使用 `set_time_zone`。 |
+| `time_zone()` | 当前图表级 `ChartTimeZone`（默认 `Fixed(TimeZoneOffset::UTC)`）。 |
+| `set_time_zone(zone, cx)` | 替换图表级时区；相等时返回 `false`（固定偏移按值比较，resolver 按 `Arc::ptr_eq`）。真正变化会失效 Scene 缓存、递增 `ui_revision` 并通知；不重建 Entity，也不改变数据、指标、Overlay、选择、视口或数值格式。 |
 | `symbol_meta()` | 当前标的的显示元数据；未设置时为 `None`。 |
 | `set_symbol_meta(meta, cx)` | 设置或清除标的元数据。两个精度字段都会夹到 `0..=MAX_PRICE_PRECISION`；归一化后的值相等时返回 `false`，不失效场景缓存、不递增 `ui_revision`、不发出通知。值变化时失效缓存、递增 `ui_revision`、发出通知并返回 `true`，不改变序列、指标、视口或 Overlay。 |
 | `chart_style()` | 当前主图显示形态。 |
@@ -309,6 +311,7 @@ let svg = view.export_svg(&SvgExportOptions::default());
 - 配置通常在构造时通过 `ChartConfig` 完成；运行时 setter（`set_theme_overrides`、`set_locale`、`set_display_options`、`set_chart_style`、`set_hotkeys` 等）在值未实际变化时返回 `false`。
 - `push_tick`、`push_bar` 与 `set_hotkeys` 自身不请求重绘：实时 tick 或完整 bar 的下一帧由宿主调度，快捷键只影响后续按键匹配。
 - `link_group()` / `set_link_group()` 只存在于 GPUI 的 `KLineChartView`；TUI 没有联动。`marker_store` 提供的是自由函数，不是视图方法。
+- 工作区持久化仅 GPUI 支持。TUI 提供对称的 `time_zone()` / `set_time_zone(zone) -> bool` 宿主 API（下一帧渲染会用新时区重建场景），但没有工作区存储，也没有交互式时区选择器；两个渲染端都不提供时区选择控件。
 
 ## 相关链接
 

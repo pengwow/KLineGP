@@ -328,7 +328,7 @@ impl DataLoader for DemoLoader {
 - **乱序或过期的响应。** 必须尊重 `generation` 与 `RequestTicket`，不要绕过 `apply_load_result`，也不要自行把结果写进 `Series`。切换后迟到的响应按设计为 `Stale`；没有 in-flight 请求的重复或伪造响应为 `Ignored` 且无副作用。
 - **空序列起始。** 用 `Series::new` 配 `set_data(series, cx)`，或从空序列开始调用 `load_latest`。`set_data` 会把加载控制器重置为 `Idle` 同时保持 generation 单调递增，因此旧的 in-flight 响应永远不会被应用到新数据上。
 - **非有限数值与负成交量会被拒绝。** NaN 或无穷的 OHLCV、负成交量、负 tick 增量以及非递增时间戳都会被拒绝而不是被修复。宿主应先校验数据再交给库；非法的 Latest 页会表现为可重试的 `Error`。
-- **时区。** 展示仅支持固定 UTC 偏移（`DisplayOptions`），不支持 IANA 时区与夏令时切换。
+- **时区。** `Bar.ts` 与 `Tick.ts` 始终是 UTC 毫秒；时区只影响显示文本与 `TimeLabelContext.timezone`。设置图表级 `ChartTimeZone`（固定偏移、宿主解析器，或启用 `iana-timezone` 的 IANA），并开启 `DisplayOptions` 的 `show_timezone_suffix` 以显示 tooltip 后缀。标签与 tooltip 逐时间戳解析，因此 DST 切换与回退重复小时逐 bar 显示；不做本地时间切桶或交易时段处理。
 - **更早页按时间过滤。** Older 响应只贡献严格早于当前最老 bar 的数据；如果没有更早的 bar，`has_more_older` 会变为 false 且不前插任何数据。
 - **不内置行情源、网络客户端与定时器。** 库不会自行建立 socket、轮询或重订阅。连接、传输层重试（暴露为 `LoadError { retryable: true }` 即可复用内置横幅重试）与真正的 `subscribe` 实现都由宿主负责；只有当 `DataLoader::subscribe` 已实现时，视图才会驱动订阅会话。
 

@@ -49,7 +49,7 @@ Appelez `set_loader` avant `load_latest`. `load_older` ne démarre que lorsque l
 
 ### Pourquoi le fuseau horaire est-il incorrect ?
 
-Seuls les décalages UTC fixes sont pris en charge. Configurez `TimeZoneOffset` avec `DisplayOptions.timezone` et activez `show_timezone_suffix` quand l’infobulle doit afficher le libellé ; le décalage accepte `-840..=840` minutes et rejette les zones IANA ou l’heure d’été. Les horodatages de données sont toujours en millisecondes UTC.
+Depuis 0.9.0, le fuseau horaire est au niveau du graphique : `DisplayOptions` n’a plus de champ `timezone` ni de méthode `format_tooltip_time` ; activez `show_timezone_suffix` dans `DisplayOptions` pour que les heures des infobulles portent le libellé. Définissez `ChartConfig.time_zone` (ou appelez `view.set_time_zone(zone, cx)` en GPUI, `app.set_time_zone(zone)` en TUI) sur `ChartTimeZone::fixed(TimeZoneOffset::new(minutes)?)` ; le décalage accepte `-840..=840` minutes. Pour les zones IANA et l’heure d’été, activez la feature `iana-timezone` et utilisez `ChartTimeZone::iana("America/New_York")`, ou fournissez un `TimeZoneResolver`. Les libellés et infobulles se résolvent à l’horodatage de chaque barre : une plage traversant un changement d’heure affiche donc des décalages différents de part et d’autre, et l’heure répétée au retour à l’heure d’hiver peut afficher la même heure locale pour deux barres distinctes. Les horodatages de données sont toujours en millisecondes UTC.
 
 **Voir aussi :** [Axes et formatage](axes-and-formatting.md).
 

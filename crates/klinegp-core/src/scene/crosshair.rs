@@ -13,6 +13,7 @@ use crate::input::CrosshairState;
 use crate::layout::{MainChartLayout, PaneId};
 use crate::scale::{PriceScale, Viewport, index_to_x, y_to_price};
 use crate::theme::Theme;
+use crate::timezone::ChartTimeZone;
 use crate::tooltip_formatter::{TooltipContext, TooltipFormatter};
 
 /// 估算文本宽度时的字宽系数（与 P2 轴估算一致）：估算宽度 = 字符数 × 字号 × 系数。
@@ -131,7 +132,8 @@ pub fn build_crosshair(
 /// O/H/L/C 使用 [`format_price_with_options`]，Chg 用 options 的精度/trim，
 /// `Vol` 使用 [`format_volume_with_options`]，tooltip 时间含可选时区后缀，时间轴
 /// 气泡使用 [`format_time_label_in_zone`] 的带时区标签。宽度估算基于新文本；
-/// 未提供格式化器时 tooltip 仍固定 7 行。
+/// 未提供格式化器时 tooltip 仍固定 7 行。该简化包装器固定按 UTC 格式化；自定义
+/// 时区请使用 [`build_crosshair_with_options_and_tooltip_formatter`]。
 #[expect(clippy::too_many_arguments)]
 pub fn build_crosshair_with_options(
     builder: &mut SceneBuilder,
@@ -152,6 +154,7 @@ pub fn build_crosshair_with_options(
         theme,
         crosshair,
         options,
+        &ChartTimeZone::default(),
         &TooltipFormatter::default(),
     )
 }
@@ -162,6 +165,10 @@ pub fn build_crosshair_with_options(
 /// tooltip 的行内容与行数由 `tooltip_formatter` 决定：未设置回调为内置七行，空内容
 /// 隐藏 tooltip，自定义行按实际行数计算宽高/绘制位置，放不下则跳过。返回本次 push
 /// 的图元数。
+///
+/// 时间轴气泡与 tooltip 时间行按 `time_zone` 对命中 bar 的 `ts` 逐点解析：
+/// 气泡用 `time_zone.offset_at(bar.ts)` 经 [`format_time_label_in_zone`] 生成，
+/// tooltip 首行用 `time_zone.format_tooltip_time(bar.ts, options.show_timezone_suffix)`。
 #[expect(clippy::too_many_arguments)]
 pub fn build_crosshair_with_options_and_tooltip_formatter(
     builder: &mut SceneBuilder,
@@ -172,6 +179,7 @@ pub fn build_crosshair_with_options_and_tooltip_formatter(
     theme: &Theme,
     crosshair: Option<CrosshairState>,
     options: &DisplayOptions,
+    time_zone: &ChartTimeZone,
     tooltip_formatter: &TooltipFormatter,
 ) -> usize {
     build_crosshair_inner(
@@ -183,6 +191,7 @@ pub fn build_crosshair_with_options_and_tooltip_formatter(
         theme,
         crosshair,
         options,
+        time_zone,
         tooltip_formatter,
     )
 }
@@ -197,6 +206,7 @@ fn build_crosshair_inner(
     theme: &Theme,
     crosshair: Option<CrosshairState>,
     options: &DisplayOptions,
+    time_zone: &ChartTimeZone,
     tooltip_formatter: &TooltipFormatter,
 ) -> usize {
     if !layout.is_usable() || price_scale.validate().is_err() || !viewport_is_valid(viewport) {
@@ -290,7 +300,8 @@ fn build_crosshair_inner(
     }
 
     // 3) 时间轴气泡：以吸附 bar 的 x 为中心，水平夹到 plot，垂直在时间轴居中。
-    let time_label = format_time_label_in_zone(bar.ts, series.period(), options.timezone);
+    let time_label =
+        format_time_label_in_zone(bar.ts, series.period(), time_zone.offset_at(bar.ts));
     let bubble_width =
         estimate_text_width(&time_label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
     let time_axis = layout.time_axis;
@@ -336,7 +347,7 @@ fn build_crosshair_inner(
 
     // 4) tooltip：默认 7 行，可自定义行数；整体能放入 TOOLTIP_EDGE_MARGIN 内缩矩形时才画。
     let fallback = vec![
-        options.format_tooltip_time(bar.ts),
+        time_zone.format_tooltip_time(bar.ts, options.show_timezone_suffix),
         format!("O {}", format_price_with_options(bar.open, options)),
         format!("H {}", format_price_with_options(bar.high, options)),
         format!("L {}", format_price_with_options(bar.low, options)),

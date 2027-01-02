@@ -28,6 +28,8 @@ default = []
 # Platform-neutral terminal state, input and data shared by native and browser
 # hosts. The default build stays a pure `ratatui-core` rasterizer.
 app = ["dep:web-time"]
+# 可选 IANA 时区/DST 解析（jiff 内置 tzdb）；默认关闭，开启后透传到 core。
+iana-timezone = ["klinegp-core/iana-timezone"]
 
 [package.metadata.docs.rs]
 all-features = true

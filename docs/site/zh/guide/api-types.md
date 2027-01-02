@@ -13,7 +13,7 @@ description: klinegp-core 导出的数据、指标、画线、标记、布局、
 - `klinegp::gpui_adapter` 暴露 GPUI 0.3 适配层（`KLineChartView`、图表元素、painter 与文本缓存）。
 - 常用核心与 GPUI 类型直接从 `klinegp` crate 根重导出，因此宿主通常只需依赖 `klinegp`。
 - `overlay_store` 门面提供带版本的 Overlay JSON 持久化：`serialize_overlays`、`deserialize_overlays`、`OVERLAY_FORMAT_VERSION` 与 `OverlayEnvelope`。
-- `marker_store` 门面（0.8.0 新增）提供带版本的事件标记 JSON 持久化：`serialize_markers`、`deserialize_markers`、`MARKER_FORMAT_VERSION`（1）与 `MarkerEnvelope`；它是纯编解码器，不写文件，也不接触视图。`ChartLinkGroup` 定义在 GPUI 适配层，并由 `klinegp` 重导出。
+- `marker_store` 门面（0.8.0 新增）提供带版本的事件标记 JSON 持久化：`serialize_markers`、`deserialize_markers`、`MARKER_FORMAT_VERSION`（1）与 `MarkerEnvelope`；它是纯编解码器，不写文件，也不接触视图。`ChartLinkGroup` 定义在 GPUI 适配层，并由 `klinegp` 重导出。 时区契约 `ChartTimeZone`、`TimeZoneResolver`、`TimeZoneOffset`，以及开启 `iana-timezone` feature 时的 `IanaTimeZone`/`IanaTimeZoneError` 由 `klinegp-core` 与 `klinegp` crate 根导出；`WorkspaceTimeZone` 定义在 `workspace_store` 并由 `klinegp` 重导出。
 
 ```rust
 use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
@@ -116,7 +116,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`，单位为逻辑 px。 |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`。 |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`。 |
-| `ChartSceneInput` | 公开场景组合输入；自 0.7.0 起包含 `selected_overlays: &[OverlayId]`（按绘制顺序的多选）与 `marquee: Option<Rect>`（活动框选矩形）。外部结构体字面量需同步更新；两个字段都是借用引用。 |
+| `ChartSceneInput` | 公共场景组装输入；包含 `time_zone: &ChartTimeZone`（0.9.0 起必填）、`selected_overlays: &[OverlayId]`（按绘制顺序的多选）与 `marquee: Option<Rect>`（活动框选矩形）。需更新外部结构体字面量；这些字段都是借用引用。 |
 
 ## 主题、显示与格式类型
 
@@ -125,12 +125,15 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Theme` | 十二个 token：`bg`、`grid`、`axis_line`、`axis_text`、`up`、`down`、`volume_up`、`volume_down`、`crosshair`、`tooltip_bg`、`tooltip_text` 与 `series_palette: [Color; 8]`。 |
 | `ThemeOverrides` | 同名十二个 token 的 `Option` 字段；未设置的 token 沿用基主题。 |
 | `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`，sRGB 直通（非预乘）alpha。 |
-| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`。`volume_precision` 默认为 `None`，保持两位成交量小数。`with_symbol_meta(Option<&SymbolMeta>)` 是唯一合并入口：标的精度优先于全局值。 |
-| `TimeZoneOffset` | 以分钟计的固定 UTC 偏移（`-840..=840`，东为正），带 `UTC` 常量与返回 `Option<Self>` 的 `new(minutes)`。 |
+| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, show_timezone_suffix: bool }`（`Clone, Copy, Debug, PartialEq`；0.9.0 移除了 `timezone` 字段与 `format_tooltip_time` 方法）。`volume_precision` 默认为 `None`，保持两位成交量小数。`with_symbol_meta(Option<&SymbolMeta>)` 是唯一合并入口：标的精度优先于全局值。 |
+| `TimeZoneOffset` | 以分钟计的固定 UTC 偏移（`-840..=840`，东为正），带 `UTC`、返回 `Option<Self>` 的 `new(minutes)` 与生成 `UTC` / `UTC+8` / `UTC+5:30` 形式标签的 `label()`；用于固定 `ChartTimeZone`。 |
+| `ChartTimeZone` | 图表级时区：`Fixed(TimeZoneOffset)` 或 `Resolver(Arc<dyn TimeZoneResolver>)`；`Clone` 但不是 `Copy`，`Default` 为 `Fixed(TimeZoneOffset::UTC)`。提供 `fixed(offset)`、`resolver(Arc<dyn TimeZoneResolver>)`、`offset_at(utc_ms) -> TimeZoneOffset`、`label_at(utc_ms) -> String`、`format_tooltip_time(ts_ms, show_suffix) -> String`、`fixed_offset() -> Option<TimeZoneOffset>` 与 `identifier() -> Option<&str>`；相等性按固定偏移的值、resolver 的 `Arc::ptr_eq` 比较。受 feature 控制的 `iana(identifier) -> Result<Self, IanaTimeZoneError>` 需要 `iana-timezone`。 |
+| `TimeZoneResolver` | 宿主 trait（`Send + Sync + 'static`）：必须实现 `offset_at(&self, utc_ms: i64) -> TimeZoneOffset`，默认实现 `label_at(&self, utc_ms: i64) -> String`（偏移标签）与 `identifier(&self) -> Option<&str>`（`None`）。每个显示时间戳调用一次；必须具有确定性，且不得读取系统时区或当前时间。 |
+| `IanaTimeZone` / `IanaTimeZoneError` | 仅 `iana-timezone` feature：`IanaTimeZone::new(identifier) -> Result<Self, IanaTimeZoneError>` 使用 `jiff 0.2.46` 内置 tzdb 解析 IANA 规则；`UnknownIdentifier(String)` 覆盖空标识与未知名称；`identifier()` 返回保存的名称；标签为 `UTC-5` 这类数值偏移；超出 jiff 范围的时间戳回退 UTC。 |
 | `Locale` | `{ ZhCn, EnUs }`；`Locale::ALL` 列出两者，默认 `ZhCn`。 |
 | `AxisTickFormatters` | 可选的价格与时间刻度标签回调，用 `new`、`with_price` 与 `with_time` 构造。 |
 | `PriceLabelContext` | `{ pane: PaneId, axis_id: YAxisId, mode: PriceScaleMode, value: f64 }`；`value` 始终是原始价格。 |
-| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`。 |
+| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`；`timezone` 是该刻度 `timestamp_ms` 在图表时区下解析出的本地偏移。 |
 | `TooltipFormatter` | 可选的 OHLC tooltip 行回调，用 `new` 与 `with_lines` 构造。 |
 | `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`。 |
 | `MAX_TOOLTIP_LINES` | `32`：自定义 tooltip 的最大行数。 |
@@ -144,8 +147,9 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `ChartLinkGroup` | GPUI 视图联动句柄（`klinegp_gpui::ChartLinkGroup`，由 `klinegp` 重导出）：`#[derive(Clone)]`，共享的 `Rc<RefCell<...>>` 成员表（非 `Send`/`Sync`；仅限 GPUI 主线程），提供 `new()` 与 `member_count()`（存活的弱成员；惰性清理已释放视图）。成员仅以 `WeakEntity<KLineChartView>` 保存。视图通过 `link_group()` / `set_link_group(Option<ChartLinkGroup>, cx) -> bool` 加入；传入同一组返回 `false`，挂接不会立即同步，切换会从旧组注销，`None` 则退出。仅联动主窗格的可见时间窗口与十字光标；不在 `ChartEvent` 中、不序列化、不进入 `workspace_store`；TUI 不支持。 |
 | `HotkeyAction`（标记动作） | 0.8.0 向 `#[non_exhaustive]` 枚举追加 `PreviousMarker` 与 `NextMarker`；默认未修改绑定为 `[`（上一个）与 `]`（下一个），属于 `HotkeyBindings::default_bindings()`，并在 `builtin_enabled` 开启时通过 `default_action_for` 查询。导航覆盖各窗格中带 detail 的已放置标记，按锚点时间、再按宿主顺序排序，并循环。 |
 | `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`；`RestoreStrategy` 为 `{ Strict, SkipUnknown }`（默认 `Strict`）。`SkipUnknown` 仅跳过未注册自定义指标定义，并在 `RestoreReport` 中记录 `SkippedIndicator { index, id, definition, reason }`。 |
-| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`；`WORKSPACE_FORMAT_VERSION = 1`，内嵌 Overlay 版本 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`。`WorkspacePane` 包含 `{ pane, kind, height_ratio, y_axes }`。 |
-| `WorkspaceError` | 严格编解码/恢复错误，包括 `Json`、`UnsupportedVersion`、`UnsupportedOverlayVersion`、`InvalidOverlay`、`DuplicateOverlayId`、`DuplicateIndicatorId`、`DuplicatePaneId`、`UnknownPane`、`UnknownIndicatorInPane`、`UnknownIndicator` 以及参数/范围错误；任何失败都不修改 View。 |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, time_zone: WorkspaceTimeZone, theme_overrides: ThemeOverrides }`；`WORKSPACE_FORMAT_VERSION = 2`，内嵌 Overlay 版本 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`。`WorkspacePane` 包含 `{ pane, kind, height_ratio, y_axes }`。 |
+| `WorkspaceTimeZone` | `{ Fixed(TimeZoneOffset), Iana(String) }`。v2 wire 为 `{"kind":"fixed","offset_minutes":480}` 或 `{"kind":"iana","identifier":"Asia/Shanghai"}`；v1 文档（`display.timezone_minutes`）读取时映射为 `Fixed`，写出始终为 v2；自定义 resolver 不可序列化。 |
+| `WorkspaceError` | 严格编解码/恢复错误，包括 `Json`、`UnsupportedVersion`、`UnsupportedOverlayVersion`、`UnsupportedTimeZone { reason }`（自定义 resolver 快照、未启用 feature 时读取 IANA、空或未知标识）、`InvalidDisplay { field, reason }`（例如 v1 的 `timezone_minutes` 或 v2 的 `time_zone.offset_minutes`）、`InvalidOverlay`、`DuplicateOverlayId`、`DuplicateIndicatorId`、`DuplicatePaneId`、`UnknownPane`、`UnknownIndicatorInPane`、`UnknownIndicator` 以及参数/范围错误；任何失败都不修改 View。 |
 | `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`；`new` 拒绝空白 id（`EmptyId`）或超过 128 字节（`IdTooLong`）。用 `HotkeyBindings::with_custom_binding` 绑定（区别于内置 `with_binding`），触发 `ChartEvent::CustomHotkey { id: SmolStr }`。 |
 | `ViewportActionKind` | `{ Zoom, Scroll }`：`ViewportAction` 的动作类型。 |
 | `ChartEventListener` | 可克隆的回调表，提供 `new`、`with_handler`、`add_handler`、`remove_handler`、`clear_handlers`、`handler_count`、`has_handler` 与 `dispatch`。 |

@@ -165,7 +165,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 - 公开 API：`MarkerEnvelope { version: u32, markers: Vec<ChartMarker> }`，带 `new` 与 `validate`；`serialize_markers(&[ChartMarker]) -> Result<String, MarkerEnvelopeError>` 与 `deserialize_markers(&str) -> Result<Vec<ChartMarker>, MarkerEnvelopeError>`。
 - `MarkerEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidMarker { index, source }, DuplicateId { index, id }}`；`index` 是 `markers` 中的 0 基位置。
 - 严格性：仅接受 `version == 1`（`0` 与 `2+` 返回 `UnsupportedVersion`）；所有层级（信封、标记、样式、详情以及 `MarkerAnchor` 负载内部）都拒绝未知字段，同时拒绝未知枚举标签与缺失字段。校验方式与 `overlay_store` 一致：先校验版本，再对 `markers` 做一趟遍历，按 0 基索引校验每个标记，并与更早条目检查 id 重复；首个失败胜出（`InvalidMarker { index, source }`，或对较晚条目返回 `DuplicateId { index, id }`）。`serialize_markers` 会先校验；任何失败都返回 `Err`，不返回部分列表或 JSON。
-- `marker_store` v1 是新格式，没有更早版本需要迁移。`overlay_store` v1/v2 与 `workspace_store` v1 不变，标记不是工作区快照的一部分。
+- `marker_store` v1 是新格式，没有更早版本需要迁移。`overlay_store` v1/v2 不变，`workspace_store` 写出 v2 并仍可读取 v1，标记不是工作区快照的一部分。
 
 ## 让位规则
 

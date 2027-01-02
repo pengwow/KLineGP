@@ -5,7 +5,7 @@ description: Vários eixos Y por painel, modos de escala de preços, opções de
 
 # Eixos e formatação
 
-Cada painel possui uma lista ordenada de eixos Y e um eixo temporal inferior compartilhado. Um painel pode exibir um eixo principal mais eixos externos ou internos adicionais em qualquer um dos lados, cada um com seu próprio modo de escala de preços, direção e intervalo fixo. A formatação fica por cima: `DisplayOptions` controla precisão, agrupamento, zeros finais e deslocamento UTC fixo, enquanto callbacks opcionais substituem os rótulos dos ticks dos eixos e as linhas do tooltip OHLC.
+Cada painel possui uma lista ordenada de eixos Y e um eixo temporal inferior compartilhado. Um painel pode exibir um eixo principal mais eixos externos ou internos adicionais em qualquer um dos lados, cada um com seu próprio modo de escala de preços, direção e intervalo fixo. A formatação fica por cima: `DisplayOptions` controla precisão, agrupamento e zeros finais; o `ChartTimeZone` no nível do gráfico controla por timestamp os rótulos do eixo temporal, as bolhas e as horas do tooltip; e callbacks opcionais substituem os rótulos dos ticks dos eixos e as linhas do tooltip OHLC.
 
 ## Vários eixos Y
 
@@ -82,7 +82,7 @@ As conversões `*_on_axis` usam a escala resolvida desse eixo, então `reverse` 
 
 ## Opções de exibição
 
-`DisplayOptions` controla a apresentação numérica e temporal. Os padrões são `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true`, `timezone = TimeZoneOffset::UTC` e `show_timezone_suffix = false`.
+`DisplayOptions` controla a apresentação numérica e os sufixos de fuso horário e continua `Copy`. Os padrões são `price_precision = None`, `volume_precision = None`, `group_thousands = true`, `trim_trailing_zeros = true` e `show_timezone_suffix = false`. As regras de fuso horário ficam no `ChartTimeZone` no nível do gráfico, não em `DisplayOptions`; o campo `timezone` e o método `format_tooltip_time` removidos são descritos em [Versões e compatibilidade](migration.md).
 
 | Campo | Tipo | Padrão | Significado |
 |---|---|---|---|
@@ -90,12 +90,66 @@ As conversões `*_on_axis` usam a escala resolvida desse eixo, então `reverse` 
 | `volume_precision` | `Option<u8>` | `None` | `None` mantém o formato legado de duas casas decimais para volume; `Some` força essa quantidade de casas, limitada a `0..=MAX_PRICE_PRECISION`. |
 | `group_thousands` | `bool` | `true` | Insere separadores de milhares `,` apenas na parte inteira. |
 | `trim_trailing_zeros` | `bool` | `true` | Remove zeros fracionários finais e um ponto decimal final. |
-| `timezone` | `TimeZoneOffset` | `TimeZoneOffset::UTC` | Deslocamento UTC fixo usado para rótulos do eixo temporal e horas do tooltip. |
-| `show_timezone_suffix` | `bool` | `false` | Acrescenta o rótulo de fuso horário (por exemplo ` UTC+8`) às horas do tooltip. |
+| `show_timezone_suffix` | `bool` | `false` | Acrescenta às horas do tooltip o rótulo de fuso horário resolvido (por exemplo ` UTC+8`, ou ` UTC-5` / ` UTC-4` dos dois lados de uma transição de DST). |
 
 Ambos os campos de precisão são limitados a `0..=MAX_PRICE_PRECISION` (12): por exemplo, `Some(255)` formata com 12 casas decimais. `SymbolMeta` tem prioridade sobre os `DisplayOptions` globais; uma precisão por símbolo não definida usa o valor global como fallback. `DisplayOptions::with_symbol_meta(meta)` é o único ponto de mesclagem e aplica `meta.price_precision.or(display.price_precision)` e `meta.volume_precision.or(display.volume_precision)`. As visualizações mesclam os metadados atuais do símbolo às opções efetivas de exibição, portanto os hosts normalmente definem um ou outro em vez de combiná-los manualmente.
 
-`TimeZoneOffset` armazena um deslocamento fixo em minutos, positivo a leste de UTC. `TimeZoneOffset::new(minutes)` aceita `-840..=840` e retorna `None` fora desse intervalo; `TimeZoneOffset::UTC` é o deslocamento zero. Seu `label()` produz rótulos no estilo `UTC`, `UTC+8`, `UTC+5:30` ou `UTC-3`. Todos os timestamps de dados permanecem em milissegundos UTC; o deslocamento é aplicado apenas na formatação.
+## Fusos horários do gráfico
+
+O fuso horário é um `ChartTimeZone` no nível do gráfico, não um campo de `DisplayOptions`. `DisplayOptions` continua `Copy`; `ChartTimeZone` é `Clone`, mas não `Copy`, e tem duas formas: deslocamento fixo (`ChartTimeZone::fixed(offset)`) ou resolvedor do host (`ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)`). `ChartTimeZone::default()` é `ChartTimeZone::fixed(TimeZoneOffset::UTC)`.
+
+| Método | Comportamento |
+|---|---|
+| `fixed(offset)` | Envolve um `TimeZoneOffset`; cada timestamp é resolvido para o mesmo deslocamento. |
+| `resolver(Arc<dyn TimeZoneResolver>)` | Resolve cada timestamp pelo resolvedor do host. |
+| `iana(identifier)` | Construtor condicionado à feature que retorna `Result<ChartTimeZone, IanaTimeZoneError>`; requer a feature `iana-timezone`. |
+| `offset_at(utc_ms)` | `TimeZoneOffset` resolvido naquele timestamp UTC. |
+| `label_at(utc_ms)` | Rótulo de exibição para aquele timestamp: o rótulo do deslocamento em zonas fixas ou o `label_at` do resolvedor. |
+| `format_tooltip_time(ts_ms, show_suffix)` | Formata `YYYY-MM-DD HH:mm` na zona e acrescenta um espaço mais `label_at(ts_ms)` quando `show_suffix` é verdadeiro. |
+| `fixed_offset()` | Retorna `Some(TimeZoneOffset)` para zonas fixas e `None` para resolvedores. |
+| `identifier()` | Retorna o identificador IANA do resolvedor quando disponível; `None` para zonas fixas e resolvedores personalizados sem identificador. |
+
+`TimeZoneResolver` é um trait implementado pelo host (`Send + Sync + 'static`): `offset_at(&self, utc_ms: i64) -> TimeZoneOffset` é obrigatório, `label_at(&self, utc_ms: i64) -> String` retorna por padrão o rótulo do deslocamento, e `identifier(&self) -> Option<&str>` retorna `None` por padrão. O resolvedor é consultado uma vez por timestamp exibido durante a formatação, por isso deve ser determinístico e barato; a biblioteca nunca lê o fuso horário do sistema nem a hora atual. `TimeZoneOffset` garante que o deslocamento retornado esteja em `-840..=840`.
+
+Os rótulos de ticks do eixo temporal, as bolhas temporais do crosshair, as horas do tooltip OHLC, os rótulos de `show_timezone_suffix` e `TimeLabelContext.timezone` são todos resolvidos no timestamp da barra ou do tick exibido. Uma faixa visível que cruza uma transição de horário de verão formata, portanto, cada lado com seu próprio deslocamento: para `America/New_York`, 2024-03-10 07:00Z muda de `UTC-5` para `UTC-4` (os rótulos locais mostram 01:xx e depois 03:xx, pulando 02:xx), e 2024-11-03 06:00Z volta de `UTC-4` para `UTC-5` (a hora local 01:xx se repete por duas horas UTC consecutivas; as barras mantêm seus próprios timestamps e não são deduplicadas nem reordenadas). Rótulos de `Period::Day1` e superiores usam a data local do timestamp de cada barra.
+
+### Fusos IANA e horário de verão
+
+A feature opcional `iana-timezone` vem desativada por padrão em `klinegp-core`, `klinegp-gpui`, `klinegp-tui` e `klinegp`. Quando ativada, adiciona `IanaTimeZone`, `IanaTimeZoneError` e `ChartTimeZone::iana(identifier)` com base no banco de fusos horários embutido no `jiff 0.2.46`. Não usa zoneinfo do sistema nem acesso à rede, e builds padrão não compilam nem dependem de `jiff`.
+
+```toml
+[dependencies]
+klinegp = { version = "0.8.0", features = ["iana-timezone"] }
+# ou apenas para o núcleo de cálculo:
+# klinegp-core = { version = "0.8.0", features = ["iana-timezone"] }
+```
+
+```rust
+use klinegp::{ChartConfig, ChartTimeZone, DisplayOptions};
+
+let zone = ChartTimeZone::iana("America/New_York")?;
+let options = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+// 06:45Z = 01:45 local (UTC-5); 07:00Z = 03:00 local (UTC-4).
+assert_eq!(zone.format_tooltip_time(1_710_053_100_000, options.show_timezone_suffix), "2024-03-10 01:45 UTC-5");
+assert_eq!(zone.format_tooltip_time(1_710_054_000_000, options.show_timezone_suffix), "2024-03-10 03:00 UTC-4");
+let config = ChartConfig {
+    time_zone: zone.clone(),
+    display: options,
+    ..ChartConfig::single_pane()
+};
+// Alteração em runtime; retorna false se a zona não mudar.
+view.set_time_zone(zone, cx);
+```
+
+- `IanaTimeZone::new(identifier)` e `ChartTimeZone::iana(identifier)` validam o nome e retornam `IanaTimeZoneError::UnknownIdentifier` para identificador vazio ou desconhecido; `IanaTimeZone::identifier()` e `ChartTimeZone::identifier()` retornam o nome IANA.
+- Os rótulos padrão são deslocamentos numéricos como `UTC-5` ou `UTC+5:30`, não abreviações ambíguas como EST/EDT. Sobrescreva `TimeZoneResolver::label_at` em um resolvedor personalizado se precisar de abreviações.
+- `IanaTimeZone` trunca em direção a zero os deslocamentos históricos com segundos (relevante só para a hora local média do século XIX) e recorre a UTC para timestamps fora do intervalo representável; nunca entra em pânico.
+- A feature fornece apenas regras IANA. Calendários personalizados, sessões de negociação, alinhamento das barras à hora local e atualizações online do tzdb estão fora do escopo; `Bar.ts` continua em milissegundos UTC.
+
+No GPUI, defina `ChartConfig.time_zone` na construção ou chame `view.set_time_zone(zone, cx)` em runtime; a TUI expõe `TuiApp::time_zone()` e `set_time_zone(zone)`. Ambos os renderizadores resolvem a zona por timestamp e nenhum adiciona um seletor interativo de fuso horário.
 
 ## Formatadores de ticks e tooltip
 
@@ -121,7 +175,7 @@ Ambos os campos de precisão são limitados a `0..=MAX_PRICE_PRECISION` (12): po
 | `period` | `Period` | Período atual da série. |
 | `index` | `usize` | Índice global de barra baseado em zero do tick. |
 | `timestamp_ms` | `i64` | Timestamp em milissegundos UTC dessa barra. |
-| `timezone` | `TimeZoneOffset` | Deslocamento UTC fixo usado atualmente pelas opções de exibição. |
+| `timezone` | `TimeZoneOffset` | Deslocamento local resolvido no timestamp deste tick conforme o fuso horário do gráfico. |
 
 `TooltipFormatter` envolve o callback de conteúdo do tooltip OHLC. `TooltipFormatter::new()` começa vazio e mantém as sete linhas integradas; `with_lines(F)` instala um callback `Fn(TooltipContext, &[String]) -> Vec<String>` que recebe o contexto e as linhas integradas atuais.
 
@@ -189,7 +243,8 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 ## Limites
 
-- Os fusos horários são apenas deslocamentos UTC fixos. Zonas IANA, horário de verão e padrões de data específicos de locale não são suportados.
+- Fusos horários não alteram os dados: `Bar.ts` continua sempre em milissegundos UTC, e os fusos afetam apenas o texto exibido, as bolhas do crosshair, os tooltips e `TimeLabelContext.timezone`. O agrupamento em barras, a ordenação e a semântica de `Period` permanecem em UTC, e padrões de data específicos de locale não são suportados.
+- A exibição IANA/DST requer a feature `iana-timezone` ou um `TimeZoneResolver` do host; builds padrão suportam apenas deslocamentos fixos. As regras históricas de DST vêm do tzdb embutido; zoneinfo do sistema, bancos de fusos online, sessões de negociação e alinhamento das barras à hora local não são usados. No fim do horário de verão, uma hora local se repete, então duas barras UTC distintas podem exibir o mesmo rótulo local; o posicionamento do crosshair e os índices de dados continuam usando timestamps UTC e índices da série.
 - Os formatadores substituem apenas o texto exibido; não podem alterar posições de ticks, escalas, intervalos, linhas de grade, o cursor em cruz, o teste de acerto, os dados nem o viewport.
 - Enquanto um cartão de detalhes de marcador está visível, o tooltip OHLC é suprimido; após o fechamento do cartão, o `TooltipFormatter` original retorna.
 - `MAX_TOOLTIP_LINES` limita as linhas personalizadas do tooltip, e qualquer linha em branco ou com caracteres de controle descarta todo o resultado personalizado em favor das linhas integradas.
@@ -199,5 +254,5 @@ assert_eq!(format_big_number(-1234.5, 2, BigNumberStyle::International), "-1.23K
 
 - [Referência da API View](api-view.md) — tabelas de métodos agrupadas para setters de eixos, exibição e formatadores.
 - [Configuração e layout](api-config.md) — campos de `ChartConfig` e o layout de painéis padrão.
-- [Tipos de dados principais](api-types.md) — referência em nível de campo para `YAxis`, `DisplayOptions`, `TimeZoneOffset` e contextos de formatadores.
+- [Tipos de dados principais](api-types.md) — referência em nível de campo para `YAxis`, `DisplayOptions`, `ChartTimeZone`, `TimeZoneResolver`, `TimeZoneOffset` e contextos de formatadores.
 - [Temas e aparência](theming.md) — tokens de tema que colorem eixos, linhas de grade, tooltips e o cursor em cruz.

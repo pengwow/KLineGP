@@ -49,7 +49,7 @@ crates.io에 게시된 최신 릴리스를 사용하세요. 위 설치 조각의
 
 ### 시간대가 잘못된 이유는 무엇인가요?
 
-고정 UTC 오프셋만 지원합니다. `DisplayOptions.timezone`으로 `TimeZoneOffset`을 구성하고 툴팁에 레이블을 표시해야 하면 `show_timezone_suffix`를 활성화하세요. 오프셋은 `-840..=840`분을 허용하며 IANA 시간대나 일광 절약 시간은 거부합니다. 데이터 타임스탬프는 항상 UTC 밀리초입니다.
+0.9.0부터 시간대는 차트 수준입니다: `DisplayOptions`에는 더 이상 `timezone` 필드나 `format_tooltip_time`이 없습니다. 툴팁 시간에 레이블을 붙이려면 `DisplayOptions`의 `show_timezone_suffix`를 켜세요. `ChartConfig.time_zone`(GPUI에서는 `view.set_time_zone(zone, cx)`, TUI에서는 `app.set_time_zone(zone)`)을 `ChartTimeZone::fixed(TimeZoneOffset::new(minutes)?)`로 설정합니다. 오프셋은 `-840..=840`분을 허용합니다. IANA 시간대와 일광 절약 시간에는 `iana-timezone` feature를 켜고 `ChartTimeZone::iana("America/New_York")`를 사용하거나 `TimeZoneResolver`를 제공하세요. 레이블과 툴팁은 각 bar의 타임스탬프에서 해석되므로 DST 전환을 가로지르는 범위는 양쪽 오프셋이 다르고, 가을 fall-back의 반복 시간에는 서로 다른 두 bar가 같은 로컬 시간을 표시할 수 있습니다. 데이터 타임스탬프는 항상 UTC 밀리초입니다.
 
 **관련 링크:** [축과 서식](axes-and-formatting.md).
 

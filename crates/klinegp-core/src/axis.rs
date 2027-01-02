@@ -1,11 +1,12 @@
 //! 价格/时间轴刻度生成与 UTC 时间标签格式化（scene-local 逻辑 px / UTC 毫秒）。
 
-use crate::data::{Period, PeriodSpec, PeriodUnit, Series};
+use crate::data::{Bar, Period, PeriodSpec, PeriodUnit, Series};
 use crate::format::{
     DisplayOptions, MAX_PRICE_PRECISION, format_decimal, format_time_label_in_zone,
 };
 use crate::geometry::Rect;
 use crate::scale::{PriceScale, PriceScaleMode, Viewport, index_to_x, price_to_y, x_to_index};
+use crate::timezone::ChartTimeZone;
 
 /// 价格轴相邻标签最小间距，逻辑 px。
 pub const MIN_PRICE_LABEL_SPACING: f64 = 70.0;
@@ -358,22 +359,41 @@ pub fn time_ticks(
     plot: Rect,
     min_spacing_px: f64,
 ) -> Vec<TimeTick> {
-    time_ticks_with_options(series, vp, plot, min_spacing_px, &DisplayOptions::legacy())
+    time_ticks_with_label(series, vp, plot, min_spacing_px, |bar| {
+        format_time_label(bar.ts, series.period())
+    })
 }
 
-/// 按展示选项计算时间轴刻度（x 升序；索引始终为全局步长倍数）。
+/// 按展示选项与逐时间戳解析的时区计算时间轴刻度（x 升序；索引始终为全局步长倍数）。
 ///
-/// 步长/候选/边界过滤与旧 [`time_ticks`] 完全相同；标签使用 `options.timezone` 的
-/// 固定 UTC 偏移时区经 [`format_time_label_in_zone`] 生成（秒周期 `HH:mm:ss`、
-/// 分钟/小时周期 `HH:mm`、日周期 `MM-DD`、周/月周期 `YYYY-MM`、年周期 `YYYY`）。
-/// 不支持 DST / IANA 规则；时区
-/// 标签不追加后缀。非法输入/空序列返回空 Vec。
-pub fn time_ticks_with_options(
+/// 步长/候选/边界过滤与 [`time_ticks`] 完全相同；标签对每根 bar
+/// 独立取 `time_zone.offset_at(bar.ts)` 并用 [`format_time_label_in_zone`] 生成
+/// （秒周期 `HH:mm:ss`、分钟/小时周期 `HH:mm`、日周期 `MM-DD`、周/月周期
+/// `YYYY-MM`、年周期 `YYYY`）。因此可见区间跨 DST 切换时，切换前后的刻度各按
+/// 自己时间戳的偏移显示；不追加时区后缀。非法输入/空序列返回空 Vec。
+///
+/// `options` 暂时保留以对齐旧签名（时区已完全由 `time_zone` 逐点解析）。
+pub fn time_ticks_with_zone(
     series: &Series,
     vp: &Viewport,
     plot: Rect,
     min_spacing_px: f64,
     options: &DisplayOptions,
+    time_zone: &ChartTimeZone,
+) -> Vec<TimeTick> {
+    let _ = options;
+    time_ticks_with_label(series, vp, plot, min_spacing_px, |bar| {
+        format_time_label_in_zone(bar.ts, series.period(), time_zone.offset_at(bar.ts))
+    })
+}
+
+/// 时间轴刻度的共享实现：步长/候选/边界过滤固定，标签由 `label_for` 按 bar 提供。
+fn time_ticks_with_label(
+    series: &Series,
+    vp: &Viewport,
+    plot: Rect,
+    min_spacing_px: f64,
+    label_for: impl Fn(Bar) -> String,
 ) -> Vec<TimeTick> {
     if series.is_empty()
         || !plot.is_valid()
@@ -432,7 +452,7 @@ pub fn time_ticks_with_options(
         if !x.is_finite() || x < x_min || x > x_max {
             continue;
         }
-        let label = format_time_label_in_zone(bar.ts, series.period(), options.timezone);
+        let label = label_for(bar);
         ticks.push(TimeTick { index, x, label });
     }
     ticks

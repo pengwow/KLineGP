@@ -62,7 +62,7 @@ The GPUI adapter converts core colours to GPUI colours in one place: `rgba(color
 
 - `Locale::{ZhCn, EnUs}` lists the two supported UI languages. `Locale::ALL` returns both in stable order, and the default is `ZhCn`.
 - `locale()` returns the current language and `set_locale(locale, cx)` switches it. A real change retranslates an open parameter dialog, clears the text cache, invalidates the scene and requests a repaint; an equal value returns `false`. `ChartConfig.locale` sets the initial language.
-- Locale affects display text only; numeric and time formats are controlled by `DisplayOptions`, not by the locale.
+- Locale affects display text only; numeric formats are controlled by `DisplayOptions`, and time formats by the chart-level `ChartTimeZone` (`DisplayOptions.show_timezone_suffix` controls the tooltip suffix), not by the locale.
 - `font_family: Option<SharedString>` sets the font family in `ChartConfig`. `None` uses the GPUI default `.SystemUIFont`. There is no runtime setter for `font_family`.
 
 ## Theme colours versus chart style

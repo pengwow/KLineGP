@@ -10,16 +10,19 @@ use klinegp_core::indicator::{
     IndicatorState, OutputColor, OutputDraw, OutputId, OutputSpec,
 };
 use klinegp_core::{
-    AxisRange, Bar, ChartLayout, ChartMarker, ChartStyle, Color, CustomIndicatorKey, DataPoint,
-    DisplayOptions, IndicatorDefId, IndicatorId, IndicatorOutputSnapshot, IndicatorOutputStyle,
-    IndicatorSnapshotSpec, InputEvent, Layer, MarkerAnchor, MarkerDetail, MarkerId, MarkerSide,
-    Overlay, OverlayId, OverlayKind, OverlayStyle, PaneId, PaneKind, Period, Point as CorePoint,
-    PriceScaleMode, Prim, Series, Theme, ThemeOverrides, TimeZoneOffset, YAxis, YAxisId, YAxisSide,
+    AxisRange, Bar, ChartLayout, ChartMarker, ChartStyle, ChartTimeZone, Color, CustomIndicatorKey,
+    DataPoint, DisplayOptions, IndicatorDefId, IndicatorId, IndicatorOutputSnapshot,
+    IndicatorOutputStyle, IndicatorSnapshotSpec, InputEvent, Layer, MIN_TIME_LABEL_SPACING,
+    MarkerAnchor, MarkerDetail, MarkerId, MarkerSide, Overlay, OverlayId, OverlayKind,
+    OverlayStyle, PaneId, PaneKind, Period, Point as CorePoint, PriceScaleMode, Prim, Series,
+    Theme, ThemeOverrides, TimeZoneOffset, TimeZoneResolver, YAxis, YAxisId, YAxisSide,
+    time_ticks_with_zone,
 };
 use klinegp_gpui::{
     ChartConfig, ChartEvent, KLineChartView, PaneInsert, RestoreOptions, RestoreReport,
-    RestoreStrategy, WORKSPACE_FORMAT_VERSION, WorkspaceEnvelope, WorkspaceError, apply_workspace,
-    capture_workspace, deserialize_workspace, serialize_workspace,
+    RestoreStrategy, WORKSPACE_FORMAT_VERSION, WorkspaceEnvelope, WorkspaceError,
+    WorkspaceTimeZone, apply_workspace, capture_workspace, deserialize_workspace,
+    serialize_workspace,
 };
 use serde_json::{Value, json};
 
@@ -31,6 +34,18 @@ const STEP: i64 = 60_000;
 const BASE_TS: i64 = 1_704_067_200_000;
 const CUSTOM_PARAMS: [IndicatorParamSpec; 1] =
     [IndicatorParamSpec::integer("period", 2.0, 1.0, 8.0)];
+
+fn tz(minutes: i32) -> TimeZoneOffset {
+    TimeZoneOffset::new(minutes).expect("valid timezone offset")
+}
+
+struct FixedResolver(TimeZoneOffset);
+
+impl TimeZoneResolver for FixedResolver {
+    fn offset_at(&self, _utc_ms: i64) -> TimeZoneOffset {
+        self.0
+    }
+}
 
 struct ProbeIndicator {
     outputs: Vec<OutputSpec>,
@@ -131,9 +146,9 @@ fn rich_config() -> ChartConfig {
             volume_precision: Some(1),
             group_thousands: false,
             trim_trailing_zeros: false,
-            timezone: TimeZoneOffset::new(330).expect("valid offset"),
             show_timezone_suffix: true,
         },
+        time_zone: ChartTimeZone::fixed(tz(330)),
         theme_overrides: ThemeOverrides {
             bg: Some(Color {
                 r: 1,
@@ -275,9 +290,16 @@ fn rich_view(cx: &mut TestAppContext) -> (Entity<KLineChartView>, &mut VisualTes
     (view, cx)
 }
 
+fn capture(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> WorkspaceEnvelope {
+    read(cx, view, |view| {
+        capture_workspace(view).expect("workspace captures")
+    })
+}
+
 fn captured_value(cx: &mut VisualTestContext, view: &Entity<KLineChartView>) -> Value {
     let text = read(cx, view, |view| {
-        serialize_workspace(&capture_workspace(view)).expect("workspace serializes")
+        serialize_workspace(&capture_workspace(view).expect("workspace captures"))
+            .expect("workspace serializes")
     });
     serde_json::from_str(&text).expect("serialized workspace is JSON")
 }
@@ -289,8 +311,10 @@ fn parse_error(value: &Value) -> WorkspaceError {
 #[gpui::test]
 fn capture_serialize_deserialize_roundtrip_is_lossless(cx: &mut TestAppContext) {
     let (view, cx) = rich_view(cx);
-    let envelope = read(cx, &view, capture_workspace);
+    let envelope = capture(cx, &view);
     assert_eq!(envelope.version, WORKSPACE_FORMAT_VERSION);
+    assert_eq!(WORKSPACE_FORMAT_VERSION, 2);
+    assert_eq!(envelope.time_zone, WorkspaceTimeZone::Fixed(tz(330)));
     assert_eq!(envelope.overlays.version, 2);
     assert_eq!(envelope.overlays.overlays.len(), OverlayKind::ALL.len());
     assert_eq!(envelope.overlays.overlays.len(), 18);
@@ -372,6 +396,15 @@ fn capture_serialize_deserialize_roundtrip_is_lossless(cx: &mut TestAppContext) 
 
     let json = serialize_workspace(&envelope).expect("serialize");
     let value: Value = serde_json::from_str(&json).expect("JSON value");
+    assert_eq!(value["version"], json!(2));
+    assert!(
+        value["display"].get("timezone_minutes").is_none(),
+        "v2 display must not carry timezone_minutes"
+    );
+    assert_eq!(
+        value["time_zone"],
+        json!({"kind": "fixed", "offset_minutes": 330})
+    );
     let top_keys: Vec<&str> = value
         .as_object()
         .expect("top-level object")
@@ -389,6 +422,7 @@ fn capture_serialize_deserialize_roundtrip_is_lossless(cx: &mut TestAppContext) 
             "overlays",
             "panes",
             "theme_overrides",
+            "time_zone",
             "version"
         ]
     );
@@ -401,18 +435,347 @@ fn capture_serialize_deserialize_roundtrip_is_lossless(cx: &mut TestAppContext) 
     assert_eq!(serialize_workspace(&decoded).expect("re-serialize"), json);
 }
 
+fn legacy_v1_workspace_json() -> Value {
+    json!({
+        "version": 1,
+        "overlays": {"version": 1, "overlays": []},
+        "indicators": [],
+        "panes": [{
+            "pane": 0,
+            "kind": {"type": "main"},
+            "height_ratio": 1.0,
+            "y_axes": [{
+                "id": 0,
+                "side": "Right",
+                "inside": false,
+                "mode": "Linear",
+                "reverse": false,
+                "range": "Auto"
+            }]
+        }],
+        "chart_style": "candle_solid",
+        "display": {
+            "price_precision": null,
+            "volume_precision": null,
+            "group_thousands": true,
+            "trim_trailing_zeros": true,
+            "timezone_minutes": 480,
+            "show_timezone_suffix": true
+        },
+        "theme_overrides": {}
+    })
+}
+
+#[gpui::test]
+fn legacy_v1_workspace_reads_as_fixed_time_zone(cx: &mut TestAppContext) {
+    let value = legacy_v1_workspace_json();
+    let envelope = deserialize_workspace(&value.to_string()).expect("v1 workspace accepted");
+    assert_eq!(envelope.version, 2);
+    assert_eq!(envelope.time_zone, WorkspaceTimeZone::Fixed(tz(480)));
+    assert!(envelope.display.show_timezone_suffix);
+    assert_eq!(
+        envelope.display,
+        DisplayOptions {
+            show_timezone_suffix: true,
+            ..DisplayOptions::default()
+        }
+    );
+    assert_eq!(envelope.overlays.version, 2);
+
+    // v1 的 timezone_minutes 越界与缺失分别报 InvalidDisplay 与 Json 错误。
+    let mut invalid = legacy_v1_workspace_json();
+    invalid["display"]["timezone_minutes"] = json!(999);
+    assert!(matches!(
+        parse_error(&invalid),
+        WorkspaceError::InvalidDisplay {
+            field: "timezone_minutes",
+            ..
+        }
+    ));
+    let mut missing = legacy_v1_workspace_json();
+    missing["display"]
+        .as_object_mut()
+        .expect("display object")
+        .remove("timezone_minutes");
+    assert!(matches!(parse_error(&missing), WorkspaceError::Json(_)));
+
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(
+            make_series(120),
+            ChartConfig::single_pane(),
+            Theme::dark(),
+            cx,
+        )
+    });
+    assert_eq!(
+        read(cx, &view, |view| view.time_zone().clone()),
+        ChartTimeZone::default()
+    );
+    let report = view
+        .update(cx, |view, cx| {
+            apply_workspace(view, cx, &envelope, &RestoreOptions::default())
+        })
+        .expect("v1 workspace applies");
+    assert!(report.skipped_indicators.is_empty());
+    assert_eq!(
+        read(cx, &view, |view| view.time_zone().clone()),
+        ChartTimeZone::fixed(tz(480))
+    );
+    assert!(read(cx, &view, |view| {
+        view.display_options().show_timezone_suffix
+    }));
+    draw(cx);
+
+    // 应用后场景时间轴刻度按 UTC+8 显示。
+    let series = read(cx, &view, |view| view.series().clone());
+    let viewport = read(cx, &view, |view| view.viewport());
+    let plot = read(cx, &view, |view| {
+        view.solved_layout().expect("solved after draw").panes[0].plot
+    });
+    let display = DisplayOptions {
+        show_timezone_suffix: true,
+        ..DisplayOptions::default()
+    };
+    let ticks = time_ticks_with_zone(
+        &series,
+        &viewport,
+        plot,
+        MIN_TIME_LABEL_SPACING,
+        &display,
+        &ChartTimeZone::fixed(tz(480)),
+    );
+    assert!(!ticks.is_empty(), "expected visible time ticks");
+    let texts = read(cx, &view, |view| view.scene_texts_for_tests());
+    for tick in &ticks {
+        assert!(
+            texts.contains(&tick.label),
+            "UTC+8 tick {} missing from scene texts {texts:?}",
+            tick.label
+        );
+    }
+
+    // 再次写出归一为 v2：顶层 time_zone 为 Fixed，display 不含 timezone_minutes。
+    let written = read(cx, &view, |view| {
+        serialize_workspace(&capture_workspace(view).expect("workspace captures"))
+            .expect("workspace serializes")
+    });
+    let written_value: Value = serde_json::from_str(&written).expect("JSON value");
+    assert_eq!(written_value["version"], json!(2));
+    assert_eq!(
+        written_value["time_zone"],
+        json!({"kind": "fixed", "offset_minutes": 480})
+    );
+    assert!(written_value["display"].get("timezone_minutes").is_none());
+    assert_eq!(
+        deserialize_workspace(&written).expect("written v2 re-reads"),
+        capture(cx, &view)
+    );
+}
+
+#[gpui::test]
+fn custom_resolver_snapshot_is_rejected(cx: &mut TestAppContext) {
+    let config = ChartConfig {
+        time_zone: ChartTimeZone::resolver(Arc::new(FixedResolver(tz(480)))),
+        ..ChartConfig::single_pane()
+    };
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(make_series(60), config, Theme::dark(), cx)
+    });
+    draw(cx);
+    match read(cx, &view, capture_workspace) {
+        Err(WorkspaceError::UnsupportedTimeZone { reason }) => assert_eq!(
+            reason,
+            "chart time zone uses a custom resolver and cannot be serialized"
+        ),
+        other => panic!("expected UnsupportedTimeZone, got {:?}", other.map(|_| ())),
+    }
+}
+
+#[cfg(not(feature = "iana-timezone"))]
+#[gpui::test]
+fn iana_wire_requires_feature(cx: &mut TestAppContext) {
+    let (view, cx) = rich_view(cx);
+    let base = captured_value(cx, &view);
+
+    let mut value = base.clone();
+    value["time_zone"] = json!({"kind": "iana", "identifier": "Asia/Shanghai"});
+    match parse_error(&value) {
+        WorkspaceError::UnsupportedTimeZone { reason } => assert_eq!(
+            reason,
+            "IANA time zones require the `iana-timezone` feature"
+        ),
+        other => panic!("expected UnsupportedTimeZone, got {other:?}"),
+    }
+    let mut value = base.clone();
+    value["time_zone"] = json!({"kind": "iana", "identifier": ""});
+    match parse_error(&value) {
+        WorkspaceError::UnsupportedTimeZone { reason } => {
+            assert_eq!(reason, "time zone identifier must be non-empty")
+        }
+        other => panic!("expected UnsupportedTimeZone, got {other:?}"),
+    }
+
+    // 程序化信封同样在 apply 校验路径被拒绝且 View 不变。
+    let before = capture(cx, &view);
+    let mut envelope = before.clone();
+    envelope.time_zone = WorkspaceTimeZone::Iana("Asia/Shanghai".to_owned());
+    let result = view.update(cx, |view, cx| {
+        apply_workspace(view, cx, &envelope, &RestoreOptions::default())
+    });
+    assert!(matches!(
+        result,
+        Err(WorkspaceError::UnsupportedTimeZone { .. })
+    ));
+    assert_eq!(capture(cx, &view), before);
+}
+
+#[cfg(feature = "iana-timezone")]
+#[gpui::test]
+fn iana_time_zone_roundtrips_and_applies(cx: &mut TestAppContext) {
+    let config = ChartConfig {
+        time_zone: ChartTimeZone::iana("Asia/Shanghai").expect("iana"),
+        ..ChartConfig::single_pane()
+    };
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(make_series(120), config, Theme::dark(), cx)
+    });
+    draw(cx);
+
+    let envelope = capture(cx, &view);
+    assert_eq!(
+        envelope.time_zone,
+        WorkspaceTimeZone::Iana("Asia/Shanghai".to_owned())
+    );
+    let json = read(cx, &view, |view| {
+        serialize_workspace(&capture_workspace(view).expect("workspace captures"))
+            .expect("workspace serializes")
+    });
+    let value: Value = serde_json::from_str(&json).expect("serialized workspace is JSON");
+    assert_eq!(
+        value["time_zone"],
+        json!({"kind": "iana", "identifier": "Asia/Shanghai"})
+    );
+    let parsed = deserialize_workspace(&json).expect("iana workspace re-reads");
+    assert_eq!(parsed, envelope);
+    assert_eq!(
+        parsed.time_zone,
+        WorkspaceTimeZone::Iana("Asia/Shanghai".to_owned())
+    );
+
+    // 恢复到一个 UTC View：应用后时区变为 Asia/Shanghai，场景时间轴刻度按 +8 显示。
+    let (target, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(
+            make_series(120),
+            ChartConfig::single_pane(),
+            Theme::dark(),
+            cx,
+        )
+    });
+    assert_eq!(
+        read(cx, &target, |view| {
+            view.time_zone().identifier().map(str::to_owned)
+        }),
+        None,
+        "default view starts at fixed UTC"
+    );
+    target
+        .update(cx, |view, cx| {
+            apply_workspace(view, cx, &parsed, &RestoreOptions::default())
+        })
+        .expect("iana workspace applies");
+    assert_eq!(
+        read(cx, &target, |view| {
+            view.time_zone().identifier().map(str::to_owned)
+        }),
+        Some("Asia/Shanghai".to_owned())
+    );
+    draw(cx);
+
+    let series = read(cx, &target, |view| view.series().clone());
+    let viewport = read(cx, &target, |view| view.viewport());
+    let plot = read(cx, &target, |view| {
+        view.solved_layout().expect("solved after draw").panes[0].plot
+    });
+    let display = read(cx, &target, |view| *view.display_options());
+    let zone = ChartTimeZone::iana("Asia/Shanghai").expect("iana");
+    let ticks = time_ticks_with_zone(
+        &series,
+        &viewport,
+        plot,
+        MIN_TIME_LABEL_SPACING,
+        &display,
+        &zone,
+    );
+    assert!(!ticks.is_empty(), "expected visible time ticks");
+    let texts = read(cx, &target, |view| view.scene_texts_for_tests());
+    for tick in &ticks {
+        assert!(
+            texts.contains(&tick.label),
+            "UTC+8 tick {} missing from scene {texts:?}",
+            tick.label
+        );
+    }
+    // 标签确实带 +8：Asia/Shanghai 与 UTC 的刻度文本不同（UTC 刻度为 00:xx，+8 为 08:xx）。
+    let utc_ticks = klinegp_core::time_ticks(&series, &viewport, plot, MIN_TIME_LABEL_SPACING);
+    assert!(!utc_ticks.is_empty());
+    assert!(
+        ticks.iter().any(|tick| !utc_ticks
+            .iter()
+            .any(|utc| utc.index == tick.index && utc.label == tick.label)),
+        "expected at least one +8 tick label to differ from UTC"
+    );
+}
+
+#[cfg(feature = "iana-timezone")]
+#[gpui::test]
+fn iana_unknown_identifier_is_rejected_with_feature(cx: &mut TestAppContext) {
+    let (view, cx) = rich_view(cx);
+    let base = captured_value(cx, &view);
+
+    let mut value = base.clone();
+    value["time_zone"] = json!({"kind": "iana", "identifier": "Not/AZone"});
+    match parse_error(&value) {
+        WorkspaceError::UnsupportedTimeZone { reason } => {
+            assert_eq!(reason, "unknown time zone identifier: Not/AZone")
+        }
+        other => panic!("expected UnsupportedTimeZone, got {other:?}"),
+    }
+
+    let mut value = base.clone();
+    value["time_zone"] = json!({"kind": "iana", "identifier": ""});
+    match parse_error(&value) {
+        WorkspaceError::UnsupportedTimeZone { reason } => {
+            assert_eq!(reason, "time zone identifier must be non-empty")
+        }
+        other => panic!("expected UnsupportedTimeZone, got {other:?}"),
+    }
+
+    // 程序化信封同样在 apply 校验路径被拒绝且 View 不变。
+    let before = capture(cx, &view);
+    let mut envelope = before.clone();
+    envelope.time_zone = WorkspaceTimeZone::Iana("Not/AZone".to_owned());
+    let result = view.update(cx, |view, cx| {
+        apply_workspace(view, cx, &envelope, &RestoreOptions::default())
+    });
+    assert!(matches!(
+        result,
+        Err(WorkspaceError::UnsupportedTimeZone { .. })
+    ));
+    assert_eq!(capture(cx, &view), before);
+}
+
 #[gpui::test]
 fn workspace_version_and_unknown_fields_are_rejected(cx: &mut TestAppContext) {
     let (view, cx) = rich_view(cx);
     let base = captured_value(cx, &view);
     assert!(deserialize_workspace(&base.to_string()).is_ok());
 
-    for found in [0_u32, 2, 99] {
+    for found in [0_u32, 3, 99] {
         let mut value = base.clone();
         value["version"] = json!(found);
         assert!(matches!(
             parse_error(&value),
-            WorkspaceError::UnsupportedVersion { found: actual, expected: 1 } if actual == found
+            WorkspaceError::UnsupportedVersion { found: actual, expected: 2 } if actual == found
         ));
     }
     let mut value = base.clone();
@@ -455,11 +818,23 @@ fn workspace_version_and_unknown_fields_are_rejected(cx: &mut TestAppContext) {
     value["indicators"][0]["unexpected"] = json!(1);
     assert!(matches!(parse_error(&value), WorkspaceError::Json(_)));
     let mut value = base.clone();
-    value["display"]["timezone_minutes"] = json!(999);
+    value["time_zone"]["offset_minutes"] = json!(999);
     assert!(matches!(
         parse_error(&value),
-        WorkspaceError::InvalidDisplay { .. }
+        WorkspaceError::InvalidDisplay {
+            field: "time_zone.offset_minutes",
+            ..
+        }
     ));
+    let mut value = base.clone();
+    value["time_zone"]["kind"] = json!("bogus");
+    assert!(matches!(parse_error(&value), WorkspaceError::Json(_)));
+    let mut value = base.clone();
+    value["time_zone"]["unexpected"] = json!(1);
+    assert!(matches!(parse_error(&value), WorkspaceError::Json(_)));
+    let mut value = base.clone();
+    value["display"]["timezone_minutes"] = json!(480);
+    assert!(matches!(parse_error(&value), WorkspaceError::Json(_)));
     let mut value = base.clone();
     value["display"]["price_precision"] = json!(13);
     assert!(matches!(
@@ -576,7 +951,7 @@ fn invalid_nested_overlays_and_duplicate_ids_are_rejected(cx: &mut TestAppContex
         WorkspaceError::InvalidIndicator { .. }
     ));
 
-    let envelope = read(cx, &view, capture_workspace);
+    let envelope = capture(cx, &view);
     let mut invalid = envelope.clone();
     invalid.overlays.overlays[0].anchors[0].price = f64::NAN;
     assert!(matches!(
@@ -584,12 +959,12 @@ fn invalid_nested_overlays_and_duplicate_ids_are_rejected(cx: &mut TestAppContex
         WorkspaceError::InvalidOverlay { index: 0, .. }
     ));
     let mut invalid = envelope.clone();
-    invalid.version = 2;
+    invalid.version = 1;
     assert!(matches!(
         serialize_workspace(&invalid).expect_err("unsupported version"),
         WorkspaceError::UnsupportedVersion {
-            found: 2,
-            expected: 1
+            found: 1,
+            expected: 2
         }
     ));
 }
@@ -658,7 +1033,7 @@ fn capture_does_not_mutate_view(cx: &mut TestAppContext) {
     let before_overlays = read(cx, &view, |view| view.overlays().to_vec());
     let before_indicators = read(cx, &view, |view| view.indicator_instances());
     let before_selected = read(cx, &view, |view| view.selected_overlay());
-    let envelope = read(cx, &view, capture_workspace);
+    let envelope = capture(cx, &view);
     assert_eq!(envelope.overlays.overlays, before_overlays);
     assert_eq!(envelope.indicators, before_indicators);
     let after_scene = read(cx, &view, |view| {
@@ -720,7 +1095,7 @@ fn apply_strict(
 #[gpui::test]
 fn workspace_roundtrip_apply_restores_capture_equality(cx: &mut TestAppContext) {
     let (view, cx) = rich_view(cx);
-    let envelope = read(cx, &view, capture_workspace);
+    let envelope = capture(cx, &view);
     let series_before = read(cx, &view, series_summary);
     let viewport_before = read(cx, &view, |view| view.viewport());
     let locale_before = read(cx, &view, |view| view.locale());
@@ -749,7 +1124,7 @@ fn workspace_roundtrip_apply_restores_capture_equality(cx: &mut TestAppContext) 
     assert!(read(cx, &view, |view| view.param_dialog().is_none()));
     assert_eq!(read(cx, &view, |view| view.state().history_depth()), (0, 0));
     assert_eq!(read(cx, &view, |view| view.state().crosshair()), None);
-    assert_eq!(read(cx, &view, capture_workspace), envelope);
+    assert_eq!(capture(cx, &view), envelope);
     assert_eq!(read(cx, &view, series_summary), series_before);
     assert_eq!(read(cx, &view, |view| view.viewport()), viewport_before);
     assert_eq!(read(cx, &view, |view| view.locale()), locale_before);
@@ -769,7 +1144,7 @@ fn strict_failure_is_atomic_and_silent(cx: &mut TestAppContext) {
         assert!(view.open_param_dialog(IndicatorId(0), cx));
     });
     draw(cx);
-    let before = read(cx, &view, capture_workspace);
+    let before = capture(cx, &view);
     let revision = read(cx, &view, |view| view.state().revision());
     let history = read(cx, &view, |view| view.state().history_depth());
     let selection = read(cx, &view, |view| view.selected_overlay());
@@ -787,7 +1162,7 @@ fn strict_failure_is_atomic_and_silent(cx: &mut TestAppContext) {
     });
     assert_eq!(counter.load(Ordering::SeqCst), 0);
     let check = |cx: &mut VisualTestContext| {
-        assert_eq!(read(cx, &view, capture_workspace), before);
+        assert_eq!(capture(cx, &view), before);
         assert_eq!(read(cx, &view, |view| view.state().revision()), revision);
         assert_eq!(
             read(cx, &view, |view| view.state().history_depth()),
@@ -817,6 +1192,19 @@ fn strict_failure_is_atomic_and_silent(cx: &mut TestAppContext) {
         try_apply(cx, &invalid),
         Err(WorkspaceError::InvalidHeightRatio { index: 0, .. })
     ));
+    check(cx);
+    let mut invalid = before.clone();
+    invalid.time_zone = WorkspaceTimeZone::Fixed(tz(480));
+    invalid.panes[0].height_ratio = 0.0;
+    assert!(matches!(
+        try_apply(cx, &invalid),
+        Err(WorkspaceError::InvalidHeightRatio { index: 0, .. })
+    ));
+    assert_eq!(
+        read(cx, &view, |view| view.time_zone().clone()),
+        ChartTimeZone::fixed(tz(330)),
+        "failed apply must not change the view time zone"
+    );
     check(cx);
     let mut invalid = before.clone();
     invalid.panes[0].y_axes[0].range = AxisRange::Fixed {
@@ -901,7 +1289,7 @@ fn strict_failure_is_atomic_and_silent(cx: &mut TestAppContext) {
 fn skip_unknown_reports_and_applies_rest_atomically(cx: &mut TestAppContext) {
     let envelope = {
         let (source, cx) = rich_view(cx);
-        read(cx, &source, capture_workspace)
+        capture(cx, &source)
     };
     let (view, cx) = cx.add_window_view(|_window, cx| {
         KLineChartView::new(make_series(120), rich_config(), Theme::dark(), cx)
@@ -936,7 +1324,7 @@ fn skip_unknown_reports_and_applies_rest_atomically(cx: &mut TestAppContext) {
     let locale_before = read(cx, &view, |view| view.locale());
     let hotkeys_before = read(cx, &view, |view| view.hotkeys().clone());
     let markers_before = read(cx, &view, |view| view.markers().to_vec());
-    let before = read(cx, &view, capture_workspace);
+    let before = capture(cx, &view);
     let revision = read(cx, &view, |view| view.state().revision());
     let history = read(cx, &view, |view| view.state().history_depth());
     let selection = read(cx, &view, |view| view.selected_overlay());
@@ -955,7 +1343,7 @@ fn skip_unknown_reports_and_applies_rest_atomically(cx: &mut TestAppContext) {
             ..
         })
     ));
-    assert_eq!(read(cx, &view, capture_workspace), before);
+    assert_eq!(capture(cx, &view), before);
     assert_eq!(read(cx, &view, |view| view.state().revision()), revision);
     assert_eq!(
         read(cx, &view, |view| view.state().history_depth()),
@@ -982,7 +1370,7 @@ fn skip_unknown_reports_and_applies_rest_atomically(cx: &mut TestAppContext) {
     assert_eq!(skipped.id, IndicatorId(5));
     assert_eq!(skipped.definition, Some(IndicatorDefId::new(CUSTOM_ID)));
     assert!(!skipped.reason.is_empty());
-    let applied = read(cx, &view, capture_workspace);
+    let applied = capture(cx, &view);
     assert_eq!(applied.overlays, envelope.overlays);
     assert_eq!(applied.panes, envelope.panes);
     assert_eq!(applied.chart_style, envelope.chart_style);
@@ -1038,7 +1426,7 @@ fn skipped_indicator_in_use_is_hard_error(cx: &mut TestAppContext) {
             .expect("custom indicator pane creates");
         draw(cx);
         let layout = read(cx, &source, |view| view.layout().clone());
-        let envelope = read(cx, &source, capture_workspace);
+        let envelope = capture(cx, &source);
         (layout, envelope)
     };
     assert_eq!(envelope.panes.len(), 2);
@@ -1055,7 +1443,7 @@ fn skipped_indicator_in_use_is_hard_error(cx: &mut TestAppContext) {
         )
     });
     draw(cx);
-    let before = read(cx, &view, capture_workspace);
+    let before = capture(cx, &view);
     let revision = read(cx, &view, |view| view.state().revision());
     let history = read(cx, &view, |view| view.state().history_depth());
     let strict = RestoreOptions {
@@ -1087,7 +1475,7 @@ fn skipped_indicator_in_use_is_hard_error(cx: &mut TestAppContext) {
             other.map(|_| ())
         ),
     }
-    assert_eq!(read(cx, &view, capture_workspace), before);
+    assert_eq!(capture(cx, &view), before);
     assert_eq!(read(cx, &view, |view| view.state().revision()), revision);
     assert_eq!(
         read(cx, &view, |view| view.state().history_depth()),
@@ -1098,7 +1486,7 @@ fn skipped_indicator_in_use_is_hard_error(cx: &mut TestAppContext) {
 #[gpui::test]
 fn restore_clears_edit_state_and_does_not_touch_data_or_viewport(cx: &mut TestAppContext) {
     let (view, cx) = rich_view(cx);
-    let envelope = read(cx, &view, capture_workspace);
+    let envelope = capture(cx, &view);
     let original_viewport = read(cx, &view, |view| view.viewport());
     let mut changed = original_viewport;
     changed.bar_width = (changed.bar_width * 1.25).clamp(2.0, 40.0);
@@ -1175,7 +1563,7 @@ fn restore_clears_edit_state_and_does_not_touch_data_or_viewport(cx: &mut TestAp
     assert_eq!(read(cx, &view, |view| view.active_marker()), None);
     assert_eq!(read(cx, &view, |view| view.state().crosshair()), None);
     assert_eq!(read(cx, &view, |view| view.state().history_depth()), (0, 0));
-    assert_eq!(read(cx, &view, capture_workspace), envelope);
+    assert_eq!(capture(cx, &view), envelope);
     assert_eq!(read(cx, &view, series_summary), series_before);
     assert_eq!(read(cx, &view, |view| view.viewport()), viewport_before);
     assert_eq!(read(cx, &view, |view| view.locale()), locale_before);
@@ -1205,7 +1593,7 @@ fn restore_clears_edit_state_and_does_not_touch_data_or_viewport(cx: &mut TestAp
     assert_eq!(read(cx, &view, |view| view.hovered_marker()), None);
     assert_eq!(read(cx, &view, |view| view.active_marker()), None);
     assert_eq!(read(cx, &view, |view| view.markers().to_vec()), markers);
-    assert_eq!(read(cx, &view, capture_workspace), envelope);
+    assert_eq!(capture(cx, &view), envelope);
     assert_eq!(read(cx, &view, series_summary), series_before);
     assert_eq!(read(cx, &view, |view| view.viewport()), viewport_before);
     assert_eq!(read(cx, &view, |view| view.locale()), locale_before);
@@ -1218,7 +1606,7 @@ fn restore_clears_edit_state_and_does_not_touch_data_or_viewport(cx: &mut TestAp
 #[gpui::test]
 fn workspace_restore_clears_history_and_emits_history_changed(cx: &mut TestAppContext) {
     let (view, cx) = rich_view(cx);
-    let envelope = read(cx, &view, capture_workspace);
+    let envelope = capture(cx, &view);
     view.update(cx, |view, cx| {
         assert!(view.set_overlay_locked(OverlayId(1), true, cx));
     });

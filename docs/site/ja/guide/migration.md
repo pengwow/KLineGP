@@ -1,6 +1,6 @@
 ---
 title: バージョンと互換性
-description: バージョン方針とホストのアップグレードガイド。0.8.0、0.7.0、0.4.0、0.3.0、0.2.0 の変更、互換性メモ、移行手順を説明します。
+description: バージョン方針とホストのアップグレードガイド。0.9.0、0.8.0、0.7.0、0.4.0、0.3.0、0.2.0 の変更、互換性メモ、移行手順を説明します。
 ---
 
 # バージョンと互換性
@@ -22,6 +22,45 @@ KLineGP はセマンティックバージョニングに従います。現在の
 以下の各リリース節は、変更を導入したバージョンごとにまとめた永続的な記録です。新しいバージョンが公開されても、公開済みのアップグレード注記は書き換えられません。
 
 アップグレードで 1 つ以上のマイナーリリースを飛ばす場合は、依存関係、enum、構造体の移行手順を漏らさないよう、間にあるすべての節を順番に確認してください。
+
+## 0.9.0 の破壊的変更と追加
+
+0.9.0 はマーケットタイムのリリースです。タイムゾーンは `DisplayOptions` からチャート単位の `ChartTimeZone` に移り、タイムスタンプごとに解決され、オプションで IANA/DST をサポートします。1.0 より前のマイナーリリースとしてソースレベルとワイヤー形式の変更を含むため、`0.8.0` からのアップグレードには次の更新が必要です：
+
+1. **`DisplayOptions` はタイムゾーンを持たなくなりました：** `timezone: TimeZoneOffset` フィールドと `format_tooltip_time(ts_ms)` メソッドが削除されます。`DisplayOptions` は `Copy` のままで、`show_timezone_suffix` は残ります。完全な構造体リテラルを更新し、代わりにチャートのタイムゾーンを設定してください（`ChartConfig.time_zone`、`view.set_time_zone`、`TuiApp::set_time_zone`、または `ChartSceneInput.time_zone`）。tooltip の時刻は `ChartTimeZone::format_tooltip_time(ts_ms, options.show_timezone_suffix)` でフォーマットします。
+2. **新しいタイムゾーン契約：** `ChartTimeZone`（`Fixed(TimeZoneOffset)` または `Resolver(Arc<dyn TimeZoneResolver>)`、`Clone` だが `Copy` ではない、既定は `Fixed(UTC)`、`fixed`、`resolver`、`offset_at`、`label_at`、`format_tooltip_time`、`fixed_offset`、`identifier` と feature ゲートの `iana` を提供）と `TimeZoneResolver`（`offset_at`、既定実装の `label_at` と `identifier`）は `klinegp-core` と `klinegp` ファサードからエクスポートされます。`TimeZoneOffset`、`format_time_label_in_zone`、`format_tooltip_time_in_zone`、`time_ticks` はシグネチャと固定オフセット出力を維持します。軸の目盛り、クロスヘアのバブル、tooltip の時刻、接尾辞、`TimeLabelContext.timezone` はすべてタイムスタンプごとに解決されます。`TimeLabelContext.timezone` はその目盛りで解決されたオフセットを意味します。
+3. **`time_ticks_with_options` を削除：** `time_ticks_with_zone(series, viewport, plot, min_spacing_px, &options, &time_zone)` を使ってください。`options` パラメーターは呼び出し箇所の互換性のために残ります。タイムゾーンは `ChartTimeZone` からのみ取得されます。
+4. **シーン入力とビルダー：** `ChartSceneInput` に必須の借用フィールド `time_zone: &ChartTimeZone` が追加されます。`build_pane_crosshair_with_options_and_tooltip_formatter_and_style` と `build_crosshair_with_options_and_tooltip_formatter` は `options` の直後に `time_zone: &ChartTimeZone` パラメーターを追加します。単純な変種はシグネチャを維持し、固定 UTC でフォーマットします。外部の構造体リテラルと呼び出し元を更新してください。
+5. **GPUI と TUI のホスト API：** `ChartConfig` に `time_zone: ChartTimeZone`（既定 `Fixed(UTC)`、`ChartConfig` は `Clone` のまま）が追加されます。`KLineChartView::time_zone()` と `set_time_zone(zone, cx) -> bool`。変更時はシーンキャッシュを無効化し、`ui_revision` を増やし、通知します。同値は `false` を返します（固定オフセットは値で比較、リゾルバーは `Arc::ptr_eq`）。`set_display_options` はタイムゾーンに触れなくなりました。`TuiApp::time_zone()` / `set_time_zone(zone) -> bool` も同様で、次のフレームでシーンを再構築します。どちらのレンダラーもインタラクティブなタイムゾーンセレクターは追加しません。
+6. **オプションの `iana-timezone` feature：** `klinegp-core`、`klinegp-gpui`、`klinegp-tui`、`klinegp` で既定無効です。`IanaTimeZone`、`IanaTimeZoneError`、`ChartTimeZone::iana(&str) -> Result<_, IanaTimeZoneError>` を追加し、他の crate へ feature を転送します。tzdb を同梱する `jiff 0.2.46` に支えられます。既定ビルドの依存集合は変わりません。`klinegp` は core と gpui に feature を転送し、ワークスペースの IANA 読み書きを可能にします。
+7. **ワークスペース形式 v2：** `WORKSPACE_FORMAT_VERSION` は `2`。`WorkspaceEnvelope` に `time_zone: WorkspaceTimeZone` が追加され、`display` から `timezone_minutes` が削除されます（`show_timezone_suffix` は保持）。`capture_workspace(&view)` は `Result<WorkspaceEnvelope, WorkspaceError>` を返すようになりました。カスタムリゾルバーは `WorkspaceError::UnsupportedTimeZone` を返します。v2 のワイヤーは `"time_zone":{"kind":"fixed","offset_minutes":480}` または `{"kind":"iana","identifier":"Asia/Shanghai"}` を使います。v1 ドキュメントは引き続き読み込め（`display.timezone_minutes` は固定ゾーンにマップされ、`show_timezone_suffix` は保持）、書き出しは常に v2 です。IANA ワークスペースの読み込み・適用には `iana-timezone` feature が必要です。空または不明な識別子、不正なオフセット、不明な kind は明示的に失敗し、`apply_workspace` の失敗時はビューを変更しません。`WorkspaceError` に `UnsupportedTimeZone { reason }` が追加されます。不正なオフセットは `InvalidDisplay` を使い、フィールドは `timezone_minutes`（v1）または `time_zone.offset_minutes`（v2）です。
+8. **変更なし：** `ChartEvent` は 16 変体のまま、`overlay_store` と `marker_store` の形式は不変、`TimeZoneOffset` と固定オフセットのフォーマット出力は不変、タイムゾーン UI や CLI フラグも追加されません。`Bar.ts` は UTC ミリ秒のままです。タイムゾーンは表示テキストと `TimeLabelContext.timezone` のみを変更します。
+
+移行例：
+
+```rust
+use klinegp_core::{ChartTimeZone, DisplayOptions, TimeZoneOffset, time_ticks_with_zone};
+
+// 0.8: the fixed offset lived in DisplayOptions.
+let old_display = DisplayOptions {
+    timezone: TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC),
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let old_tooltip = old_display.format_tooltip_time(bar.ts);
+
+// 0.9: the zone is chart-level; DisplayOptions stays Copy without a zone.
+let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC));
+let display = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let ticks = time_ticks_with_zone(&series, &viewport, plot, 80.0, &display, &zone);
+let tooltip = zone.format_tooltip_time(bar.ts, display.show_timezone_suffix);
+
+// GPUI: set ChartConfig.time_zone at construction or call view.set_time_zone(zone, cx).
+// TUI: app.set_time_zone(zone); workspace: capture_workspace(&view)? now returns a Result.
+```
 
 ## 0.8.0 の破壊的変更と追加
 
@@ -155,13 +194,14 @@ let config = ChartConfig {
 ## アップグレード手順
 
 1. 依存バージョンを更新します。`klinegp = "0.8.0"` を使用して `gpui = "=0.3.0"` を固定します。計算カーネルだけが必要なホストは `klinegp-core = "0.8.0"` にのみ依存できます。
-2. 0.8.0 へのアップグレードでは、`ChartMarker` の構造体リテラルに `pane` を追加し、`MarkerStyle` の値を `{ color, shape }` に書き換え（例示コードでは `MarkerStyle { color_index: n }` は `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }` になります）、`MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` のリテラルと分解を更新し、網羅的な `HotkeyAction` の match で `PreviousMarker`/`NextMarker` をカバーします（列挙型は `#[non_exhaustive]`）。`marker_store` と `ChartLinkGroup` の採用は任意です。
-3. `#[non_exhaustive]` になった enum（`ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw`、`Period`）の下流の網羅的 match にワイルドカードアーム（`_`）を追加します。
-4. `period as u8` のような `Period` の整数キャストを、明示的な `match`、`label()`、serde に置き換えます。カスタム期間は `PeriodSpec`（`unit: PeriodUnit, span`）と外部タグ形式 JSON `{"Custom": ...}` を使い、`"Min1"` などの既存値は引き続き読み込めます。
-5. 完全な構造体リテラルと網羅的な分解を更新します。`DisplayOptions` に `volume_precision`、`ChartConfig` に `zoom_enabled`、`scroll_enabled`、`history_capacity`、`ChartSceneInput` に `selected_overlays`/`marquee` を追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの基点）とパターンの `..` を使用してください。0.7.0 へのアップグレードでは、`SelectionChanged` の分解と、網羅的な `HotkeyAction`/`ChartEvent` の match も更新してください。新しい `SymbolMeta` とビューメソッドの採用は任意です。
-6. Delete/Backspace の 0.7.0 の動作変更を確認してください：既定の一括削除がプライマリのみの削除に代わります。ホストが従来の単一対象の動作を必要とする場合は、`HotkeyAction::DeleteSelectedOverlay` を明示的にバインドするか `delete_selected_overlay` を呼び出してください。従来のアクションに既定のバインディングはありません。
-7. `0.2.0` より前（`0.1.0` など）からアップグレードする場合は、上の `0.2.0` の節も適用してください：明示的な `Layer` の match で `Layer::Marker` を処理し、`ChartEvent` の `MarkersChanged` と `MarkerInteractionChanged` をカバーします（明示的な分岐またはワイルドカードアーム）。`replace_markers` と読み取り専用マーカーのモデルは[イベントマーカー](markers.md)を参照してください。
-8. 新しい API を呼び出さないホストに動作変更は必要ありません。`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。追加の完全なリスト（新しい `ChartEvent` バリアント、ペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
+2. 0.9.0 へのアップグレードでは、`DisplayOptions` のリテラルから `timezone` を削除し、`DisplayOptions::format_tooltip_time` の呼び出しを `ChartTimeZone::format_tooltip_time` に置き換え、`ChartSceneInput` と 2 つの完全なクロスヘアビルダーに `time_zone` を追加し、`time_ticks_with_options` を `time_ticks_with_zone` に置き換え、`capture_workspace` の `Result` を処理し、タイムゾーンを `ChartConfig.time_zone` / `set_time_zone` に移します。ワークスペース v1 JSON は引き続き読み込め、v2 として書き戻されます。IANA ゾーンが必要な場合のみ `iana-timezone` を有効にします。
+3. 0.8.0 へのアップグレードでは、`ChartMarker` の構造体リテラルに `pane` を追加し、`MarkerStyle` の値を `{ color, shape }` に書き換え（例示コードでは `MarkerStyle { color_index: n }` は `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }` になります）、`MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` のリテラルと分解を更新し、網羅的な `HotkeyAction` の match で `PreviousMarker`/`NextMarker` をカバーします（列挙型は `#[non_exhaustive]`）。`marker_store` と `ChartLinkGroup` の採用は任意です。
+4. `#[non_exhaustive]` になった enum（`ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw`、`Period`）の下流の網羅的 match にワイルドカードアーム（`_`）を追加します。
+5. `period as u8` のような `Period` の整数キャストを、明示的な `match`、`label()`、serde に置き換えます。カスタム期間は `PeriodSpec`（`unit: PeriodUnit, span`）と外部タグ形式 JSON `{"Custom": ...}` を使い、`"Min1"` などの既存値は引き続き読み込めます。
+6. 完全な構造体リテラルと網羅的な分解を更新します。`DisplayOptions` に `volume_precision`、`ChartConfig` に `zoom_enabled`、`scroll_enabled`、`history_capacity`、`ChartSceneInput` に `selected_overlays`/`marquee` を追加するか、`..Default::default()`（または `ChartConfig::single_pane()` などの基点）とパターンの `..` を使用してください。0.7.0 へのアップグレードでは、`SelectionChanged` の分解と、網羅的な `HotkeyAction`/`ChartEvent` の match も更新してください。新しい `SymbolMeta` とビューメソッドの採用は任意です。
+7. Delete/Backspace の 0.7.0 の動作変更を確認してください：既定の一括削除がプライマリのみの削除に代わります。ホストが従来の単一対象の動作を必要とする場合は、`HotkeyAction::DeleteSelectedOverlay` を明示的にバインドするか `delete_selected_overlay` を呼び出してください。従来のアクションに既定のバインディングはありません。
+8. `0.2.0` より前（`0.1.0` など）からアップグレードする場合は、上の `0.2.0` の節も適用してください：明示的な `Layer` の match で `Layer::Marker` を処理し、`ChartEvent` の `MarkersChanged` と `MarkerInteractionChanged` をカバーします（明示的な分岐またはワイルドカードアーム）。`replace_markers` と読み取り専用マーカーのモデルは[イベントマーカー](markers.md)を参照してください。
+9. 新しい API を呼び出さないホストに動作変更は必要ありません。`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。追加の完全なリスト（新しい `ChartEvent` バリアント、ペイン、オーバーレイ、ビューポートの API を含む）は CHANGELOG と docs.rs を確認してください。
 
 0.2.0 のマーカーイベントを明示的に扱いつつ、追加される `ChartEvent` バリアントにも対応させるには、次のようにワイルドカードアームを残します：
 
@@ -178,7 +218,7 @@ match event {
 - ツールチェーン：Rust 1.101.0（edition 2024）。GPUI は `gpui = "=0.3.0"` に固定されています。
 - リリース環境の検証：リリースチェックと公開は Linux x86_64（`ubuntu-latest`）で実行されます。CI は Linux x86_64 と Windows x86_64 でワークスペースのビルドと `klinegp-core`・GPUI のヘッドレステストを実行します。実ウィンドウ検証とパフォーマンス予算のベースラインは引き続き `macOS arm64` のみです。
 - ライセンス：Apache-2.0。
-- 永続化：`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。0.4 はフォーマットバージョン `2` を書き出します。`workspace_store` は v1 のままです。`marker_store` はイベントマーカー用の新しい独立した v1 形式で、ワークスペーススナップショットの一部ではありません。
+- 永続化：`overlay_store` v1 JSON は引き続き読み込め、次回保存時に v2 へアップグレードされます。0.4 はフォーマットバージョン `2` を書き出します。`workspace_store` はフォーマットバージョン `2` を書き出し、v1 も引き続き読み込めます（`display.timezone_minutes` は固定ゾーンにマップされます）。`marker_store` はイベントマーカー用の新しい独立した v1 形式で、ワークスペーススナップショットの一部ではありません。
 
 ## 0.1.0 より前
 

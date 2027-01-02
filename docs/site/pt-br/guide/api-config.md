@@ -5,7 +5,7 @@ description: Cada campo de ChartConfig e seu padrão, além do layout de anális
 
 # Configuração e layout
 
-`ChartConfig` é a configuração de construção de `KLineChartView`. Ele carrega o estilo inicial do gráfico principal, a substituição do modo de preços para o eixo principal do painel principal, os parâmetros do viewport, o layout de painéis, as vinculações de indicadores, as opções de exibição, a opção de eixo de preços responsivo, as sobrescritas de tema, os formatadores e os atalhos de teclado. Esta página lista cada campo com seu padrão e depois descreve o layout de análise padrão e como a configuração se divide entre o tempo de construção e os setters de tempo de execução.
+`ChartConfig` é a configuração de construção de `KLineChartView`. Ele carrega o estilo inicial do gráfico principal, a substituição do modo de preços para o eixo principal do painel principal, os parâmetros do viewport, o layout de painéis, as vinculações de indicadores, as opções de exibição, o fuso horário do gráfico, a opção de eixo de preços responsivo, as sobrescritas de tema, os formatadores e os atalhos de teclado. Esta página lista cada campo com seu padrão e depois descreve o layout de análise padrão e como a configuração se divide entre o tempo de construção e os setters de tempo de execução.
 
 ## Campos de ChartConfig
 
@@ -21,7 +21,8 @@ description: Cada campo de ChartConfig e seu padrão, além do layout de anális
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | Vinculações iniciais de indicadores consumidas na construção. |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT` (500) | Número de barras solicitadas por `load_latest` e solicitações de páginas mais antigas. |
 | `overlay_toolbar` | `bool` | `false` | Renderiza a barra de ferramentas de Overlays com quebra de linha acima do gráfico quando `true`. |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | Precisão global de preço e volume, agrupamento, zeros finais, fuso horário e sufixo do tooltip; a precisão por símbolo é uma substituição de tempo de execução, não um campo de `ChartConfig`. |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | Precisão global de preço e volume, agrupamento, zeros finais e sufixo do tooltip; a precisão por símbolo é uma substituição de tempo de execução, não um campo de `ChartConfig`. |
+| `time_zone` | `ChartTimeZone` | `ChartTimeZone::default()` (`Fixed(TimeZoneOffset::UTC)`) | Fuso horário no nível do gráfico para rótulos do eixo temporal, bolhas do crosshair, horas e sufixos do tooltip. Configure com `ChartTimeZone::fixed(offset)`, `ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)` ou, com a feature `iana-timezone`, `ChartTimeZone::iana(identifier)`. |
 | `theme_toggle` | `bool` | `false` | Acrescenta um botão de tema quando `overlay_toolbar` também é `true`. |
 | `overlay_toolbar_groups` | `bool` | `false` | Dobra as 18 ferramentas de desenho em quatro menus agrupados quando a barra de ferramentas é exibida. |
 | `overlay_style_editor` | `bool` | `false` | Mostra o painel de estilo do Overlay selecionado (`316 × 166`) no canto superior direito do gráfico (8 amostras, Solid / Dashed / Dotted, larguras predefinidas, entrada de cor hex, preenchimento, rótulos, redefinir, fechar). |
@@ -90,7 +91,7 @@ Alguns campos só entram em vigor na construção ou devem ser alterados por um 
 - `responsive_price_axis` é uma opção de tempo de construção sem setter em tempo de execução, então escolha-a ao criar a visualização.
 - `load_page_size` é consumido na construção pelo controlador de carregamento.
 - `layout` pode ser ajustado em tempo de execução com `add_y_axis`, `update_y_axis`, `remove_y_axis` e os métodos de criação/remoção de indicadores.
-- `chart_style`, `display`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` e `hotkeys` têm setters em tempo de execução; veja as tabelas de métodos agrupadas na [Referência da API View](api-view.md).
+- `chart_style`, `display`, `time_zone`, `locale`, `tick_formatters`, `tooltip_formatter`, `theme_overrides` e `hotkeys` têm setters em tempo de execução; veja as tabelas de métodos agrupadas na [Referência da API View](api-view.md). `set_time_zone(zone, cx)` invalida a cena e notifica somente quando o fuso realmente muda.
 - `zoom_enabled` e `scroll_enabled` podem ser alternados em tempo de execução pelos getters e setters da View (`zoom_enabled()`, `set_zoom_enabled(enabled)`, `scroll_enabled()`, `set_scroll_enabled(enabled)`); uma alteração não repinta e apenas controla gestos e atalhos do usuário, mantendo intactos as APIs programáticas, o cursor em cruz, a seleção e o cache de cena.
 
 ## Marcadores e vinculação de visualizações

@@ -225,9 +225,9 @@ Workspace persistence is provided by free functions re-exported at the crate roo
 
 | Function | Behavior |
 |---|---|
-| `capture_workspace(&view) -> WorkspaceEnvelope` | Captures Overlays (nested format v2), indicators, pane layout and Y axes, `chart_style`, `display` and `theme_overrides`. Excludes data, viewport, selection, active tool, markers interaction, locale, hotkeys and window structure. |
-| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | Strict JSON round-trip with `WorkspaceError`; `WORKSPACE_FORMAT_VERSION = 1`. |
-| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | Atomic restore returning `RestoreReport`; `RestoreStrategy::Strict` rejects every inconsistency, `SkipUnknown` only skips unregistered custom indicators and reports them in `skipped_indicators`. Failure leaves the view untouched. |
+| `capture_workspace(&view) -> Result<WorkspaceEnvelope, WorkspaceError>` | Captures Overlays (nested format v2), indicators, pane layout and Y axes, `chart_style`, `display`, `time_zone` and `theme_overrides`. Excludes data, viewport, selection, active tool, markers interaction, locale, hotkeys and window structure. A fixed zone is saved as `WorkspaceTimeZone::Fixed`; a resolver with an IANA identifier is saved as `WorkspaceTimeZone::Iana`; any other custom resolver returns `WorkspaceError::UnsupportedTimeZone`. |
+| `serialize_workspace(&envelope)` / `deserialize_workspace(&str)` | Strict JSON round-trip with `WorkspaceError`; `WORKSPACE_FORMAT_VERSION = 2`. A v2 document stores `time_zone` as `{"kind":"fixed","offset_minutes":480}` or `{"kind":"iana","identifier":"Asia/Shanghai"}` and omits `timezone_minutes` from `display`; v1 documents (`display.timezone_minutes`) are still read, map to a fixed zone with `show_timezone_suffix` preserved, and are written back as v2. Reading a v2 IANA zone requires the `iana-timezone` feature. |
+| `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy })` | Atomic restore returning `RestoreReport`; sets the captured chart time zone and display options only after every check passes. `RestoreStrategy::Strict` rejects every inconsistency, `SkipUnknown` only skips unregistered custom indicators and reports them in `skipped_indicators`. Failures such as `UnsupportedTimeZone` (custom resolver, disabled feature, empty or unknown IANA identifier) or `InvalidDisplay { field, reason }` (`timezone_minutes` in v1, `time_zone.offset_minutes` in v2) leave the view untouched. |
 
 Successful restore clears selection, active tool, parameter dialog, style input, marker hover/pin, crosshair, interaction transients and edit history; it cancels a pending text edit with `OverlayTextEditClosed { committed: false }` and keeps series data, viewport, auto-follow, base theme, locale, hotkeys and host markers.
 
@@ -268,8 +268,10 @@ Markers are display-only and separate from Overlays and workspace snapshots. Sin
 | `clear_theme_overrides(cx)` | Clears all overrides and restores the base theme. |
 | `locale()` | Current UI language. |
 | `set_locale(locale, cx)` | Switches UI language, retranslating an open parameter dialog and clearing text/scene caches. |
-| `display_options()` | Global display options: price precision, volume precision, thousands grouping, trailing-zero folding, timezone offset and tooltip suffix. Per-symbol overrides are exposed by `symbol_meta()`. |
-| `set_display_options(options, cx)` | Replaces display options; returns `false` for an equal value. |
+| `display_options()` | Global display options: price precision, volume precision, thousands grouping, trailing-zero folding and tooltip suffix. Per-symbol overrides are exposed by `symbol_meta()`. |
+| `set_display_options(options, cx)` | Replaces display options; returns `false` for an equal value. Time zones are not part of display options since 0.9.0; use `set_time_zone`. |
+| `time_zone()` | Current chart-level `ChartTimeZone` (default `Fixed(TimeZoneOffset::UTC)`). |
+| `set_time_zone(zone, cx)` | Replaces the chart-level time zone; returns `false` when equal (fixed offsets compare by value, resolvers by `Arc::ptr_eq`). A real change invalidates the Scene cache, increments `ui_revision` and notifies; it does not rebuild the entity or change data, indicators, overlays, selection, viewport or numeric formatting. |
 | `symbol_meta()` | Current per-symbol display metadata, or `None`. |
 | `set_symbol_meta(meta, cx)` | Replaces or clears per-symbol metadata. Both precision fields are clamped to `0..=MAX_PRICE_PRECISION`; an equal normalized value returns `false` without invalidating the scene cache, incrementing `ui_revision` or notifying. A change invalidates the cache, increments `ui_revision`, notifies and returns `true` without changing the series, indicators, viewport or overlays. |
 | `chart_style()` | Current main-chart style. |
@@ -306,9 +308,10 @@ Markers are display-only and separate from Overlays and workspace snapshots. Sin
 - This page covers `KLineChartView` only. Types and methods of the `klinegp-core` crate (data, indicators, overlays, layout, scene) are documented on [docs.rs/klinegp-core](https://docs.rs/klinegp-core) and in the guides linked below.
 - Test-only `*_for_tests` helpers are compiled behind a test feature and are intentionally omitted here.
 - Signatures are not expanded inline; when a parameter type is unclear, check docs.rs for the exact signature in the current release.
-- Configuration is normally done through `ChartConfig` at construction; runtime setters (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_chart_style`, `set_hotkeys`, ...) return `false` when the value does not actually change.
+- Configuration is normally done through `ChartConfig` at construction; runtime setters (`set_theme_overrides`, `set_locale`, `set_display_options`, `set_time_zone`, `set_chart_style`, `set_hotkeys`, ...) return `false` when the value does not actually change.
 - `push_tick`, `push_bar` and `set_hotkeys` do not request a repaint by themselves; the host schedules the next frame for realtime ticks or complete bars and configures key matching for hotkeys.
 - `link_group()` / `set_link_group()` exist only in the GPUI `KLineChartView`; the TUI has no linking. `marker_store` functions are free functions, not view methods.
+- Workspace persistence is GPUI-only. The TUI exposes the symmetric `time_zone()` / `set_time_zone(zone) -> bool` host API (the next rendered frame rebuilds its scene), but has no workspace store and no interactive time zone selector; neither renderer adds a time zone picker.
 
 ## Related
 

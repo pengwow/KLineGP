@@ -1,6 +1,6 @@
 ---
 title: Versões e compatibilidade
-description: Política de versões e guia de atualização do host cobrindo as mudanças de 0.8.0, 0.7.0, 0.4.0, 0.3.0 e 0.2.0, notas de compatibilidade e etapas de migração.
+description: Política de versões e guia de atualização do host cobrindo as mudanças de 0.9.0, 0.8.0, 0.7.0, 0.4.0, 0.3.0 e 0.2.0, notas de compatibilidade e etapas de migração.
 ---
 
 # Versões e compatibilidade
@@ -22,6 +22,45 @@ Os pins de instalação da versão atual estão em [Primeiros passos](getting-st
 Cada seção de versão abaixo é um registro permanente agrupado pela versão que introduziu uma mudança. As notas de atualização publicadas não são reescritas quando novas versões são lançadas.
 
 Quando você pular uma ou mais versões menores durante uma atualização, leia todas as seções intermediárias em ordem para não perder nenhuma etapa de migração de dependência, enum ou struct.
+
+## Mudanças incompatíveis e adições em 0.9.0
+
+A 0.9.0 é a versão de horário de mercado: os fusos horários saem de `DisplayOptions` para uma `ChartTimeZone` no nível do gráfico, resolvida por carimbo de tempo, com suporte opcional a IANA/DST. Como versão menor anterior a 1.0, traz mudanças no código-fonte e no formato de rede; atualizar de `0.8.0` exige estas alterações:
+
+1. **`DisplayOptions` não carrega mais o fuso horário:** o campo `timezone: TimeZoneOffset` e o método `format_tooltip_time(ts_ms)` foram removidos. `DisplayOptions` continua `Copy`; `show_timezone_suffix` permanece. Atualize literais completos de estrutura e defina o fuso no nível do gráfico (`ChartConfig.time_zone`, `view.set_time_zone`, `TuiApp::set_time_zone` ou `ChartSceneInput.time_zone`). Formate horas de tooltip com `ChartTimeZone::format_tooltip_time(ts_ms, options.show_timezone_suffix)`.
+2. **Novo contrato de fuso horário:** `ChartTimeZone` (`Fixed(TimeZoneOffset)` ou `Resolver(Arc<dyn TimeZoneResolver>)`; `Clone`, mas não `Copy`; padrão `Fixed(UTC)`; `fixed`, `resolver`, `offset_at`, `label_at`, `format_tooltip_time`, `fixed_offset`, `identifier`; `iana` controlado por feature) e `TimeZoneResolver` (`offset_at`, `label_at` e `identifier` padrão) são exportados por `klinegp-core` e pela fachada `klinegp`. `TimeZoneOffset`, `format_time_label_in_zone`, `format_tooltip_time_in_zone` e `time_ticks` mantêm assinatura e saída com deslocamento fixo. Marcas do eixo, balões do cursor, horas do tooltip, sufixos e `TimeLabelContext.timezone` são resolvidos por carimbo de tempo; `TimeLabelContext.timezone` agora significa o deslocamento resolvido naquela marca.
+3. **`time_ticks_with_options` foi removida:** use `time_ticks_with_zone(series, viewport, plot, min_spacing_px, &options, &time_zone)`. O parâmetro `options` permanece para compatibilidade das chamadas; o fuso horário vem apenas de `ChartTimeZone`.
+4. **Entradas de cena e construtores:** `ChartSceneInput` ganha o campo emprestado obrigatório `time_zone: &ChartTimeZone`. `build_pane_crosshair_with_options_and_tooltip_formatter_and_style` e `build_crosshair_with_options_and_tooltip_formatter` ganham um parâmetro `time_zone: &ChartTimeZone` logo após `options`. As variantes simples mantêm a assinatura e formatam em UTC fixo. Atualize literais de estrutura externos e chamadores.
+5. **APIs de host GPUI e TUI:** `ChartConfig` ganha `time_zone: ChartTimeZone` (padrão `Fixed(UTC)`; `ChartConfig` continua `Clone`). `KLineChartView::time_zone()` e `set_time_zone(zone, cx) -> bool`; uma mudança invalida o cache de cena, incrementa `ui_revision` e notifica, enquanto um valor igual retorna `false` (deslocamentos fixos são comparados por valor, resolvedores por `Arc::ptr_eq`). `set_display_options` não mexe mais em fusos horários. `TuiApp::time_zone()` / `set_time_zone(zone) -> bool` espelham isso e reconstroem a cena no próximo quadro. Nenhum dos renderizadores adiciona um seletor interativo de fuso horário.
+6. **Feature opcional `iana-timezone`:** desligada por padrão em `klinegp-core`, `klinegp-gpui`, `klinegp-tui` e `klinegp`; adiciona `IanaTimeZone`, `IanaTimeZoneError`, `ChartTimeZone::iana(&str) -> Result<_, IanaTimeZoneError>` e encaminha a feature aos outros crates, apoiada em `jiff 0.2.46` com tzdb embutida. Builds padrão mantêm o conjunto de dependências. `klinegp` encaminha a feature para core e gpui para permitir leitura/gravação IANA no workspace.
+7. **Formato de workspace v2:** `WORKSPACE_FORMAT_VERSION` é `2`; `WorkspaceEnvelope` ganha `time_zone: WorkspaceTimeZone` e `display` perde `timezone_minutes` (mantendo `show_timezone_suffix`). `capture_workspace(&view)` agora retorna `Result<WorkspaceEnvelope, WorkspaceError>`; resolvedores personalizados retornam `WorkspaceError::UnsupportedTimeZone`. O formato de rede v2 usa `"time_zone":{"kind":"fixed","offset_minutes":480}` ou `{"kind":"iana","identifier":"Asia/Shanghai"}`. Documentos v1 continuam legíveis (`display.timezone_minutes` é mapeado para um fuso fixo, `show_timezone_suffix` é preservado) e são regravados como v2. Ler ou aplicar um workspace IANA requer a feature `iana-timezone`; identificador vazio ou desconhecido, deslocamento inválido e `kind` desconhecido falham explicitamente, e `apply_workspace` deixa a visualização inalterada em caso de falha. `WorkspaceError` ganha `UnsupportedTimeZone { reason }`; deslocamentos inválidos usam `InvalidDisplay` com campo `timezone_minutes` (v1) ou `time_zone.offset_minutes` (v2).
+8. **Inalterado:** `ChartEvent` continua com 16 variantes, os formatos `overlay_store` e `marker_store` não mudam, `TimeZoneOffset` e a saída da formatação com deslocamento fixo permanecem iguais, e não é adicionada UI nem flag de CLI para fuso horário. `Bar.ts` continua em milissegundos UTC; fusos horários só alteram o texto exibido e `TimeLabelContext.timezone`.
+
+Exemplos de migração:
+
+```rust
+use klinegp_core::{ChartTimeZone, DisplayOptions, TimeZoneOffset, time_ticks_with_zone};
+
+// 0.8: the fixed offset lived in DisplayOptions.
+let old_display = DisplayOptions {
+    timezone: TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC),
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let old_tooltip = old_display.format_tooltip_time(bar.ts);
+
+// 0.9: the zone is chart-level; DisplayOptions stays Copy without a zone.
+let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).unwrap_or(TimeZoneOffset::UTC));
+let display = DisplayOptions {
+    show_timezone_suffix: true,
+    ..DisplayOptions::default()
+};
+let ticks = time_ticks_with_zone(&series, &viewport, plot, 80.0, &display, &zone);
+let tooltip = zone.format_tooltip_time(bar.ts, display.show_timezone_suffix);
+
+// GPUI: set ChartConfig.time_zone at construction or call view.set_time_zone(zone, cx).
+// TUI: app.set_time_zone(zone); workspace: capture_workspace(&view)? now returns a Result.
+```
 
 ## Mudanças incompatíveis e adições em 0.8.0
 
@@ -155,13 +194,14 @@ A versão `0.2.0` acrescenta a camada de marcadores de eventos somente leitura, 
 ## Etapas de atualização
 
 1. Atualize as versões das dependências. Use `klinegp = "0.8.0"` e fixe `gpui = "=0.3.0"`; um host que só precisa do núcleo de cálculo pode depender apenas de `klinegp-core = "0.8.0"`.
-2. Para a atualização 0.8.0, adicione `pane` aos literais de struct `ChartMarker`, reescreva os valores de `MarkerStyle` para `{ color, shape }` (no código de exemplo `MarkerStyle { color_index: n }` se torna `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), atualize literais e desestruturações de `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout`, e cubra `PreviousMarker`/`NextMarker` em correspondências exaustivas de `HotkeyAction` (o enum é `#[non_exhaustive]`). `marker_store` e `ChartLinkGroup` são opcionais de adotar.
-3. Adicione braços curingas (`_`) às correspondências exaustivas no código downstream sobre os enums `#[non_exhaustive]`: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period`.
-4. Substitua conversões inteiras em `Period` como `period as u8` por um `match` explícito, `label()` ou serde. Períodos personalizados usam `PeriodSpec` (`unit: PeriodUnit, span`) e a forma JSON com tag externa `{"Custom": ...}`, enquanto valores existentes como `"Min1"` continuam legíveis.
-5. Atualize literais de estrutura completos e desestruturação exaustiva: adicione `volume_precision` em `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` em `ChartConfig` e `selected_overlays`/`marquee` em `ChartSceneInput`, ou use `..Default::default()` (ou uma base como `ChartConfig::single_pane()`) e `..` nos padrões quando aplicável. Para a atualização 0.7.0, atualize também a desestruturação de `SelectionChanged` e correspondências exaustivas de `HotkeyAction`/`ChartEvent`. O novo `SymbolMeta` e os métodos da visualização são opcionais de adotar.
-6. Verifique a mudança de comportamento de Delete/Backspace da 0.7.0: a exclusão em lote padrão substitui a exclusão apenas do primário. Se um host precisar do comportamento antigo de alvo único, vincule `HotkeyAction::DeleteSelectedOverlay` explicitamente ou chame `delete_selected_overlay`; a ação legada não tem vinculação padrão.
-7. Se estiver atualizando de uma versão anterior a `0.2.0` (como `0.1.0`), aplique também a seção `0.2.0` acima: trate `Layer::Marker` em correspondências explícitas de `Layer` e cubra `MarkersChanged` e `MarkerInteractionChanged` em `ChartEvent` (ramos explícitos ou braço curinga). Veja [Marcadores de eventos](markers.md) para `replace_markers` e o modelo de marcadores somente leitura.
-8. Hosts que não chamam as novas APIs não precisam de mudanças de comportamento; o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação. Verifique o CHANGELOG e o docs.rs para a lista completa de adições, incluindo as novas variantes de `ChartEvent` e as APIs de painéis, Overlays e viewport.
+2. Para a atualização 0.9.0, remova `timezone` dos literais de `DisplayOptions` e troque as chamadas de `DisplayOptions::format_tooltip_time` por `ChartTimeZone::format_tooltip_time`, adicione `time_zone` a `ChartSceneInput` e aos dois construtores completos de retículo, substitua `time_ticks_with_options` por `time_ticks_with_zone`, trate o `Result` de `capture_workspace` e mova o fuso horário para `ChartConfig.time_zone` / `set_time_zone`. O JSON v1 do workspace continua legível e é regravado como v2; ative `iana-timezone` apenas se fusos IANA forem necessários.
+3. Para a atualização 0.8.0, adicione `pane` aos literais de struct `ChartMarker`, reescreva os valores de `MarkerStyle` para `{ color, shape }` (no código de exemplo `MarkerStyle { color_index: n }` se torna `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), atualize literais e desestruturações de `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout`, e cubra `PreviousMarker`/`NextMarker` em correspondências exaustivas de `HotkeyAction` (o enum é `#[non_exhaustive]`). `marker_store` e `ChartLinkGroup` são opcionais de adotar.
+4. Adicione braços curingas (`_`) às correspondências exaustivas no código downstream sobre os enums `#[non_exhaustive]`: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` e `Period`.
+5. Substitua conversões inteiras em `Period` como `period as u8` por um `match` explícito, `label()` ou serde. Períodos personalizados usam `PeriodSpec` (`unit: PeriodUnit, span`) e a forma JSON com tag externa `{"Custom": ...}`, enquanto valores existentes como `"Min1"` continuam legíveis.
+6. Atualize literais de estrutura completos e desestruturação exaustiva: adicione `volume_precision` em `DisplayOptions`, `zoom_enabled`, `scroll_enabled`, `history_capacity` em `ChartConfig` e `selected_overlays`/`marquee` em `ChartSceneInput`, ou use `..Default::default()` (ou uma base como `ChartConfig::single_pane()`) e `..` nos padrões quando aplicável. Para a atualização 0.7.0, atualize também a desestruturação de `SelectionChanged` e correspondências exaustivas de `HotkeyAction`/`ChartEvent`. O novo `SymbolMeta` e os métodos da visualização são opcionais de adotar.
+7. Verifique a mudança de comportamento de Delete/Backspace da 0.7.0: a exclusão em lote padrão substitui a exclusão apenas do primário. Se um host precisar do comportamento antigo de alvo único, vincule `HotkeyAction::DeleteSelectedOverlay` explicitamente ou chame `delete_selected_overlay`; a ação legada não tem vinculação padrão.
+8. Se estiver atualizando de uma versão anterior a `0.2.0` (como `0.1.0`), aplique também a seção `0.2.0` acima: trate `Layer::Marker` em correspondências explícitas de `Layer` e cubra `MarkersChanged` e `MarkerInteractionChanged` em `ChartEvent` (ramos explícitos ou braço curinga). Veja [Marcadores de eventos](markers.md) para `replace_markers` e o modelo de marcadores somente leitura.
+9. Hosts que não chamam as novas APIs não precisam de mudanças de comportamento; o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação. Verifique o CHANGELOG e o docs.rs para a lista completa de adições, incluindo as novas variantes de `ChartEvent` e as APIs de painéis, Overlays e viewport.
 
 Para tratar explicitamente os eventos de marcadores do 0.2.0 e ao mesmo tempo tolerar variantes adicionais de `ChartEvent`, mantenha um braço curinga assim:
 
@@ -178,7 +218,7 @@ match event {
 - Conjunto de ferramentas: Rust 1.101.0 com edition 2024. O GPUI está fixado em `gpui = "=0.3.0"`.
 - Verificação do ambiente de lançamento: as verificações de lançamento e a publicação são executadas em Linux x86_64 (`ubuntu-latest`); a CI executa builds do workspace e testes headless de `klinegp-core` e GPUI em Linux x86_64 e Windows x86_64; a verificação de janelas reais e as linhas de base de orçamento de desempenho continuam limitadas ao macOS arm64.
 - Licença: Apache-2.0.
-- Persistência: o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação; a versão 0.4 grava o formato `2`. O `workspace_store` permanece na v1. O `marker_store` é um novo formato v1 separado para marcadores de eventos e não faz parte dos instantâneos do workspace.
+- Persistência: o JSON v1 de `overlay_store` continua legível e é atualizado para v2 na próxima gravação; a versão 0.4 grava o formato `2`. O `workspace_store` grava a versão de formato `2` e continua lendo a v1 (`display.timezone_minutes` é mapeado para um fuso fixo); o `marker_store` é um novo formato v1 separado para marcadores de eventos e não faz parte dos instantâneos do workspace.
 
 ## Antes de 0.1.0
 

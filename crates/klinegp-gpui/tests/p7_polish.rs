@@ -7,8 +7,8 @@ use gpui::{
     Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
 };
 use klinegp_core::{
-    Bar, DataPoint, DisplayOptions, MIN_TIME_LABEL_SPACING, Overlay, OverlayId, OverlayKind,
-    Period, Series, SymbolId, Theme, TimeZoneOffset, time_ticks_with_options,
+    Bar, ChartTimeZone, DataPoint, DisplayOptions, MIN_TIME_LABEL_SPACING, Overlay, OverlayId,
+    OverlayKind, Period, Series, SymbolId, Theme, TimeZoneOffset, time_ticks_with_zone,
 };
 use klinegp_gpui::{ChartConfig, FrameStats, KLineChartView, OverlayToolbarAction};
 
@@ -214,7 +214,7 @@ fn default_display_options_group_trim_and_utc_tooltip(cx: &mut TestAppContext) {
         .expect("crosshair points at a bar");
     let options = DisplayOptions::default();
     let texts = scene_texts(cx, &view);
-    let time = options.format_tooltip_time(bar.ts);
+    let time = ChartTimeZone::default().format_tooltip_time(bar.ts, options.show_timezone_suffix);
     assert!(
         texts.contains(&time),
         "default UTC tooltip time missing: {texts:?}"
@@ -255,21 +255,23 @@ fn custom_display_options_update_axis_and_tooltip_texts(cx: &mut TestAppContext)
     });
     draw(cx);
     let timezone = TimeZoneOffset::new(480).expect("UTC+8 offset");
+    let zone = ChartTimeZone::fixed(timezone);
     let options = DisplayOptions {
         price_precision: Some(4),
         volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: false,
-        timezone,
         show_timezone_suffix: true,
     };
+    assert!(view.update(cx, |view, cx| view.set_time_zone(zone.clone(), cx)));
     assert!(view.update(cx, |view, cx| view.set_display_options(options, cx)));
     draw(cx);
 
     let series = cx.update(|_, cx| view.read_with(cx, |view, _| view.series().clone()));
     let vp = viewport(cx, &view);
     let plot = solved(cx, &view).panes[0].plot;
-    let tick_labels = time_ticks_with_options(&series, &vp, plot, MIN_TIME_LABEL_SPACING, &options);
+    let tick_labels =
+        time_ticks_with_zone(&series, &vp, plot, MIN_TIME_LABEL_SPACING, &options, &zone);
     assert!(!tick_labels.is_empty(), "time ticks must have labels");
     let texts = scene_texts(cx, &view);
     for tick in &tick_labels {
@@ -283,12 +285,14 @@ fn custom_display_options_update_axis_and_tooltip_texts(cx: &mut TestAppContext)
                 .collect::<Vec<_>>()
         );
     }
-    let utc_options = DisplayOptions {
-        timezone: TimeZoneOffset::UTC,
-        ..options
-    };
-    let utc_ticks =
-        time_ticks_with_options(&series, &vp, plot, MIN_TIME_LABEL_SPACING, &utc_options);
+    let utc_ticks = time_ticks_with_zone(
+        &series,
+        &vp,
+        plot,
+        MIN_TIME_LABEL_SPACING,
+        &options,
+        &ChartTimeZone::fixed(TimeZoneOffset::UTC),
+    );
     assert!(
         tick_labels
             .iter()
@@ -328,7 +332,7 @@ fn custom_display_options_update_axis_and_tooltip_texts(cx: &mut TestAppContext)
         .get(crosshair.index)
         .expect("crosshair points at a bar");
     let texts = scene_texts(cx, &view);
-    let time = options.format_tooltip_time(bar.ts);
+    let time = zone.format_tooltip_time(bar.ts, options.show_timezone_suffix);
     assert!(
         time.ends_with(" UTC+8"),
         "timezone suffix in tooltip: {time}"
@@ -418,9 +422,10 @@ fn set_display_options_repaints_same_entity_and_keeps_overlay_state(cx: &mut Tes
         volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: true,
-        timezone: TimeZoneOffset::new(480).expect("UTC+8"),
         show_timezone_suffix: true,
     };
+    let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).expect("UTC+8"));
+    assert!(view.update(cx, |view, cx| view.set_time_zone(zone.clone(), cx)));
     assert!(view.update(cx, |view, cx| view.set_display_options(options, cx)));
     assert_eq!(
         cx.update(|_, cx| view.read_with(cx, |view, _| *view.display_options())),
@@ -459,7 +464,7 @@ fn set_display_options_repaints_same_entity_and_keeps_overlay_state(cx: &mut Tes
     let series = cx.update(|_, cx| view.read_with(cx, |view, _| view.series().clone()));
     let vp = viewport(cx, &view);
     let plot = solved(cx, &view).panes[0].plot;
-    let ticks = time_ticks_with_options(&series, &vp, plot, MIN_TIME_LABEL_SPACING, &options);
+    let ticks = time_ticks_with_zone(&series, &vp, plot, MIN_TIME_LABEL_SPACING, &options, &zone);
     assert!(!ticks.is_empty());
     for tick in &ticks {
         assert!(

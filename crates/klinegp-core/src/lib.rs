@@ -22,12 +22,13 @@ pub mod scale;
 pub mod scene;
 pub mod svg_export;
 pub mod theme;
+pub mod timezone;
 pub mod tooltip_formatter;
 
 pub use axis::{
     AXIS_LABEL_FONT_SIZE, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, PRICE_AXIS_LABEL_INSET,
     PriceTick, TIME_LABEL_EDGE_MARGIN, TimeTick, format_time_label, format_tooltip_time,
-    price_ticks, price_ticks_with_options, time_ticks, time_ticks_with_options,
+    price_ticks, price_ticks_with_options, time_ticks, time_ticks_with_zone,
 };
 pub use axis_formatter::{AxisTickFormatters, PriceLabelContext, TimeLabelContext};
 pub use axis_scale::{AxisScale, PaneAxisScales, compute_axis_scales, resolve_indicator_axis_id};
@@ -134,4 +135,7 @@ pub use scene::{
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme, ThemeOverrides};
+#[cfg(feature = "iana-timezone")]
+pub use timezone::iana::{IanaTimeZone, IanaTimeZoneError};
+pub use timezone::{ChartTimeZone, TimeZoneResolver};
 pub use tooltip_formatter::{MAX_TOOLTIP_LINES, TooltipContext, TooltipFormatter};

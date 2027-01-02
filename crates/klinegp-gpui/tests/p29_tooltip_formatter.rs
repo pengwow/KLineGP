@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 use klinegp_core::{
-    Bar, CROSSHAIR_TEXT_WIDTH_FACTOR, DisplayOptions, Layer, PaneId, Period, Prim, Scene,
-    ScenePrim, Series, TOOLTIP_FONT_SIZE, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y, Theme,
-    TooltipContext, TooltipFormatter, format_change_percent_with_options,
+    Bar, CROSSHAIR_TEXT_WIDTH_FACTOR, ChartTimeZone, DisplayOptions, Layer, PaneId, Period, Prim,
+    Scene, ScenePrim, Series, TOOLTIP_FONT_SIZE, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X, TOOLTIP_PAD_Y,
+    Theme, TooltipContext, TooltipFormatter, format_change_percent_with_options,
 };
 use klinegp_gpui::{ChartConfig, KLineChartView};
 
@@ -113,7 +113,7 @@ fn default_tooltip_lines(series: &Series, index: usize, options: &DisplayOptions
         }
     };
     vec![
-        options.format_tooltip_time(bar.ts),
+        ChartTimeZone::default().format_tooltip_time(bar.ts, options.show_timezone_suffix),
         format!("O {}", options.format_price(bar.open)),
         format!("H {}", options.format_price(bar.high)),
         format!("L {}", options.format_price(bar.low)),

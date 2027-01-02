@@ -5,7 +5,7 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 
 # 設定とレイアウト
 
-`ChartConfig` は `KLineChartView` の構築時設定です。メインチャートの初期スタイル、メインペインの主軸に対する価格モードの上書き、ビューポートパラメーター、ペインレイアウト、インジケーターバインディング、表示オプション、レスポンシブ価格軸オプション、テーマ上書き、フォーマッター、ホットキーを保持します。このページではすべてのフィールドと既定値を列挙し、次に既定の分析レイアウトと、構築時と実行時 setter の間での設定の分かれ方を説明します。
+`ChartConfig` は `KLineChartView` の構築時設定です。メインチャートの初期スタイル、メインペインの主軸に対する価格モードの上書き、ビューポートパラメーター、ペインレイアウト、インジケーターバインディング、表示オプション、チャートのタイムゾーン、レスポンシブ価格軸オプション、テーマ上書き、フォーマッター、ホットキーを保持します。このページではすべてのフィールドと既定値を列挙し、次に既定の分析レイアウトと、構築時と実行時 setter の間での設定の分かれ方を説明します。
 
 ## ChartConfig のフィールド
 
@@ -21,7 +21,8 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 | `indicators` | `Vec<IndicatorBinding>` | `default_analysis_indicators()` | 構築時に消費される初期インジケーターバインディング。 |
 | `load_page_size` | `usize` | `DEFAULT_LOAD_LIMIT`（500） | `load_latest` と older ページリクエストが要求するバー数。 |
 | `overlay_toolbar` | `bool` | `false` | `true` のときラップする Overlay ツールバーをチャートの上に描画します。 |
-| `display` | `DisplayOptions` | `DisplayOptions::default()` | グローバルの価格・出来高精度、桁区切り、末尾ゼロ、タイムゾーン、tooltip 接尾辞。銘柄ごとの精度は実行時の上書きであり、`ChartConfig` のフィールドではありません。 |
+| `display` | `DisplayOptions` | `DisplayOptions::default()` | グローバルの価格・出来高精度、桁区切り、末尾ゼロ、tooltip 接尾辞。銘柄ごとの精度は実行時の上書きであり、`ChartConfig` のフィールドではありません。 |
+| `time_zone` | `ChartTimeZone` | `ChartTimeZone::default()`（`Fixed(TimeZoneOffset::UTC)`） | チャート単位のタイムゾーン：時間軸ラベル、十字カーソルのバブル、tooltip の時刻と接尾辞に使います。`ChartTimeZone::fixed(offset)`、`ChartTimeZone::resolver(Arc<dyn TimeZoneResolver>)`、または `iana-timezone` feature 有効時の `ChartTimeZone::iana(identifier)` で設定します。 |
 | `theme_toggle` | `bool` | `false` | `overlay_toolbar` も `true` のときテーマボタンを追加します。 |
 | `overlay_toolbar_groups` | `bool` | `false` | ツールバー表示時に 18 個の描画ツールを 4 つのグループ化メニューへ折り畳みます。 |
 | `overlay_style_editor` | `bool` | `false` | チャート右上に `316 × 166` の選択 Overlay スタイルパネルを表示します（8 色スウォッチ、Solid / Dashed / Dotted、線幅プリセット、hex カスタム色入力、塗りつぶし、ラベル、リセット、閉じる）。 |
@@ -90,7 +91,7 @@ description: ChartConfig の全フィールドと既定値、既定の分析レ�
 - `responsive_price_axis` は実行時 setter のない構築時オプションなので、ビューを作成するときに選択します。
 - `load_page_size` は構築時にロードコントローラーが消費します。
 - `layout` は実行時に `add_y_axis`、`update_y_axis`、`remove_y_axis` とインジケーターの作成/削除メソッドで調整できます。
-- `chart_style`、`display`、`locale`、`tick_formatters`、`tooltip_formatter`、`theme_overrides`、`hotkeys` には実行時 setter があります。[View API リファレンス](api-view.md) のグループ別メソッド表を参照してください。
+- `chart_style`、`display`、`time_zone`、`locale`、`tick_formatters`、`tooltip_formatter`、`theme_overrides`、`hotkeys` には実行時 setter があります。[View API リファレンス](api-view.md) のグループ別メソッド表を参照してください。`set_time_zone(zone, cx)` はゾーンが実際に変わるときだけシーンを無効化して通知します。
 - `zoom_enabled` と `scroll_enabled` は、実行時に View の getter/setter（`zoom_enabled()`、`set_zoom_enabled(enabled)`、`scroll_enabled()`、`set_scroll_enabled(enabled)`）で切り替えられます。変更は再描画を伴わず、ユーザーのジェスチャーとショートカットだけをゲートし、プログラム API、クロスヘア、選択、シーンキャッシュは変わりません。
 
 ## マーカーとビューのリンク

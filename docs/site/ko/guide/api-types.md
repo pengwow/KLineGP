@@ -13,7 +13,7 @@ description: klinegp-core가 내보내는 핵심 데이터, 지표, 오버레이
 - `klinegp::gpui_adapter`는 GPUI 0.3 어댑터 레이어(`KLineChartView`, 차트 요소, 페인터, 텍스트 캐시)를 노출합니다.
 - 일반적인 핵심 타입과 GPUI 타입은 `klinegp` 크레이트 루트에서 직접 다시 내보내므로 호스트 코드는 보통 `klinegp`에만 의존합니다.
 - `overlay_store` 파사드는 버전이 지정된 Overlay JSON 영속화를 제공합니다: `serialize_overlays`, `deserialize_overlays`, `OVERLAY_FORMAT_VERSION`, `OverlayEnvelope`.
-- `marker_store` 파사드(0.8.0 신규)는 버전이 지정된 이벤트 마커 JSON 영속화를 제공합니다: `serialize_markers`, `deserialize_markers`, `MARKER_FORMAT_VERSION`(1), `MarkerEnvelope`. 순수 코덱이며 파일을 쓰거나 뷰를 건드리지 않습니다. `ChartLinkGroup`은 GPUI 어댑터에 정의되고 `klinegp`에서 재내보내기됩니다.
+- `marker_store` 파사드(0.8.0 신규)는 버전이 지정된 이벤트 마커 JSON 영속화를 제공합니다: `serialize_markers`, `deserialize_markers`, `MARKER_FORMAT_VERSION`(1), `MarkerEnvelope`. 순수 코덱이며 파일을 쓰거나 뷰를 건드리지 않습니다. `ChartLinkGroup`은 GPUI 어댑터에 정의되고 `klinegp`에서 재내보내기됩니다. 시간대 계약인 `ChartTimeZone`, `TimeZoneResolver`, `TimeZoneOffset`과 `iana-timezone` feature 활성화 시의 `IanaTimeZone`/`IanaTimeZoneError`는 `klinegp-core`와 `klinegp` crate 루트에서 내보냅니다. `WorkspaceTimeZone`은 `workspace_store`에 정의되고 `klinegp`에서 재내보내기됩니다.
 
 ```rust
 use klinegp::core::{Bar, ChartMarker, DataLoader, IndicatorKey, Overlay, Period, Series};
@@ -116,7 +116,7 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `AxisLayoutOptions` | `{ x_axis_height: f64, y_axis_width: f64, gap: f64 }`(논리 px). |
 | `PriceScaleMode` | `{ Linear, Log, Percent }`. |
 | `PriceScale` | `{ mode: PriceScaleMode, min: f64, max: f64, top_pad_ratio: f64, bottom_pad_ratio: f64, reference_price: Option<f64>, reverse: bool }`. |
-| `ChartSceneInput` | 공개 씬 구성 입력. 0.7.0부터 `selected_overlays: &[OverlayId]`(그리기 순서의 다중 선택)와 `marquee: Option<Rect>`(활성 마퀴 사각형)를 포함합니다. 외부 구조체 리터럴을 업데이트하세요. 두 필드 모두 대여 참조입니다. |
+| `ChartSceneInput` | 공개 장면 구성 입력; `time_zone: &ChartTimeZone`(0.9.0부터 필수), `selected_overlays: &[OverlayId]`(그리기 순서 다중 선택), `marquee: Option<Rect>`(활성 마퀴 사각형)을 포함합니다. 외부 구조체 리터럴을 갱신해야 하며 이 필드들은 빌림 참조입니다. |
 
 ## 테마, 표시 및 서식 타입
 
@@ -125,12 +125,15 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `Theme` | 12개 토큰: `bg`, `grid`, `axis_line`, `axis_text`, `up`, `down`, `volume_up`, `volume_down`, `crosshair`, `tooltip_bg`, `tooltip_text`, `series_palette: [Color; 8]`. |
 | `ThemeOverrides` | 같은 12개 토큰을 `Option` 필드로 가짐. 설정하지 않은 토큰은 기본 테마를 따릅니다. |
 | `Color` | `{ r: u8, g: u8, b: u8, a: u8 }`(sRGB, 사전 곱셈 없는 스트레이트 알파). |
-| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, timezone: TimeZoneOffset, show_timezone_suffix: bool }`. `volume_precision`의 기본값은 `None`이며 기존의 소수점 두 자리 거래량 형식을 유지합니다. `with_symbol_meta(Option<&SymbolMeta>)`가 유일한 병합 진입점이며 심볼 값이 전역 값보다 우선합니다. |
-| `TimeZoneOffset` | 분 단위의 고정 UTC 오프셋(`-840..=840`, 동쪽 양수)이며 `UTC`와 `Option<Self>`를 반환하는 `new(minutes)`를 가집니다. |
+| `DisplayOptions` | `{ price_precision: Option<u8>, volume_precision: Option<u8>, group_thousands: bool, trim_trailing_zeros: bool, show_timezone_suffix: bool }`(`Clone, Copy, Debug, PartialEq`; 0.9.0에서 `timezone` 필드와 `format_tooltip_time` 메서드가 제거됨). `volume_precision`의 기본값은 `None`이며 기존의 소수점 두 자리 거래량 형식을 유지합니다. `with_symbol_meta(Option<&SymbolMeta>)`가 유일한 병합 진입점이며 심볼 값이 전역 값보다 우선합니다. |
+| `TimeZoneOffset` | 분 단위의 고정 UTC 오프셋(`-840..=840`, 동쪽 양수)이며 `UTC`, `Option<Self>`를 반환하는 `new(minutes)`, `UTC` / `UTC+8` / `UTC+5:30` 형식 레이블을 만드는 `label()`을 가집니다. 고정 `ChartTimeZone`에서 사용됩니다. |
+| `ChartTimeZone` | 차트 수준 시간대: `Fixed(TimeZoneOffset)` 또는 `Resolver(Arc<dyn TimeZoneResolver>)`. `Clone`이지만 `Copy`는 아니며 `Default`는 `Fixed(TimeZoneOffset::UTC)`입니다. `fixed(offset)`, `resolver(Arc<dyn TimeZoneResolver>)`, `offset_at(utc_ms) -> TimeZoneOffset`, `label_at(utc_ms) -> String`, `format_tooltip_time(ts_ms, show_suffix) -> String`, `fixed_offset() -> Option<TimeZoneOffset>`, `identifier() -> Option<&str>`를 제공하며 동등성은 고정 오프셋을 값으로, 리졸버를 `Arc::ptr_eq`로 비교합니다. feature로 활성화되는 `iana(identifier) -> Result<Self, IanaTimeZoneError>`는 `iana-timezone`이 필요합니다. |
+| `TimeZoneResolver` | 호스트 trait(`Send + Sync + 'static`): `offset_at(&self, utc_ms: i64) -> TimeZoneOffset`는 필수, `label_at(&self, utc_ms: i64) -> String`(오프셋 레이블)과 `identifier(&self) -> Option<&str>`(`None`)는 기본 구현입니다. 표시 타임스탬프마다 한 번 호출되며 결정적이어야 하고 시스템 시간대나 현재 시간을 읽어서는 안 됩니다. |
+| `IanaTimeZone` / `IanaTimeZoneError` | `iana-timezone` feature 전용: `IanaTimeZone::new(identifier) -> Result<Self, IanaTimeZoneError>`는 `jiff 0.2.46`에 내장된 tzdb에서 IANA 규칙을 해석합니다. `UnknownIdentifier(String)`은 빈 이름과 알 수 없는 이름을 처리하고, `identifier()`는 저장된 이름을 반환하며, 레이블은 `UTC-5` 같은 숫자 오프셋입니다. jiff 범위를 벗어난 타임스탬프는 UTC로 폴백합니다. |
 | `Locale` | `{ ZhCn, EnUs }`. `Locale::ALL`은 둘 다 나열하며 기본값은 `ZhCn`입니다. |
 | `AxisTickFormatters` | 선택적 가격 및 시간 눈금 레이블 콜백. `new`, `with_price`, `with_time`으로 만듭니다. |
 | `PriceLabelContext` | `{ pane: PaneId, axis_id: YAxisId, mode: PriceScaleMode, value: f64 }`. `value`는 항상 원시 가격입니다. |
-| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`. |
+| `TimeLabelContext` | `{ period: Period, index: usize, timestamp_ms: i64, timezone: TimeZoneOffset }`; `timezone`은 해당 눈금의 `timestamp_ms`에서 차트 시간대 기준으로 해석된 로컬 오프셋입니다. |
 | `TooltipFormatter` | 선택적 OHLC 툴팁 줄 콜백. `new`와 `with_lines`로 만듭니다. |
 | `TooltipContext` | `{ pane: PaneId, index: usize, period: Period, bar: Bar, previous_close: Option<f64>, change_percent: Option<f64> }`. |
 | `MAX_TOOLTIP_LINES` | `32`: 사용자 정의 툴팁 줄 최대 개수. |
@@ -144,8 +147,9 @@ use klinegp::{ChartConfig, KLineChartView, Theme, overlay_store};
 | `ChartLinkGroup` | GPUI 뷰 연결 핸들(`klinegp_gpui::ChartLinkGroup`, `klinegp`에서 재내보내기됨): `#[derive(Clone)]`, 공유 `Rc<RefCell<...>>` 멤버십 테이블(`Send`/`Sync` 아님; GPUI 메인 스레드 전용), `new()`와 `member_count()`(살아 있는 약한 멤버; 해제된 뷰를 지연 정리). 멤버는 `WeakEntity<KLineChartView>`뿐입니다. 뷰는 `link_group()` / `set_link_group(Option<ChartLinkGroup>, cx) -> bool`로 참여합니다. 같은 그룹은 `false`를 반환하고, 연결은 즉시 동기화하지 않으며, 전환은 이전 그룹을 등록 해제하고 `None`은 탈퇴합니다. 메인 패널의 표시 시간 창과 십자선만 연결하며 `ChartEvent`에 없고 직렬화되지 않으며 `workspace_store`에 없습니다. TUI는 지원하지 않습니다. |
 | `HotkeyAction`(마커 동작) | 0.8.0은 `#[non_exhaustive]` 열거형에 `PreviousMarker`와 `NextMarker`를 추가합니다. 기본 수정자 없는 바인딩은 `[`(이전)와 `]`(다음)이며 `HotkeyBindings::default_bindings()`의 일부이고 `builtin_enabled`가 켜져 있는 동안 `default_action_for`로 조회됩니다. 탐색은 세부를 가진 배치 마커를 패널 전반에서 앵커 시간, 다음 호스트 순서로 정렬해 순환합니다. |
 | `RestoreOptions` / `RestoreStrategy` | `RestoreOptions { strategy }`; `RestoreStrategy`는 `{ Strict, SkipUnknown }`(기본 `Strict`). `SkipUnknown`은 등록되지 않은 사용자 정의 지표 정의만 건너뛰고 `RestoreReport`에 `SkippedIndicator { index, id, definition, reason }`를 기록합니다. |
-| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, theme_overrides: ThemeOverrides }`; `WORKSPACE_FORMAT_VERSION = 1`, 중첩 Overlay 버전 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`. `WorkspacePane`은 `{ pane, kind, height_ratio, y_axes }`를 가집니다. |
-| `WorkspaceError` | `Json`, `UnsupportedVersion`, `UnsupportedOverlayVersion`, `InvalidOverlay`, `DuplicateOverlayId`, `DuplicateIndicatorId`, `DuplicatePaneId`, `UnknownPane`, `UnknownIndicatorInPane`, `UnknownIndicator`, 매개변수/범위 오류를 포함한 엄격한 코덱/복원 실패 변형. 모든 실패는 뷰를 변경하지 않습니다. |
+| `WorkspaceEnvelope` | `{ version: u32, overlays: WorkspaceOverlays, indicators: Vec<WorkspaceIndicator>, panes: Vec<WorkspacePane>, chart_style: ChartStyle, display: DisplayOptions, time_zone: WorkspaceTimeZone, theme_overrides: ThemeOverrides }`; `WORKSPACE_FORMAT_VERSION = 2`, 중첩 Overlay 버전 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`. `WorkspacePane`은 `{ pane, kind, height_ratio, y_axes }`를 가집니다. |
+| `WorkspaceTimeZone` | `{ Fixed(TimeZoneOffset), Iana(String) }`. v2 wire는 `{"kind":"fixed","offset_minutes":480}` 또는 `{"kind":"iana","identifier":"Asia/Shanghai"}`입니다. v1 문서(`display.timezone_minutes`)는 읽을 때 `Fixed`로 매핑되고 항상 v2로 기록됩니다. 사용자 리졸버는 직렬화할 수 없습니다. |
+| `WorkspaceError` | `Json`, `UnsupportedVersion`, `UnsupportedOverlayVersion`, `UnsupportedTimeZone { reason }`(사용자 리졸버 캡처, feature 비활성 시 IANA 읽기, 빈 식별자나 알 수 없는 식별자), `InvalidDisplay { field, reason }`(예: v1의 `timezone_minutes`, v2의 `time_zone.offset_minutes`), `InvalidOverlay`, `DuplicateOverlayId`, `DuplicateIndicatorId`, `DuplicatePaneId`, `UnknownPane`, `UnknownIndicatorInPane`, `UnknownIndicator`, 매개변수/범위 오류를 포함한 엄격한 코덱/복원 실패 변형. 모든 실패는 뷰를 변경하지 않습니다. |
 | `CustomHotkeyBinding` / `HotkeyBindingError` | `{ pub id: SmolStr, pub key: HotkeyKey, pub modifiers: Modifiers }`; `new`는 공백 id(`EmptyId`)나 `> 128`바이트(`IdTooLong`)를 거부. `HotkeyBindings::with_custom_binding`(내장 `with_binding`과 구분)으로 바인딩하고 `ChartEvent::CustomHotkey { id: SmolStr }` 발생. |
 | `ViewportActionKind` | `{ Zoom, Scroll }`: `ViewportAction`의 동작 종류. |
 | `ChartEventListener` | 복제 가능한 콜백 테이블이며 `new`, `with_handler`, `add_handler`, `remove_handler`, `clear_handlers`, `handler_count`, `has_handler`, `dispatch`를 가집니다. |
