@@ -21,7 +21,7 @@ default = []
 iana-timezone = ["klinegp-core/iana-timezone", "klinegp-gpui/iana-timezone"]
 
 [dependencies]
-klinegp-core = { version = "0.8.0", path = "../klinegp-core" }
-klinegp-gpui = { version = "0.8.0", path = "../klinegp-gpui" }
+klinegp-core = { version = "0.9.0", path = "../klinegp-core" }
+klinegp-gpui = { version = "0.9.0", path = "../klinegp-gpui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

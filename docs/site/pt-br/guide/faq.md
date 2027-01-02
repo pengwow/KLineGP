@@ -15,7 +15,7 @@ Um host que depende da biblioteca de gráficos deve usar a mesma versão do GPUI
 
 ```toml
 [dependencies]
-klinegp = "0.8.0"
+klinegp = "0.9.0"
 gpui = "=0.3.0"
 ```
 

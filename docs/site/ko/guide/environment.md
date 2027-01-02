@@ -20,7 +20,7 @@ description: 도구 체인과 GPUI 버전 요구 사항, 검증된 플랫폼, fe
 
 ```toml
 [dependencies]
-klinegp = "0.8.0"
+klinegp = "0.9.0"
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "multithreaded"] }
 ```

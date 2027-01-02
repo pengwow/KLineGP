@@ -15,7 +15,7 @@ Ein Host, der von der Chart-Bibliothek abhängt, muss dieselbe GPUI-Version wie 
 
 ```toml
 [dependencies]
-klinegp = "0.8.0"
+klinegp = "0.9.0"
 gpui = "=0.3.0"
 ```
 

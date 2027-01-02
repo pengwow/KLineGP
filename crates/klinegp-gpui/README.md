@@ -14,7 +14,7 @@ Highlights: multi-selection, Shift marquee selection and grouped overlay draggin
 
 ```toml
 [dependencies]
-klinegp = "0.8.0"
+klinegp = "0.9.0"
 gpui = "=0.3.0"
 ```
 

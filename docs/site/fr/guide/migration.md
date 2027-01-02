@@ -5,14 +5,14 @@ description: Politique de versions et guide de mise à niveau de l’hôte couvr
 
 # Versions et compatibilité
 
-KLineGP suit le versionnage sémantique. La version actuelle est `0.8.0` ; la première version publique était `0.1.0` (2026-12-22). Comme la version reste inférieure à 1.0, une version mineure peut inclure des changements d’API cassants. Cette page explique la politique de versions et les changements de code source introduits par les versions mineures récentes.
+KLineGP suit le versionnage sémantique. La version actuelle est `0.9.0` ; la première version publique était `0.1.0` (2026-12-22). Comme la version reste inférieure à 1.0, une version mineure peut inclure des changements d’API cassants. Cette page explique la politique de versions et les changements de code source introduits par les versions mineures récentes.
 
 Les pins d’installation de la version actuelle se trouvent dans [Premiers pas](getting-started.md) et restent alignés avec le manifeste Cargo de l’espace de travail. Les sections ci-dessous sont conservées comme notes de version permanentes pour que les hôtes puissent mettre à niveau depuis la version mineure précédente ou des versions plus anciennes.
 
 ## Politique de versions
 
 - Les versions suivent `SemVer`. Avant `1.0.0`, les versions mineures peuvent inclure des changements d’API cassants, et les versions correctives sont réservées aux corrections.
-- La version actuelle est `0.8.0` ; la première version publique est `0.1.0` (publiée le 2026-12-22).
+- La version actuelle est `0.9.0` ; la première version publique est `0.1.0` (publiée le 2026-12-22).
 - La version `0.2.0` (2026-12-25) a ajouté la couche de marqueurs d’événements en lecture seule ; ses changements sont documentés ci-dessous pour les hôtes qui mettent à niveau depuis des versions antérieures.
 - L’historique des versions et les notes par version se trouvent dans le [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md) du dépôt.
 - Les signatures d’API de la version publiée sont publiées sur [docs.rs/klinegp](https://docs.rs/klinegp) et [docs.rs/klinegp-core](https://docs.rs/klinegp-core).
@@ -193,7 +193,7 @@ La version `0.2.0` ajoute la couche de marqueurs d’événements en lecture seu
 
 ## Étapes de mise à niveau
 
-1. Mettez à jour les versions des dépendances. Utilisez `klinegp = "0.8.0"` et fixez `gpui = "=0.3.0"` ; un hôte qui n’a besoin que du noyau de calcul peut dépendre uniquement de `klinegp-core = "0.8.0"`.
+1. Mettez à jour les versions des dépendances. Utilisez `klinegp = "0.9.0"` et fixez `gpui = "=0.3.0"` ; un hôte qui n’a besoin que du noyau de calcul peut dépendre uniquement de `klinegp-core = "0.9.0"`.
 2. Pour la mise à niveau 0.9.0, retirez `timezone` des littéraux `DisplayOptions` et remplacez les appels `DisplayOptions::format_tooltip_time` par `ChartTimeZone::format_tooltip_time`, ajoutez `time_zone` à `ChartSceneInput` et aux deux constructeurs complets de réticule, remplacez `time_ticks_with_options` par `time_ticks_with_zone`, gérez le `Result` de `capture_workspace` et déplacez le fuseau horaire dans `ChartConfig.time_zone` / `set_time_zone`. Le JSON v1 d’espace de travail reste lisible et est réécrit en v2 ; activez `iana-timezone` uniquement si des fuseaux IANA sont nécessaires.
 3. Pour la mise à niveau 0.8.0, ajoutez `pane` aux littéraux de structure `ChartMarker`, réécrivez les valeurs `MarkerStyle` en `{ color, shape }` (dans le code d’exemple `MarkerStyle { color_index: n }` devient `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), mettez à jour les littéraux et la déstructuration `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout`, et couvrez `PreviousMarker`/`NextMarker` dans les `match` exhaustifs sur `HotkeyAction` (l’énumération est `#[non_exhaustive]`). `marker_store` et `ChartLinkGroup` sont facultatifs à adopter.
 4. Ajoutez des branches génériques (`_`) aux correspondances exhaustives en aval sur les enums `#[non_exhaustive]` : `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` et `Period`.

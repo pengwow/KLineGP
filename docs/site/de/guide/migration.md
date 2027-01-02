@@ -5,14 +5,14 @@ description: Versionspolitik und Host-Upgrade-Leitfaden zu den Änderungen in 0.
 
 # Versionen & Kompatibilität
 
-KLineGP folgt der semantischen Versionierung. Das aktuelle Release ist `0.8.0`; das erste öffentliche Release war `0.1.0` (2026-12-22). Da die Version noch unter 1.0 liegt, kann ein Minor-Release brechende API-Änderungen enthalten. Diese Seite erklärt die Versionspolitik und die Quellcode-Änderungen, die in den letzten Minor-Releases eingeführt wurden.
+KLineGP folgt der semantischen Versionierung. Das aktuelle Release ist `0.9.0`; das erste öffentliche Release war `0.1.0` (2026-12-22). Da die Version noch unter 1.0 liegt, kann ein Minor-Release brechende API-Änderungen enthalten. Diese Seite erklärt die Versionspolitik und die Quellcode-Änderungen, die in den letzten Minor-Releases eingeführt wurden.
 
 Installations-Pins für das aktuelle Release stehen unter [Erste Schritte](getting-started.md) und stimmen mit dem Cargo-Manifest des Workspaces überein. Die folgenden Abschnitte bleiben als dauerhafte Release-Notes erhalten, damit Hosts vom vorherigen Minor-Release oder älteren Versionen aktualisieren können.
 
 ## Versionspolitik
 
 - Releases folgen `SemVer`. Vor `1.0.0` können Minor-Releases brechende API-Änderungen enthalten, und Patch-Releases sind für Fehlerbehebungen reserviert.
-- Die aktuelle Version ist `0.8.0`; die erste öffentliche Version ist `0.1.0` (veröffentlicht am 2026-12-22).
+- Die aktuelle Version ist `0.9.0`; die erste öffentliche Version ist `0.1.0` (veröffentlicht am 2026-12-22).
 - Release `0.2.0` (2026-12-25) fügte die schreibgeschützte Ebene der Ereignismarkierungen hinzu; seine Änderungen sind unten für Hosts dokumentiert, die von älteren Versionen aktualisieren.
 - Versionshistorie und Hinweise pro Release stehen im Repository unter [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 - API-Signaturen der veröffentlichten Version sind auf [docs.rs/klinegp](https://docs.rs/klinegp) und [docs.rs/klinegp-core](https://docs.rs/klinegp-core) veröffentlicht.
@@ -193,7 +193,7 @@ Das Release `0.2.0` ergänzt die schreibgeschützte Ebene der Ereignismarkierung
 
 ## Upgrade-Schritte
 
-1. Aktualisieren Sie die Abhängigkeitsversionen. Verwenden Sie `klinegp = "0.8.0"` und fixieren Sie `gpui = "=0.3.0"`; ein Host, der nur den Berechnungskern benötigt, kann allein von `klinegp-core = "0.8.0"` abhängen.
+1. Aktualisieren Sie die Abhängigkeitsversionen. Verwenden Sie `klinegp = "0.9.0"` und fixieren Sie `gpui = "=0.3.0"`; ein Host, der nur den Berechnungskern benötigt, kann allein von `klinegp-core = "0.9.0"` abhängen.
 2. Für das Upgrade auf 0.9.0 entfernen Sie `timezone` aus `DisplayOptions`-Literalen, ersetzen Aufrufe von `DisplayOptions::format_tooltip_time` durch `ChartTimeZone::format_tooltip_time`, ergänzen `time_zone` in `ChartSceneInput` und den beiden vollständigen Fadenkreuz-Buildern, ersetzen `time_ticks_with_options` durch `time_ticks_with_zone`, behandeln das `Result` von `capture_workspace` und verschieben die Zeitzone in `ChartConfig.time_zone` / `set_time_zone`. Workspace-v1-JSON wird weiterhin gelesen und als v2 zurückgeschrieben; aktivieren Sie `iana-timezone` nur, wenn IANA-Zonen benötigt werden.
 3. Für das Upgrade auf 0.8.0 ergänzen Sie `pane` in `ChartMarker`-Struktur-Literalen, schreiben `MarkerStyle`-Werte in `{ color, shape }` um (im Beispielcode wird `MarkerStyle { color_index: n }` zu `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`), aktualisieren Literale und Destrukturierung von `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` und decken `PreviousMarker`/`NextMarker` in erschöpfenden `HotkeyAction`-Matches ab (das Enum ist `#[non_exhaustive]`). `marker_store` und `ChartLinkGroup` sind optional zu übernehmen.
 4. Ergänzen Sie Wildcard-Zweige (`_`) in erschöpfenden Matches auf den `#[non_exhaustive]`-Enums: `ChartEvent`, `Layer`, `HotkeyAction`, `OutputDraw` und `Period`.

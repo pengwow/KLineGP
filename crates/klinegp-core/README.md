@@ -11,14 +11,14 @@ It provides the data model (`Series`, `Bar`, `Tick`, `Period`), incremental indi
 The optional, default-off `iana-timezone` feature adds `IanaTimeZone`, `IanaTimeZoneError` and `ChartTimeZone::iana(&str)`, backed by `jiff 0.2.46` with a bundled tzdb (IANA rules including DST). Default builds keep the original dependency set:
 
 ```toml
-klinegp-core = { version = "0.8.0", features = ["iana-timezone"] }
+klinegp-core = { version = "0.9.0", features = ["iana-timezone"] }
 ```
 
 ## Installation
 
 ```toml
 [dependencies]
-klinegp-core = "0.8.0"
+klinegp-core = "0.9.0"
 ```
 
 Most applications that need a chart view should depend on the `klinegp` facade, which re-exports this crate together with the GPUI adapter. Use `klinegp-core` directly when you only need data, indicator computation, layout or scene data.

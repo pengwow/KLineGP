@@ -2,6 +2,44 @@
 
 Notable changes for the KLineGP crates are listed here. Versions follow Semantic Versioning; before 1.0.0, minor releases may include breaking API changes.
 
+## [0.9.0] - 2027-01-02
+
+### Changes
+
+- docs: fix 0.9 locale capabilities tables and skill guidance (`526582e`)
+- docs: align 0.9 locale migration and workspace v2 references (`f2549ee`)
+- docs: document 0.9 time zone and DST support (`e9c1880`)
+- fix(gpui): clean up time zone test lints (`b73c916`)
+- feat(gpui): add IANA time zone example (`5bfd2d7`)
+- feat: add optional IANA time zone resolver backed by jiff (`d54a8da`)
+- fix(gpui): migrate desktop preview to chart time zone (`ed160aa`)
+- refactor!: move time zone out of display options and raise workspace to v2 (`edec0fa`)
+- feat(gpui,tui): add chart time zone setting (`8de8550`)
+- feat(core): resolve time zone per timestamp in axis and scene (`b8afed1`)
+- feat(core): add chart time zone resolver contract (`ea5dc27`)
+- fix(release): keep README version wording bump-safe (`33c77f3`)
+
+### Compatibility
+
+0.9.0 is a pre-1.0 minor release with source-level and workspace wire-format changes. Default builds keep the existing dependency set; IANA/DST support is opt-in through the `iana-timezone` feature.
+
+- `DisplayOptions` no longer has a `timezone: TimeZoneOffset` field and no longer has `format_tooltip_time(ts_ms)`. It remains `Copy` and keeps `show_timezone_suffix`. Update full struct literals and set the chart-level time zone instead (`ChartConfig.time_zone`, `view.set_time_zone`, `TuiApp::set_time_zone` or `ChartSceneInput.time_zone`); format tooltip times with `ChartTimeZone::format_tooltip_time(ts_ms, options.show_timezone_suffix)`.
+- New time zone contract: `ChartTimeZone` (`Fixed(TimeZoneOffset)` or `Resolver(Arc<dyn TimeZoneResolver>)`; `Clone` but not `Copy`; default `Fixed(UTC)`; `fixed`, `resolver`, `offset_at`, `label_at`, `format_tooltip_time`, `fixed_offset`, `identifier`, feature-gated `iana`) and `TimeZoneResolver` (`offset_at`, default `label_at`, default `identifier`) are exported from `klinegp-core` and the `klinegp` facade. Axis ticks, crosshair bubbles, tooltip times, suffixes and `TimeLabelContext.timezone` resolve per timestamp; `TimeLabelContext.timezone` is the offset resolved at that tick. `TimeZoneOffset`, `format_time_label_in_zone`, `format_tooltip_time_in_zone` and `time_ticks` keep their signatures and fixed-offset output.
+- `time_ticks_with_options` is removed: use `time_ticks_with_zone(series, viewport, plot, min_spacing_px, &options, &time_zone)`. The `options` parameter remains for call-site compatibility; the time zone comes only from `ChartTimeZone`.
+- `ChartSceneInput` gains the required borrowed field `time_zone: &ChartTimeZone`. `build_pane_crosshair_with_options_and_tooltip_formatter_and_style` and `build_crosshair_with_options_and_tooltip_formatter` gain `time_zone: &ChartTimeZone` right after `options`. Simpler variants keep their signatures and format with fixed UTC. Update external struct literals and callers.
+- GPUI and TUI host APIs: `ChartConfig.time_zone` (default `Fixed(UTC)`; `ChartConfig` remains `Clone`), `KLineChartView::time_zone()` and `set_time_zone(zone, cx) -> bool`; a real change invalidates the scene cache, increments `ui_revision` and notifies, while equal values return `false` (fixed offsets compare by value, resolvers by `Arc::ptr_eq`). `set_display_options` no longer touches time zones. `TuiApp::time_zone()` / `set_time_zone(zone) -> bool` mirror this and rebuild the scene on the next frame. Neither renderer adds an interactive time zone selector or CLI flag.
+- Optional `iana-timezone` feature: off by default on `klinegp-core`, `klinegp-gpui`, `klinegp-tui` and `klinegp`; it adds `IanaTimeZone`, `IanaTimeZoneError`, `ChartTimeZone::iana(&str) -> Result<_, IanaTimeZoneError>` and transitive feature forwarding, backed by `jiff 0.2.46` with a bundled tzdb. Default builds gain no dependency.
+- Workspace format v2: `WORKSPACE_FORMAT_VERSION = 2`; `WorkspaceEnvelope` gains `time_zone: WorkspaceTimeZone` and `display` drops `timezone_minutes` (keeping `show_timezone_suffix`). `capture_workspace(&view)` now returns `Result<WorkspaceEnvelope, WorkspaceError>`; custom resolvers return `WorkspaceError::UnsupportedTimeZone`. The v2 wire uses `"time_zone":{"kind":"fixed","offset_minutes":480}` or `{"kind":"iana","identifier":"Asia/Shanghai"}`. v1 documents still read (`display.timezone_minutes` maps to a fixed zone, `show_timezone_suffix` is preserved) and are written back as v2. Reading or applying an IANA workspace needs the `iana-timezone` feature; empty or unknown identifiers, invalid offsets and unknown kinds fail explicitly, and `apply_workspace` leaves the view unchanged on failure. `WorkspaceError` adds `UnsupportedTimeZone { reason }`; invalid offsets use `InvalidDisplay` with field `timezone_minutes` (v1) or `time_zone.offset_minutes` (v2).
+- Unchanged: `ChartEvent` still has 16 variants; `overlay_store` and `marker_store` formats are unchanged; `TimeZoneOffset` and fixed-offset formatting output are unchanged; `Bar.ts` remains UTC milliseconds; time zones only change display text and `TimeLabelContext.timezone`.
+
+### Added
+
+- Chart-level time zones: `ChartTimeZone` fixed offset or host `TimeZoneResolver`; default `Fixed(TimeZoneOffset::UTC)`; per-timestamp resolution for axis labels, crosshair bubbles, OHLC tooltip times, tooltip suffixes and `TimeLabelContext.timezone`; `format_tooltip_time(ts_ms, show_suffix)`, `fixed_offset()` and `identifier()`.
+- Optional IANA/DST support through the `iana-timezone` feature: `IanaTimeZone`, `IanaTimeZoneError`, `ChartTimeZone::iana("America/New_York")`, `IanaTimeZone::identifier()`, strict identifier validation, numeric labels such as `UTC-5`/`UTC-4`, historical sub-minute offsets truncated toward zero, out-of-range timestamps falling back to UTC, backed by `jiff 0.2.46` with bundled tzdb. No time zone UI, CLI flag or online tzdb update.
+- GPUI `ChartConfig.time_zone` and `KLineChartView::time_zone()` / `set_time_zone(zone, cx)`; TUI `TuiApp::time_zone()` / `set_time_zone(zone)`; workspace v2 fixed/IANA round-trip and v1 compatibility; `WorkspaceTimeZone::{Fixed, Iana}`.
+- New feature-gated example `crates/klinegp-gpui/examples/iana_timezone.rs` rendering 15-minute bars across the 2024-03-10 America/New_York spring-forward transition, with optional `--crosshair-index <N>` tooltip injection.
+- Documentation across all eight site locales (axes/formatting, API types/view/config, capabilities, FAQ, data integration, terminal, migration), five READMEs, regenerated `docs/site/skills/klinegp/references`, and a 0.9.0 migration section with old-to-new examples.
+
 ## [0.8.0] - 2027-01-01
 
 ### Changes
@@ -339,3 +377,4 @@ First public release of `klinegp-core`, `klinegp-gpui`, and `klinegp`.
 [0.7.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.7.0
 [0.7.1]: https://github.com/pengwow/KLineGP/releases/tag/v0.7.1
 [0.8.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.8.0
+[0.9.0]: https://github.com/pengwow/KLineGP/releases/tag/v0.9.0

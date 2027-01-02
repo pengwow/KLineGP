@@ -8,11 +8,11 @@
 
 ```toml
 [dependencies]
-klinegp = "0.8.0"
+klinegp = "0.9.0"
 gpui = "=0.3.0"
 ```
 
-The host must use the same `gpui` version as `klinegp-gpui`. For data, indicators, overlays and scene construction without GPUI, depend on `klinegp-core = "0.8.0"` instead.
+The host must use the same `gpui` version as `klinegp-gpui`. For data, indicators, overlays and scene construction without GPUI, depend on `klinegp-core = "0.9.0"` instead.
 
 - API documentation: <https://docs.rs/klinegp>
 - Guide, previews and examples: <https://github.com/pengwow/KLineGP>
@@ -29,7 +29,7 @@ The host must use the same `gpui` version as `klinegp-gpui`. For data, indicator
 - Chart-level time zones through `ChartTimeZone` (fixed UTC offset, host `TimeZoneResolver`, or opt-in `iana-timezone` IANA/DST), with `TimeZoneOffset`, `time_ticks_with_zone` and per-timestamp labels; `DisplayOptions` remains `Copy`. Enable the optional feature without changing the default dependency set:
 
 ```toml
-klinegp = { version = "0.8.0", features = ["iana-timezone"] }
+klinegp = { version = "0.9.0", features = ["iana-timezone"] }
 ```
 - Candlestick, OHLC and area chart styles; multiple panes and independent Y axes
 - Incremental ticks, forming bars, asynchronous data loading and 100k-bar-friendly level of detail
