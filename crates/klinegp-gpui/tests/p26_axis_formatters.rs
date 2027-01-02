@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use klinegp_core::{
-    AxisTickFormatters, Bar, ChartLayout, DisplayOptions, IndicatorBinding, IndicatorId,
-    IndicatorKey, PaneId, Period, PriceLabelContext, PriceScaleMode, Series, SymbolId, Theme,
-    TimeLabelContext, TimeZoneOffset, YAxis, YAxisId, YAxisSide,
+    AxisTickFormatters, Bar, ChartLayout, ChartTimeZone, DisplayOptions, IndicatorBinding,
+    IndicatorId, IndicatorKey, PaneId, Period, PriceLabelContext, PriceScaleMode, Series, SymbolId,
+    Theme, TimeLabelContext, TimeZoneOffset, YAxis, YAxisId, YAxisSide,
 };
 use klinegp_gpui::{ChartConfig, KLineChartView};
 
@@ -212,9 +212,7 @@ fn custom_price_and_time_formatters_cover_both_axes_and_restore_exactly(cx: &mut
 }
 
 #[gpui::test]
-fn config_time_formatter_uses_series_timestamp_timezone_and_survives_display_update(
-    cx: &mut TestAppContext,
-) {
+fn config_time_formatter_uses_chart_time_zone_and_survives_display_update(cx: &mut TestAppContext) {
     let time_calls = Arc::new(Mutex::new(Vec::<TimeLabelContext>::new()));
     let seen = Arc::clone(&time_calls);
     let formatters = AxisTickFormatters::new().with_time(move |context, _fallback| {
@@ -228,10 +226,7 @@ fn config_time_formatter_uses_series_timestamp_timezone_and_survives_display_upd
     });
     let timezone = TimeZoneOffset::new(480).expect("valid +8 timezone");
     let config = ChartConfig {
-        display: DisplayOptions {
-            timezone,
-            ..DisplayOptions::default()
-        },
+        time_zone: ChartTimeZone::fixed(timezone),
         tick_formatters: formatters.clone(),
         ..ChartConfig::single_pane()
     };
@@ -274,14 +269,38 @@ fn config_time_formatter_uses_series_timestamp_timezone_and_survives_display_upd
 
     time_calls.lock().expect("time calls").clear();
     let new_timezone = TimeZoneOffset::new(-300).expect("valid -5 timezone");
+    // 仅改数字展示选项：图表时区不随之改变，回调上下文仍为 +8。
     assert!(view.update(cx, |view, cx| {
         view.set_display_options(
             DisplayOptions {
-                timezone: new_timezone,
+                price_precision: Some(2),
                 ..DisplayOptions::default()
             },
             cx,
         )
+    }));
+    draw(cx);
+    let display_texts = snapshot(cx, &view, |view| view.scene_texts_for_tests());
+    let display_calls = time_calls.lock().expect("time calls").clone();
+    assert!(!display_calls.is_empty());
+    assert!(
+        display_calls
+            .iter()
+            .all(|context| context.timezone == timezone)
+    );
+    assert!(display_calls.iter().any(|context| {
+        display_texts
+            .iter()
+            .any(|text| text == &format!("@480:{}#{}", context.index, context.timestamp_ms))
+    }));
+    assert!(
+        !display_texts.iter().any(|text| text.starts_with("@-300:")),
+        "display-only update must not change the chart time zone"
+    );
+
+    time_calls.lock().expect("time calls").clear();
+    assert!(view.update(cx, |view, cx| {
+        view.set_time_zone(ChartTimeZone::fixed(new_timezone), cx)
     }));
     draw(cx);
     let second_texts = snapshot(cx, &view, |view| view.scene_texts_for_tests());

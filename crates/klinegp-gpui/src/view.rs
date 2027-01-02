@@ -113,6 +113,9 @@ pub struct ChartConfig {
     pub overlay_toolbar: bool,
     /// 数字/时间展示格式；默认 `DisplayOptions::default()`（P7：千分位 + 折叠尾零）。
     pub display: DisplayOptions,
+    /// 图表级时区设置；默认 `ChartTimeZone::default()`（固定 UTC）。时间轴标签、
+    /// 时间轴气泡与 OHLC tooltip 均按各自时间戳在此设置下解析。
+    pub time_zone: ChartTimeZone,
     /// 为 true 且 `overlay_toolbar = true` 时在工具栏末尾追加「主题」按钮；
     /// 默认 false，不追加主题按钮。
     pub theme_toggle: bool,
@@ -172,6 +175,7 @@ impl Default for ChartConfig {
             load_page_size: DEFAULT_LOAD_LIMIT,
             overlay_toolbar: false,
             display: DisplayOptions::default(),
+            time_zone: ChartTimeZone::default(),
             theme_toggle: false,
             overlay_toolbar_groups: false,
             overlay_style_editor: false,
@@ -1543,6 +1547,27 @@ impl KLineChartView {
             return false;
         }
         self.config.display = options;
+        self.ui_revision = self.ui_revision.wrapping_add(1);
+        self.scene_cache = None;
+        cx.notify();
+        true
+    }
+
+    /// 当前图表级时区设置。
+    pub fn time_zone(&self) -> &ChartTimeZone {
+        &self.config.time_zone
+    }
+
+    /// 更新图表级时区；值真正变化时失效 Scene 缓存、递增 UI revision 并请求重绘。
+    ///
+    /// 相等判断：固定偏移按值，resolver 按 `Arc::ptr_eq`（同一 Arc 的克隆为 no-op）。
+    /// 相同值返回 false 且不通知；不重建 Entity，不清数据、指标、Overlay、选择、
+    /// 视口或价格格式。
+    pub fn set_time_zone(&mut self, zone: ChartTimeZone, cx: &mut Context<Self>) -> bool {
+        if zone == *self.time_zone() {
+            return false;
+        }
+        self.config.time_zone = zone;
         self.ui_revision = self.ui_revision.wrapping_add(1);
         self.scene_cache = None;
         cx.notify();
@@ -6864,6 +6889,7 @@ impl KLineChartView {
                 self.param_dialog.as_ref(),
                 &load_status,
                 &display_options,
+                &self.config.time_zone,
                 self.config.locale,
                 &self.config.tick_formatters,
                 &self.config.tooltip_formatter,
@@ -7618,6 +7644,7 @@ fn build_scene_data(
     dialog: Option<&ParamDialog>,
     load_status: &LoadStatus,
     display_options: &DisplayOptions,
+    time_zone: &ChartTimeZone,
     locale: Locale,
     tick_formatters: &AxisTickFormatters,
     tooltip_formatter: &TooltipFormatter,
@@ -7628,7 +7655,6 @@ fn build_scene_data(
     active_marker: Option<MarkerId>,
     marker_cards_allowed: bool,
 ) -> BuiltScene {
-    let time_zone = ChartTimeZone::fixed(display_options.timezone);
     compose_chart_scene(&ChartSceneInput {
         series,
         viewport,
@@ -7646,7 +7672,7 @@ fn build_scene_data(
         dialog,
         load_status,
         display_options,
-        time_zone: &time_zone,
+        time_zone,
         locale,
         tick_formatters,
         tooltip_formatter,

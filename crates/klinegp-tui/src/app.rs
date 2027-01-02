@@ -259,6 +259,7 @@ pub struct TuiApp {
     layout: ChartLayout,
     theme: Theme,
     display: DisplayOptions,
+    time_zone: ChartTimeZone,
     state: ChartState,
     color_mode: ColorMode,
     title: String,
@@ -308,6 +309,7 @@ impl TuiApp {
             layout: terminal_layout(CELL_WIDTH, CELL_HEIGHT),
             theme: Theme::dark(),
             display: DisplayOptions::default(),
+            time_zone: ChartTimeZone::default(),
             state: ChartState::new(
                 Viewport {
                     right: 0.0,
@@ -713,6 +715,21 @@ impl TuiApp {
     /// Toggle dark/light without touching playback or the data feed.
     pub fn toggle_theme(&mut self) -> bool {
         self.set_theme_mode(self.theme_mode.toggled())
+    }
+
+    /// Current chart time zone used for axis labels and tooltip time text.
+    pub fn time_zone(&self) -> &ChartTimeZone {
+        &self.time_zone
+    }
+
+    /// Replace the chart time zone; returns true only when the value changes.
+    /// The next rendered frame rebuilds its scene with the new zone.
+    pub fn set_time_zone(&mut self, zone: ChartTimeZone) -> bool {
+        if self.time_zone == zone {
+            return false;
+        }
+        self.time_zone = zone;
+        true
     }
 
     /// Rebuild the synthetic series for a new period, preserving play state,
@@ -1137,7 +1154,6 @@ impl TuiApp {
             axis_label_font_size: CELL_HEIGHT,
         };
         let build_started = Instant::now();
-        let time_zone = ChartTimeZone::fixed(self.display.timezone);
         let built = compose_chart_scene(&ChartSceneInput {
             series: &self.series,
             viewport: &viewport,
@@ -1155,7 +1171,7 @@ impl TuiApp {
             dialog: None,
             load_status: &load_status,
             display_options: &self.display,
-            time_zone: &time_zone,
+            time_zone: &self.time_zone,
             locale: Locale::EnUs,
             tick_formatters: &tick_formatters,
             tooltip_formatter: &tooltip_formatter,
@@ -2696,5 +2712,67 @@ mod tests {
         assert_eq!(app.markers(), markers_before.as_slice());
         assert_eq!(app.selected_overlay(), Some(OverlayId(9)));
         let _ = render_text(&mut app, 120, 36);
+    }
+
+    #[test]
+    fn time_zone_setter_updates_scene_time_labels() {
+        use klinegp_core::{TimeZoneOffset, time_ticks_with_zone};
+
+        let mut app = TuiApp::synthetic(0, Period::Hour1, ColorMode::TrueColor).unwrap();
+        assert_eq!(app.time_zone(), &ChartTimeZone::default());
+        let (utc_text, _) = render_text(&mut app, 110, 34);
+        let plot = app.last_plot.expect("rendered frame records the plot");
+        let utc_ticks = time_ticks_with_zone(
+            app.series(),
+            &app.viewport(),
+            plot,
+            12.0 * CELL_WIDTH,
+            &DisplayOptions::default(),
+            &ChartTimeZone::default(),
+        );
+        assert!(!utc_ticks.is_empty(), "UTC time ticks expected");
+        let utc_labels: Vec<&str> = utc_ticks.iter().map(|tick| tick.label.as_str()).collect();
+        for label in &utc_labels {
+            assert!(
+                utc_text.contains(label),
+                "default UTC tick {label} missing from scene"
+            );
+        }
+
+        let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).expect("UTC+8"));
+        assert!(app.set_time_zone(zone.clone()));
+        assert_eq!(app.time_zone(), &zone);
+        assert!(
+            !app.set_time_zone(zone.clone()),
+            "identical zone is a no-op"
+        );
+        let (text, _) = render_text(&mut app, 110, 34);
+        let plot = app.last_plot.expect("rendered frame records the plot");
+        let ticks = time_ticks_with_zone(
+            app.series(),
+            &app.viewport(),
+            plot,
+            12.0 * CELL_WIDTH,
+            &DisplayOptions::default(),
+            &zone,
+        );
+        assert!(!ticks.is_empty(), "UTC+8 time ticks expected");
+        for tick in &ticks {
+            assert!(
+                text.contains(&tick.label),
+                "UTC+8 tick {} missing from scene: {text}",
+                tick.label
+            );
+        }
+        let differing = ticks
+            .iter()
+            .zip(utc_ticks.iter())
+            .find(|(local, utc)| local.label != utc.label)
+            .expect("UTC+8 must change at least one axis tick label");
+        let original_utc_label = differing.1.label.as_str();
+        assert!(
+            !text.contains(original_utc_label),
+            "old UTC tick {original_utc_label} still rendered after +8: {text}"
+        );
     }
 }
