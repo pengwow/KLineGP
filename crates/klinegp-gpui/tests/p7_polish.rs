@@ -262,7 +262,6 @@ fn custom_display_options_update_axis_and_tooltip_texts(cx: &mut TestAppContext)
         group_thousands: true,
         trim_trailing_zeros: false,
         show_timezone_suffix: true,
-        ..DisplayOptions::default()
     };
     assert!(view.update(cx, |view, cx| view.set_time_zone(zone.clone(), cx)));
     assert!(view.update(cx, |view, cx| view.set_display_options(options, cx)));
@@ -424,7 +423,6 @@ fn set_display_options_repaints_same_entity_and_keeps_overlay_state(cx: &mut Tes
         group_thousands: true,
         trim_trailing_zeros: true,
         show_timezone_suffix: true,
-        ..DisplayOptions::default()
     };
     let zone = ChartTimeZone::fixed(TimeZoneOffset::new(480).expect("UTC+8"));
     assert!(view.update(cx, |view, cx| view.set_time_zone(zone.clone(), cx)));

@@ -582,7 +582,7 @@ fn custom_resolver_snapshot_is_rejected(cx: &mut TestAppContext) {
         KLineChartView::new(make_series(60), config, Theme::dark(), cx)
     });
     draw(cx);
-    match read(cx, &view, |view| capture_workspace(view)) {
+    match read(cx, &view, capture_workspace) {
         Err(WorkspaceError::UnsupportedTimeZone { reason }) => assert_eq!(
             reason,
             "chart time zone uses a custom resolver and cannot be serialized"
