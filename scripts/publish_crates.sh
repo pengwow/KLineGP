@@ -7,9 +7,12 @@
 # Usage: scripts/publish_crates.sh <version>
 # Requires CARGO_REGISTRY_TOKEN (or a cargo login credential).
 #
-# klinegp-tui is last because its first release must be published with an API
-# token before crates.io can configure Trusted Publishing for it. Once that
-# one-time publish exists, later releases use the same OIDC flow as the others.
+# klinegp-agg and klinegp-tui must each be published once with an API token
+# before crates.io can configure Trusted Publishing for them. Once those
+# one-time publishes exist, later releases use the same OIDC flow as the others.
+# klinegp-agg sits right after klinegp-core: if its first publish is still
+# missing, the run stops at klinegp-agg; finish the manual publish and re-run
+# with bump=keep. klinegp-tui stays last for the same reason.
 set -euo pipefail
 
 version="${1:?usage: publish_crates.sh <version>}"
@@ -18,7 +21,7 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 2
 fi
 
-for crate in klinegp-core klinegp-gpui klinegp klinegp-tui; do
+for crate in klinegp-core klinegp-agg klinegp-gpui klinegp klinegp-tui; do
   status="$(curl -sS -A 'klinegp-release-workflow' -o /dev/null -w '%{http_code}' \
     "https://crates.io/api/v1/crates/${crate}/${version}")"
   case "$status" in
