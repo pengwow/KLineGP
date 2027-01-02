@@ -235,3 +235,37 @@ fn out_of_order_is_ignored_without_moving_watermark() {
     assert_eq!(next.updates[0].turnover, 32.0);
     assert_eq!(agg.snapshot(Period::Min1), Some(next.updates[0].bar));
 }
+
+#[test]
+fn multi_invalid_tick_reports_first_field_in_price_volume_turnover_order() {
+    let mut agg = aggregator(&[Period::Min1]);
+    let cases = [
+        (
+            TradeTick {
+                ts_ms: 60_000,
+                price: -1.0,
+                volume: -1.0,
+                turnover: Some(-1.0),
+            },
+            TickField::Price,
+        ),
+        (
+            TradeTick {
+                ts_ms: 60_000,
+                price: 10.0,
+                volume: -1.0,
+                turnover: Some(-1.0),
+            },
+            TickField::Volume,
+        ),
+    ];
+    for (bad, field) in cases {
+        let batch = agg.push(bad);
+        assert_eq!(
+            batch.issued,
+            TickDisposition::Ignored(TickIssue::InvalidTick(field))
+        );
+        assert!(batch.updates.is_empty());
+        assert_eq!(agg.snapshot(Period::Min1), None);
+    }
+}

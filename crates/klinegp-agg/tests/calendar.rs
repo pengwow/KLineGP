@@ -225,3 +225,22 @@ fn custom_calendar_spans_use_local_boundaries() {
     assert_eq!(batch.issued, TickDisposition::Applied);
     assert_eq!(batch.updates[0].bar.ts, 1_704_038_400_000);
 }
+
+#[test]
+fn fixed_nominal_periods_ignore_timezone_and_dst() {
+    // 2024-03-10T07:00:00Z plus a sub-day offset: a local-day boundary would
+    // differ from the UTC epoch-aligned day, but Day1 is a fixed nominal period.
+    let ts_ms: i64 = 1_710_054_000_000 + 123_456;
+    let expected = ts_ms.div_euclid(86_400_000) * 86_400_000;
+    let zones = [
+        fixed_offset(480),
+        fake_zone(&[(0, -300), (1_710_054_000_000, -240)]),
+    ];
+    for zone in zones {
+        let mut agg = aggregator(Period::Day1, zone);
+        let batch = agg.push(tick(ts_ms, 10.0, 1.0));
+        assert_eq!(batch.issued, TickDisposition::Applied);
+        assert_eq!(batch.updates.len(), 1);
+        assert_eq!(batch.updates[0].bar.ts, expected);
+    }
+}

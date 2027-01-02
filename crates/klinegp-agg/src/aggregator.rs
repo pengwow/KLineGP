@@ -1,6 +1,7 @@
 //! Tick aggregation state machine.
 
-use klinegp_core::{Bar, Period};
+use klinegp_core::{Bar, BarError, Period};
+use thiserror::Error;
 
 use crate::calendar::bucket_start;
 use crate::config::{AggregationConfig, AggregationConfigError, validate_periods};
@@ -21,6 +22,46 @@ struct PeriodState {
     last_bucket_start: Option<i64>,
     forming: Option<Forming>,
     last_closed: Option<Bar>,
+    seeded: bool,
+}
+
+/// Error returned by [`TickAggregator::seed`].
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Error)]
+pub enum SeedError {
+    /// The period is not part of this aggregator's configuration.
+    #[error("period is not configured: {0:?}")]
+    UnknownPeriod(Period),
+    /// `seed` was called after the first `push`, including an ignored tick.
+    #[error("cannot seed after the first push")]
+    AlreadyStarted,
+    /// The period was already seeded.
+    #[error("period was already seeded: {0:?}")]
+    AlreadySeeded(Period),
+    /// A seed bar failed validation.
+    #[error("seed bar at index {index} is invalid: {source}")]
+    InvalidBar {
+        /// Index of the invalid bar in the input slice.
+        index: usize,
+        /// Validation error of that bar.
+        source: BarError,
+    },
+    /// A seed bar's timestamp is not the start of its bucket.
+    #[error("seed bar at index {index} (ts {ts}) is not aligned to bucket start {bucket_start}")]
+    NotAligned {
+        /// Index of the misaligned bar in the input slice.
+        index: usize,
+        /// Timestamp of that bar.
+        ts: i64,
+        /// Bucket start the timestamp should equal.
+        bucket_start: i64,
+    },
+    /// A seed bar's timestamp is not strictly greater than the previous one.
+    #[error("seed bar timestamps must be strictly increasing; index {index} is not")]
+    NotIncreasing {
+        /// Index of the bar whose timestamp did not increase.
+        index: usize,
+    },
 }
 
 /// Aggregates trade ticks into OHLCV bars for each configured period.
@@ -29,6 +70,7 @@ pub struct TickAggregator {
     periods: Vec<PeriodState>,
     last_applied_ts: Option<i64>,
     last_applied_tick: Option<TradeTick>,
+    started: bool,
 }
 
 impl TickAggregator {
@@ -43,6 +85,7 @@ impl TickAggregator {
                 last_bucket_start: None,
                 forming: None,
                 last_closed: None,
+                seeded: false,
             })
             .collect();
         Ok(Self {
@@ -50,6 +93,7 @@ impl TickAggregator {
             periods,
             last_applied_ts: None,
             last_applied_tick: None,
+            started: false,
         })
     }
 
@@ -62,8 +106,11 @@ impl TickAggregator {
     ///
     /// Checks run in fixed order: field validation, session, duplicate,
     /// out-of-order/closed bucket, then application. An ignored tick returns
-    /// empty `updates` and changes no state.
+    /// empty `updates` and changes no state. Any push, including one that is
+    /// ignored, marks the aggregator as started, so later [`seed`](Self::seed)
+    /// calls fail with [`SeedError::AlreadyStarted`].
     pub fn push(&mut self, tick: TradeTick) -> AggregationBatch {
+        self.started = true;
         if let Some(field) = tick.invalid_field() {
             return ignored(TickIssue::InvalidTick(field));
         }
@@ -147,6 +194,52 @@ impl TickAggregator {
             updates,
             issued: TickDisposition::Applied,
         }
+    }
+
+    /// Seeds one period with already-closed historical bars.
+    ///
+    /// Seeding is allowed only before the first [`push`](Self::push) and at
+    /// most once per period. Bars are validated in input order:
+    /// [`Bar::validate`], then strict `ts` increase, then alignment to the
+    /// period's bucket start for the configured timezone. The first failure
+    /// returns the corresponding [`SeedError`] and leaves all state unchanged. On
+    /// success the last bar is treated as the most recent closed bar —
+    /// `snapshot` returns it until a new forming bar opens — and later ticks
+    /// inside that bucket are `OutOfOrder` while newer buckets open a forming
+    /// bar with `closed = None`. An empty slice marks the period seeded and
+    /// keeps its current state.
+    pub fn seed(&mut self, period: Period, bars: &[Bar]) -> Result<(), SeedError> {
+        let Some(index) = self.periods.iter().position(|state| state.period == period) else {
+            return Err(SeedError::UnknownPeriod(period));
+        };
+        if self.started {
+            return Err(SeedError::AlreadyStarted);
+        }
+        if self.periods[index].seeded {
+            return Err(SeedError::AlreadySeeded(period));
+        }
+        for (i, bar) in bars.iter().enumerate() {
+            if let Err(source) = bar.validate() {
+                return Err(SeedError::InvalidBar { index: i, source });
+            }
+            if i > 0 && bar.ts <= bars[i - 1].ts {
+                return Err(SeedError::NotIncreasing { index: i });
+            }
+            let bucket = bucket_start(period, bar.ts, &self.config.timezone);
+            if bar.ts != bucket {
+                return Err(SeedError::NotAligned {
+                    index: i,
+                    ts: bar.ts,
+                    bucket_start: bucket,
+                });
+            }
+        }
+        let state = &mut self.periods[index];
+        state.last_bucket_start = bars.last().map(|bar| bar.ts);
+        state.forming = None;
+        state.last_closed = bars.last().copied();
+        state.seeded = true;
+        Ok(())
     }
 
     /// Returns the current forming bar, otherwise the most recent closed bar;
