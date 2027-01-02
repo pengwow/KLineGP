@@ -1,5 +1,6 @@
 //! P4 多 pane chrome 与多 pane 十字光标场景验收测试（计划 §4.1、§8）。
 
+use klinegp_core::ChartTimeZone;
 use klinegp_core::DisplayOptions;
 use klinegp_core::TooltipFormatter;
 use klinegp_core::axis::{
@@ -2261,6 +2262,7 @@ fn styled_crosshair_price_bubble_uses_compact_style_and_survives_56px_axis() {
         &theme,
         state,
         &options,
+        &ChartTimeZone::fixed(options.timezone),
         &tooltip,
         &PriceAxisStyle::standard(),
     );
@@ -2276,6 +2278,7 @@ fn styled_crosshair_price_bubble_uses_compact_style_and_survives_56px_axis() {
         &theme,
         state,
         &options,
+        &ChartTimeZone::fixed(options.timezone),
         &tooltip,
         &PriceAxisStyle::compact(),
     );

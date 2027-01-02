@@ -33,7 +33,7 @@ pub struct TimeLabelContext {
     pub index: usize,
     /// 该刻度对应 bar 的 UTC 毫秒时间戳。
     pub timestamp_ms: i64,
-    /// 当前展示选项使用的固定 UTC 偏移时区。
+    /// 该刻度时刻解析后的本地偏移。
     pub timezone: TimeZoneOffset,
 }
 

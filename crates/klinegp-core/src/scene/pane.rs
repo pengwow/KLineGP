@@ -23,6 +23,7 @@ use crate::input::CrosshairState;
 use crate::layout::{PaneYAxisLayout, SolvedLayout, YAxisSide};
 use crate::scale::{PriceScale, Viewport, index_to_x, price_to_y, y_to_price};
 use crate::theme::Theme;
+use crate::timezone::ChartTimeZone;
 use crate::tooltip_formatter::{TooltipContext, TooltipFormatter};
 
 /// 布局是否可绘制 chrome：`available` 有效且至少有一个 pane。
@@ -852,6 +853,7 @@ pub fn build_pane_crosshair_with_options(
         theme,
         crosshair,
         options,
+        &ChartTimeZone::fixed(options.timezone),
         &TooltipFormatter::default(),
         &PriceAxisStyle::standard(),
     )
@@ -884,6 +886,7 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter(
         theme,
         crosshair,
         options,
+        &ChartTimeZone::fixed(options.timezone),
         tooltip_formatter,
         &PriceAxisStyle::standard(),
     )
@@ -892,6 +895,10 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter(
 /// 与 [`build_pane_crosshair_with_options_and_tooltip_formatter`] 相同，但命中 pane
 /// 的价格轴气泡字号、内边距、高度与可容纳宽度按 `style` 计算；时间轴气泡与 OHLC
 /// tooltip 仍使用标准 [`TOOLTIP_FONT_SIZE`] / [`AXIS_BUBBLE_HEIGHT`] 等常量。
+///
+/// 时间轴气泡与 tooltip 时间行按 `time_zone` 对命中 bar 的 `ts` 逐点解析：
+/// 气泡用 `time_zone.offset_at(bar.ts)` 经 [`format_time_label_in_zone`] 生成，
+/// tooltip 首行用 `time_zone.format_tooltip_time(bar.ts, options.show_timezone_suffix)`。
 #[expect(clippy::too_many_arguments)]
 pub fn build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
     builder: &mut SceneBuilder,
@@ -902,6 +909,7 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
     theme: &Theme,
     crosshair: Option<CrosshairState>,
     options: &DisplayOptions,
+    time_zone: &ChartTimeZone,
     tooltip_formatter: &TooltipFormatter,
     style: &PriceAxisStyle,
 ) -> usize {
@@ -914,6 +922,7 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
         theme,
         crosshair,
         options,
+        time_zone,
         tooltip_formatter,
         style,
     )
@@ -929,6 +938,7 @@ fn build_pane_crosshair_inner(
     theme: &Theme,
     crosshair: Option<CrosshairState>,
     options: &DisplayOptions,
+    time_zone: &ChartTimeZone,
     tooltip_formatter: &TooltipFormatter,
     style: &PriceAxisStyle,
 ) -> usize {
@@ -1050,7 +1060,8 @@ fn build_pane_crosshair_inner(
     }
 
     // 4) 时间轴气泡：使用 solved.x_axis；x 夹在首个 pane plot 的左右边界内。
-    let time_label = format_time_label_in_zone(bar.ts, series.period(), options.timezone);
+    let time_label =
+        format_time_label_in_zone(bar.ts, series.period(), time_zone.offset_at(bar.ts));
     let bubble_width =
         estimate_text_width(&time_label, TOOLTIP_FONT_SIZE) + 2.0 * AXIS_BUBBLE_PAD_X;
     let x_axis = solved.x_axis;
@@ -1097,7 +1108,7 @@ fn build_pane_crosshair_inner(
 
     // 5) OHLC tooltip：默认 7 行，可自定义行数；整体能放进命中 pane plot 的内缩矩形时才画。
     let fallback = vec![
-        options.format_tooltip_time(bar.ts),
+        time_zone.format_tooltip_time(bar.ts, options.show_timezone_suffix),
         format!("O {}", format_price_with_options(bar.open, options)),
         format!("H {}", format_price_with_options(bar.high, options)),
         format!("L {}", format_price_with_options(bar.low, options)),

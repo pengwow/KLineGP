@@ -37,13 +37,13 @@ use klinegp_core::overlay::{
 use klinegp_core::{
     Action, AxisLayoutOptions, AxisTickFormatters, Bar, BarOutcome, BuiltScene,
     COMPACT_PRICE_AXIS_BREAKPOINT, COMPACT_PRICE_AXIS_WIDTH, ChartLayout, ChartSceneInput,
-    ChartState, ChartStyle, CrosshairState, DEFAULT_BAR_WIDTH, DEFAULT_HISTORY_CAPACITY,
-    DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO, DRAG_START_THRESHOLD_PX, DataLoader,
-    DataLoaderController, DialogKeyOutcome, DialogLayout, DirtyFlag, DisplayOptions,
-    DividerMachine, HexColorError, IndicatorBinding, IndicatorSet, InputEvent, Interaction,
-    InteractionContext, InteractionMachine, Key, LegendHit, LoadApply, LoadBannerLayout, LoadError,
-    LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO, MAX_PRICE_PRECISION,
-    Modifiers, MouseButton as CoreMouseButton, Pane, PaneAxisScales, PaneId,
+    ChartState, ChartStyle, ChartTimeZone, CrosshairState, DEFAULT_BAR_WIDTH,
+    DEFAULT_HISTORY_CAPACITY, DEFAULT_LOAD_LIMIT, DEFAULT_RIGHT_PADDING_RATIO,
+    DRAG_START_THRESHOLD_PX, DataLoader, DataLoaderController, DialogKeyOutcome, DialogLayout,
+    DirtyFlag, DisplayOptions, DividerMachine, HexColorError, IndicatorBinding, IndicatorSet,
+    InputEvent, Interaction, InteractionContext, InteractionMachine, Key, LegendHit, LoadApply,
+    LoadBannerLayout, LoadError, LoadKind, LoadResponse, LoadStatus, Locale, MAX_LEFT_BLANK_RATIO,
+    MAX_PRICE_PRECISION, Modifiers, MouseButton as CoreMouseButton, Pane, PaneAxisScales, PaneId,
     PaneInteractionContext, PaneKind, PaneYAxisLayout, ParamDialog, Period, Point as CorePoint,
     PriceAxisStyle, PriceScale, PriceScaleMode, PriceTick, Prim, RealtimeSink, RealtimeSinkClosed,
     RealtimeSubscription, RealtimeUpdate, Rect, RequestTicket, Scene, SceneMetrics, Series,
@@ -7628,6 +7628,7 @@ fn build_scene_data(
     active_marker: Option<MarkerId>,
     marker_cards_allowed: bool,
 ) -> BuiltScene {
+    let time_zone = ChartTimeZone::fixed(display_options.timezone);
     compose_chart_scene(&ChartSceneInput {
         series,
         viewport,
@@ -7645,6 +7646,7 @@ fn build_scene_data(
         dialog,
         load_status,
         display_options,
+        time_zone: &time_zone,
         locale,
         tick_formatters,
         tooltip_formatter,

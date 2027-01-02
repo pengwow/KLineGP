@@ -1,12 +1,17 @@
 //! P7 core 格式化：千分位/折叠/精度/百分比/固定时区、axis options 与 scene tooltip。
 
+use std::sync::Arc;
+
 use klinegp_core::layout::{ChartLayout, solve_layout};
 use klinegp_core::{
-    Bar, CROSSHAIR_TEXT_WIDTH_FACTOR, CrosshairState, DisplayOptions, Layer, MAX_PRICE_PRECISION,
-    MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, MainChartLayout, Period, PriceScale,
-    PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series, SolvedLayout, SymbolMeta,
-    TOOLTIP_FONT_SIZE, Theme, TimeZoneOffset, Viewport, build_crosshair,
-    build_crosshair_with_options, build_pane_crosshair, build_pane_crosshair_with_options,
+    Bar, CROSSHAIR_TEXT_WIDTH_FACTOR, ChartTimeZone, CrosshairState, DisplayOptions, Layer,
+    MAX_PRICE_PRECISION, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, MainChartLayout, Period,
+    PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect, Scene, SceneBuilder, Series,
+    SolvedLayout, SymbolMeta, TOOLTIP_FONT_SIZE, Theme, TimeZoneOffset, TimeZoneResolver,
+    TooltipFormatter, Viewport, build_crosshair, build_crosshair_with_options,
+    build_crosshair_with_options_and_tooltip_formatter, build_pane_crosshair,
+    build_pane_crosshair_with_options,
+    build_pane_crosshair_with_options_and_tooltip_formatter_and_style,
     format_change_percent_with_options, format_decimal, format_price_with_options,
     format_time_label, format_time_label_in_zone, format_tooltip_time, format_tooltip_time_in_zone,
     format_volume_with_options, price_ticks, price_ticks_with_options, time_ticks,
@@ -1270,4 +1275,211 @@ fn tooltip_time_zone_suffix_and_width_estimation_follow_new_text() {
         "{} vs {expected_width}",
         rect.width
     );
+}
+
+/// DST 切换用的本地测试 resolver：按时间戳返回固定偏移（不引入日期库）。
+struct DstStepZone {
+    steps: Vec<(i64, TimeZoneOffset)>,
+}
+
+impl TimeZoneResolver for DstStepZone {
+    fn offset_at(&self, utc_ms: i64) -> TimeZoneOffset {
+        let mut current = TimeZoneOffset::UTC;
+        for &(start, offset) in &self.steps {
+            if start <= utc_ms {
+                current = offset;
+            }
+        }
+        current
+    }
+}
+
+/// 2024-03-10 06:59 UTC（本地 01:59 UTC-5）与 07:00 UTC（本地 03:00 UTC-4）两根分钟 bar。
+fn dst_minute_series() -> Series {
+    let bars = vec![simple_bar(1_710_053_940_000), simple_bar(1_710_054_000_000)];
+    Series::from_closed("DST", Period::Min1, bars).expect("valid dst minute series")
+}
+
+#[test]
+fn crosshair_builders_use_time_zone_for_bubble_and_tooltip() {
+    let series = dst_minute_series();
+    let theme = Theme::dark();
+    let fixed_zone = ChartTimeZone::fixed(tz(480));
+    let options = DisplayOptions {
+        timezone: tz(480),
+        show_timezone_suffix: true,
+        ..DisplayOptions::default()
+    };
+    let resolver_zone = ChartTimeZone::resolver(Arc::new(DstStepZone {
+        steps: vec![(0, tz(-300)), (1_710_054_000_000, tz(-240))],
+    }));
+    let tooltip = TooltipFormatter::default();
+
+    // ---- 单 pane 十字光标：固定偏移时区。
+    let layout = main_layout();
+    let scale = linear(95.0, 110.0);
+    let viewport = Viewport {
+        right: 2.0,
+        bar_width: 5.0,
+        right_padding_ratio: 0.08,
+    };
+    let bar = series.get(1).expect("bar 1");
+    let mut fixed_builder = SceneBuilder::new();
+    let fixed_count = build_crosshair_with_options_and_tooltip_formatter(
+        &mut fixed_builder,
+        &series,
+        &viewport,
+        &scale,
+        &layout,
+        &theme,
+        Some(CrosshairState { index: 1, y: 300.0 }),
+        &options,
+        &fixed_zone,
+        &tooltip,
+    );
+    assert_eq!(fixed_count, fixed_builder.len());
+    let fixed_scene = fixed_builder.finish();
+    let fixed_label = format_time_label_in_zone(bar.ts, Period::Min1, tz(480));
+    assert_eq!(fixed_label, "15:00");
+    assert!(
+        crosshair_texts(&fixed_scene)
+            .iter()
+            .any(|text| text == &fixed_label),
+        "crosshair bubble must use the fixed zone offset: {:?}",
+        crosshair_texts(&fixed_scene)
+    );
+    let fixed_tooltip = fixed_zone.format_tooltip_time(bar.ts, true);
+    assert_eq!(fixed_tooltip, "2024-03-10 15:00 UTC+8");
+    assert_eq!(tooltip_texts(&fixed_scene)[0], fixed_tooltip);
+
+    // ---- 单 pane 十字光标：resolver 跨切换逐 bar 解析。
+    for (index, bubble, tooltip_line) in [
+        (0usize, "01:59", "2024-03-10 01:59 UTC-5"),
+        (1usize, "03:00", "2024-03-10 03:00 UTC-4"),
+    ] {
+        let bar = series.get(index).expect("bar");
+        let offset = resolver_zone.offset_at(bar.ts);
+        let expected_bubble = format_time_label_in_zone(bar.ts, Period::Min1, offset);
+        assert_eq!(expected_bubble, bubble);
+        let mut builder = SceneBuilder::new();
+        let count = build_crosshair_with_options_and_tooltip_formatter(
+            &mut builder,
+            &series,
+            &viewport,
+            &scale,
+            &layout,
+            &theme,
+            Some(CrosshairState { index, y: 300.0 }),
+            &options,
+            &resolver_zone,
+            &tooltip,
+        );
+        assert_eq!(count, builder.len());
+        let scene = builder.finish();
+        assert!(
+            crosshair_texts(&scene).iter().any(|text| text == bubble),
+            "bubble at index {index} must resolve at its own timestamp: {:?}",
+            crosshair_texts(&scene)
+        );
+        let first_line = resolver_zone.format_tooltip_time(bar.ts, true);
+        assert_eq!(first_line, tooltip_line);
+        assert_eq!(tooltip_texts(&scene)[0], first_line);
+        // options.timezone 是 UTC+8：不得泄漏进 resolver 场景。
+        let options_bubble = format_time_label_in_zone(bar.ts, Period::Min1, options.timezone);
+        assert!(
+            crosshair_texts(&scene)
+                .iter()
+                .all(|text| text != &options_bubble),
+            "resolved bubble must not fall back to options.timezone"
+        );
+    }
+
+    // ---- 多 pane 十字光标：固定偏移与 resolver 同样按 bar 时刻解析。
+    let solved: SolvedLayout = solve_layout(
+        &ChartLayout::analysis_default(),
+        Rect::new(0.0, 0.0, 1000.0, 700.0),
+    );
+    let scales = vec![
+        linear(95.0, 110.0),
+        linear(100.0, 1100.0),
+        linear(100.0, 300.0),
+        linear(10.0, 20.0),
+    ];
+    let pane_y = solved.panes[0].plot.top() + 70.0;
+    let style = PriceAxisStyle::standard();
+
+    let bar = series.get(1).expect("bar 1");
+    let mut fixed_pane_builder = SceneBuilder::new();
+    let fixed_pane_count = build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
+        &mut fixed_pane_builder,
+        &series,
+        &viewport,
+        &solved,
+        &scales,
+        &theme,
+        Some(CrosshairState {
+            index: 1,
+            y: pane_y,
+        }),
+        &options,
+        &fixed_zone,
+        &tooltip,
+        &style,
+    );
+    assert_eq!(fixed_pane_count, fixed_pane_builder.len());
+    let fixed_pane_scene = fixed_pane_builder.finish();
+    assert!(
+        crosshair_texts(&fixed_pane_scene)
+            .iter()
+            .any(|text| text == &fixed_label),
+        "pane bubble must use the fixed zone offset: {:?}",
+        crosshair_texts(&fixed_pane_scene)
+    );
+    assert_eq!(
+        tooltip_texts(&fixed_pane_scene)[0],
+        fixed_zone.format_tooltip_time(bar.ts, true)
+    );
+
+    for (index, bubble, tooltip_line) in [
+        (0usize, "01:59", "2024-03-10 01:59 UTC-5"),
+        (1usize, "03:00", "2024-03-10 03:00 UTC-4"),
+    ] {
+        let bar = series.get(index).expect("bar");
+        let offset = resolver_zone.offset_at(bar.ts);
+        assert_eq!(
+            format_time_label_in_zone(bar.ts, Period::Min1, offset),
+            bubble
+        );
+        let mut builder = SceneBuilder::new();
+        let count = build_pane_crosshair_with_options_and_tooltip_formatter_and_style(
+            &mut builder,
+            &series,
+            &viewport,
+            &solved,
+            &scales,
+            &theme,
+            Some(CrosshairState { index, y: pane_y }),
+            &options,
+            &resolver_zone,
+            &tooltip,
+            &style,
+        );
+        assert_eq!(count, builder.len());
+        let scene = builder.finish();
+        assert!(
+            crosshair_texts(&scene).iter().any(|text| text == bubble),
+            "pane bubble at index {index} must resolve at its own timestamp: {:?}",
+            crosshair_texts(&scene)
+        );
+        let first_line = resolver_zone.format_tooltip_time(bar.ts, true);
+        assert_eq!(first_line, tooltip_line);
+        assert_eq!(tooltip_texts(&scene)[0], first_line);
+        let options_bubble = format_time_label_in_zone(bar.ts, Period::Min1, options.timezone);
+        assert!(
+            crosshair_texts(&scene)
+                .iter()
+                .all(|text| text != &options_bubble),
+            "pane bubble must not fall back to options.timezone"
+        );
+    }
 }

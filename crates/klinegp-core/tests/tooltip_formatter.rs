@@ -3,9 +3,9 @@
 use std::sync::{Arc, Mutex};
 
 use klinegp_core::{
-    Bar, CROSSHAIR_TEXT_WIDTH_FACTOR, ChartLayout, CrosshairState, DisplayOptions, Layer,
-    MAX_TOOLTIP_LINES, MainChartLayout, PaneId, Period, PriceScale, PriceScaleMode, Prim, Rect,
-    Scene, SceneBuilder, Series, TOOLTIP_FONT_SIZE, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X,
+    Bar, CROSSHAIR_TEXT_WIDTH_FACTOR, ChartLayout, ChartTimeZone, CrosshairState, DisplayOptions,
+    Layer, MAX_TOOLTIP_LINES, MainChartLayout, PaneId, Period, PriceScale, PriceScaleMode, Prim,
+    Rect, Scene, SceneBuilder, Series, TOOLTIP_FONT_SIZE, TOOLTIP_LINE_HEIGHT, TOOLTIP_PAD_X,
     TOOLTIP_PAD_Y, Theme, TooltipContext, TooltipFormatter, Viewport, build_crosshair_with_options,
     build_crosshair_with_options_and_tooltip_formatter, build_pane_crosshair_with_options,
     build_pane_crosshair_with_options_and_tooltip_formatter, solve_layout,
@@ -95,6 +95,7 @@ fn single_scene(
         &Theme::dark(),
         crosshair,
         options,
+        &ChartTimeZone::fixed(options.timezone),
         formatter,
     );
     assert_eq!(count, builder.len(), "return count must equal push count");

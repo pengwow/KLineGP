@@ -15,14 +15,15 @@ use crate::{
 };
 use klinegp_core::{
     Action, AxisTickFormatters, Bar, BarOutcome, ChartLayout, ChartMarker, ChartSceneInput,
-    ChartState, ChartStyle, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO, DisplayOptions,
-    IndicatorBinding, IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH, MarkerError,
-    MarkerFrameLayout, MarkerId, MarkerShape, Overlay, OverlayError, OverlayId, Pane, PaneId,
-    PaneKind, Period, Point, PriceAxisStyle, PriceScale, PriceScaleMode, Prim, Rect as SceneRect,
-    Scene, SceneMetrics, Series, SeriesError, Theme, Tick, TickOutcome, TooltipFormatter, Viewport,
-    YAxis, auto_follow_right, clamp_viewport, compose_chart_scene, compute_axis_scales,
-    default_analysis_indicators, format_price_with_options, hit_marker_bubble, hit_test_overlay,
-    layout_marker_frame_panes, solve_layout, validate_markers, visible_range, x_to_index, zoom_at,
+    ChartState, ChartStyle, ChartTimeZone, CrosshairState, DEFAULT_RIGHT_PADDING_RATIO,
+    DisplayOptions, IndicatorBinding, IndicatorId, IndicatorSet, LoadStatus, Locale, MAX_BAR_WIDTH,
+    MarkerError, MarkerFrameLayout, MarkerId, MarkerShape, Overlay, OverlayError, OverlayId, Pane,
+    PaneId, PaneKind, Period, Point, PriceAxisStyle, PriceScale, PriceScaleMode, Prim,
+    Rect as SceneRect, Scene, SceneMetrics, Series, SeriesError, Theme, Tick, TickOutcome,
+    TooltipFormatter, Viewport, YAxis, auto_follow_right, clamp_viewport, compose_chart_scene,
+    compute_axis_scales, default_analysis_indicators, format_price_with_options, hit_marker_bubble,
+    hit_test_overlay, layout_marker_frame_panes, solve_layout, validate_markers, visible_range,
+    x_to_index, zoom_at,
 };
 use ratatui_core::{
     buffer::Buffer,
@@ -1136,6 +1137,7 @@ impl TuiApp {
             axis_label_font_size: CELL_HEIGHT,
         };
         let build_started = Instant::now();
+        let time_zone = ChartTimeZone::fixed(self.display.timezone);
         let built = compose_chart_scene(&ChartSceneInput {
             series: &self.series,
             viewport: &viewport,
@@ -1153,6 +1155,7 @@ impl TuiApp {
             dialog: None,
             load_status: &load_status,
             display_options: &self.display,
+            time_zone: &time_zone,
             locale: Locale::EnUs,
             tick_formatters: &tick_formatters,
             tooltip_formatter: &tooltip_formatter,
