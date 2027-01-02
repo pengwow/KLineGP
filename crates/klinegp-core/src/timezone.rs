@@ -8,6 +8,9 @@
 //! 本模块不依赖任何日期库：默认构建只支持固定偏移，IANA 规则由宿主或 feature
 //! 提供的 resolver 实现；时间戳单位始终是 UTC 毫秒。
 
+#[cfg(feature = "iana-timezone")]
+pub mod iana;
+
 use crate::format::{TimeZoneOffset, format_tooltip_time_in_zone};
 use std::fmt;
 use std::sync::Arc;
@@ -54,6 +57,16 @@ impl ChartTimeZone {
     /// 由宿主 resolver 构造，按时间戳逐点解析。
     pub fn resolver(resolver: Arc<dyn TimeZoneResolver>) -> Self {
         Self(Inner::Resolver(resolver))
+    }
+
+    /// 由 IANA 时区标识构造 resolver（需要 `iana-timezone` feature）。
+    ///
+    /// 空串或未知标识返回 [`iana::IanaTimeZoneError`]；成功时按逐时间戳规则解析。
+    #[cfg(feature = "iana-timezone")]
+    pub fn iana(identifier: &str) -> Result<Self, iana::IanaTimeZoneError> {
+        Ok(Self::resolver(Arc::new(iana::IanaTimeZone::new(
+            identifier,
+        )?)))
     }
 
     /// 返回该 UTC 时间戳在该时区的固定偏移。

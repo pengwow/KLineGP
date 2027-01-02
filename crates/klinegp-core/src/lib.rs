@@ -135,5 +135,7 @@ pub use scene::{
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme, ThemeOverrides};
+#[cfg(feature = "iana-timezone")]
+pub use timezone::iana::{IanaTimeZone, IanaTimeZoneError};
 pub use timezone::{ChartTimeZone, TimeZoneResolver};
 pub use tooltip_formatter::{MAX_TOOLTIP_LINES, TooltipContext, TooltipFormatter};

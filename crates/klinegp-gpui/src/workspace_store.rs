@@ -586,8 +586,9 @@ impl From<&WorkspaceTimeZone> for WorkspaceTimeZoneWire {
 
 /// 把工作区时区标识解析为可应用到 View 的 [`ChartTimeZone`]。
 ///
-/// 固定偏移总是可用；IANA 标识需要 `iana-timezone` feature，未启用时返回显式错误，
-/// 不静默降级为 UTC。
+/// 固定偏移总是可用；开启 `iana-timezone` feature 时 IANA 标识经 jiff 校验并构造，
+/// 未知标识与空标识返回错误；未启用该 feature 时 IANA 标识返回显式错误，不静默
+/// 降级为 UTC。
 pub(crate) fn chart_time_zone_from_workspace(
     zone: &WorkspaceTimeZone,
 ) -> Result<ChartTimeZone, WorkspaceError> {
@@ -599,9 +600,18 @@ pub(crate) fn chart_time_zone_from_workspace(
                     reason: "time zone identifier must be non-empty".to_owned(),
                 });
             }
-            Err(WorkspaceError::UnsupportedTimeZone {
-                reason: "IANA time zones require the `iana-timezone` feature".to_owned(),
-            })
+            #[cfg(feature = "iana-timezone")]
+            {
+                ChartTimeZone::iana(identifier).map_err(|err| WorkspaceError::UnsupportedTimeZone {
+                    reason: err.to_string(),
+                })
+            }
+            #[cfg(not(feature = "iana-timezone"))]
+            {
+                Err(WorkspaceError::UnsupportedTimeZone {
+                    reason: "IANA time zones require the `iana-timezone` feature".to_owned(),
+                })
+            }
         }
     }
 }

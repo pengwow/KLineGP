@@ -591,8 +591,9 @@ fn custom_resolver_snapshot_is_rejected(cx: &mut TestAppContext) {
     }
 }
 
+#[cfg(not(feature = "iana-timezone"))]
 #[gpui::test]
-fn iana_workspace_wire_is_rejected_without_feature(cx: &mut TestAppContext) {
+fn iana_wire_requires_feature(cx: &mut TestAppContext) {
     let (view, cx) = rich_view(cx);
     let base = captured_value(cx, &view);
 
@@ -618,6 +619,141 @@ fn iana_workspace_wire_is_rejected_without_feature(cx: &mut TestAppContext) {
     let before = capture(cx, &view);
     let mut envelope = before.clone();
     envelope.time_zone = WorkspaceTimeZone::Iana("Asia/Shanghai".to_owned());
+    let result = view.update(cx, |view, cx| {
+        apply_workspace(view, cx, &envelope, &RestoreOptions::default())
+    });
+    assert!(matches!(
+        result,
+        Err(WorkspaceError::UnsupportedTimeZone { .. })
+    ));
+    assert_eq!(capture(cx, &view), before);
+}
+
+#[cfg(feature = "iana-timezone")]
+#[gpui::test]
+fn iana_time_zone_roundtrips_and_applies(cx: &mut TestAppContext) {
+    let config = ChartConfig {
+        time_zone: ChartTimeZone::iana("Asia/Shanghai").expect("iana"),
+        ..ChartConfig::single_pane()
+    };
+    let (view, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(make_series(120), config, Theme::dark(), cx)
+    });
+    draw(cx);
+
+    let envelope = capture(cx, &view);
+    assert_eq!(
+        envelope.time_zone,
+        WorkspaceTimeZone::Iana("Asia/Shanghai".to_owned())
+    );
+    let json = read(cx, &view, |view| {
+        serialize_workspace(&capture_workspace(view).expect("workspace captures"))
+            .expect("workspace serializes")
+    });
+    let value: Value = serde_json::from_str(&json).expect("serialized workspace is JSON");
+    assert_eq!(
+        value["time_zone"],
+        json!({"kind": "iana", "identifier": "Asia/Shanghai"})
+    );
+    let parsed = deserialize_workspace(&json).expect("iana workspace re-reads");
+    assert_eq!(parsed, envelope);
+    assert_eq!(
+        parsed.time_zone,
+        WorkspaceTimeZone::Iana("Asia/Shanghai".to_owned())
+    );
+
+    // 恢复到一个 UTC View：应用后时区变为 Asia/Shanghai，场景时间轴刻度按 +8 显示。
+    let (target, cx) = cx.add_window_view(|_window, cx| {
+        KLineChartView::new(
+            make_series(120),
+            ChartConfig::single_pane(),
+            Theme::dark(),
+            cx,
+        )
+    });
+    assert_eq!(
+        read(cx, &target, |view| {
+            view.time_zone().identifier().map(str::to_owned)
+        }),
+        None,
+        "default view starts at fixed UTC"
+    );
+    target
+        .update(cx, |view, cx| {
+            apply_workspace(view, cx, &parsed, &RestoreOptions::default())
+        })
+        .expect("iana workspace applies");
+    assert_eq!(
+        read(cx, &target, |view| {
+            view.time_zone().identifier().map(str::to_owned)
+        }),
+        Some("Asia/Shanghai".to_owned())
+    );
+    draw(cx);
+
+    let series = read(cx, &target, |view| view.series().clone());
+    let viewport = read(cx, &target, |view| view.viewport());
+    let plot = read(cx, &target, |view| {
+        view.solved_layout().expect("solved after draw").panes[0].plot
+    });
+    let display = read(cx, &target, |view| *view.display_options());
+    let zone = ChartTimeZone::iana("Asia/Shanghai").expect("iana");
+    let ticks = time_ticks_with_zone(
+        &series,
+        &viewport,
+        plot,
+        MIN_TIME_LABEL_SPACING,
+        &display,
+        &zone,
+    );
+    assert!(!ticks.is_empty(), "expected visible time ticks");
+    let texts = read(cx, &target, |view| view.scene_texts_for_tests());
+    for tick in &ticks {
+        assert!(
+            texts.contains(&tick.label),
+            "UTC+8 tick {} missing from scene {texts:?}",
+            tick.label
+        );
+    }
+    // 标签确实带 +8：Asia/Shanghai 与 UTC 的刻度文本不同（UTC 刻度为 00:xx，+8 为 08:xx）。
+    let utc_ticks = klinegp_core::time_ticks(&series, &viewport, plot, MIN_TIME_LABEL_SPACING);
+    assert!(!utc_ticks.is_empty());
+    assert!(
+        ticks.iter().any(|tick| !utc_ticks
+            .iter()
+            .any(|utc| utc.index == tick.index && utc.label == tick.label)),
+        "expected at least one +8 tick label to differ from UTC"
+    );
+}
+
+#[cfg(feature = "iana-timezone")]
+#[gpui::test]
+fn iana_unknown_identifier_is_rejected_with_feature(cx: &mut TestAppContext) {
+    let (view, cx) = rich_view(cx);
+    let base = captured_value(cx, &view);
+
+    let mut value = base.clone();
+    value["time_zone"] = json!({"kind": "iana", "identifier": "Not/AZone"});
+    match parse_error(&value) {
+        WorkspaceError::UnsupportedTimeZone { reason } => {
+            assert_eq!(reason, "unknown time zone identifier: Not/AZone")
+        }
+        other => panic!("expected UnsupportedTimeZone, got {other:?}"),
+    }
+
+    let mut value = base.clone();
+    value["time_zone"] = json!({"kind": "iana", "identifier": ""});
+    match parse_error(&value) {
+        WorkspaceError::UnsupportedTimeZone { reason } => {
+            assert_eq!(reason, "time zone identifier must be non-empty")
+        }
+        other => panic!("expected UnsupportedTimeZone, got {other:?}"),
+    }
+
+    // 程序化信封同样在 apply 校验路径被拒绝且 View 不变。
+    let before = capture(cx, &view);
+    let mut envelope = before.clone();
+    envelope.time_zone = WorkspaceTimeZone::Iana("Not/AZone".to_owned());
     let result = view.update(cx, |view, cx| {
         apply_workspace(view, cx, &envelope, &RestoreOptions::default())
     });
