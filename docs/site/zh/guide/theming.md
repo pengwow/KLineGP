@@ -67,7 +67,7 @@ GPUI 适配层在一个地方完成核心颜色到 GPUI 颜色的转换：`rgba(
 
 - `Locale::{ZhCn, EnUs}` 列出两种受支持的界面语言。`Locale::ALL` 按稳定顺序返回两者，默认值为 `ZhCn`。
 - `locale()` 返回当前语言，`set_locale(locale, cx)` 切换语言。真实变化会同步翻译已打开的参数弹窗、清理文本缓存、使场景失效并请求重绘；等值返回 `false`。`ChartConfig.locale` 设置初始语言。
-- 界面语言只影响展示文字；数字与时间格式由 `DisplayOptions` 控制，不受语言影响。
+- 界面语言只影响展示文字；数字格式由 `DisplayOptions` 控制，时间格式由图表级 `ChartTimeZone` 控制（`DisplayOptions.show_timezone_suffix` 控制 tooltip 后缀），不受语言影响。
 - `font_family: Option<SharedString>` 在 `ChartConfig` 中设置字体族；`None` 使用 GPUI 默认的 `.SystemUIFont`。`font_family` 没有运行时 setter。
 
 ## 主题颜色与图表形态

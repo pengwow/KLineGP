@@ -246,9 +246,9 @@ JSON 텍스트를 영속화하는 일(파일, 데이터베이스 열, 호스트 
 
 ## 워크스페이스 스냅샷
 
-`klinegp::workspace_store`는 편집 가능한 워크스페이스를 버전이 지정된 JSON으로 캡처하고 복원합니다(`WORKSPACE_FORMAT_VERSION = 1`, 중첩 Overlay 문서 버전 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`):
+`klinegp::workspace_store`는 편집 가능한 워크스페이스를 버전이 지정된 JSON으로 캡처하고 복원합니다(`WORKSPACE_FORMAT_VERSION = 2`, 중첩 Overlay 문서 버전 `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`). v2는 차트 시간대를 `WorkspaceTimeZone`(`fixed` 또는 `iana`)으로 저장합니다. v1 문서는 계속 읽을 수 있으며(`display.timezone_minutes`는 고정 시간대로 매핑), 다시 v2로 기록됩니다. IANA 시간대를 읽거나 적용하려면 `iana-timezone` feature가 필요합니다.
 
-- `capture_workspace(&view) -> WorkspaceEnvelope`는 Overlay, 지표 인스턴스와 구성, 패널 레이아웃(높이 비율과 Y축), `chart_style`, `display` 옵션, `theme_overrides`를 포함합니다. 시장 데이터, 뷰포트, 자동 추적, 선택, 활성 도구, 마커 호버/고정, 로케일, 단축키, `SymbolMeta`, 창 구조는 제외합니다.
+- `capture_workspace(&view) -> Result<WorkspaceEnvelope, WorkspaceError>`는 Overlay, 지표 인스턴스와 구성, 패널 레이아웃(높이 비율과 Y축), `chart_style`, `display` 옵션, `time_zone`, `theme_overrides`를 포함합니다. 사용자 정의 리졸버는 `WorkspaceError::UnsupportedTimeZone`을 반환합니다. 시장 데이터, 뷰포트, 자동 추적, 선택, 활성 도구, 마커 호버/고정, 로케일, 단축키, `SymbolMeta`, 창 구조는 제외합니다.
 - `serialize_workspace(&envelope) -> Result<String, WorkspaceError>`와 `deserialize_workspace(&str) -> Result<WorkspaceEnvelope, WorkspaceError>`는 봉투 전체를 엄격히 검증합니다. 알 수 없는 필드, 지원하지 않는 버전, 잘못된 Overlay, 중복 id, 잘못된 값은 부분 결과 없이 거부됩니다.
 - `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy }) -> Result<RestoreReport, WorkspaceError>`는 원자적으로 복원합니다. `RestoreStrategy::Strict`(기본)는 모든 불일치를 거부합니다. `RestoreStrategy::SkipUnknown`은 등록되지 않은 사용자 정의 지표 정의만 건너뛰고 `RestoreReport.skipped_indicators`에 보고합니다. 패널이나 레이아웃이 여전히 참조하는 건너뛴 지표는 오류입니다. 검증/구성 실패는 뷰를 건드리지 않습니다. 성공하면 워크스페이스 필드를 교체하고 선택, 활성 도구, 파라미터 대화상자, 스타일 입력, 마커 호버/고정, 십자선, 상호작용 임시 상태, 편집 기록을 지우며 대기 중인 텍스트 편집을 취소하고, 시리즈 데이터, 뷰포트, 자동 추적, 기본 테마, 로케일, 단축키, 호스트 마커는 유지합니다.
 

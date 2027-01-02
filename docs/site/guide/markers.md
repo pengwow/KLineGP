@@ -165,7 +165,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 - Public API: `MarkerEnvelope { version: u32, markers: Vec<ChartMarker> }` with `new` and `validate`, `serialize_markers(&[ChartMarker]) -> Result<String, MarkerEnvelopeError>` and `deserialize_markers(&str) -> Result<Vec<ChartMarker>, MarkerEnvelopeError>`.
 - `MarkerEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidMarker { index, source }, DuplicateId { index, id }}`; `index` is the 0-based position in `markers`.
 - Strictness: only `version == 1` is accepted (`0` and `2+` return `UnsupportedVersion`); unknown fields are rejected at every level (envelope, marker, style, detail and inside `MarkerAnchor` payloads), as are unknown enum labels and missing fields. Validation matches `overlay_store`: version first, then a single pass over `markers` that validates the marker at its 0-based index and checks its id against earlier entries; the first failure wins (`InvalidMarker { index, source }` or `DuplicateId { index, id }` for the later entry). `serialize_markers` validates first; any failure returns `Err` and no partial list or JSON.
-- `marker_store` v1 is a new format with no older versions to migrate. `overlay_store` v1/v2 and `workspace_store` v1 are unchanged, and markers are not part of workspace snapshots.
+- `marker_store` v1 is a new format with no older versions to migrate. `overlay_store` v1/v2 are unchanged, `workspace_store` writes v2 and still reads v1, and markers are not part of workspace snapshots.
 
 ## Yielding rules
 

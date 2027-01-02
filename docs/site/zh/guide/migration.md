@@ -194,13 +194,14 @@ let config = ChartConfig {
 ## 升级步骤
 
 1. 更新依赖版本：使用 `klinegp = "0.8.0"` 并固定 `gpui = "=0.3.0"`；只需要计算内核的宿主可以只依赖 `klinegp-core = "0.8.0"`。
-2. 为 0.8.0 升级：为 `ChartMarker` 结构体字面量补上 `pane`，将 `MarkerStyle` 值改写为 `{ color, shape }`（示例代码中 `MarkerStyle { color_index: n }` 变为 `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`），更新 `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` 字面量与解构，并在穷尽的 `HotkeyAction` match 中覆盖 `PreviousMarker`/`NextMarker`（该枚举是 `#[non_exhaustive]`）。`marker_store` 与 `ChartLinkGroup` 可按需接入。
-3. 为 `#[non_exhaustive]` 枚举 `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 的下游穷尽 match 增加通配分支（`_`）。
-4. 把 `Period` 的整数转换（如 `period as u8`）改为显式 `match`、`label()` 或 serde。自定义周期使用 `PeriodSpec`（`unit: PeriodUnit, span`）与外部标签 JSON 形式 `{"Custom": ...}`，`"Min1"` 等既有值仍可读取。
-5. 更新完整结构体字面量与穷尽解构：为 `DisplayOptions` 补 `volume_precision`，为 `ChartConfig` 补 `zoom_enabled`、`scroll_enabled` 与 `history_capacity`，为 `ChartSceneInput` 补 `selected_overlays`/`marquee`，或在适用处使用 `..Default::default()`（或 `ChartConfig::single_pane()` 等基值）及模式中的 `..`。从 0.7.0 升级时还需更新 `SelectionChanged` 解构以及 `HotkeyAction`/`ChartEvent` 的穷尽 match。`SymbolMeta` 与新视图方法可按需接入。
-6. 注意 0.7.0 对 Delete/Backspace 的行为变化：默认批量删除取代仅删除 primary。若宿主需要旧的单目标行为，可显式绑定 `HotkeyAction::DeleteSelectedOverlay` 或调用 `delete_selected_overlay`；旧动作没有默认键位。
-7. 如果从早于 `0.2.0` 的版本（如 `0.1.0`）升级，还需执行上文 `0.2.0` 小节的步骤：在显式匹配 `Layer` 时处理 `Layer::Marker`，并覆盖 `ChartEvent` 的 `MarkersChanged` 与 `MarkerInteractionChanged`（显式分支或通配分支）。`replace_markers` 与只读标记模型见[事件标记](markers.md)。
-8. 不调用新 API 的宿主无需改变行为；`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
+2. 为 0.9.0 升级：从 `DisplayOptions` 字面量中移除 `timezone`，把 `DisplayOptions::format_tooltip_time` 调用替换为 `ChartTimeZone::format_tooltip_time`，为 `ChartSceneInput` 与两个完整十字光标构建器补上 `time_zone`，把 `time_ticks_with_options` 替换为 `time_ticks_with_zone`，处理 `capture_workspace` 返回的 `Result`，并把时区移到 `ChartConfig.time_zone` / `set_time_zone`。工作区 v1 JSON 仍可读取，并会再次写出为 v2；仅在需要 IANA 时区时启用 `iana-timezone`。
+3. 为 0.8.0 升级：为 `ChartMarker` 结构体字面量补上 `pane`，将 `MarkerStyle` 值改写为 `{ color, shape }`（示例代码中 `MarkerStyle { color_index: n }` 变为 `MarkerStyle { color: OverlayColor::Palette(n), shape: MarkerShape::Bubble }`），更新 `MarkerBubbleLayout`/`MarkerCardLayout`/`MarkerFrameLayout` 字面量与解构，并在穷尽的 `HotkeyAction` match 中覆盖 `PreviousMarker`/`NextMarker`（该枚举是 `#[non_exhaustive]`）。`marker_store` 与 `ChartLinkGroup` 可按需接入。
+4. 为 `#[non_exhaustive]` 枚举 `ChartEvent`、`Layer`、`HotkeyAction`、`OutputDraw` 与 `Period` 的下游穷尽 match 增加通配分支（`_`）。
+5. 把 `Period` 的整数转换（如 `period as u8`）改为显式 `match`、`label()` 或 serde。自定义周期使用 `PeriodSpec`（`unit: PeriodUnit, span`）与外部标签 JSON 形式 `{"Custom": ...}`，`"Min1"` 等既有值仍可读取。
+6. 更新完整结构体字面量与穷尽解构：为 `DisplayOptions` 补 `volume_precision`，为 `ChartConfig` 补 `zoom_enabled`、`scroll_enabled` 与 `history_capacity`，为 `ChartSceneInput` 补 `selected_overlays`/`marquee`，或在适用处使用 `..Default::default()`（或 `ChartConfig::single_pane()` 等基值）及模式中的 `..`。从 0.7.0 升级时还需更新 `SelectionChanged` 解构以及 `HotkeyAction`/`ChartEvent` 的穷尽 match。`SymbolMeta` 与新视图方法可按需接入。
+7. 注意 0.7.0 对 Delete/Backspace 的行为变化：默认批量删除取代仅删除 primary。若宿主需要旧的单目标行为，可显式绑定 `HotkeyAction::DeleteSelectedOverlay` 或调用 `delete_selected_overlay`；旧动作没有默认键位。
+8. 如果从早于 `0.2.0` 的版本（如 `0.1.0`）升级，还需执行上文 `0.2.0` 小节的步骤：在显式匹配 `Layer` 时处理 `Layer::Marker`，并覆盖 `ChartEvent` 的 `MarkersChanged` 与 `MarkerInteractionChanged`（显式分支或通配分支）。`replace_markers` 与只读标记模型见[事件标记](markers.md)。
+9. 不调用新 API 的宿主无需改变行为；`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2。完整新增列表（含新 `ChartEvent` 变体及窗格、Overlay、视口 API）见 CHANGELOG 与 docs.rs。
 
 如果需要显式处理 0.2.0 的标记事件、同时兼容后续新增的 `ChartEvent` 变体，可以保留如下通配分支：
 
@@ -217,7 +218,7 @@ match event {
 - 工具链：Rust 1.101.0 与 edition 2024；GPUI 固定为 `gpui = "=0.3.0"`。
 - 发布环境验证：发布检查与发布在 Linux x86_64（`ubuntu-latest`）上运行；CI 在 Linux x86_64 与 Windows x86_64 上执行工作区构建以及 `klinegp-core` 与 GPUI headless 测试；真实窗口验证与性能预算基线仍仅在 macOS arm64 上度量。
 - 许可证：Apache-2.0。
-- 持久化：`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2；0.4 写出格式版本 `2`。`workspace_store` 保持 v1。`marker_store` 是事件标记的新独立 v1 格式，不属于工作区快照。
+- 持久化：`overlay_store` v1 JSON 仍可读取，并在下次保存时升级为 v2；0.4 写出格式版本 `2`。`workspace_store` 写出格式版本 `2`，仍可读取 v1（`display.timezone_minutes` 映射为固定时区）；`marker_store` 是事件标记的新独立 v1 格式，不属于工作区快照。
 
 ## 0.1.0 之前
 

@@ -67,7 +67,7 @@ GPUI アダプターはコア色を 1 か所で GPUI 色へ変換します：`rg
 
 - `Locale::{ZhCn, EnUs}` はサポートされる 2 つの UI 言語を列挙します。`Locale::ALL` は両方を安定した順で返し、既定は `ZhCn` です。
 - `locale()` は現在の言語を返し、`set_locale(locale, cx)` は切り替えます。実際の変化があると開いているパラメーターダイアログを再翻訳し、テキストキャッシュをクリアし、シーンを無効化して再描画を要求します。同じ値では `false` を返します。`ChartConfig.locale` は初期言語を設定します。
-- ロケールは表示テキストのみに影響します。数値と時刻の形式はロケールではなく `DisplayOptions` で制御されます。
+- ロケールは表示テキストのみに影響します。数値形式は `DisplayOptions`、時刻形式はチャート単位の `ChartTimeZone` で制御され（tooltip の接尾辞は `DisplayOptions.show_timezone_suffix`）、ロケールの影響を受けません。
 - `font_family: Option<SharedString>` は `ChartConfig` でフォントファミリーを設定します。`None` は GPUI の既定 `.SystemUIFont` を使用します。`font_family` に実行時 setter はありません。
 
 ## テーマ色とチャートスタイル

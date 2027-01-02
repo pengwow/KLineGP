@@ -165,7 +165,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 - API publique : `MarkerEnvelope { version: u32, markers: Vec<ChartMarker> }` avec `new` et `validate`, `serialize_markers(&[ChartMarker]) -> Result<String, MarkerEnvelopeError>` et `deserialize_markers(&str) -> Result<Vec<ChartMarker>, MarkerEnvelopeError>`.
 - `MarkerEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidMarker { index, source }, DuplicateId { index, id }}` ; `index` est la position 0-based dans `markers`.
 - Rigueur : seule `version == 1` est acceptée (`0` et `2+` renvoient `UnsupportedVersion`) ; les champs inconnus sont rejetés à chaque niveau (enveloppe, marqueur, style, détail et à l’intérieur des charges utiles `MarkerAnchor`), tout comme les libellés d’énumération inconnus et les champs manquants. La validation correspond à celle d’`overlay_store` : d’abord la version, puis une seule passe sur `markers` qui valide le marqueur à sa position 0-based et vérifie son id par rapport aux entrées précédentes ; la première défaillance l’emporte (`InvalidMarker { index, source }` ou `DuplicateId { index, id }` pour l’entrée ultérieure). `serialize_markers` valide d’abord ; tout échec renvoie `Err` et aucune liste ni JSON partiel.
-- `marker_store` v1 est un nouveau format sans versions antérieures à migrer. `overlay_store` v1/v2 et `workspace_store` v1 sont inchangés, et les marqueurs ne font pas partie des instantanés d’espace de travail.
+- `marker_store` v1 est un nouveau format sans versions antérieures à migrer. `overlay_store` v1/v2 sont inchangés, `workspace_store` écrit la v2 tout en lisant encore la v1, et les marqueurs ne font pas partie des instantanés d’espace de travail.
 
 ## Règles de cession
 

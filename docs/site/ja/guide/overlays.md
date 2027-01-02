@@ -246,9 +246,9 @@ JSON テキストの永続化（ファイル、データベース列、ホスト
 
 ## ワークスペーススナップショット
 
-`klinegp::workspace_store` は編集可能なワークスペースをバージョン付き JSON としてキャプチャして復元します（`WORKSPACE_FORMAT_VERSION = 1`、ネストされた Overlay ドキュメントのバージョン `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`）：
+`klinegp::workspace_store` は編集可能なワークスペースをバージョン付き JSON としてキャプチャして復元します（`WORKSPACE_FORMAT_VERSION = 2`、ネストされた Overlay ドキュメントのバージョン `WORKSPACE_OVERLAY_FORMAT_VERSION = 2`）。v2 はチャートのタイムゾーンを `WorkspaceTimeZone`（`fixed` または `iana`）として保存します。v1 ドキュメントは引き続き読み込め（`display.timezone_minutes` は固定ゾーンにマップ）、再び v2 として書き出されます。IANA ゾーンの読み込みと適用には `iana-timezone` feature が必要です。
 
-- `capture_workspace(&view) -> WorkspaceEnvelope` は Overlays、インジケーターインスタンスと設定、ペインレイアウト（高さ比率と Y 軸）、`chart_style`、`display` オプション、`theme_overrides` を含みます。市場データ、ビューポート、自動追従、選択、アクティブなツール、マーカーのホバー/ピン、ロケール、ホットキー、`SymbolMeta`、ウィンドウ構造は除外されます。
+- `capture_workspace(&view) -> Result<WorkspaceEnvelope, WorkspaceError>` は Overlays、インジケーターインスタンスと設定、ペインレイアウト（高さ比率と Y 軸）、`chart_style`、`display` オプション、`time_zone`、`theme_overrides` を含みます。カスタムリゾルバーは `WorkspaceError::UnsupportedTimeZone` を返します。市場データ、ビューポート、自動追従、選択、アクティブなツール、マーカーのホバー/ピン、ロケール、ホットキー、`SymbolMeta`、ウィンドウ構造は除外されます。
 - `serialize_workspace(&envelope) -> Result<String, WorkspaceError>` と `deserialize_workspace(&str) -> Result<WorkspaceEnvelope, WorkspaceError>` はエンベロープ全体を厳密に検証します。未知のフィールド、未対応のバージョン、無効な Overlay、重複した id、無効な値は部分的な結果を残さずに拒否されます。
 - `apply_workspace(view, cx, &envelope, &RestoreOptions { strategy }) -> Result<RestoreReport, WorkspaceError>` はアトミックに復元します。`RestoreStrategy::Strict`（既定）はあらゆる不整合を拒否します。`RestoreStrategy::SkipUnknown` は未登録のカスタムインジケーター定義のみをスキップし、`RestoreReport.skipped_indicators` に報告します。スキップされたインジケーターがペインやレイアウトから参照されている場合はエラーになります。検証/構築の失敗はビューを変更しません。成功するとワークスペースのフィールドを置き換え、選択、アクティブなツール、パラメーターダイアログ、スタイル入力、マーカーのホバー/ピン、クロスヘア、インタラクションの一時状態、編集履歴をクリアし、保留中のテキスト編集をキャンセルし、シリーズデータ、ビューポート、自動追従、ベーステーマ、ロケール、ホットキー、ホストのマーカーを保持します。
 

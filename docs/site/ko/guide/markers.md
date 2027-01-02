@@ -165,7 +165,7 @@ view.replace_markers(vec![marker], cx).expect("valid markers");
 - 공개 API: `MarkerEnvelope { version: u32, markers: Vec<ChartMarker> }`와 `new`, `validate`, `serialize_markers(&[ChartMarker]) -> Result<String, MarkerEnvelopeError>`, `deserialize_markers(&str) -> Result<Vec<ChartMarker>, MarkerEnvelopeError>`.
 - `MarkerEnvelopeError::{Json(serde_json::Error), UnsupportedVersion { found, expected }, InvalidMarker { index, source }, DuplicateId { index, id }}`; `index`는 `markers`의 0 기반 위치입니다.
 - 엄격성: `version == 1`만 허용됩니다(`0`과 `2+`는 `UnsupportedVersion` 반환). 알 수 없는 필드는 모든 수준(봉투, 마커, 스타일, 세부, `MarkerAnchor` 페이로드 내부)에서 거부되고, 알 수 없는 enum 레이블과 누락된 필드도 거부됩니다. 검증은 `overlay_store`와 같은 방식입니다: 버전을 먼저 확인한 뒤 `markers`를 한 번 통과하며 0 기반 인덱스의 마커를 검증하고 그 ID를 이전 항목과 비교합니다. 첫 실패가 이깁니다(`InvalidMarker { index, source }` 또는 뒤 항목의 `DuplicateId { index, id }`). `serialize_markers`는 먼저 검증하며, 실패하면 `Err`를 반환하고 부분 목록이나 JSON을 남기지 않습니다.
-- `marker_store` v1은 이전 버전에서 이전할 것이 없는 새 형식입니다. `overlay_store` v1/v2와 `workspace_store` v1은 변경되지 않았으며 마커는 작업 영역 스냅샷에 포함되지 않습니다.
+- `marker_store` v1은 이전 버전에서 이전할 것이 없는 새 형식입니다. `overlay_store` v1/v2는 변경되지 않았고, `workspace_store`는 v2를 쓰며 v1도 계속 읽습니다. 마커는 작업 영역 스냅샷에 포함되지 않습니다.
 
 ## 양보 규칙
 
