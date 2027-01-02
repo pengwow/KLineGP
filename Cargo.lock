@@ -3059,6 +3059,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "klinegp-agg"
+version = "0.9.0"
+dependencies = [
+ "klinegp-core",
+ "proptest",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "klinegp-cli"
 version = "0.9.0"
 dependencies = [

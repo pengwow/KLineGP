@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/klinegp-core",
+    "crates/klinegp-agg",
     "crates/klinegp-gpui",
     "crates/klinegp-tui",
     "crates/klinegp-cli",
