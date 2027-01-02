@@ -22,6 +22,7 @@ pub mod scale;
 pub mod scene;
 pub mod svg_export;
 pub mod theme;
+pub mod timezone;
 pub mod tooltip_formatter;
 
 pub use axis::{
@@ -134,4 +135,5 @@ pub use scene::{
 };
 pub use svg_export::{SvgExportError, SvgExportOptions, export_scene_svg};
 pub use theme::{Color, Theme, ThemeOverrides};
+pub use timezone::{ChartTimeZone, TimeZoneResolver};
 pub use tooltip_formatter::{MAX_TOOLTIP_LINES, TooltipContext, TooltipFormatter};
