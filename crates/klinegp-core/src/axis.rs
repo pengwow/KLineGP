@@ -359,31 +359,14 @@ pub fn time_ticks(
     plot: Rect,
     min_spacing_px: f64,
 ) -> Vec<TimeTick> {
-    time_ticks_with_options(series, vp, plot, min_spacing_px, &DisplayOptions::legacy())
-}
-
-/// 按展示选项计算时间轴刻度（x 升序；索引始终为全局步长倍数）。
-///
-/// 步长/候选/边界过滤与旧 [`time_ticks`] 完全相同；标签使用 `options.timezone` 的
-/// 固定 UTC 偏移时区经 [`format_time_label_in_zone`] 生成（秒周期 `HH:mm:ss`、
-/// 分钟/小时周期 `HH:mm`、日周期 `MM-DD`、周/月周期 `YYYY-MM`、年周期 `YYYY`）。
-/// 不支持 DST / IANA 规则；时区
-/// 标签不追加后缀。非法输入/空序列返回空 Vec。
-pub fn time_ticks_with_options(
-    series: &Series,
-    vp: &Viewport,
-    plot: Rect,
-    min_spacing_px: f64,
-    options: &DisplayOptions,
-) -> Vec<TimeTick> {
     time_ticks_with_label(series, vp, plot, min_spacing_px, |bar| {
-        format_time_label_in_zone(bar.ts, series.period(), options.timezone)
+        format_time_label(bar.ts, series.period())
     })
 }
 
 /// 按展示选项与逐时间戳解析的时区计算时间轴刻度（x 升序；索引始终为全局步长倍数）。
 ///
-/// 步长/候选/边界过滤与 [`time_ticks_with_options`] 完全相同；标签对每根 bar
+/// 步长/候选/边界过滤与 [`time_ticks`] 完全相同；标签对每根 bar
 /// 独立取 `time_zone.offset_at(bar.ts)` 并用 [`format_time_label_in_zone`] 生成
 /// （秒周期 `HH:mm:ss`、分钟/小时周期 `HH:mm`、日周期 `MM-DD`、周/月周期
 /// `YYYY-MM`、年周期 `YYYY`）。因此可见区间跨 DST 切换时，切换前后的刻度各按

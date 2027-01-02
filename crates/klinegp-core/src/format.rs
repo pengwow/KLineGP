@@ -1,7 +1,8 @@
 //! 展示层数字/时间格式化：千分位、小数折叠、价格/成交量精度与固定 UTC 偏移时区。
 //!
 //! 本模块只做纯计算，不依赖系统时区、当前时间或外部日期库；时间戳单位始终为
-//! UTC 毫秒。时区只支持固定 UTC 偏移（分钟），不支持 IANA 规则或夏令时（DST）。
+//! UTC 毫秒。`TimeZoneOffset` 只表示固定 UTC 偏移（分钟）；图表级时区与逐时间戳
+//! 解析由 [`crate::timezone::ChartTimeZone`] 承担（可注入 IANA/DST 规则）。
 
 use crate::axis::{format_time_label, format_tooltip_time};
 use crate::data::{Period, SymbolMeta};
@@ -55,7 +56,7 @@ impl TimeZoneOffset {
     }
 }
 
-/// 展示格式化选项：价格精度、成交量精度、千分位、小数折叠、固定时区与 tooltip 时区后缀。
+/// 展示格式化选项：价格精度、成交量精度、千分位、小数折叠与 tooltip 时区后缀开关。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplayOptions {
     /// symbol 价格精度；`None` 表示按刻度步长 / tooltip 数值自适应（2..=12），
@@ -68,8 +69,6 @@ pub struct DisplayOptions {
     pub group_thousands: bool,
     /// 是否折叠小数尾零与末尾小数点（如 `1,234.00 -> 1,234`）。
     pub trim_trailing_zeros: bool,
-    /// 时间轴标签与 tooltip 使用的固定 UTC 偏移时区。
-    pub timezone: TimeZoneOffset,
     /// tooltip 时间末尾是否追加时区标签（如 ` UTC+8`）。
     pub show_timezone_suffix: bool,
 }
@@ -81,21 +80,19 @@ impl Default for DisplayOptions {
             volume_precision: None,
             group_thousands: true,
             trim_trailing_zeros: true,
-            timezone: TimeZoneOffset::UTC,
             show_timezone_suffix: false,
         }
     }
 }
 
 impl DisplayOptions {
-    /// P0–P6 旧版行为：不分组、不折叠小数、UTC、无时区后缀、价格精度自适应。
+    /// P0–P6 旧版行为：不分组、不折叠小数、无时区后缀、价格精度自适应。
     pub fn legacy() -> Self {
         Self {
             price_precision: None,
             volume_precision: None,
             group_thousands: false,
             trim_trailing_zeros: false,
-            timezone: TimeZoneOffset::UTC,
             show_timezone_suffix: false,
         }
     }
@@ -123,16 +120,6 @@ impl DisplayOptions {
             price_precision: meta.price_precision.or(self.price_precision),
             volume_precision: meta.volume_precision.or(self.volume_precision),
             ..self
-        }
-    }
-
-    /// 按本选项时区格式化 tooltip 时间（`YYYY-MM-DD HH:mm`），可选追加时区后缀。
-    pub fn format_tooltip_time(self, ts_ms: i64) -> String {
-        let base = format_tooltip_time_in_zone(ts_ms, self.timezone);
-        if self.show_timezone_suffix {
-            format!("{base} {}", self.timezone.label())
-        } else {
-            base
         }
     }
 }
@@ -340,7 +327,8 @@ pub fn format_time_label_in_zone(ts_ms: i64, period: Period, timezone: TimeZoneO
 /// 按固定 UTC 偏移时区把 UTC 毫秒时间戳格式化为 tooltip 时间 `YYYY-MM-DD HH:mm`。
 ///
 /// 使用饱和加法偏移；只支持固定偏移，不处理 DST / IANA 规则；不追加时区后缀
-/// （后缀由 [`DisplayOptions::format_tooltip_time`] 控制）。
+/// （后缀由调用方按 [`DisplayOptions::show_timezone_suffix`] 与
+/// [`crate::timezone::ChartTimeZone::format_tooltip_time`] 控制）。
 pub fn format_tooltip_time_in_zone(ts_ms: i64, timezone: TimeZoneOffset) -> String {
     format_tooltip_time(shift_timestamp(ts_ms, timezone))
 }

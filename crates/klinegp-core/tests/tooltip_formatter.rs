@@ -95,7 +95,7 @@ fn single_scene(
         &Theme::dark(),
         crosshair,
         options,
-        &ChartTimeZone::fixed(options.timezone),
+        &ChartTimeZone::default(),
         formatter,
     );
     assert_eq!(count, builder.len(), "return count must equal push count");

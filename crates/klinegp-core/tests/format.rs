@@ -15,7 +15,7 @@ use klinegp_core::{
     format_change_percent_with_options, format_decimal, format_price_with_options,
     format_time_label, format_time_label_in_zone, format_tooltip_time, format_tooltip_time_in_zone,
     format_volume_with_options, price_ticks, price_ticks_with_options, time_ticks,
-    time_ticks_with_options, y_to_price,
+    time_ticks_with_zone, y_to_price,
 };
 
 const BASE_TS: i64 = 1_704_067_200_000; // 2024-01-01 00:00:00 UTC
@@ -477,20 +477,18 @@ fn change_percent_options_signs_zero_precision_and_nonfinite() {
 
 #[test]
 fn display_options_default_and_legacy_values_and_methods() {
+    fn assert_copy<T: Copy>() {}
+    assert_copy::<DisplayOptions>();
     let default = DisplayOptions::default();
     assert_eq!(default.price_precision, None);
     assert!(default.group_thousands);
     assert!(default.trim_trailing_zeros);
-    assert_eq!(default.timezone, TimeZoneOffset::UTC);
-    assert_eq!(default.timezone.minutes(), 0);
-    assert_eq!(default.timezone.label(), "UTC");
     assert!(!default.show_timezone_suffix);
 
     let legacy = DisplayOptions::legacy();
     assert_eq!(legacy.price_precision, None);
     assert!(!legacy.group_thousands);
     assert!(!legacy.trim_trailing_zeros);
-    assert_eq!(legacy.timezone, TimeZoneOffset::UTC);
     assert!(!legacy.show_timezone_suffix);
     assert_ne!(default, legacy);
 
@@ -702,52 +700,56 @@ fn tooltip_time_in_zone_offsets_crossings_and_extremes() {
 fn display_options_tooltip_time_suffix_and_fixed_offset_no_dst() {
     let ts = 1_700_000_000_000;
     let default = DisplayOptions::default();
-    assert_eq!(default.format_tooltip_time(ts), "2023-11-14 22:13");
+    let utc_zone = ChartTimeZone::default();
+    assert_eq!(utc_zone.format_tooltip_time(ts, false), "2023-11-14 22:13");
     assert_eq!(
-        DisplayOptions::legacy().format_tooltip_time(ts),
+        utc_zone.format_tooltip_time(ts, DisplayOptions::legacy().show_timezone_suffix),
         "2023-11-14 22:13"
     );
 
-    let paris_like = DisplayOptions {
-        timezone: tz(480),
-        ..default
-    };
-    assert_eq!(paris_like.format_tooltip_time(ts), "2023-11-15 06:13");
+    let paris_like = ChartTimeZone::fixed(tz(480));
+    assert_eq!(
+        paris_like.format_tooltip_time(ts, false),
+        "2023-11-15 06:13"
+    );
     let suffixed = DisplayOptions {
-        timezone: tz(480),
-        show_timezone_suffix: true,
-        ..default
-    };
-    assert_eq!(suffixed.format_tooltip_time(ts), "2023-11-15 06:13 UTC+8");
-    let half_hour = DisplayOptions {
-        timezone: tz(330),
         show_timezone_suffix: true,
         ..default
     };
     assert_eq!(
-        half_hour.format_tooltip_time(ts),
+        paris_like.format_tooltip_time(ts, suffixed.show_timezone_suffix),
+        "2023-11-15 06:13 UTC+8"
+    );
+    let half_hour = ChartTimeZone::fixed(tz(330));
+    assert_eq!(
+        half_hour.format_tooltip_time(ts, suffixed.show_timezone_suffix),
         "2023-11-15 03:43 UTC+5:30"
     );
-    let negative = DisplayOptions {
-        timezone: tz(-180),
-        show_timezone_suffix: true,
-        ..default
-    };
-    assert_eq!(negative.format_tooltip_time(ts), "2023-11-14 19:13 UTC-3");
+    let negative = ChartTimeZone::fixed(tz(-180));
+    assert_eq!(
+        negative.format_tooltip_time(ts, suffixed.show_timezone_suffix),
+        "2023-11-14 19:13 UTC-3"
+    );
     let utc_suffix = DisplayOptions {
         show_timezone_suffix: true,
         ..default
     };
-    assert_eq!(utc_suffix.format_tooltip_time(ts), "2023-11-14 22:13 UTC");
+    assert_eq!(
+        utc_zone.format_tooltip_time(ts, utc_suffix.show_timezone_suffix),
+        "2023-11-14 22:13 UTC"
+    );
 
     // 固定偏移：一月与七月都固定 +8，不实现 DST/IANA 规则。
     let january = BASE_TS;
     let july = BASE_TS + 182 * 86_400_000;
     assert_eq!(
-        suffixed.format_tooltip_time(january),
+        paris_like.format_tooltip_time(january, suffixed.show_timezone_suffix),
         "2024-01-01 08:00 UTC+8"
     );
-    assert_eq!(suffixed.format_tooltip_time(july), "2024-07-01 08:00 UTC+8");
+    assert_eq!(
+        paris_like.format_tooltip_time(july, suffixed.show_timezone_suffix),
+        "2024-07-01 08:00 UTC+8"
+    );
 }
 
 // ---------------------------------------------------------------- axis
@@ -785,12 +787,13 @@ fn legacy_price_and_time_ticks_match_with_options_legacy() {
     };
     let plot = Rect::new(0.0, 0.0, 800.0, 300.0);
     let old = time_ticks(&series, &viewport, plot, MIN_TIME_LABEL_SPACING);
-    let legacy = time_ticks_with_options(
+    let legacy = time_ticks_with_zone(
         &series,
         &viewport,
         plot,
         MIN_TIME_LABEL_SPACING,
         &DisplayOptions::legacy(),
+        &ChartTimeZone::default(),
     );
     assert_eq!(old, legacy);
     assert_eq!(old[0].label, "01:00");
@@ -899,7 +902,7 @@ fn price_ticks_with_options_percent_and_log_formatting() {
 }
 
 #[test]
-fn time_ticks_with_options_apply_timezone_and_keep_old_anchors() {
+fn time_ticks_with_zone_applies_timezone_and_keeps_old_anchors() {
     let series = minute_series(1000);
     let viewport = Viewport {
         right: 150.0,
@@ -908,12 +911,16 @@ fn time_ticks_with_options_apply_timezone_and_keep_old_anchors() {
     };
     let plot = Rect::new(0.0, 0.0, 800.0, 300.0);
     let old = time_ticks(&series, &viewport, plot, MIN_TIME_LABEL_SPACING);
-    let options = DisplayOptions {
-        timezone: tz(480),
-        ..DisplayOptions::default()
-    };
-    let shifted =
-        time_ticks_with_options(&series, &viewport, plot, MIN_TIME_LABEL_SPACING, &options);
+    let options = DisplayOptions::default();
+    let zone = ChartTimeZone::fixed(tz(480));
+    let shifted = time_ticks_with_zone(
+        &series,
+        &viewport,
+        plot,
+        MIN_TIME_LABEL_SPACING,
+        &options,
+        &zone,
+    );
     assert_eq!(shifted.len(), old.len());
     assert_eq!(shifted[0].index, old[0].index);
     assert_eq!(shifted[0].label, "09:00");
@@ -937,12 +944,13 @@ fn time_ticks_with_options_apply_timezone_and_keep_old_anchors() {
         bar_width: 50.0,
         right_padding_ratio: 0.08,
     };
-    let day_ticks = time_ticks_with_options(
+    let day_ticks = time_ticks_with_zone(
         &day_series,
         &day_viewport,
         plot,
         MIN_TIME_LABEL_SPACING,
         &options,
+        &zone,
     );
     let day_labels: Vec<&str> = day_ticks.iter().map(|tick| tick.label.as_str()).collect();
     assert_eq!(
@@ -993,7 +1001,6 @@ fn crosshair_with_options_formats_tooltip_group_precision_timezone_and_flips() {
         volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: false,
-        timezone: tz(480),
         show_timezone_suffix: true,
     };
     let y = 600.0;
@@ -1009,7 +1016,7 @@ fn crosshair_with_options_formats_tooltip_group_precision_timezone_and_flips() {
     assert_eq!(
         tooltip_texts(&scene),
         vec![
-            "2024-01-01 08:01 UTC+8".to_owned(),
+            "2024-01-01 00:01 UTC".to_owned(),
             "O 1,234.50".to_owned(),
             "H 1,236.50".to_owned(),
             "L 1,233.50".to_owned(),
@@ -1029,7 +1036,7 @@ fn crosshair_with_options_formats_tooltip_group_precision_timezone_and_flips() {
     // 时间轴气泡使用带时区时间标签；价格气泡使用 options 定价。
     let crosshair_text = crosshair_texts(&scene);
     assert!(
-        crosshair_text.iter().any(|text| text == "08:01"),
+        crosshair_text.iter().any(|text| text == "00:01"),
         "{crosshair_text:?}"
     );
     let price = y_to_price(&scale, y, layout.plot);
@@ -1176,7 +1183,6 @@ fn pane_crosshair_with_options_formats_timezone_group_precision_and_legacy() {
         volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: false,
-        timezone: tz(480),
         show_timezone_suffix: true,
     };
     let mut builder = SceneBuilder::new();
@@ -1195,7 +1201,7 @@ fn pane_crosshair_with_options_formats_timezone_group_precision_and_legacy() {
     assert_eq!(
         tooltip_texts(&scene),
         vec![
-            "2023-11-15 06:16 UTC+8".to_owned(),
+            "2023-11-14 22:16 UTC".to_owned(),
             "O 101.50".to_owned(),
             "H 103.50".to_owned(),
             "L 100.50".to_owned(),
@@ -1204,7 +1210,7 @@ fn pane_crosshair_with_options_formats_timezone_group_precision_and_legacy() {
             "Vol 1,031.50".to_owned(),
         ]
     );
-    assert!(crosshair_texts(&scene).iter().any(|text| text == "06:16"));
+    assert!(crosshair_texts(&scene).iter().any(|text| text == "22:16"));
 
     // 旧函数与 legacy options 逐图元一致，旧 tooltip 仍为旧格式。
     let mut old_builder = SceneBuilder::new();
@@ -1249,7 +1255,6 @@ fn tooltip_time_zone_suffix_and_width_estimation_follow_new_text() {
         right_padding_ratio: 0.08,
     };
     let options = DisplayOptions {
-        timezone: tz(480),
         show_timezone_suffix: true,
         ..DisplayOptions::default()
     };
@@ -1263,7 +1268,7 @@ fn tooltip_time_zone_suffix_and_width_estimation_follow_new_text() {
     );
     let lines = tooltip_texts(&scene);
     assert_eq!(lines.len(), 7);
-    assert_eq!(lines[0], "2024-01-01 08:01 UTC+8");
+    assert_eq!(lines[0], "2024-01-01 00:01 UTC");
     let expected_width = lines
         .iter()
         .map(|line| line.chars().count() as f64 * TOOLTIP_FONT_SIZE * CROSSHAIR_TEXT_WIDTH_FACTOR)
@@ -1306,7 +1311,6 @@ fn crosshair_builders_use_time_zone_for_bubble_and_tooltip() {
     let theme = Theme::dark();
     let fixed_zone = ChartTimeZone::fixed(tz(480));
     let options = DisplayOptions {
-        timezone: tz(480),
         show_timezone_suffix: true,
         ..DisplayOptions::default()
     };
@@ -1384,13 +1388,13 @@ fn crosshair_builders_use_time_zone_for_bubble_and_tooltip() {
         let first_line = resolver_zone.format_tooltip_time(bar.ts, true);
         assert_eq!(first_line, tooltip_line);
         assert_eq!(tooltip_texts(&scene)[0], first_line);
-        // options.timezone 是 UTC+8：不得泄漏进 resolver 场景。
-        let options_bubble = format_time_label_in_zone(bar.ts, Period::Min1, options.timezone);
+        // 固定 +8 时区不得泄漏进 resolver 场景。
+        let fixed_offset_bubble = format_time_label_in_zone(bar.ts, Period::Min1, tz(480));
         assert!(
             crosshair_texts(&scene)
                 .iter()
-                .all(|text| text != &options_bubble),
-            "resolved bubble must not fall back to options.timezone"
+                .all(|text| text != &fixed_offset_bubble),
+            "resolved bubble must not fall back to a fixed offset"
         );
     }
 
@@ -1474,12 +1478,12 @@ fn crosshair_builders_use_time_zone_for_bubble_and_tooltip() {
         let first_line = resolver_zone.format_tooltip_time(bar.ts, true);
         assert_eq!(first_line, tooltip_line);
         assert_eq!(tooltip_texts(&scene)[0], first_line);
-        let options_bubble = format_time_label_in_zone(bar.ts, Period::Min1, options.timezone);
+        let fixed_offset_bubble = format_time_label_in_zone(bar.ts, Period::Min1, tz(480));
         assert!(
             crosshair_texts(&scene)
                 .iter()
-                .all(|text| text != &options_bubble),
-            "pane bubble must not fall back to options.timezone"
+                .all(|text| text != &fixed_offset_bubble),
+            "pane bubble must not fall back to a fixed offset"
         );
     }
 }

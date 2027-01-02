@@ -2,9 +2,10 @@
 
 use klinegp::{
     ChartStyle, DisplayOptions, Overlay, RestoreOptions, RestoreReport, RestoreStrategy,
-    ThemeOverrides, WORKSPACE_FORMAT_VERSION, WORKSPACE_OVERLAY_FORMAT_VERSION, WorkspaceEnvelope,
-    WorkspaceError, WorkspaceOverlays, apply_workspace, capture_workspace, deserialize_overlays,
-    deserialize_workspace, serialize_overlays, serialize_workspace,
+    ThemeOverrides, TimeZoneOffset, WORKSPACE_FORMAT_VERSION, WORKSPACE_OVERLAY_FORMAT_VERSION,
+    WorkspaceEnvelope, WorkspaceError, WorkspaceOverlays, WorkspaceTimeZone, apply_workspace,
+    capture_workspace, deserialize_overlays, deserialize_workspace, serialize_overlays,
+    serialize_workspace,
 };
 
 fn minimal_envelope() -> WorkspaceEnvelope {
@@ -18,6 +19,7 @@ fn minimal_envelope() -> WorkspaceEnvelope {
         panes: Vec::new(),
         chart_style: ChartStyle::default(),
         display: DisplayOptions::default(),
+        time_zone: WorkspaceTimeZone::Fixed(TimeZoneOffset::UTC),
         theme_overrides: ThemeOverrides::default(),
     }
 }
@@ -29,6 +31,11 @@ fn minimal_workspace_roundtrips_through_facade() {
     let restored = deserialize_workspace(&json).expect("serialized workspace parses");
     assert_eq!(restored, envelope);
     assert_eq!(restored.version, WORKSPACE_FORMAT_VERSION);
+    assert_eq!(restored.version, 2);
+    assert_eq!(
+        restored.time_zone,
+        WorkspaceTimeZone::Fixed(TimeZoneOffset::UTC)
+    );
     assert_eq!(restored.overlays.version, WORKSPACE_OVERLAY_FORMAT_VERSION);
 }
 

@@ -1,24 +1,28 @@
-//! 工作区快照（workspace_store v1）：捕获、严格 JSON 编解码与原子恢复。
+//! 工作区快照（workspace_store v2）：捕获、严格 JSON 编解码与原子恢复。
 //!
 //! 工作区只保存 Overlay、指标配置、pane 布局/价格轴、主图形态、展示选项与主题覆盖；
 //! 不保存行情数据、视口、选择/工具/悬停、语言、快捷键、SymbolMeta 或窗口结构。
 //! 语义校验（参数、运行时输出、自定义指标解析）在恢复入口按需执行；本模块的格式校验
 //! 同时用于写出与读入，任何失败都不产生部分结果。
+//! 格式 v2 的顶层 `time_zone` 保存图表时区（固定偏移或 IANA 标识），`display` 不再含
+//! `timezone_minutes`；读取仍兼容 v1（其 `display.timezone_minutes` 映射为固定偏移时区）。
 
 use std::fmt;
 
 use gpui::Context;
 use klinegp_core::{
-    AxisRange, ChartStyle, DisplayOptions, IndicatorDefId, IndicatorId, IndicatorRuntime,
-    IndicatorSnapshot, MAX_PRICE_PRECISION, Overlay, OverlayError, OverlayId, PaneId, PaneKind,
-    PriceScaleMode, ThemeOverrides, TimeZoneOffset, YAxis, YAxisId,
+    AxisRange, ChartStyle, ChartTimeZone, DisplayOptions, IndicatorDefId, IndicatorId,
+    IndicatorRuntime, IndicatorSnapshot, MAX_PRICE_PRECISION, Overlay, OverlayError, OverlayId,
+    PaneId, PaneKind, PriceScaleMode, ThemeOverrides, TimeZoneOffset, YAxis, YAxisId,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::view::KLineChartView;
 
 /// 工作区 JSON 文档的当前格式版本。
-pub const WORKSPACE_FORMAT_VERSION: u32 = 1;
+pub const WORKSPACE_FORMAT_VERSION: u32 = 2;
+/// 仍可读取的旧版工作区格式版本（`display.timezone_minutes` 映射为固定时区）。
+const LEGACY_WORKSPACE_FORMAT_VERSION: u32 = 1;
 /// 工作区嵌套 Overlay 文档的当前格式版本（写出时归一为 v2）。
 pub const WORKSPACE_OVERLAY_FORMAT_VERSION: u32 = 2;
 
@@ -90,7 +94,16 @@ pub struct WorkspacePane {
     pub y_axes: Vec<YAxis>,
 }
 
-/// 工作区 JSON 文档（v1）。
+/// 工作区保存的图表时区标识（不含自定义 resolver）。
+#[derive(Clone, Debug, PartialEq)]
+pub enum WorkspaceTimeZone {
+    /// 固定分钟偏移（东为正）。
+    Fixed(TimeZoneOffset),
+    /// IANA 时区标识（如 `Asia/Shanghai`）；需要 `iana-timezone` feature 才能恢复。
+    Iana(String),
+}
+
+/// 工作区 JSON 文档（v2）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkspaceEnvelope {
     /// 文档格式版本；当前为 [`WORKSPACE_FORMAT_VERSION`]。
@@ -105,6 +118,8 @@ pub struct WorkspaceEnvelope {
     pub chart_style: ChartStyle,
     /// 展示格式选项。
     pub display: DisplayOptions,
+    /// 图表时区（固定偏移或 IANA 标识）。
+    pub time_zone: WorkspaceTimeZone,
     /// 主题局部覆盖层。
     pub theme_overrides: ThemeOverrides,
 }
@@ -209,6 +224,11 @@ pub enum WorkspaceError {
         /// 诊断说明。
         reason: String,
     },
+    /// 时区不可用或不可序列化（自定义 resolver、无 feature 的 IANA、空标识等）。
+    UnsupportedTimeZone {
+        /// 诊断说明。
+        reason: String,
+    },
     /// 指标配置非法（参数、输出或样式）。
     InvalidIndicator {
         /// 指标在 indicators 中的 0 基下标。
@@ -307,6 +327,9 @@ impl fmt::Display for WorkspaceError {
             Self::InvalidDisplay { field, reason } => {
                 write!(f, "invalid display option {field}: {reason}")
             }
+            Self::UnsupportedTimeZone { reason } => {
+                write!(f, "unsupported workspace time zone: {reason}")
+            }
             Self::InvalidIndicator { index, id, reason } => {
                 write!(f, "invalid indicator {} at index {index}: {reason}", id.0)
             }
@@ -353,15 +376,34 @@ impl From<serde_json::Error> for WorkspaceError {
 
 // ---- 私有 wire 类型：完整列出字段并拒绝未知字段 ----
 
+/// 仅用于读取 `version` 的探针；允许未知字段，随后按版本分派到 v1/v2 wire。
+#[derive(Deserialize)]
+struct VersionProbe {
+    version: u32,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WorkspaceEnvelopeWire {
+struct WorkspaceEnvelopeWireV2 {
     version: u32,
     overlays: WorkspaceOverlaysWire,
     indicators: Vec<WorkspaceIndicatorWire>,
     panes: Vec<WorkspacePaneWire>,
     chart_style: ChartStyle,
-    display: WorkspaceDisplayWire,
+    display: WorkspaceDisplayWireV2,
+    time_zone: WorkspaceTimeZoneWire,
+    theme_overrides: ThemeOverrides,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceEnvelopeWireV1 {
+    version: u32,
+    overlays: WorkspaceOverlaysWire,
+    indicators: Vec<WorkspaceIndicatorWire>,
+    panes: Vec<WorkspacePaneWire>,
+    chart_style: ChartStyle,
+    display: WorkspaceDisplayWireV1,
     theme_overrides: ThemeOverrides,
 }
 
@@ -397,8 +439,25 @@ enum WorkspaceKindWire {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum WorkspaceTimeZoneWire {
+    Fixed { offset_minutes: i64 },
+    Iana { identifier: String },
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WorkspaceDisplayWire {
+struct WorkspaceDisplayWireV2 {
+    price_precision: Option<i64>,
+    volume_precision: Option<i64>,
+    group_thousands: bool,
+    trim_trailing_zeros: bool,
+    show_timezone_suffix: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceDisplayWireV1 {
     price_precision: Option<i64>,
     volume_precision: Option<i64>,
     group_thousands: bool,
@@ -427,54 +486,127 @@ impl From<WorkspaceKindWire> for PaneKind {
     }
 }
 
-impl From<DisplayOptions> for WorkspaceDisplayWire {
+fn display_precision(
+    value: Option<i64>,
+    field: &'static str,
+) -> Result<Option<u8>, WorkspaceError> {
+    match value {
+        None => Ok(None),
+        Some(value) if (0..=MAX_PRICE_PRECISION as i64).contains(&value) => Ok(Some(value as u8)),
+        Some(_) => Err(WorkspaceError::InvalidDisplay {
+            field,
+            reason: format!("precision must be within 0..={MAX_PRICE_PRECISION}"),
+        }),
+    }
+}
+
+impl From<DisplayOptions> for WorkspaceDisplayWireV2 {
     fn from(options: DisplayOptions) -> Self {
         Self {
             price_precision: options.price_precision.map(i64::from),
             volume_precision: options.volume_precision.map(i64::from),
             group_thousands: options.group_thousands,
             trim_trailing_zeros: options.trim_trailing_zeros,
-            timezone_minutes: options.timezone.minutes(),
             show_timezone_suffix: options.show_timezone_suffix,
         }
     }
 }
 
-impl WorkspaceDisplayWire {
+impl WorkspaceDisplayWireV2 {
     fn into_display(self) -> Result<DisplayOptions, WorkspaceError> {
-        let precision =
-            |value: Option<i64>, field: &'static str| -> Result<Option<u8>, WorkspaceError> {
-                match value {
-                    None => Ok(None),
-                    Some(value) if (0..=MAX_PRICE_PRECISION as i64).contains(&value) => {
-                        Ok(Some(value as u8))
-                    }
-                    Some(_) => Err(WorkspaceError::InvalidDisplay {
-                        field,
-                        reason: format!("precision must be within 0..={MAX_PRICE_PRECISION}"),
-                    }),
-                }
-            };
-        let price_precision = precision(self.price_precision, "price_precision")?;
-        let volume_precision = precision(self.volume_precision, "volume_precision")?;
+        let price_precision = display_precision(self.price_precision, "price_precision")?;
+        let volume_precision = display_precision(self.volume_precision, "volume_precision")?;
+        Ok(DisplayOptions {
+            price_precision,
+            volume_precision,
+            group_thousands: self.group_thousands,
+            trim_trailing_zeros: self.trim_trailing_zeros,
+            show_timezone_suffix: self.show_timezone_suffix,
+        })
+    }
+}
+
+impl WorkspaceDisplayWireV1 {
+    fn into_display_and_time_zone(
+        self,
+    ) -> Result<(DisplayOptions, WorkspaceTimeZone), WorkspaceError> {
+        let price_precision = display_precision(self.price_precision, "price_precision")?;
+        let volume_precision = display_precision(self.volume_precision, "volume_precision")?;
         let timezone = TimeZoneOffset::new(self.timezone_minutes).ok_or_else(|| {
             WorkspaceError::InvalidDisplay {
                 field: "timezone_minutes",
                 reason: "timezone offset must be within -840..=840 minutes".to_owned(),
             }
         })?;
-        Ok(DisplayOptions {
-            price_precision,
-            volume_precision,
-            group_thousands: self.group_thousands,
-            trim_trailing_zeros: self.trim_trailing_zeros,
-            timezone,
-            show_timezone_suffix: self.show_timezone_suffix,
-        })
+        Ok((
+            DisplayOptions {
+                price_precision,
+                volume_precision,
+                group_thousands: self.group_thousands,
+                trim_trailing_zeros: self.trim_trailing_zeros,
+                show_timezone_suffix: self.show_timezone_suffix,
+            },
+            WorkspaceTimeZone::Fixed(timezone),
+        ))
     }
 }
 
-impl From<&WorkspaceEnvelope> for WorkspaceEnvelopeWire {
+impl TryFrom<WorkspaceTimeZoneWire> for WorkspaceTimeZone {
+    type Error = WorkspaceError;
+
+    fn try_from(wire: WorkspaceTimeZoneWire) -> Result<Self, Self::Error> {
+        match wire {
+            WorkspaceTimeZoneWire::Fixed { offset_minutes } => {
+                let offset = i32::try_from(offset_minutes)
+                    .ok()
+                    .and_then(TimeZoneOffset::new)
+                    .ok_or_else(|| WorkspaceError::InvalidDisplay {
+                        field: "time_zone.offset_minutes",
+                        reason: "timezone offset must be within -840..=840 minutes".to_owned(),
+                    })?;
+                Ok(Self::Fixed(offset))
+            }
+            WorkspaceTimeZoneWire::Iana { identifier } => Ok(Self::Iana(identifier)),
+        }
+    }
+}
+
+impl From<&WorkspaceTimeZone> for WorkspaceTimeZoneWire {
+    fn from(zone: &WorkspaceTimeZone) -> Self {
+        match zone {
+            WorkspaceTimeZone::Fixed(offset) => Self::Fixed {
+                offset_minutes: i64::from(offset.minutes()),
+            },
+            WorkspaceTimeZone::Iana(identifier) => Self::Iana {
+                identifier: identifier.clone(),
+            },
+        }
+    }
+}
+
+/// 把工作区时区标识解析为可应用到 View 的 [`ChartTimeZone`]。
+///
+/// 固定偏移总是可用；IANA 标识需要 `iana-timezone` feature，未启用时返回显式错误，
+/// 不静默降级为 UTC。
+pub(crate) fn chart_time_zone_from_workspace(
+    zone: &WorkspaceTimeZone,
+) -> Result<ChartTimeZone, WorkspaceError> {
+    match zone {
+        WorkspaceTimeZone::Fixed(offset) => Ok(ChartTimeZone::fixed(*offset)),
+        WorkspaceTimeZone::Iana(identifier) => {
+            if identifier.is_empty() {
+                return Err(WorkspaceError::UnsupportedTimeZone {
+                    reason: "time zone identifier must be non-empty".to_owned(),
+                });
+            }
+            Err(WorkspaceError::UnsupportedTimeZone {
+                reason: "IANA time zones require the `iana-timezone` feature".to_owned(),
+            })
+        }
+    }
+}
+
+impl From<&WorkspaceEnvelope> for WorkspaceEnvelopeWireV2 {
     fn from(envelope: &WorkspaceEnvelope) -> Self {
         Self {
             version: envelope.version,
@@ -501,16 +633,17 @@ impl From<&WorkspaceEnvelope> for WorkspaceEnvelopeWire {
                 })
                 .collect(),
             chart_style: envelope.chart_style,
-            display: WorkspaceDisplayWire::from(envelope.display),
+            display: WorkspaceDisplayWireV2::from(envelope.display),
+            time_zone: (&envelope.time_zone).into(),
             theme_overrides: envelope.theme_overrides,
         }
     }
 }
 
-impl TryFrom<WorkspaceEnvelopeWire> for WorkspaceEnvelope {
+impl TryFrom<WorkspaceEnvelopeWireV2> for WorkspaceEnvelope {
     type Error = WorkspaceError;
 
-    fn try_from(wire: WorkspaceEnvelopeWire) -> Result<Self, Self::Error> {
+    fn try_from(wire: WorkspaceEnvelopeWireV2) -> Result<Self, Self::Error> {
         if wire.version != WORKSPACE_FORMAT_VERSION {
             return Err(WorkspaceError::UnsupportedVersion {
                 found: wire.version,
@@ -524,7 +657,7 @@ impl TryFrom<WorkspaceEnvelopeWire> for WorkspaceEnvelope {
             });
         }
         let envelope = Self {
-            version: wire.version,
+            version: WORKSPACE_FORMAT_VERSION,
             overlays: WorkspaceOverlays {
                 version: WORKSPACE_OVERLAY_FORMAT_VERSION,
                 overlays: wire.overlays.overlays,
@@ -549,6 +682,58 @@ impl TryFrom<WorkspaceEnvelopeWire> for WorkspaceEnvelope {
                 .collect(),
             chart_style: wire.chart_style,
             display: wire.display.into_display()?,
+            time_zone: WorkspaceTimeZone::try_from(wire.time_zone)?,
+            theme_overrides: wire.theme_overrides,
+        };
+        validate_envelope(&envelope)?;
+        Ok(envelope)
+    }
+}
+
+impl TryFrom<WorkspaceEnvelopeWireV1> for WorkspaceEnvelope {
+    type Error = WorkspaceError;
+
+    fn try_from(wire: WorkspaceEnvelopeWireV1) -> Result<Self, Self::Error> {
+        if wire.version != LEGACY_WORKSPACE_FORMAT_VERSION {
+            return Err(WorkspaceError::UnsupportedVersion {
+                found: wire.version,
+                expected: WORKSPACE_FORMAT_VERSION,
+            });
+        }
+        if !(1..=WORKSPACE_OVERLAY_FORMAT_VERSION).contains(&wire.overlays.version) {
+            return Err(WorkspaceError::UnsupportedOverlayVersion {
+                found: wire.overlays.version,
+                expected: WORKSPACE_OVERLAY_FORMAT_VERSION,
+            });
+        }
+        let (display, time_zone) = wire.display.into_display_and_time_zone()?;
+        let envelope = Self {
+            version: WORKSPACE_FORMAT_VERSION,
+            overlays: WorkspaceOverlays {
+                version: WORKSPACE_OVERLAY_FORMAT_VERSION,
+                overlays: wire.overlays.overlays,
+            },
+            indicators: wire
+                .indicators
+                .into_iter()
+                .map(|indicator| WorkspaceIndicator {
+                    id: IndicatorId(indicator.id),
+                    snapshot: indicator.snapshot,
+                })
+                .collect(),
+            panes: wire
+                .panes
+                .into_iter()
+                .map(|pane| WorkspacePane {
+                    pane: pane.pane,
+                    kind: pane.kind.into(),
+                    height_ratio: pane.height_ratio,
+                    y_axes: pane.y_axes,
+                })
+                .collect(),
+            chart_style: wire.chart_style,
+            display,
+            time_zone,
             theme_overrides: wire.theme_overrides,
         };
         validate_envelope(&envelope)?;
@@ -563,6 +748,7 @@ fn validate_envelope(envelope: &WorkspaceEnvelope) -> Result<(), WorkspaceError>
             expected: WORKSPACE_FORMAT_VERSION,
         });
     }
+    chart_time_zone_from_workspace(&envelope.time_zone)?;
     if !(1..=WORKSPACE_OVERLAY_FORMAT_VERSION).contains(&envelope.overlays.version) {
         return Err(WorkspaceError::UnsupportedOverlayVersion {
             found: envelope.overlays.version,
@@ -758,8 +944,22 @@ fn validate_indicator(
 /// 从 View 捕获工作区快照（只读，不修改 View、不触发事件）。
 ///
 /// 返回顺序：Overlay 按绘制顺序，指标按 `IndicatorSet` 条目顺序，pane 按布局顺序。
-pub fn capture_workspace(view: &KLineChartView) -> WorkspaceEnvelope {
-    WorkspaceEnvelope {
+///
+/// 固定偏移时区写为 [`WorkspaceTimeZone::Fixed`]；带 IANA 标识的 resolver 写为
+/// [`WorkspaceTimeZone::Iana`]；其他自定义 resolver 无法序列化，返回
+/// [`WorkspaceError::UnsupportedTimeZone`]。
+pub fn capture_workspace(view: &KLineChartView) -> Result<WorkspaceEnvelope, WorkspaceError> {
+    let time_zone = view.time_zone();
+    let time_zone = if let Some(offset) = time_zone.fixed_offset() {
+        WorkspaceTimeZone::Fixed(offset)
+    } else if let Some(identifier) = time_zone.identifier() {
+        WorkspaceTimeZone::Iana(identifier.to_owned())
+    } else {
+        return Err(WorkspaceError::UnsupportedTimeZone {
+            reason: "chart time zone uses a custom resolver and cannot be serialized".to_owned(),
+        });
+    };
+    Ok(WorkspaceEnvelope {
         version: WORKSPACE_FORMAT_VERSION,
         overlays: WorkspaceOverlays {
             version: WORKSPACE_OVERLAY_FORMAT_VERSION,
@@ -779,21 +979,41 @@ pub fn capture_workspace(view: &KLineChartView) -> WorkspaceEnvelope {
             .collect(),
         chart_style: view.chart_style(),
         display: *view.display_options(),
+        time_zone,
         theme_overrides: *view.theme_overrides(),
-    }
+    })
 }
 
 /// 校验并序列化工作区为 JSON 文本；失败不产生部分输出。
 pub fn serialize_workspace(envelope: &WorkspaceEnvelope) -> Result<String, WorkspaceError> {
     validate_envelope(envelope)?;
-    let wire = WorkspaceEnvelopeWire::from(envelope);
+    let wire = WorkspaceEnvelopeWireV2::from(envelope);
     serde_json::to_string(&wire).map_err(WorkspaceError::Json)
 }
 
 /// 解析并校验工作区 JSON 文本；失败不产生部分结果。
+///
+/// 先读取 `version` 再分派：v1 wire（`display.timezone_minutes`）映射为 v2 信封的
+/// [`WorkspaceTimeZone::Fixed`]；v2 wire 读取顶层 `time_zone`；其他版本返回
+/// [`WorkspaceError::UnsupportedVersion`]。
 pub fn deserialize_workspace(json: &str) -> Result<WorkspaceEnvelope, WorkspaceError> {
-    let wire: WorkspaceEnvelopeWire = serde_json::from_str(json).map_err(WorkspaceError::Json)?;
-    WorkspaceEnvelope::try_from(wire)
+    let probe: VersionProbe = serde_json::from_str(json).map_err(WorkspaceError::Json)?;
+    match probe.version {
+        LEGACY_WORKSPACE_FORMAT_VERSION => {
+            let wire: WorkspaceEnvelopeWireV1 =
+                serde_json::from_str(json).map_err(WorkspaceError::Json)?;
+            WorkspaceEnvelope::try_from(wire)
+        }
+        WORKSPACE_FORMAT_VERSION => {
+            let wire: WorkspaceEnvelopeWireV2 =
+                serde_json::from_str(json).map_err(WorkspaceError::Json)?;
+            WorkspaceEnvelope::try_from(wire)
+        }
+        found => Err(WorkspaceError::UnsupportedVersion {
+            found,
+            expected: WORKSPACE_FORMAT_VERSION,
+        }),
+    }
 }
 
 /// 将工作区快照原子恢复到 View；任何校验或构建失败都保持 View 不变。

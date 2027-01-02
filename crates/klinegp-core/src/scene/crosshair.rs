@@ -132,7 +132,8 @@ pub fn build_crosshair(
 /// O/H/L/C 使用 [`format_price_with_options`]，Chg 用 options 的精度/trim，
 /// `Vol` 使用 [`format_volume_with_options`]，tooltip 时间含可选时区后缀，时间轴
 /// 气泡使用 [`format_time_label_in_zone`] 的带时区标签。宽度估算基于新文本；
-/// 未提供格式化器时 tooltip 仍固定 7 行。
+/// 未提供格式化器时 tooltip 仍固定 7 行。该简化包装器固定按 UTC 格式化；自定义
+/// 时区请使用 [`build_crosshair_with_options_and_tooltip_formatter`]。
 #[expect(clippy::too_many_arguments)]
 pub fn build_crosshair_with_options(
     builder: &mut SceneBuilder,
@@ -153,7 +154,7 @@ pub fn build_crosshair_with_options(
         theme,
         crosshair,
         options,
-        &ChartTimeZone::fixed(options.timezone),
+        &ChartTimeZone::default(),
         &TooltipFormatter::default(),
     )
 }

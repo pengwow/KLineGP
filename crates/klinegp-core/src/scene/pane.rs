@@ -832,7 +832,8 @@ pub fn build_pane_crosshair(
 /// O/H/L/C 使用 [`format_price_with_options`]，Chg 用 options 的精度/trim，`Vol`
 /// 使用 [`format_volume_with_options`]，tooltip 时间含可选时区后缀，时间轴气泡
 /// 使用 [`format_time_label_in_zone`]；宽度估算基于新文本。未提供格式化器时 tooltip
-/// 固定 7 行。
+/// 固定 7 行。该简化包装器固定按 UTC 格式化；自定义时区请使用
+/// [`build_pane_crosshair_with_options_and_tooltip_formatter_and_style`]。
 #[expect(clippy::too_many_arguments)]
 pub fn build_pane_crosshair_with_options(
     builder: &mut SceneBuilder,
@@ -853,7 +854,7 @@ pub fn build_pane_crosshair_with_options(
         theme,
         crosshair,
         options,
-        &ChartTimeZone::fixed(options.timezone),
+        &ChartTimeZone::default(),
         &TooltipFormatter::default(),
         &PriceAxisStyle::standard(),
     )
@@ -864,7 +865,8 @@ pub fn build_pane_crosshair_with_options(
 /// 几何/前置条件/气泡文本/裁剪与 [`build_pane_crosshair_with_options`] 相同；仅命中
 /// pane 的 OHLC tooltip 行内容与行数由 `tooltip_formatter` 决定：未设置回调为内置七行，
 /// 空内容隐藏 tooltip，自定义行按实际行数计算宽高/绘制位置，放不下则跳过。返回本次
-/// push 的图元数。
+/// push 的图元数。该简化包装器固定按 UTC 格式化；自定义时区请使用
+/// [`build_pane_crosshair_with_options_and_tooltip_formatter_and_style`]。
 #[expect(clippy::too_many_arguments)]
 pub fn build_pane_crosshair_with_options_and_tooltip_formatter(
     builder: &mut SceneBuilder,
@@ -886,7 +888,7 @@ pub fn build_pane_crosshair_with_options_and_tooltip_formatter(
         theme,
         crosshair,
         options,
-        &ChartTimeZone::fixed(options.timezone),
+        &ChartTimeZone::default(),
         tooltip_formatter,
         &PriceAxisStyle::standard(),
     )

@@ -77,6 +77,6 @@ pub use view::{
 pub use workspace_store::{
     RestoreOptions, RestoreReport, RestoreStrategy, SkippedIndicator, WORKSPACE_FORMAT_VERSION,
     WORKSPACE_OVERLAY_FORMAT_VERSION, WorkspaceEnvelope, WorkspaceError, WorkspaceIndicator,
-    WorkspaceOverlays, WorkspacePane, apply_workspace, capture_workspace, deserialize_workspace,
-    serialize_workspace,
+    WorkspaceOverlays, WorkspacePane, WorkspaceTimeZone, apply_workspace, capture_workspace,
+    deserialize_workspace, serialize_workspace,
 };

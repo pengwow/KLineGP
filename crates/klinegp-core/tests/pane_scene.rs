@@ -2262,7 +2262,7 @@ fn styled_crosshair_price_bubble_uses_compact_style_and_survives_56px_axis() {
         &theme,
         state,
         &options,
-        &ChartTimeZone::fixed(options.timezone),
+        &ChartTimeZone::default(),
         &tooltip,
         &PriceAxisStyle::standard(),
     );
@@ -2278,7 +2278,7 @@ fn styled_crosshair_price_bubble_uses_compact_style_and_survives_56px_axis() {
         &theme,
         state,
         &options,
-        &ChartTimeZone::fixed(options.timezone),
+        &ChartTimeZone::default(),
         &tooltip,
         &PriceAxisStyle::compact(),
     );

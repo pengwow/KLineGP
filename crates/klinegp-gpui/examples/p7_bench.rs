@@ -17,14 +17,15 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use klinegp_core::{
-    Bar, ChartLayout, DisplayOptions, IndicatorBinding, IndicatorId, IndicatorKey, IndicatorKind,
-    IndicatorSet, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputDraw, Overlay, OverlayId,
-    OverlayKind, PaneId, PaneKind, Period, PriceScale, PriceScaleMode, SceneBuilder, Series,
-    SolvedLayout, SymbolId, Theme, Viewport, auto_follow_right, autoscale_outputs, autoscale_price,
-    build_candles, build_indicator_circles, build_indicator_histogram, build_indicator_lines,
-    build_legends, build_overlays, build_pane_axes, build_pane_background, build_pane_grid,
-    clamp_viewport, default_analysis_indicators, price_ticks_with_options, solve_layout,
-    time_ticks_with_options, visible_range,
+    Bar, ChartLayout, ChartTimeZone, DisplayOptions, IndicatorBinding, IndicatorId, IndicatorKey,
+    IndicatorKind, IndicatorSet, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, OutputDraw,
+    Overlay, OverlayId, OverlayKind, PaneId, PaneKind, Period, PriceScale, PriceScaleMode,
+    SceneBuilder, Series, SolvedLayout, SymbolId, Theme, Viewport, auto_follow_right,
+    autoscale_outputs, autoscale_price, build_candles, build_indicator_circles,
+    build_indicator_histogram, build_indicator_lines, build_legends, build_overlays,
+    build_pane_axes, build_pane_background, build_pane_grid, clamp_viewport,
+    default_analysis_indicators, price_ticks_with_options, solve_layout, time_ticks_with_zone,
+    visible_range,
 };
 
 const BARS: usize = 100_000;
@@ -192,7 +193,14 @@ fn compute_price_scales(
         .panes
         .first()
         .map(|pane| {
-            time_ticks_with_options(series, viewport, pane.plot, MIN_TIME_LABEL_SPACING, options)
+            time_ticks_with_zone(
+                series,
+                viewport,
+                pane.plot,
+                MIN_TIME_LABEL_SPACING,
+                options,
+                &ChartTimeZone::default(),
+            )
         })
         .unwrap_or_default();
     (scales, price_ticks, time_ticks)

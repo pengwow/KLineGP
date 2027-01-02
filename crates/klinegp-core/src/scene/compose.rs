@@ -1106,9 +1106,8 @@ mod tests {
         let axis_scales =
             compute_axis_scales(&series, &viewport, &layout, &solved, &indicators, None);
         let theme = Theme::dark();
-        // 旧 options.timezone 故意设为 UTC+8：场景必须只认 time_zone 的逐点解析。
+        // 场景只认 time_zone 的逐点解析，数字展示选项不再携带时区。
         let options = DisplayOptions {
-            timezone: test_offset(480),
             show_timezone_suffix: true,
             ..DisplayOptions::default()
         };
@@ -1161,7 +1160,7 @@ mod tests {
         };
         let built = compose_chart_scene(&input);
 
-        // 时间轴刻度逐点使用各自 bar 的解析偏移（不是 options.timezone=UTC+8）。
+        // 时间轴刻度逐点使用各自 bar 的解析偏移。
         assert!(!built.time_ticks.is_empty());
         for tick in &built.time_ticks {
             let bar = series.get(tick.index).expect("tick index in series");
@@ -1233,7 +1232,7 @@ mod tests {
         );
         assert!(
             texts.iter().all(|text| !text.contains("UTC+8")),
-            "options.timezone leaked into scene: {texts:?}"
+            "fixed +8 offset leaked into resolver scene: {texts:?}"
         );
     }
 }

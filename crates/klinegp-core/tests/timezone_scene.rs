@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use klinegp_core::{
     Bar, ChartTimeZone, DisplayOptions, Period, Rect, Series, TimeZoneOffset, TimeZoneResolver,
-    Viewport, format_time_label_in_zone, time_ticks, time_ticks_with_options, time_ticks_with_zone,
+    Viewport, format_time_label_in_zone, time_ticks, time_ticks_with_zone,
 };
 
 /// 2024-03-10T05:00:00Z（本地 UTC-5 为 00:00）。
@@ -126,22 +126,33 @@ fn time_ticks_with_zone_resolves_each_bar_across_dst_and_keeps_anchors() {
 }
 
 #[test]
-fn fixed_zone_matches_legacy_time_ticks_with_options() {
+fn fixed_zone_labels_and_anchors_hold() {
     let series = dst_series();
     let viewport = zone_viewport();
     let plot = Rect::new(0.0, 0.0, 800.0, 300.0);
-    let options = DisplayOptions {
-        timezone: tz(480),
-        ..DisplayOptions::default()
-    };
-    let legacy = time_ticks_with_options(&series, &viewport, plot, 20.0, &options);
-    let fixed = ChartTimeZone::fixed(tz(480));
-    let zoned = time_ticks_with_zone(&series, &viewport, plot, 20.0, &options, &fixed);
-    assert!(!legacy.is_empty(), "expected visible legacy time ticks");
-    assert_eq!(zoned.len(), legacy.len());
-    for (zoned_tick, legacy_tick) in zoned.iter().zip(legacy.iter()) {
-        assert_eq!(zoned_tick.index, legacy_tick.index);
-        assert_eq!(zoned_tick.x, legacy_tick.x);
-        assert_eq!(zoned_tick.label, legacy_tick.label);
+    let options = DisplayOptions::default();
+    let zoned = time_ticks_with_zone(
+        &series,
+        &viewport,
+        plot,
+        20.0,
+        &options,
+        &ChartTimeZone::fixed(tz(480)),
+    );
+    let utc = time_ticks(&series, &viewport, plot, 20.0);
+    assert!(!zoned.is_empty(), "expected visible fixed-zone time ticks");
+    assert_eq!(zoned.len(), utc.len());
+    for zoned_tick in &zoned {
+        let bar = series.get(zoned_tick.index).expect("tick index in series");
+        assert_eq!(
+            zoned_tick.label,
+            format_time_label_in_zone(bar.ts, series.period(), tz(480)),
+            "tick {} must use the fixed +8 offset",
+            zoned_tick.index
+        );
+    }
+    for (zoned_tick, utc_tick) in zoned.iter().zip(utc.iter()) {
+        assert_eq!(zoned_tick.index, utc_tick.index);
+        assert_eq!(zoned_tick.x, utc_tick.x);
     }
 }

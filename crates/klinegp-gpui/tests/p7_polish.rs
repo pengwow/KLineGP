@@ -214,7 +214,7 @@ fn default_display_options_group_trim_and_utc_tooltip(cx: &mut TestAppContext) {
         .expect("crosshair points at a bar");
     let options = DisplayOptions::default();
     let texts = scene_texts(cx, &view);
-    let time = options.format_tooltip_time(bar.ts);
+    let time = ChartTimeZone::default().format_tooltip_time(bar.ts, options.show_timezone_suffix);
     assert!(
         texts.contains(&time),
         "default UTC tooltip time missing: {texts:?}"

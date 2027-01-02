@@ -340,7 +340,6 @@ pub fn main() {
         volume_precision: None,
         group_thousands: true,
         trim_trailing_zeros: true,
-        timezone: core::TimeZoneOffset::new(480).unwrap_or(core::TimeZoneOffset::UTC),
         show_timezone_suffix: true,
     };
     println!(
@@ -375,6 +374,9 @@ pub fn main() {
                     overlay_toolbar: true,
                     theme_toggle: true,
                     display: display_for_window,
+                    time_zone: core::ChartTimeZone::fixed(
+                        core::TimeZoneOffset::new(480).unwrap_or(core::TimeZoneOffset::UTC),
+                    ),
                     diagnostics: false,
                     ..ChartConfig::single_pane()
                 };

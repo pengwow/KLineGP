@@ -4238,6 +4238,8 @@ impl KLineChartView {
         options: &RestoreOptions,
         cx: &mut Context<Self>,
     ) -> Result<RestoreReport, WorkspaceError> {
+        let restored_time_zone =
+            crate::workspace_store::chart_time_zone_from_workspace(&envelope.time_zone)?;
         if envelope.panes.len() != self.layout.panes.len() {
             return Err(WorkspaceError::PaneMismatch {
                 reason: format!(
@@ -4405,6 +4407,7 @@ impl KLineChartView {
         self.indicators = restored_indicators;
         self.config.chart_style = envelope.chart_style;
         self.config.display = envelope.display;
+        self.config.time_zone = restored_time_zone;
         self.config.theme_overrides = envelope.theme_overrides;
         self.theme = envelope.theme_overrides.apply_to(&self.theme_base);
         self.theme_revision = self.theme_revision.wrapping_add(1);

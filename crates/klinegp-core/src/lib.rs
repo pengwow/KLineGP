@@ -28,8 +28,7 @@ pub mod tooltip_formatter;
 pub use axis::{
     AXIS_LABEL_FONT_SIZE, MIN_PRICE_LABEL_SPACING, MIN_TIME_LABEL_SPACING, PRICE_AXIS_LABEL_INSET,
     PriceTick, TIME_LABEL_EDGE_MARGIN, TimeTick, format_time_label, format_tooltip_time,
-    price_ticks, price_ticks_with_options, time_ticks, time_ticks_with_options,
-    time_ticks_with_zone,
+    price_ticks, price_ticks_with_options, time_ticks, time_ticks_with_zone,
 };
 pub use axis_formatter::{AxisTickFormatters, PriceLabelContext, TimeLabelContext};
 pub use axis_scale::{AxisScale, PaneAxisScales, compute_axis_scales, resolve_indicator_axis_id};

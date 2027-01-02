@@ -12,14 +12,14 @@ use gpui::{
     ParentElement, Render, Role, SharedString, Stateful, Styled, Task, Window, div, img, px, rgb,
 };
 use klinegp::{
-    BigNumberStyle, ChartConfig, ChartEvent, ChartLayout, ChartMarker, ChartStyle, Color,
-    CustomHotkeyBinding, DataPoint, DisplayOptions, HotkeyBindings, HotkeyKey, IndicatorBinding,
-    IndicatorCatalog, IndicatorId, IndicatorKey, IndicatorKind, IndicatorOutputStyle,
-    IndicatorSnapshot, IndicatorSpec, KLineChartView, Locale, MarkerAnchor, MarkerDetail, MarkerId,
-    MarkerShape, MarkerSide, MarkerStyle, Modifiers, OverlayColor, OverlayFilter, OverlayKind,
-    OverlayLineStyle, OverlayRemoval, OverlayStyle, Pane, PaneId, PaneInsert, PaneKind, Period,
-    PriceScaleMode, Series, SymbolMeta, Theme, TickOutcome, TimeZoneOffset, YAxis,
-    deserialize_overlays, format_big_number, serialize_overlays,
+    BigNumberStyle, ChartConfig, ChartEvent, ChartLayout, ChartMarker, ChartStyle, ChartTimeZone,
+    Color, CustomHotkeyBinding, DataPoint, DisplayOptions, HotkeyBindings, HotkeyKey,
+    IndicatorBinding, IndicatorCatalog, IndicatorId, IndicatorKey, IndicatorKind,
+    IndicatorOutputStyle, IndicatorSnapshot, IndicatorSpec, KLineChartView, Locale, MarkerAnchor,
+    MarkerDetail, MarkerId, MarkerShape, MarkerSide, MarkerStyle, Modifiers, OverlayColor,
+    OverlayFilter, OverlayKind, OverlayLineStyle, OverlayRemoval, OverlayStyle, Pane, PaneId,
+    PaneInsert, PaneKind, Period, PriceScaleMode, Series, SymbolMeta, Theme, TickOutcome,
+    TimeZoneOffset, YAxis, deserialize_overlays, format_big_number, serialize_overlays,
 };
 use wasm_bindgen::{JsCast, JsValue};
 
@@ -1594,7 +1594,6 @@ impl DemoState {
 
     fn display_options(&self) -> DisplayOptions {
         let mut display = DisplayOptions::default();
-        display.timezone = self.timezone();
         display.show_timezone_suffix = true;
         display
     }
@@ -1608,6 +1607,7 @@ impl DemoState {
         config.layout = layout;
         config.indicators = indicators;
         config.display = self.display_options();
+        config.time_zone = ChartTimeZone::fixed(self.timezone());
         config.diagnostics = false;
         config.overlay_toolbar = true;
         config.overlay_toolbar_groups = true;
@@ -2507,7 +2507,9 @@ impl PreviewApp {
         self.state.timezone_minutes = minutes;
         self.panel = None;
         let options = self.state.display_options();
+        let time_zone = ChartTimeZone::fixed(self.state.timezone());
         self.chart.update(cx, |chart, cx| {
+            let _ = chart.set_time_zone(time_zone, cx);
             let _ = chart.set_display_options(options, cx);
         });
         cx.notify();
