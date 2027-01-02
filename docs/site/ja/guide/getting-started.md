@@ -7,10 +7,11 @@ description: KLineGP をインストールし、固定された Rust と GPUI �
 
 KLineGP は GPUI とターミナル TUI の描画に対応した高性能な Rust ネイティブ金融チャートエンジンです。アプリケーションに組み込んで使うライブラリであり、ウィンドウまたは端末、データ、レイアウトはホストが担当し、KLineGP がチャートビュー、インジケーター、描画ツール、シーン構築を提供します。
 
-ワークスペースには 5 つのクレートがあります：
+ワークスペースには 6 つのクレートがあります：
 
 - `klinegp` — 統合ファサード。コア層と GPUI 層を再エクスポートし、バージョン付きのオーバーレイ JSON 永続化を提供します。
 - `klinegp-core` — 純粋な計算カーネル。データ、座標、インジケーター、描画ツール、シーン構築を担います。GPUI に依存せず、データ、インジケーター、シーンに関する処理だけでも単独で利用できます。
+- `klinegp-agg` — 独立したティックから OHLCV への集約クレート。`TradeTick` 入力、複数期間の `Period` バケット、オプションのタイムゾーン/DST 暦境界、シードされた履歴を扱います。`klinegp-core` にのみ依存し、GPUI、TUI、ネットワークの依存関係はありません。詳細は[ティック集約](aggregation.md)を参照してください。
 - `klinegp-gpui` — GPUI 0.3 アダプター。オフスクリーン準備、描画、テキストキャッシュ、入力アダプテーションを担当します。
 - `klinegp-tui` — 共有 core シーンを端末向けにラスタライズする ratatui レンダラー。truecolor/256/16/mono パレットと点字サブセル幾何に対応し、オプションの `app` feature でプラットフォーム非依存の端末状態、キーボード操作、合成 Tick 再生をネイティブ CLI とブラウザデモに共有します。
 - `klinegp-cli` — `klinegp` バイナリとしてインストールされるネイティブ端末ループ。CSV／合成データと `--once` / `--ansi` スナップショットに対応します。
@@ -38,7 +39,9 @@ GPUI を使わずにデータ、インジケーター、シーン構築のみを
 klinegp-core = "0.9.0"
 ```
 
-API リファレンス：[docs.rs/klinegp](https://docs.rs/klinegp) と [docs.rs/klinegp-core](https://docs.rs/klinegp-core)。バージョン履歴：[CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
+レンダラーから独立したティックから OHLCV への集約が必要な場合は、`klinegp-agg = "0.9.0"` に依存します。暦バケットを IANA ゾーンと DST 規則に従わせる場合は、`iana-timezone` feature を有効にしてください。詳細は[ティック集約](aggregation.md)を参照してください。
+
+API リファレンス：[docs.rs/klinegp](https://docs.rs/klinegp)、[docs.rs/klinegp-core](https://docs.rs/klinegp-core)、[docs.rs/klinegp-agg](https://docs.rs/klinegp-agg)。バージョン履歴：[CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md)。
 
 ## 最初のウィンドウ
 

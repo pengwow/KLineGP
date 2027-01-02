@@ -1,6 +1,6 @@
 ---
 title: Tick Aggregation
-description: Aggregate trade ticks into multi-period OHLCV bars with klinegp-agg: fixed and calendar buckets, time zones, issues, seed, turnover and snapshots.
+description: "Aggregate trade ticks into multi-period OHLCV bars with klinegp-agg: fixed and calendar buckets, time zones, issues, seed, turnover and snapshots."
 ---
 
 # Tick Aggregation

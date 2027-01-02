@@ -7,10 +7,11 @@ description: KLineGP를 설치하고, 고정된 Rust와 GPUI 버전을 맞춘 �
 
 KLineGP는 GPUI와 터미널 TUI 렌더링을 지원하는 고성능 Rust 네이티브 금융 차트 엔진입니다. 여러분의 앱에 임베드하는 라이브러리로, 창 또는 터미널과 데이터, 레이아웃은 호스트가 소유하고 KLineGP는 차트 뷰, 지표, 그리기 도구, 씬 구성을 제공합니다.
 
-워크스페이스에는 다섯 개의 크레이트가 있습니다.
+워크스페이스에는 여섯 개의 크레이트가 있습니다.
 
 - `klinegp` — 통합 파사드입니다. 코어와 GPUI 계층을 다시 내보내고 버전이 지정된 Overlay JSON 영속성을 제공합니다.
 - `klinegp-core` — 순수 연산 커널입니다. 데이터, 좌표, 지표, 그리기 도구, 씬 구성을 담당하며 GPUI 의존성이 없어 데이터, 지표, 씬 작업에 단독으로 사용할 수 있습니다.
+- `klinegp-agg` — 독립적인 틱-TO-OHLCV 집계 크레이트입니다. `TradeTick` 입력, 다중 주기 `Period` 버킷, 선택적 시간대/DST 달력 경계, 시드된 기록을 제공합니다. `klinegp-core`에만 의존하며 GPUI, TUI, 네트워크 의존성이 없습니다. [틱 집계](aggregation.md)를 참고하세요.
 - `klinegp-gpui` — GPUI 0.3 어댑터입니다. 오프스크린 준비, 페인팅, 텍스트 캐싱, 입력 적응을 담당합니다.
 - `klinegp-tui` — 공유 core 씬을 터미널로 래스터화하는 ratatui 렌더러입니다. truecolor/256/16/mono 팔레트와 점자 서브셀 기하를 지원하며, 선택적 `app` feature가 플랫폼 독립적인 터미널 상태, 키보드 동작, 합성 Tick 재생을 네이티브 CLI와 브라우저 데모에 공유합니다.
 - `klinegp-cli` — `klinegp` 바이너리로 설치되는 네이티브 터미널 루프입니다. CSV/합성 데이터와 `--once` / `--ansi` 스냅샷을 지원합니다.
@@ -38,7 +39,9 @@ GPUI 없이 데이터, 지표, 씬 구성만 사용한다면 `klinegp-core`에�
 klinegp-core = "0.9.0"
 ```
 
-API 참조: [docs.rs/klinegp](https://docs.rs/klinegp) 및 [docs.rs/klinegp-core](https://docs.rs/klinegp-core). 버전 기록: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
+렌더러와 독립적으로 틱을 OHLCV로 집계하려면 `klinegp-agg = "0.9.0"`에 의존하세요. 달력 버킷이 IANA 시간대와 DST 규칙을 따라야 할 때는 `iana-timezone` feature를 활성화하세요. [틱 집계](aggregation.md)를 참고하세요.
+
+API 참조: [docs.rs/klinegp](https://docs.rs/klinegp), [docs.rs/klinegp-core](https://docs.rs/klinegp-core) 및 [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg). 버전 기록: [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 
 ## 첫 번째 창
 

@@ -23,6 +23,10 @@ Jeder Release-Abschnitt unten ist ein dauerhafter Eintrag, gruppiert nach der Ve
 
 Wenn Sie beim Upgrade ein oder mehrere Minor-Releases überspringen, lesen Sie alle dazwischenliegenden Abschnitte in Reihenfolge, damit kein Abhängigkeits-, Enum- oder Struct-Migrationsschritt fehlt.
 
+## Neuerungen in 0.10.0
+
+0.10.0 ergänzt das optionale Crate `klinegp-agg` für die Aggregation von Handels-Ticks zu mehrperiodigen OHLCV-Balken. Es ist ein eigenständiges Crate, das neben den bestehenden veröffentlicht wird; die bestehenden Crates behalten ihre öffentlichen APIs und ihr Verhalten ohne brechende Änderungen, sodass ein Upgrade von `0.9.0` keine Quellcode-Änderungen erfordert. Um Ticks zu aggregieren, fügen Sie `klinegp-agg = "0.9.0"` hinzu und lesen [Tick-Aggregation](aggregation.md); Installations-Pins für das aktuelle Release stehen unter [Erste Schritte](getting-started.md). Die Workspace-Version wechselt von `0.9.0` auf `0.10.0` durch den Release-Ablauf und nicht durch Handänderungen.
+
 ## Brechende Änderungen und Neuerungen in 0.9.0
 
 0.9.0 ist das Marktzeit-Release: Zeitzonen wandern von `DisplayOptions` zu einer chartweiten `ChartTimeZone`, die pro Zeitstempel aufgelöst wird, mit optionaler IANA/DST-Unterstützung. Als Minor-Release vor 1.0 enthält es Änderungen auf Quellcode- und Wire-Ebene; für das Upgrade von `0.8.0` sind diese Anpassungen nötig:

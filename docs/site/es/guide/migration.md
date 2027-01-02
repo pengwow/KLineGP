@@ -23,6 +23,10 @@ Cada sección de versión a continuación es un registro permanente agrupado por
 
 Cuando omitas una o más versiones menores durante una actualización, lee cada sección intermedia en orden para no perderte ningún paso de migración de dependencias, enums o structs.
 
+## Añadido en 0.10.0
+
+0.10.0 añade el crate opcional `klinegp-agg` para la agregación de ticks de negociación en barras OHLCV multiperiodo. Es un crate independiente publicado junto a los existentes; los crates existentes no tienen cambios disruptivos y conservan sus API públicas y su comportamiento, por lo que actualizar desde `0.9.0` no requiere cambios en el código fuente. Para agregar ticks, añade `klinegp-agg = "0.9.0"` y lee [Agregación de ticks](aggregation.md); los pines de instalación de la versión actual están en [Primeros pasos](getting-started.md). La versión del espacio de trabajo pasa de `0.9.0` a `0.10.0` mediante el flujo de publicación, no con ediciones manuales.
+
 ## Cambios incompatibles y novedades en 0.9.0
 
 0.9.0 es la versión de hora de mercado: las zonas horarias pasan de `DisplayOptions` a una `ChartTimeZone` a nivel de gráfico, resuelta por cada marca de tiempo, con soporte opcional de IANA/DST. Como versión menor anterior a 1.0, incluye cambios de código fuente y de formato de cable; actualizar desde `0.8.0` requiere estas modificaciones:

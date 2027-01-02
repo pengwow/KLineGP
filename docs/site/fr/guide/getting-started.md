@@ -7,10 +7,11 @@ description: Installer KLineGP, aligner les versions de Rust et de GPUI épingl�
 
 KLineGP est un moteur de graphiques financiers natif en Rust haute performance, avec des rendus GPUI et terminal TUI. C’est une bibliothèque que vous intégrez à votre propre application : l’hôte possède la fenêtre ou le terminal, les données et la disposition, tandis que KLineGP fournit la vue graphique, les indicateurs, les outils de dessin et la construction de scène.
 
-L’espace de travail contient cinq crates :
+L’espace de travail contient six crates :
 
 - `klinegp` — la façade unifiée. Elle réexporte les couches core et GPUI et fournit la persistance versionnée des Overlays au format JSON.
 - `klinegp-core` — le noyau de calcul pur : données, coordonnées, indicateurs, outils de dessin et construction de scène. Il ne dépend pas de GPUI et peut être utilisé seul pour les données, les indicateurs et le travail de scène.
+- `klinegp-agg` — le crate indépendant d’agrégation des ticks en OHLCV : entrée `TradeTick`, seaux `Period` multi-périodes, frontières calendaires facultatives avec fuseau horaire/DST et historique amorcé. Il ne dépend que de `klinegp-core` et n’a aucune dépendance GPUI, TUI ou réseau ; voir [Agrégation des ticks](aggregation.md).
 - `klinegp-gpui` — l’adaptateur GPUI 0.3 : préparation hors écran, dessin, mise en cache du texte et adaptation des entrées.
 - `klinegp-tui` — le rastériseur ratatui des scènes core partagées, avec palettes truecolor/256/16/mono et géométrie en sous-cellules Braille ; la fonctionnalité optionnelle `app` fournit l’état terminal indépendant de la plateforme, les actions clavier et la lecture de ticks synthétiques au CLI natif et à la démo navigateur.
 - `klinegp-cli` — la boucle terminal native installée sous le binaire `klinegp`, avec entrées CSV/synthétiques et instantanés `--once` / `--ansi`.
@@ -38,7 +39,9 @@ Pour utiliser uniquement les données, les indicateurs et la construction de sc�
 klinegp-core = "0.9.0"
 ```
 
-Référence de l’API : [docs.rs/klinegp](https://docs.rs/klinegp) et [docs.rs/klinegp-core](https://docs.rs/klinegp-core). Historique des versions : [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
+Pour l’agrégation ticks→OHLCV indépendante des moteurs de rendu, dépendez de `klinegp-agg = "0.9.0"` ; activez sa fonctionnalité `iana-timezone` lorsque les seaux calendaires doivent suivre les zones IANA et les règles DST. Voir [Agrégation des ticks](aggregation.md).
+
+Référence de l’API : [docs.rs/klinegp](https://docs.rs/klinegp), [docs.rs/klinegp-core](https://docs.rs/klinegp-core) et [docs.rs/klinegp-agg](https://docs.rs/klinegp-agg). Historique des versions : [CHANGELOG.md](https://github.com/pengwow/KLineGP/blob/main/CHANGELOG.md).
 
 ## La première fenêtre
 
